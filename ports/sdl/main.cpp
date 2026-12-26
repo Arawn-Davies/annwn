@@ -8,6 +8,7 @@
 
 #include "audio.h"
 #include "files.h"
+#include "fullspeed.h"
 
 #include <cmath>
 #include <cstdio>
@@ -433,6 +434,7 @@ int main(int argc, char** argv) {
     }
   }
 #endif
+  fullSpeed();
   // Windows: sharp on a scaled screen (not stretched), and mouse look at the pointer speed set there, as a
   // browser's is (no effect elsewhere)
   SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");

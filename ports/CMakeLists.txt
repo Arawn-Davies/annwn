@@ -88,7 +88,7 @@ endif()
 
 # The program: on macOS an app bundle (Annwn.app), on Windows a windowed program (no console); its data
 # (the logic bundle, the font, the logo, the sounds and the world) goes beside it: see the install rules.
-add_executable(ardudwy MACOSX_BUNDLE WIN32 sdl/main.cpp sdl/audio.cpp)
+add_executable(ardudwy MACOSX_BUNDLE WIN32 sdl/main.cpp sdl/audio.cpp sdl/fullspeed.cpp)
 target_link_libraries(ardudwy PRIVATE core)
 if(ARDUDWY_BUNDLED_SDL)
   if(TARGET SDL2::SDL2main)
