@@ -193,7 +193,7 @@ describe("a street of houses", () => {
     expect(read / 200).toBeLessThan(200);
   });
 
-  test("the answer is the one pushing out of them gives", () => {
+  test("whatever would be pushed out of one is in one", () => {
     const idx = buildObstacleIndex(houses, 32);
     let within = 0, wrong = 0;
     for (let k = 0; k < 8000; k++) {
@@ -201,11 +201,18 @@ describe("a street of houses", () => {
       const p = resolve(x, z, 0.05, idx);
       const is = insideAny(x, z, idx);
       if (is) within++;
-      if (is !== Math.abs(p.x - x) + Math.abs(p.z - z) > 1e-6) wrong++;
+      if (!is && Math.abs(p.x - x) + Math.abs(p.z - z) > 1e-6) wrong++;
     }
     expect(within).toBeGreaterThan(1000);
     expect(within).toBeLessThan(7000);
     expect(wrong).toBe(0);
     expect(insideAny(NaN, 0, idx)).toBe(false);
+  });
+
+  test("a point in the gap between two walls is by a wall, though each pushes it back to the other", () => {
+    const idx = buildObstacleIndex([[0, 0, 1, 0, 1, 4, 0, 4], [1.06, 0, 2, 0, 2, 4, 1.06, 4]], 32);
+    expect(resolve(1.01, 2, 0.05, idx).x).toBeCloseTo(1.01, 6); // (where it began)
+    expect(insideAny(1.01, 2, idx)).toBe(true);
+    expect(insideAny(1.03, 6, idx)).toBe(false);
   });
 });

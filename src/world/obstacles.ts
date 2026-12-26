@@ -92,7 +92,8 @@ export function eachNear(index: ObstacleIndex, x0: number, z0: number, x1: numbe
         }
 }
 
-/** Each footprint's extent, found when it's first asked about (they never change once filed). */
+/** Each footprint's extent, found when it's first asked about: they never change once filed (joined.ts moveFootprints
+ * comes before). */
 const extents = new WeakMap<number[], [x0: number, z0: number, x1: number, z1: number]>();
 /** Whether a footprint's whole extent is at least `radius` from (x, z): nothing of it to go round the walls for. */
 function clearOf(x: number, z: number, radius: number, f: number[]): boolean {
@@ -162,7 +163,7 @@ function pushOut(x: number, z: number, radius: number, f: number[]): { x: number
   return { x: bx + (sign * dx * radius) / best, z: bz + (sign * dz * radius) / best };
 }
 
-/** Whether (x, z) is inside any footprint, or within 5 cm of one (pushed out of it, it would move). Stops at the first. */
+/** Whether (x, z) is inside any footprint, or within 5 cm of one. Stops at the first. */
 export function insideAny(x: number, z: number, index: ObstacleIndex): boolean {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return false; // (its cell loop would never end)
   const r = 0.05;

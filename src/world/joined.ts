@@ -138,7 +138,7 @@ export function joinedWorld(kind: keyof typeof LISTS | "sectors", text: string, 
   return JSON.stringify(j);
 }
 
-/** A sector's footprints, moved in place. */
+/** A sector's footprints, moved in place: only before they're filed (obstacles.ts keeps each one's extent). */
 export function moveFootprints(footprints: number[][], at: At): void {
   for (const f of footprints) movePoints(f, at);
 }
