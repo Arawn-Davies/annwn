@@ -31,6 +31,39 @@
 #include "splash.h"
 #include "text.h"
 
+// ANGLE's Metal surface can retain a different backing scale from the Cocoa
+// window after moving between Retina and AirPlay. Use the actual draw buffer
+// for loading, gameplay, captures and pointer conversion alike.
+static void drawableSize(SDL_Window* win, int* width, int* height) {
+  SDL_GL_GetDrawableSize(win, width, height);
+#if defined(__APPLE__) && !defined(ARDUDWY_DESKTOP_GL)
+  static const char* driver = SDL_getenv("SDL_VIDEO_EGL_DRIVER");
+  static void* egl = driver ? SDL_LoadObject(driver) : nullptr;
+  if (!egl || *width <= 0 || *height <= 0) return;
+  using Display = void* (*)();
+  using Surface = void* (*)(int);
+  using Query = unsigned (*)(void*, void*, int, int*);
+  static auto display = reinterpret_cast<Display>(SDL_LoadFunction(egl, "eglGetCurrentDisplay"));
+  static auto surface = reinterpret_cast<Surface>(SDL_LoadFunction(egl, "eglGetCurrentSurface"));
+  static auto query = reinterpret_cast<Query>(SDL_LoadFunction(egl, "eglQuerySurface"));
+  if (!display || !surface || !query) return;
+  constexpr int draw = 0x3059, surfaceWidth = 0x3057, surfaceHeight = 0x3056;
+  void* d = display();
+  void* buffer = surface(draw);
+  int w = 0, h = 0;
+  if (d && buffer && query(d, buffer, surfaceWidth, &w) && query(d, buffer, surfaceHeight, &h) && w > 0 && h > 0) {
+    static int lastW = 0, lastH = 0;
+    if (w != lastW || h != lastH) {
+      SDL_Log("Window drawable %dx%d, ANGLE surface %dx%d", *width, *height, w, h);
+      lastW = w;
+      lastH = h;
+    }
+    *width = w;
+    *height = h;
+  }
+#endif
+}
+
 /** A number given on the command line (--at, --yaw, --frames): false, having said what's wrong, if it isn't one
  * (a mistyped check run tells you, rather than the app falling over). */
 static bool numberArg(const char* flag, const char* text, float& out) {
@@ -222,7 +255,7 @@ int runBench(App& app, SDL_Window* win, const std::string& viewsFile, const std:
       const double secs = double(now - start) / freq, dt = double(now - last) / freq;
       last = now;
       if (secs > 15) break;
-      SDL_GL_GetDrawableSize(win, &w, &h);
+      drawableSize(win, &w, &h);
       app.frame(PadInput{}, float(std::min(dt, 0.1)), w, h);
       SDL_GL_SwapWindow(win);
       if (secs > 5) ms.push_back(dt * 1000);
@@ -472,40 +505,17 @@ int main(int argc, char** argv) {
   }
   SDL_GL_SetSwapInterval(1);
 #ifndef __SWITCH__
-  // the command console's line, typed in a box over the game (Enter runs it, Esc puts it away); a check run
-  // can give the line instead (ARDUDWY_CONSOLE_LINE)
-  cfg.askText = [win](const std::string& header) -> std::string {
+  bool chatting = false, slashPressed = false;
+  std::string draft, unsent;
+  std::vector<std::string> history;
+  size_t historyAt = 0;
+  cfg.askText = [&](const std::string&) -> std::string {
     if (const char* given = std::getenv("ARDUDWY_CONSOLE_LINE")) return given;
-    Text text(FONT_FILE);
-    std::string line;
+    chatting = true;
+    draft = slashPressed ? "/" : "";
+    historyAt = history.size();
     SDL_StartTextInput();
-    for (bool asking = true; asking;) {
-      SDL_Event e;
-      while (SDL_PollEvent(&e)) {
-        if (e.type == SDL_QUIT) asking = false, line.clear();
-        if (e.type == SDL_TEXTINPUT && std::string(e.text.text) != "`") line += e.text.text;
-        if (e.type == SDL_KEYDOWN) {
-          if (e.key.keysym.scancode == SDL_SCANCODE_RETURN || e.key.keysym.scancode == SDL_SCANCODE_KP_ENTER) asking = false;
-          if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) asking = false, line.clear();
-          if (e.key.keysym.scancode == SDL_SCANCODE_BACKSPACE && !line.empty()) {
-            do line.pop_back();  // (a whole character: UTF-8's continuation bytes with it)
-            while (!line.empty() && (static_cast<unsigned char>(line.back()) & 0xC0) == 0x80);
-          }
-        }
-      }
-      int w = 0, h = 0;
-      SDL_GL_GetDrawableSize(win, &w, &h);
-      const float sc = h / 720.0f;
-      glViewport(0, 0, w, h);
-      text.begin(w, h);
-      text.rect(0, h - 120 * sc, float(w), 120 * sc, glm::vec3(0.05f), 0.92f);
-      text.write(header, 24 * sc, h - 80 * sc, 22 * sc, glm::vec3(0.75f));
-      text.write("> " + line + "_", 24 * sc, h - 36 * sc, 28 * sc);
-      text.end();
-      SDL_GL_SwapWindow(win);
-    }
-    SDL_StopTextInput();
-    return line;
+    return {};
   };
 #endif
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
@@ -531,7 +541,7 @@ int main(int argc, char** argv) {
       Uint64 drawn = SDL_GetPerformanceCounter();
       auto drawSplash = [&](float f, const std::string& line) {
         int w = width, h = height;
-        SDL_GL_GetDrawableSize(win, &w, &h);
+        drawableSize(win, &w, &h);
         if (cfg.flight.scene > 0) {
           // flying between regions: still over the clouds, not back at the logo
           const Uint64 at = SDL_GetPerformanceCounter();
@@ -616,7 +626,7 @@ int main(int argc, char** argv) {
     auto toDrawable = [win](float x, float y, float& ox, float& oy) {  // (window points to drawable pixels)
       int ww = 1, wh = 1, dw = 1, dh = 1;
       SDL_GetWindowSize(win, &ww, &wh);
-      SDL_GL_GetDrawableSize(win, &dw, &dh);
+      drawableSize(win, &dw, &dh);
       ox = x * float(dw) / float(std::max(ww, 1));
       oy = y * float(dh) / float(std::max(wh, 1));
     };
@@ -640,6 +650,10 @@ int main(int argc, char** argv) {
       SDL_Event e;
       PadInput pressed;
       bool screenshot = false;
+#ifndef __SWITCH__
+      slashPressed = false;
+      bool typing = chatting;
+#endif
       const bool editingMap = app.searchingMap();
       while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) running = false;
@@ -669,10 +683,59 @@ int main(int argc, char** argv) {
             default: break;
           }
         }
+#ifndef __SWITCH__
+        if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+          const auto key = e.key.keysym;
+          bool toggle = key.scancode == SDL_SCANCODE_F11;
+#ifdef __APPLE__
+          toggle |= key.scancode == SDL_SCANCODE_F && (key.mod & KMOD_GUI) && (key.mod & KMOD_CTRL);
+#endif
+          if (toggle) {
+            const bool full = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN;
+            if (SDL_SetWindowFullscreen(win, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0)
+              SDL_Log("Fullscreen failed: %s", SDL_GetError());
+            continue;
+          }
+        }
+#endif
         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F10) {
           if (!e.key.repeat) screenshot = true;
           continue;
         }
+#ifndef __SWITCH__
+        if (chatting) {
+          if (e.type == SDL_TEXTINPUT && draft.size() < 256) draft += e.text.text;
+          if (e.type == SDL_KEYDOWN) {
+            const auto key = e.key.keysym.scancode;
+            if (key == SDL_SCANCODE_TAB) draft = app.completeLine(draft);
+            if (key == SDL_SCANCODE_UP && historyAt > 0) {
+              if (historyAt == history.size()) unsent = draft;
+              draft = history[--historyAt];
+            }
+            if (key == SDL_SCANCODE_DOWN && historyAt < history.size()) {
+              ++historyAt;
+              draft = historyAt == history.size() ? unsent : history[historyAt];
+            }
+            if (key == SDL_SCANCODE_BACKSPACE && !draft.empty()) {
+              size_t i = draft.size()-1;
+              while (i && (static_cast<unsigned char>(draft[i]) & 0xc0) == 0x80) --i;
+              draft.resize(i);
+            }
+            const bool send = key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER;
+            if (send || key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_GRAVE) {
+              if (send && !draft.empty()) {
+                app.submitLine(draft);
+                history.push_back(draft);
+                if (history.size() > 100) history.erase(history.begin());
+              }
+              chatting = false;
+              SDL_StopTextInput();
+            }
+          }
+          continue;
+        }
+        if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.scancode == SDL_SCANCODE_SLASH) slashPressed = true;
+#endif
         if (editingMap && e.type == SDL_TEXTINPUT) pressed.searchText += e.text.text;
         if (editingMap && e.type == SDL_KEYDOWN) {
           switch (e.key.keysym.scancode) {
@@ -779,6 +842,9 @@ int main(int argc, char** argv) {
         in.rb |= p == "rb";
         in.summon |= p == "summon";
         in.fly |= p == "fly";
+#ifndef __SWITCH__
+        if (p == "key:Slash") slashPressed = true;
+#endif
         if (p.rfind("key:", 0) == 0) keyDown(in, scancodeOf(p.substr(4)));  // a key, by its code: key:KeyM
         if (p.rfind("hold:", 0) == 0) scriptedHeld.push_back(scancodeOf(p.substr(5)));  // held from then on
         if (p.rfind("up:", 0) == 0) {  // a held key let go: up:KeyW
@@ -852,7 +918,7 @@ int main(int argc, char** argv) {
       if (rise) in.jump = in.run = true;
 
       int w = width, h = height;
-      SDL_GL_GetDrawableSize(win, &w, &h);
+      drawableSize(win, &w, &h);
       if (w <= 0 || h <= 0) {  // minimised: nothing to draw (and no aspect to draw it at) until it's back
         cfg.playVoices(nullptr, 0);
         SDL_Delay(16);
@@ -862,6 +928,14 @@ int main(int argc, char** argv) {
         SDL_DisplayMode shown;
         if (SDL_GetCurrentDisplayMode(std::max(0, SDL_GetWindowDisplayIndex(win)), &shown) == 0 && shown.refresh_rate > 0) app.setRefresh(shown.refresh_rate);
       }
+#ifndef __SWITCH__
+      if (typing) {
+        in = PadInput{};
+        in.keyboard = true;
+        fireDown = aimDown = captureClick = false;
+      }
+      app.chatDraft = chatting ? "> " + draft + "_" : "";
+#endif
       app.frame(in, dt, w, h);
       if (screenshot) {
         const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(
