@@ -591,7 +591,7 @@ export function loadGame(): [number, number] | null {
   const { state: saved, here } = savedIn(joinedSave(game, region().id, joins), region().id);
   elsewhere = { ...saved.elsewhere };
   if (saved.garage) { Object.assign(garage,saved.garage); selectCar(garage.kind); }
-  if (saved.appearance) dressPlayer(saved.appearance);
+  dressPlayer(appearanceFrom(saved.appearance));
   // (saved in the other region: you stay where this one starts you, your car where you last left it here)
   if (here) you.restore(saved);
   else if (saved.car) {

@@ -31,6 +31,39 @@
 #include "splash.h"
 #include "text.h"
 
+// ANGLE's Metal surface can retain a different backing scale from the Cocoa
+// window after moving between Retina and AirPlay. Use the actual draw buffer
+// for loading, gameplay, captures and pointer conversion alike.
+static void drawableSize(SDL_Window* win, int* width, int* height) {
+  SDL_GL_GetDrawableSize(win, width, height);
+#if defined(__APPLE__) && !defined(ARDUDWY_DESKTOP_GL)
+  static const char* driver = SDL_getenv("SDL_VIDEO_EGL_DRIVER");
+  static void* egl = driver ? SDL_LoadObject(driver) : nullptr;
+  if (!egl || *width <= 0 || *height <= 0) return;
+  using Display = void* (*)();
+  using Surface = void* (*)(int);
+  using Query = unsigned (*)(void*, void*, int, int*);
+  static auto display = reinterpret_cast<Display>(SDL_LoadFunction(egl, "eglGetCurrentDisplay"));
+  static auto surface = reinterpret_cast<Surface>(SDL_LoadFunction(egl, "eglGetCurrentSurface"));
+  static auto query = reinterpret_cast<Query>(SDL_LoadFunction(egl, "eglQuerySurface"));
+  if (!display || !surface || !query) return;
+  constexpr int draw = 0x3059, surfaceWidth = 0x3057, surfaceHeight = 0x3056;
+  void* d = display();
+  void* buffer = surface(draw);
+  int w = 0, h = 0;
+  if (d && buffer && query(d, buffer, surfaceWidth, &w) && query(d, buffer, surfaceHeight, &h) && w > 0 && h > 0) {
+    static int lastW = 0, lastH = 0;
+    if (w != lastW || h != lastH) {
+      SDL_Log("Window drawable %dx%d, ANGLE surface %dx%d", *width, *height, w, h);
+      lastW = w;
+      lastH = h;
+    }
+    *width = w;
+    *height = h;
+  }
+#endif
+}
+
 /** A number given on the command line (--at, --yaw, --frames): false, having said what's wrong, if it isn't one
  * (a mistyped check run tells you, rather than the app falling over). */
 static bool numberArg(const char* flag, const char* text, float& out) {
@@ -222,7 +255,7 @@ int runBench(App& app, SDL_Window* win, const std::string& viewsFile, const std:
       const double secs = double(now - start) / freq, dt = double(now - last) / freq;
       last = now;
       if (secs > 15) break;
-      SDL_GL_GetDrawableSize(win, &w, &h);
+      drawableSize(win, &w, &h);
       app.frame(PadInput{}, float(std::min(dt, 0.1)), w, h);
       SDL_GL_SwapWindow(win);
       if (secs > 5) ms.push_back(dt * 1000);
@@ -508,7 +541,7 @@ int main(int argc, char** argv) {
       Uint64 drawn = SDL_GetPerformanceCounter();
       auto drawSplash = [&](float f, const std::string& line) {
         int w = width, h = height;
-        SDL_GL_GetDrawableSize(win, &w, &h);
+        drawableSize(win, &w, &h);
         if (cfg.flight.scene > 0) {
           // flying between regions: still over the clouds, not back at the logo
           const Uint64 at = SDL_GetPerformanceCounter();
@@ -593,7 +626,7 @@ int main(int argc, char** argv) {
     auto toDrawable = [win](float x, float y, float& ox, float& oy) {  // (window points to drawable pixels)
       int ww = 1, wh = 1, dw = 1, dh = 1;
       SDL_GetWindowSize(win, &ww, &wh);
-      SDL_GL_GetDrawableSize(win, &dw, &dh);
+      drawableSize(win, &dw, &dh);
       ox = x * float(dw) / float(std::max(ww, 1));
       oy = y * float(dh) / float(std::max(wh, 1));
     };
@@ -650,6 +683,21 @@ int main(int argc, char** argv) {
             default: break;
           }
         }
+#ifndef __SWITCH__
+        if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+          const auto key = e.key.keysym;
+          bool toggle = key.scancode == SDL_SCANCODE_F11;
+#ifdef __APPLE__
+          toggle |= key.scancode == SDL_SCANCODE_F && (key.mod & KMOD_GUI) && (key.mod & KMOD_CTRL);
+#endif
+          if (toggle) {
+            const bool full = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN;
+            if (SDL_SetWindowFullscreen(win, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0)
+              SDL_Log("Fullscreen failed: %s", SDL_GetError());
+            continue;
+          }
+        }
+#endif
         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F10) {
           if (!e.key.repeat) screenshot = true;
           continue;
@@ -870,7 +918,7 @@ int main(int argc, char** argv) {
       if (rise) in.jump = in.run = true;
 
       int w = width, h = height;
-      SDL_GL_GetDrawableSize(win, &w, &h);
+      drawableSize(win, &w, &h);
       if (w <= 0 || h <= 0) {  // minimised: nothing to draw (and no aspect to draw it at) until it's back
         cfg.playVoices(nullptr, 0);
         SDL_Delay(16);

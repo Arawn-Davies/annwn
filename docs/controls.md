@@ -5,6 +5,8 @@ wired or over Bluetooth: anything the browser sees in the standard layout (Xbox,
 Switch Pro), paired with the computer first. The help in the corner switches to the controller's
 buttons when one is in use.
 
+On desktop, press **F11** to toggle fullscreen on the current display. On Mac you can also use **Control–Command–F**. In a browser use its fullscreen command.
+
 ## On foot
 
 | | Keyboard and mouse | Controller |

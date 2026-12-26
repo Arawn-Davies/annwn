@@ -163,13 +163,11 @@ import { joinedSave } from "./region/joins";
 import { type OpenMap, openMap } from "./world/openMap";
 import { type Carried, type Neighbour, TRAVEL_KEY, approach, carried as carriedHere, carry, leaving } from "./region/travel";
 
-const MAX_RENDER_WIDTH = 1920;
 // metres round you whose sectors of the map are held: past where anything's drawn (buildings, 3.5 km), and a
 // minute's warning of the next at a jet's speed
 // metres round you whose sectors of the map are held: the furthest anything's drawn (buildings, 3.5 km) and a
 // margin to fetch ahead in (budget: 1.5 GB of heap at Harlech; 6 km held 1.62 GB)
 const SECTOR_RADIUS = 4000;
-const MAX_RENDER_HEIGHT = 1080;
 const SKY = 0xa9c1d6;
 // where a new game starts: the region's (or that of the one joined on to it that the address names)
 const DEFAULT_START = opening().start;
@@ -597,11 +595,12 @@ async function start(): Promise<void> {
   renderer.info.autoReset = false; // count the whole frame, not just the last pass
   const budget = adaptiveScale();
   let scaleFactor = 1;
+  let displayRatio = window.devicePixelRatio;
   const resize = () => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    // the graphics' render resolution scales a sensible base (the screen's, capped at 1080p)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_RENDER_WIDTH / w, MAX_RENDER_HEIGHT / h) * Math.max(0.5, gfx.resolution * scaleFactor));
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    displayRatio = window.devicePixelRatio;
+    renderer.setPixelRatio(displayRatio * Math.max(0.5, gfx.resolution * scaleFactor));
     renderer.setSize(w, h, false);
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
@@ -3187,6 +3186,7 @@ async function start(): Promise<void> {
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
     const dt = menu.isOpen() || minimap.bigOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1) * wastedScreen.timeScale(); // the big map pauses, as GTA's does
+    if (displayRatio !== window.devicePixelRatio) resize();
     if (gfx.adaptive && dt > 0 && !document.hidden) {
       const next = budget.frame(real * 1000, gfx.frameCap || 60);
       if (next !== scaleFactor) {

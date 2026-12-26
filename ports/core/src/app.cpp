@@ -946,8 +946,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     }
   }
   // Scale only the 3D scene. Text, markers and the map always use the
-  // drawable resolution. Match the web budget on Retina and 4K screens.
-  const float scale = view_.sceneScale > 0 ? view_.sceneScale * std::min({1.f, 1920.f / std::max(1, width), 1080.f / std::max(1, height)}) : 1.f;
+  // drawable resolution, including when moving between displays.
+  const float scale = view_.sceneScale > 0 ? view_.sceneScale : 1.f;
   const int rw = std::max(1, int(std::round(width * scale))), rh = std::max(1, int(std::round(height * scale)));
   const bool preview = menu_.open && menu_.portrait > 0;
   if (preview) {

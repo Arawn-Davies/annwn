@@ -31,12 +31,12 @@ export const choices = {
 export type Appearance = { -readonly [K in keyof typeof choices]: typeof choices[K][number] };
 export const defaults: Appearance = {
   sex: "Male", build: "Regular", skin: "Olive", face: "Oval", eyes: "Brown", hair: "Swept", dye: "Brown",
-  beard: "Clean shaven", outerwear: "Automatic", top: "Boxy tee", topColour: "Ivory", legs: "Parachute cargos", legColour: "Graphite",
-  hosiery: "Bare legs", shoes: "Court trainers", shoeColour: "White", shoeTrim: "Original", hat: "None", glasses: "None", accessory: "Chain", accent: "Black",
+  beard: "Clean shaven", outerwear: "Automatic", top: "T-shirt", topColour: "Navy", legs: "Jeans", legColour: "Denim",
+  hosiery: "Bare legs", shoes: "Court trainers", shoeColour: "White", shoeTrim: "Original", hat: "None", glasses: "None", accessory: "None", accent: "Black",
 };
 export function defaultLook(sex: Appearance["sex"]): Appearance {
   return sex === "Male" ? {...defaults} : {
-    ...defaults, sex, face: "Round", hair: "Long", dye: "Chestnut",
+    ...defaults, sex, accessory: "Chain", face: "Round", hair: "Long", dye: "Chestnut",
     top: "Ribbed crop", topColour: "Ivory", legs: "Bike shorts", legColour: "Graphite",
     hosiery: "Bare legs", shoes: "Court trainers", shoeColour: "White", accent: "Sage",
   };
@@ -75,6 +75,7 @@ function look(top: Appearance["top"], topColour: Appearance["topColour"], legs: 
   return {top, topColour, legs, legColour, shoes, shoeColour, accessory, hosiery, accent, hat: "None" as const};
 }
 export const outfits: Record<string, ReturnType<typeof look>> = {
+  "Everyday": look("T-shirt","Navy","Jeans","Denim","Court trainers","White","None","Bare legs","Black"),
   "Street sport": look("Ribbed crop","Ivory","Bike shorts","Graphite","Court trainers","White","Chain","Bare legs","Sage"),
   "Night ride": look("Moto jacket","Black","Skinny jeans","Graphite","Ankle boots","Black","Chain","Bare legs","Ivory"),
   "Boardwalk": look("Baby tee","Lilac","Denim shorts","Ice","Trainers","White","Chain","Bare legs","White"),
