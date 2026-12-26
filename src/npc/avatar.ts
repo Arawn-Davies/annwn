@@ -1,11 +1,12 @@
-import { locks, drapedHair, looseStyle, tiedStyle } from "./locks";
-import { portraitMesh } from "./portraitMesh";
+import { locksJob, onChains, drapedHair, looseStyle, tiedStyle } from "./locks";
+import { facingJob, portraitMesh, sourceJob } from "./portraitMesh";
 import { closeDetail } from "../render/closeDetail";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { weatherLayer, type Appearance, tones, fabric, hairDyes } from "./appearance";
-import { BONE_COUNT, HIP, bodyForm, boneMatrices, rim, type Form } from "./body";
-import { box, cord, loft, oval, tint, wear, type Worn } from "./clothes";
+import { BONE_COUNT, HIP, bodyFormJob, boneMatrices, rimJob, type Form } from "./body";
+import { box, cord, loft, oval, tint, wearJob, type Worn } from "./clothes";
+import { type Job, finish } from "../shared/slices";
 import { hair } from "./wardrobe";
 import { buildSkirt } from "./skirt";
 
@@ -53,13 +54,18 @@ function tiedLengths(a:Appearance, cabin=false) {
   return mergeGeometries(parts);
 }
 
-function portrait(a: Appearance, cabin = false, crown?: G[]) {
+const portrait = (a: Appearance, cabin = false, crown?: G[]) => finish(portraitJob(a,cabin,crown));
+/** A head: its face, hair and what's on it, a piece at a time (slices.ts). */
+function* portraitJob(a: Appearance, cabin = false, crown?: G[]): Job<G> {
   const skin = tones[a.skin], dye = hairDyes[a.dye], female = a.sex === "Female";
   const jaw = (female ? 0.88 : 1) * (a.face === "Angular" ? 1.13 : a.face === "Oval" ? 0.94 : 1);
   const lip = new T.Color(skin).lerp(new T.Color(0x923e40),female?0.58:0.42).getHex();
   const parts: G[] = [];
   if (!cabin) {
+    yield* sourceJob(female,"head");
+    yield;
     const face = portraitMesh(female,"head",skin);
+    yield;
     const p = face.attributes.position;
     for (let i=0;i<p.count;i++) {
       const y=p.getY(i);
@@ -83,6 +89,7 @@ function portrait(a: Appearance, cabin = false, crown?: G[]) {
       }
     }
     parts.push(face);
+    yield;
   } else {
     // More samples across the front of the face. The nose, lips and chin
     // are part of the same skin surface, including their side silhouettes.
@@ -198,7 +205,9 @@ function portrait(a: Appearance, cabin = false, crown?: G[]) {
   const hairStart = parts.length;
   if (a.hair !== "Bald") {
     if (!cabin) {
-      if (!looseStyle(a.hair)) parts.push(locks(a.hair,dye,female));
+      yield;
+      if (!looseStyle(a.hair)) parts.push(yield* locksJob(a.hair,dye,female));
+      yield;
     }
     else {
       const scalp = hair();
@@ -282,9 +291,12 @@ function portrait(a: Appearance, cabin = false, crown?: G[]) {
     p.setXY(i,p.getX(i)*T.MathUtils.lerp(1,wide,t),p.getY(i)*T.MathUtils.lerp(1,tall,t));
     rgb.setXYZ(i,T.MathUtils.lerp(plain.r,rgb.getX(i),own),T.MathUtils.lerp(plain.g,rgb.getY(i),own),T.MathUtils.lerp(plain.b,rgb.getZ(i),own));
   }
+  yield;
   for (const g of parts.slice(1)) g.scale(wide,tall,1);
-  face.computeVertexNormals();
-  weld(face,bodyForm(a.sex,a.build));
+  yield* facingJob(face);
+  yield;
+  yield* weldJob(face,yield* bodyFormJob(a.sex,a.build));
+  yield;
   return mergeGeometries(parts);
 }
 
@@ -295,10 +307,10 @@ const overNeck = (y: number, z: number) => y-0.018-0.57*(z+0.059);
  * Join the head to the body where the body stops: the points they share are the body's, facing as they do there, and the
  * rest of the head's own neck, inside the body, goes (it would come out through a high collar).
  */
-function weld(face: G, form: Form) {
+function* weldJob(face: G, form: Form): Job {
   let ring = rims.get(form);
   if (!ring) {
-    ring = [...new Set(rim(form.index))].filter(k => form.skin[3*k+1]>1.45);
+    ring = [...new Set(yield* rimJob(form.index))].filter(k => form.skin[3*k+1]>1.45);
     rims.set(form,ring);
   }
   const p = face.attributes.position, n = face.attributes.normal, { skin, normal } = form;
@@ -307,16 +319,27 @@ function weld(face: G, form: Form) {
   const round = ring.map(k => [turn(skin[3*k],skin[3*k+2]),skin[3*k+1]-NECK]).sort((a,b) => a[0]-b[0]);
   // Pair each body vertex with a distinct face vertex. Independent
   // nearest-neighbour lookups used to collapse adjacent edges on turns.
-  const matched = new Map<number,number>();
-  for (const k of ring) {
-    let best=Infinity, id=-1;
-    for (let i=0;i<p.count;i++) {
-      if (p.getY(i)>0.14 || matched.has(i)) continue;
-      const d=(p.getX(i)-skin[3*k])**2+(p.getY(i)+NECK-skin[3*k+1])**2+(p.getZ(i)-skin[3*k+2])**2;
-      if (d<best) { best=d; id=i; }
-    }
-    if (id>=0 && best<0.009**2) matched.set(id,k);
+  // (they pair within 9 mm: the face's points are filed by the centimetre, and only those round each are measured)
+  const matched = new Map<number,number>(), NEAR = 0.009, CELL = 0.01;
+  const cell = (x: number, y: number, z: number) => ((x+512)*1024+y+512)*1024+z+512, at = (v: number) => Math.floor(v/CELL);
+  const filed = new Map<number,number[]>();
+  for (let i=0;i<p.count;i++) {
+    const y=p.getY(i);
+    if (y>0.14) continue;
+    const key=cell(at(p.getX(i)),at(y),at(p.getZ(i))), list=filed.get(key);
+    if (list) list.push(i); else filed.set(key,[i]);
   }
+  for (const k of ring) {
+    const x=skin[3*k], y=skin[3*k+1], z=skin[3*k+2], cx=at(x), cy=at(y-NECK), cz=at(z);
+    let best=Infinity, id=-1;
+    for (let q=0;q<27;q++) for (const i of filed.get(cell(cx+q%3-1,cy+Math.floor(q/3)%3-1,cz+Math.floor(q/9)-1)) ?? []) {
+      if (matched.has(i)) continue;
+      const d=(p.getX(i)-x)**2+(p.getY(i)+NECK-y)**2+(p.getZ(i)-z)**2;
+      if (d<best || (d===best && i<id)) { best=d; id=i; }
+    }
+    if (id>=0 && best<NEAR**2) matched.set(id,k);
+  }
+  yield;
   const under = new Uint8Array(p.count);
   for (let i=0;i<p.count;i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
@@ -327,9 +350,11 @@ function weld(face: G, form: Form) {
       n.setXYZ(i,normal[3*on],normal[3*on+1],normal[3*on+2]);
       continue;
     }
+    if (i%2048===2047) yield;
     const a = turn(x,z), j = round.findIndex(r => r[0]>=a), before = round[j<=0 ? round.length-1 : j-1], after = round[j<0 ? 0 : j];
     if (y<Math.min(before[1],after[1])-0.001) under[i] = 1;
   }
+  yield;
   const index = face.index!.array, kept: number[] = [];
   for (let i=0;i<index.length;i+=3) if (!under[index[i]] && !under[index[i+1]] && !under[index[i+2]]) kept.push(index[i],index[i+1],index[i+2]);
   // Close mismatched edge subdivisions with a short inward return.
@@ -338,7 +363,9 @@ function weld(face: G, form: Form) {
     if (!inset.has(i)) inset.set(i,p.count+inset.size);
     return inset.get(i)!;
   };
-  const edges=rim(Uint32Array.from(kept));
+  yield;
+  const edges=yield* rimJob(Uint32Array.from(kept));
+  yield;
   for (let i=0;i<edges.length;i+=2) {
     const a=edges[i], b=edges[i+1];
     if (overNeck(p.getY(a),p.getZ(a))>0.025 || overNeck(p.getY(b),p.getZ(b))>0.025) continue;
@@ -368,7 +395,7 @@ const BY_KIND = { skin: "bodySkin", cloth: "bodyCloth", woven: "bodyWoven" } as 
  * Put a figure in what it wears (or out of the last of it): the body and what's cut from it, bent by the figure's joints,
  * and skirts, which hang. `userData.drape` shapes it all to how it stands now: call it before drawing.
  */
-function put(group: T.Group, worn: Worn, materials: Record<keyof typeof BY_KIND, T.Material>, oldGeometry: Set<G>, oldMaterials: Set<T.Material>) {
+function put(group: T.Group, worn: NonNullable<Made["worn"]>, materials: Record<keyof typeof BY_KIND, T.Material>, oldGeometry: Set<G>, oldMaterials: Set<T.Material>) {
   for (const old of [...group.children]) if (old.userData.worn) {
     oldGeometry.add((old as T.Mesh).geometry);
     oldMaterials.add((old as T.Mesh).material as T.Material);
@@ -445,26 +472,50 @@ export function dressFigures(a: Appearance, ...groups: T.Group[]) {
   dressForWeather(a,"clear",...groups);
 }
 export function dressForWeather(a: Appearance, weather: string, ...groups: T.Group[]) {
-  // Keep the existing body and its GPU buffers when editing only the portrait.
-  const bodyKey = [a.sex,a.build,a.skin,a.top,a.topColour,a.legs,a.legColour,a.hosiery,
-    a.shoes,a.shoeColour,a.shoeTrim,a.accessory,a.accent,weatherLayer(a,weather)].join("/");
-  const keepBody = groups.every(group => group.userData.bodyKey === bodyKey);
-  const headKey = [a.sex,a.build,a.skin,a.face,a.eyes,a.hair,a.dye,a.hat,a.beard,a.glasses,a.accent].join("/");
-  const keepHead = groups.every(group => group.getObjectByName("head")?.userData.headKey === headKey);
-  if (keepBody && keepHead) return;
-  const worn = keepBody ? undefined : wear(a,weather);
+  finish(dressJob(a,weather,...groups));
+}
+const bodyKeyOf = (a: Appearance, weather: string) => [a.sex,a.build,a.skin,a.top,a.topColour,a.legs,a.legColour,a.hosiery,
+  a.shoes,a.shoeColour,a.shoeTrim,a.accessory,a.accent,weatherLayer(a,weather)].join("/");
+const headKeyOf = (a: Appearance) => [a.sex,a.build,a.skin,a.face,a.eyes,a.hair,a.dye,a.hat,a.beard,a.glasses,a.accent].join("/");
+
+/** Someone's clothes, head and hair, made and not yet on anyone. The slow part of dressing them: `putOn` is the rest. */
+export type Made = { worn?: Omit<Worn,"form"> & { form: Pick<Form,"at"> }; head?: G; lengths?: G; short?: G };
+/** What `putOn` puts on, a piece at a time (slices.ts): their clothes, their head, or both. */
+export function* makeJob(a: Appearance, weather: string, body = true, portrait = true): Job<Made> {
+  const worn = body ? yield* wearJob(a,weather) : undefined;
+  if (!portrait) return { worn };
+  yield;
   const tied = tiedStyle(a.hair);
-  const lengths = !keepHead && tied ? tiedLengths(a) : !keepHead && looseStyle(a.hair)
-    ? locks(a.hair,hairDyes[a.dye],a.sex === "Female",bodyForm(a.sex,a.build),
-        a.face === "Long" ? 1.06 : a.face === "Round" ? 0.97 : 1)
+  const lengths = tied ? tiedLengths(a) : looseStyle(a.hair)
+    ? (yield* locksJob(a.hair,hairDyes[a.dye],a.sex === "Female",yield* bodyFormJob(a.sex,a.build),
+        a.face === "Long" ? 1.06 : a.face === "Round" ? 0.97 : 1))
       .scale(a.face === "Round" ? 1.085 : a.face === "Long" ? 0.94 : 1,
         a.face === "Long" ? 1.06 : a.face === "Round" ? 0.97 : 1,1)
     : undefined;
+  yield;
+  if (lengths) onChains(lengths);
+  yield;
   const crown:G[]=[];
-  const parts: Record<string,G> = keepHead ? {} : { head: portrait(a,false,lengths ? undefined : crown) };
+  const head = yield* portraitJob(a,false,lengths ? undefined : crown);
+  yield;
   const short = crown.length ? mergeGeometries(crown).scale(
     a.face==="Round" ? 1.085 : a.face==="Long" ? 0.94 : 1,
     a.face==="Long" ? 1.06 : a.face==="Round" ? 0.97 : 1,1).translate(0,-0.15,0) : undefined;
+  return { worn, head, lengths, short };
+}
+/** dressForWeather a piece at a time (slices.ts): the groups are as they were until its last step. */
+export function* dressJob(a: Appearance, weather: string, ...groups: T.Group[]): Job {
+  // Keep the existing body and its GPU buffers when editing only the portrait.
+  const bodyKey = bodyKeyOf(a,weather), headKey = headKeyOf(a);
+  const keepBody = groups.every(group => group.userData.bodyKey === bodyKey);
+  const keepHead = groups.every(group => group.getObjectByName("head")?.userData.headKey === headKey);
+  if (keepBody && keepHead) return;
+  putOn(a,weather,yield* makeJob(a,weather,!keepBody,!keepHead),...groups);
+}
+/** Dress `groups` in what's been made for them (makeJob, or tailor.ts). */
+export function putOn(a: Appearance, weather: string, { worn, head, lengths, short }: Made, ...groups: T.Group[]) {
+  const bodyKey = bodyKeyOf(a,weather), headKey = headKeyOf(a), keepHead = !head;
+  const parts: Record<string,G> = head ? { head } : {};
   if (worn) Object.assign(parts,{ leftShoe: worn.leftShoe, rightShoe: worn.rightShoe });
   const cloth = new T.MeshStandardMaterial({vertexColors:true, roughness:0.82});
   const skin = new T.MeshStandardMaterial({vertexColors:true, roughness:0.61});

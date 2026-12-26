@@ -1,6 +1,8 @@
 import { choices, defaultLook, tones, hairDyes, fabric, type Appearance } from "./appearance";
 import { createLocomotion } from "./locomotion";
-import { dressFigures } from "./avatar";
+import { dressJob, putOn } from "./avatar";
+import { type Tailored, madeFrom } from "./tailor";
+import type { Job } from "../shared/slices";
 import { type BodyPose, POSE as HELD } from "../player/poses";
 import { closeDetail } from "../render/closeDetail";
 import * as THREE from "three";
@@ -506,7 +508,9 @@ export function pedestrianLook(seed: number): Appearance {
   return a;
 }
 
-export function createCrowd(capacity: number, detailed = eryri(), addClose?: (group: THREE.Group) => void) {
+/** How many different people there are to meet close to. */
+export const CROWD_LOOKS = 10;
+export function createCrowd(capacity: number, detailed = eryri(), addClose?: (group: THREE.Group) => void, tailored?: Tailored) {
   const group = new THREE.Group();
   group.name = "crowd";
   const cap = Math.max(capacity, 1);
@@ -523,10 +527,15 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
   const TRIM_NEAR = 42;
   // The native town renderer expects only instanced meshes in group. Close
   // figures use the player's skinned mover path, shared by both renderers.
-  const profiles = Array.from({length:10}, (_, i) => pedestrianLook(i));
+  const profiles = Array.from({length:CROWD_LOOKS}, (_, i) => pedestrianLook(i));
   const identity = new Int8Array(cap).fill(-1);
+  // (with a tailor, who they are is built now, while the game loads, and only their clothes are waited for)
+  const bodies = tailored ? profiles.map((_, id) => buildHumanFigure(id,true,true)) : [];
   const strides = new Map<number, ReturnType<typeof createLocomotion>>();
   const close = new Map<number, ReturnType<typeof buildHumanFigure>>();
+  // the one being made: seconds of work on a slow machine, so a few milliseconds of it a frame
+  let making: { id: number; figure: ReturnType<typeof buildHumanFigure>; job: Job } | undefined;
+  const MAKING = 3;
   const candidates: { i: number; distance: number }[] = [];
   const selected = new Set<number>();
   const outfits: Outfit[] = [];
@@ -620,31 +629,46 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
       if (addClose) {
         for (const figure of close.values()) figure.group.visible = false;
         candidates.length = 0;
-        const radius = Math.min(range, detailed ? 16 : 10);
+        const radius = Math.min(range, detailed ? 16 : 10), ahead = 3 * radius; // (made before they're near enough to need it)
         for (let i = 0; i < count; i++) {
           if (identity[i] < 0) continue;
           const p = pedestrianPoseInto(peds[i], graph, POSE);
           const distance = (p.x-viewerX)**2 + (p.z-viewerZ)**2;
-          if (distance < radius*radius && !p.fallen && !p.rag) candidates.push({i,distance});
+          if (distance < ahead*ahead && !p.fallen && !p.rag) candidates.push({i,distance});
         }
         candidates.sort((a,b) => a.distance-b.distance);
-        let made = false;
-        for (const {i} of candidates) {
-          const id = identity[i];
-          let figure = close.get(id);
-          if (figure?.group.visible) continue;
-          if (!figure) {
-            if (made) continue;
-            made = true;
-            figure = buildHumanFigure(id,true,true);
-            strides.set(id,createLocomotion(figure));
-            dressFigures(profiles[id],figure.group);
-            close.set(id,figure);
-            addClose(figure.group);
+        const wanted: number[] = [];
+        for (const {i,distance} of candidates) {
+          const id = identity[i], figure = close.get(id);
+          if (!figure) { if (!wanted.includes(id)) wanted.push(id); }
+          else if (distance < radius*radius && !figure.group.visible && selected.size < (detailed ? 3 : 2)) {
+            figure.group.visible = true;
+            selected.add(i);
           }
-          figure.group.visible = true;
-          selected.add(i);
-          if (selected.size >= (detailed ? 3 : 2)) break;
+        }
+        // the nearest not made yet, one at a time: drawn plain, with everyone further off, until they're whole
+        const ready = (id: number, figure: ReturnType<typeof buildHumanFigure>) => {
+          figure.group.visible = false;
+          figure.group.userData.cullRadius = 1.5; // (metres: no need to measure every point of them for it, port.ts moversFrame)
+          strides.set(id,createLocomotion(figure));
+          close.set(id,figure);
+          addClose(figure.group);
+        };
+        if (making) {
+          for (const until = Date.now() + MAKING; making && Date.now() < until; ) if (making.job.next().done) {
+            ready(making.id,making.figure);
+            making = undefined;
+          }
+        } else for (const id of wanted) {
+          // made on a thread of their own, where there's one (tailor.ts), and only put on here
+          const sent = tailored?.(id);
+          if (sent === null) continue;
+          const figure = bodies[id] ?? buildHumanFigure(id,true,true);
+          if (sent) {
+            putOn(profiles[id],"clear",madeFrom(sent),figure.group);
+            ready(id,figure);
+          } else making = { id, figure, job: dressJob(profiles[id],"clear",figure.group) };
+          break;
         }
       }
       for (const item of trim) item.mesh.count = 0;

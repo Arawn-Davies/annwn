@@ -263,7 +263,14 @@ test("nearby pedestrians use the player rig without duplicating distant instance
   const close: THREE.Group[] = [];
   const crowd = createCrowd(2,true,o=>close.push(o));
   const peds = [walker(0.1),walker(0.15)];
-  for (let n=0;n<2;n++) expect(crowd.update(peds,g,()=>0,0,-10,50,1/60)).toBe(2);
+  const step = () => expect(crowd.update(peds,g,()=>0,0,-10,50,1/60)).toBe(2);
+  // (each made a little a frame, one after the other, and drawn plain until they're whole)
+  step();
+  expect(close).toHaveLength(0);
+  expect((crowd.group.children[0] as THREE.InstancedMesh).count).toBe(2);
+  let frames = 1;
+  for (; frames<20000 && close.filter(o=>o.visible).length<2; frames++) step();
+  expect(frames).toBeGreaterThan(10);
   expect(close.filter(o=>o.visible)).toHaveLength(2);
   expect(close[0].children.some(m=>m instanceof THREE.SkinnedMesh)).toBe(true);
   expect((crowd.group.children[0] as THREE.InstancedMesh).count).toBe(0);

@@ -299,6 +299,9 @@ int main(int argc, char** argv) {
   AppConfig cfg;
   cfg.worldDir = WORLD_DIR;
   cfg.fontFile = FONT_FILE;
+#ifndef __SWITCH__
+  cfg.tailor = true;
+#endif
 #ifdef __SWITCH__
   mkdir("sdmc:/switch/ardudwy/save", 0777);
   cfg.saveDir = "sdmc:/switch/ardudwy/save/";  // kept on the card, beside the world

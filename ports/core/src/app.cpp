@@ -69,6 +69,7 @@ App::App(const AppConfig& cfg) {
     cfg.progress(f, script_->loadingLine(secs, lineStart, cfg.lang));
   };
   script_ = std::make_unique<Script>(cfg.logicSource, [this](float x, float z) { return floorAt(x, z); }, cfg.saveDir, cfg.region);
+  if (cfg.tailor) script_->tailor = std::make_unique<Tailor>(cfg.logicSource);
   // your settings, God Mode and language, as you left them
   const std::string storedLang = script_->loadSettings();
   const std::string lang = cfg.langGiven ? cfg.lang : storedLang;

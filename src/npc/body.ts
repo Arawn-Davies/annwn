@@ -1,6 +1,7 @@
 import * as T from "three";
 import data from "./body.json";
 import { bytesOf } from "./portraitMesh";
+import { type Job, finish } from "../shared/slices";
 
 /**
  * The player's body: one surface from the jaw to the ankles (scripts/body/make_body.py, from MakeHuman's CC0 mesh), bent
@@ -85,7 +86,8 @@ let made: ReturnType<typeof topology> | undefined;
 const mesh = () => (made ??= topology());
 
 /** One Catmull-Clark pass over values held `dim` to a point: the points, then the edges', then the quads'. */
-function smooth(X: Float32Array, dim: number, on: Net = mesh()): Float32Array {
+const smooth = (X: Float32Array, dim: number, on: Net = mesh()): Float32Array => finish(smoothJob(X, dim, on));
+function* smoothJob(X: Float32Array, dim: number, on: Net = mesh()): Job<Float32Array> {
   const { n, E, Q, quads, ends, sides, valence, around, border } = on;
   const out = new Float32Array((n + E + Q) * dim), face = (n + E) * dim;
   const facing = new Float32Array(n * dim), edging = new Float32Array(n * dim);
@@ -95,7 +97,9 @@ function smooth(X: Float32Array, dim: number, on: Net = mesh()): Float32Array {
     out[face + q * dim + d] = v;
     facing[a * dim + d] += v; facing[b * dim + d] += v; facing[c * dim + d] += v; facing[e * dim + d] += v;
   }
+  yield;
   for (let e = 0; e < E; e++) {
+    if (e % 8192 === 8191) yield;
     const a = ends[2 * e], b = ends[2 * e + 1], p = sides[2 * e], q = sides[2 * e + 1];
     for (let d = 0; d < dim; d++) {
       const mid = (X[a * dim + d] + X[b * dim + d]) / 2;
@@ -105,6 +109,7 @@ function smooth(X: Float32Array, dim: number, on: Net = mesh()): Float32Array {
       if (border[b] === 0 || q < 0) edging[b * dim + d] += mid;
     }
   }
+  yield;
   for (let i = 0; i < n; i++) {
     const v = valence[i], m = around[i];
     for (let d = 0; d < dim; d++) {
@@ -115,14 +120,16 @@ function smooth(X: Float32Array, dim: number, on: Net = mesh()): Float32Array {
   return out;
 }
 
-function normalsOf(p: Float32Array, index: Uint32Array | number[], n = p.length / 3): Float32Array {
+function* normalsJob(p: Float32Array, index: Uint32Array | number[], n = p.length / 3): Job<Float32Array> {
   const out = new Float32Array(n * 3);
   for (let i = 0; i < index.length; i += 3) {
+    if (i % 24576 === 24573) yield;
     const a = 3 * index[i], b = 3 * index[i + 1], c = 3 * index[i + 2];
     const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
     const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
     out[a] += x; out[a + 1] += y; out[a + 2] += z; out[b] += x; out[b + 1] += y; out[b + 2] += z; out[c] += x; out[c + 1] += y; out[c + 2] += z;
   }
+  yield;
   for (let i = 0; i < n * 3; i += 3) {
     const l = Math.hypot(out[i], out[i + 1], out[i + 2]) || 1;
     out[i] /= l; out[i + 1] /= l; out[i + 2] /= l;
@@ -175,7 +182,9 @@ function flat({ Q, quads }: Net) {
 }
 
 const forms = new Map<string, Form>();
-export function bodyForm(sex: Sex, build: Build): Form {
+export const bodyForm = (sex: Sex, build: Build): Form => finish(bodyFormJob(sex, build));
+/** bodyForm a piece at a time (slices.ts), the first time each is asked for. */
+export function* bodyFormJob(sex: Sex, build: Build): Job<Form> {
   const key = `${sex.toLowerCase()} ${build}` as keyof typeof data.shape;
   const had = forms.get(key);
   if (had) return had;
@@ -214,20 +223,27 @@ export function bodyForm(sex: Sex, build: Build): Form {
     sum.fill(0);
     for (let e = 0; e < ends.length; e += 2) for (let d = 0; d < 3; d++) { sum[3 * ends[e] + d] += cage[3 * ends[e + 1] + d]; sum[3 * ends[e + 1] + d] += cage[3 * ends[e] + d]; }
     for (const [i, w] of plain) for (let d = 0; d < 3; d++) cage[3 * i + d] += w * (sum[3 * i + d] / around[i] - cage[3 * i + d]);
+    yield;
   }
-  const skin = smooth(cage, 3), s = (skinned ??= skinning()), reach = new Float32Array(skin.length / 3);
+  const skin = yield* smoothJob(cage, 3);
+  yield;
+  const s = (skinned ??= skinning()), reach = new Float32Array(skin.length / 3);
+  yield;
   const down = (a: number[], b: number[]) => { const d = b.map((v, k) => v - a[k]), l = Math.hypot(...d); return { d: d.map((v) => v / l), l }; };
   const upper = down(at.shoulder, at.elbow), lower = down(at.elbow, at.wrist);
   for (let i = 0; i < reach.length; i++) {
     const p = [Math.abs(skin[3 * i]), skin[3 * i + 1], skin[3 * i + 2]];
     const along = p.reduce((t, v, k) => t + (v - at.shoulder[k]) * upper.d[k], 0), past = p.reduce((t, v, k) => t + (v - at.elbow[k]) * lower.d[k], 0);
     reach[i] = T.MathUtils.lerp(along, upper.l + past, T.MathUtils.smoothstep(along, upper.l - 0.06, upper.l + 0.06));
+    if (i % 4096 === 4095) yield;
   }
+  yield;
   let pit = Infinity;
   for (let i = 0; i < reach.length; i++) if (s.arm[i] > 0.33 && s.arm[i] < 0.67) pit = Math.min(pit, skin[3 * i + 1] - HIP);
   // where the surface crosses each of a run of heights (its points alone leave gaps between them)
   const LOW = -0.84, STEP = 0.012, ROWS = 131, rows = Array.from({ length: ROWS }, (): [number, number, number] => [0, Infinity, -Infinity]), across: number[] = [];
   for (let i = 0; i < realFine; i++) {
+    if (i % 32768 === 32767) yield;
     const a = fine[i], b = fine[i % 3 === 2 ? i - 2 : i + 1], ya = (skin[3 * a + 1] - HIP - LOW) / STEP, yb = (skin[3 * b + 1] - HIP - LOW) / STEP;
     // (each edge once, going up)
     if (ya >= yb || s.arm[a] > 0.4 || s.arm[b] > 0.4) continue;
@@ -255,14 +271,17 @@ export function bodyForm(sex: Sex, build: Build): Form {
     x0 = Math.min(x0, skin[3 * i]); x1 = Math.max(x1, skin[3 * i]); z0 = Math.min(z0, skin[3 * i + 2]); z1 = Math.max(z1, skin[3 * i + 2]);
   }
   at.knee = [(x0 + x1) / 2, HIP / 2, (z0 + z1) / 2];
+  yield;
   const rig = { ...s, bone: s.bone.slice(), share: s.share.slice() };
   // The shared jaw boundary must transform exactly like the rigid face.
   // Fade the correction down the neck so the shoulders retain their pose.
-  const neck = [...new Set(rim(fine.subarray(0,realFine)))].filter(k=>skin[3*k+1]>1.45);
+  const neck = [...new Set(yield* rimJob(fine.subarray(0,realFine)))].filter(k=>skin[3*k+1]>1.45);
+  yield;
   for (let i=0;i<reach.length;i++) {
     const k=4*i;
     if (skin[3*i+1]<1.41 || Math.abs(skin[3*i])>0.11) continue;
     let near=0.045;
+    if (i%64===63) yield;
     for (const v of neck) near=Math.min(near,Math.hypot(skin[3*i]-skin[3*v],skin[3*i+1]-skin[3*v+1],skin[3*i+2]-skin[3*v+2]));
     if (near>=0.045) continue;
     const blend=1-T.MathUtils.smoothstep(near,0,0.045);
@@ -283,7 +302,14 @@ export function bodyForm(sex: Sex, build: Build): Form {
     rig.bone[k+3] = CHEST;
     rig.share[k+3] = weight;
   }
-  const form: Form = { facing: normalsOf(cage, flat(mesh())), pit, girth, full, sex, at, cage, skin, normal: normalsOf(skin, fine), index: fine.subarray(0, realFine), whole: fine, ...rig, reach };
+  yield;
+  const facing = yield* normalsJob(cage, flat(mesh()));
+  yield;
+  const normal = yield* normalsJob(skin, fine);
+  // (made meanwhile for someone who couldn't wait: that one, so everyone of a build shares it)
+  const made = forms.get(key);
+  if (made) return made;
+  const form: Form = { facing, pit, girth, full, sex, at, cage, skin, normal, index: fine.subarray(0, realFine), whole: fine, ...rig, reach };
   forms.set(key, form);
   return form;
 }
@@ -386,7 +412,9 @@ export const bare = (form: Form): Pool => new Pool(form.skin.slice(), form.norma
  * The body's surface, `ease` metres off the skin at each point, hanging straighter across its hollows the more it's `loose`
  * (0 to 20); below `fall`, a height above the hips, each leg of it hangs straight down whatever's inside.
  */
-export function cloth(form: Form, part: Part, ease: Field, loose = 0, crease?: Field, fall?: number): { pool: Pool; faces: Uint32Array } {
+export const cloth = (form: Form, part: Part, ease: Field, loose = 0, crease?: Field, fall?: number): { pool: Pool; faces: Uint32Array } =>
+  finish(clothJob(form, part, ease, loose, crease, fall));
+export function* clothJob(form: Form, part: Part, ease: Field, loose = 0, crease?: Field, fall?: number): Job<{ pool: Pool; faces: Uint32Array }> {
   // on the modelled mesh, then smoothed: the points there are the smoothed mesh's first
   const on = sheet(part), { n, ends, E, fine, points } = on, { skin, cage, facing } = form;
   const p = new Float32Array(3 * n), was = new Float32Array(3 * n), normal = new Float32Array(3 * n), off = new Float32Array(n);
@@ -399,7 +427,9 @@ export function cloth(form: Form, part: Part, ease: Field, loose = 0, crease?: F
   const across = new Uint8Array(n);
   let dents = 0;
   for (let i = 0; i < n; i++) if (Math.abs(was[3 * i]) < 0.035 && was[3 * i + 2] < 0 && was[3 * i + 1] > HIP + 0.1 && was[3 * i + 1] < HIP + 0.25) { across[i] = 1; dents = 10; }
+  yield;
   for (let pass = 0; pass < Math.max(loose, dents); pass++) {
+    if (pass % 3 === 2) yield;
     sum.fill(0);
     for (let e = 0; e < E; e++) {
       const a = 3 * ends[2 * e], b = 3 * ends[2 * e + 1];
@@ -426,8 +456,10 @@ export function cloth(form: Form, part: Part, ease: Field, loose = 0, crease?: F
       p[i + 2] += (z + (v / l) * deep - p[i + 2]) * down;
     }
   }
-  const at = smooth(p, 3, on), m = points.length, arm = new Float32Array(m), reach = new Float32Array(m), bone = new Uint8Array(4 * m), share = new Float32Array(4 * m);
+  yield;
+  const at = yield* smoothJob(p, 3, on), m = points.length, arm = new Float32Array(m), reach = new Float32Array(m), bone = new Uint8Array(4 * m), share = new Float32Array(4 * m);
   for (let i = 0; i < m; i++) {
+    if (i % 2048 === 0) yield;
     const k = points[i];
     // Subdivision can pull fabric inward at tight curves. Preserve at least
     // half its allowance on the finished surface before adding creases.
@@ -444,14 +476,17 @@ export function cloth(form: Form, part: Part, ease: Field, loose = 0, crease?: F
     const c = crease(skin[3 * k], skin[3 * k + 1] - HIP, skin[3 * k + 2], arm[i], reach[i]);
     for (let j = 0; j < 3; j++) at[3 * i + j] += form.normal[3 * k + j] * c;
   }
-  return { pool: new Pool(at, normalsOf(at, fine), arm, reach, bone, share), faces: fine };
+  yield;
+  return { pool: new Pool(at, yield* normalsJob(at, fine), arm, reach, bone, share), faces: fine };
 }
 
 /** What `field` is at each point of `faces` (never quite nought). */
-function values(pool: Pool, faces: Uint32Array, field: Field, { low = -Infinity, high = Infinity, back = Infinity }: Box): Float32Array {
+const values = (pool: Pool, faces: Uint32Array, field: Field, box: Box): Float32Array => finish(valuesJob(pool, faces, field, box));
+function* valuesJob(pool: Pool, faces: Uint32Array, field: Field, { low = -Infinity, high = Infinity, back = Infinity }: Box): Job<Float32Array> {
   const v = new Float32Array(pool.count), done = new Uint8Array(pool.count), { at, arm, reach } = pool;
   for (let i = 0; i < faces.length; i++) {
     const k = faces[i];
+    if (i % 12288 === 12287) yield;
     if (done[k]) continue;
     done[k] = 1;
     const y = at[3 * k + 1] - HIP, z = at[3 * k + 2];
@@ -465,8 +500,10 @@ function values(pool: Pool, faces: Uint32Array, field: Field, { low = -Infinity,
  * Cut `faces` along the line where `field` is nought: what's `inside` (over it), what's `outside`, and the cut itself,
  * two points at a time, the inside on its left.
  */
-export function cut(pool: Pool, faces: Uint32Array, field: Field, box: Box = {}): { inside: Uint32Array; outside: Uint32Array; edge: number[] } {
-  const v = values(pool, faces, field, box), edge: number[] = [], across = new Map<number, number>();
+export type Cut = { inside: Uint32Array; outside: Uint32Array; edge: number[] };
+export const cut = (pool: Pool, faces: Uint32Array, field: Field, box: Box = {}): Cut => finish(cutJob(pool, faces, field, box));
+export function* cutJob(pool: Pool, faces: Uint32Array, field: Field, box: Box = {}): Job<Cut> {
+  const v = yield* valuesJob(pool, faces, field, box), edge: number[] = [], across = new Map<number, number>();
   const inside = new Uint32Array(faces.length * 2), outside = new Uint32Array(faces.length * 2);
   let into = 0, outOf = 0;
   const meet = (a: number, b: number) => {
@@ -475,7 +512,9 @@ export function cut(pool: Pool, faces: Uint32Array, field: Field, box: Box = {})
     if (k === undefined) across.set(key, (k = pool.between(a, b, v[a] / (v[a] - v[b]))));
     return k;
   };
+  yield;
   for (let i = 0; i < faces.length; i += 3) {
+    if (i % 24576 === 24573) yield;
     const a = faces[i], b = faces[i + 1], c = faces[i + 2], ups = (v[a] > 0 ? 1 : 0) + (v[b] > 0 ? 1 : 0) + (v[c] > 0 ? 1 : 0);
     if (ups === 0) { outside[outOf++] = a; outside[outOf++] = b; outside[outOf++] = c; continue; }
     if (ups === 3) { inside[into++] = a; inside[into++] = b; inside[into++] = c; continue; }
@@ -527,13 +566,16 @@ export function stripes(pool: Pool, faces: Uint32Array, phase: Field, half: numb
 }
 
 /** The open edge round some faces, two points at a time, the faces on its left. */
-export function rim(faces: Uint32Array): number[] {
-  const open = new Map<number, [number, number]>();
+export const rim = (faces: Uint32Array): number[] => finish(rimJob(faces));
+export function* rimJob(faces: Uint32Array): Job<number[]> {
+  const open = new Set<number>(), edges: number[] = [];
   for (let i = 0; i < faces.length; i += 3) for (let k = 0; k < 3; k++) {
     const a = faces[i + k], b = faces[i + ((k + 1) % 3)];
-    if (!open.delete(b * 4194304 + a)) open.set(a * 4194304 + b, [a, b]);
+    if (!open.delete(b * 4194304 + a)) open.add(a * 4194304 + b);
+    if (i % 12288 === 12285 && k === 2) yield;
   }
-  return [...open.values()].flat();
+  for (const key of open) edges.push(Math.floor(key / 4194304), key % 4194304);
+  return edges;
 }
 
 /**

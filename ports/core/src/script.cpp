@@ -195,6 +195,38 @@ JSValue storageRemove(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv
   return JS_UNDEFINED;
 }
 
+// bytes handed to the script, not copied: freed (or resized) here when it says so
+void* handedOver(JSRuntime*, void* kept, void*, size_t size) {
+  auto* bytes = static_cast<std::vector<uint8_t>*>(kept);
+  if (!size) {
+    delete bytes;
+    return nullptr;
+  }
+  try {
+    bytes->resize(size);
+  } catch (const std::bad_alloc&) {
+    return nullptr;
+  }
+  return bytes->data();
+}
+// tailored(id) for the JS side: a person's clothes from the tailor (src/npc/tailor.ts), null while it's making them
+JSValue tailoredJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto* self = static_cast<Script*>(JS_GetContextOpaque(ctx));
+  int32_t id = -1;
+  if (argc >= 1) JS_ToInt32(ctx, &id, argv[0]);
+  Tailor::Clothes clothes;
+  const auto answer = self->tailor ? self->tailor->take(id, clothes) : Tailor::Answer::Never;
+  if (answer != Tailor::Answer::Ready) return answer == Tailor::Answer::NotYet ? JS_NULL : JS_FALSE;
+  JSValue sent = JS_NewObject(ctx), arrays = JS_NewArray(ctx);
+  for (size_t k = 0; k < clothes.arrays.size(); k++) {
+    auto* bytes = new std::vector<uint8_t>(std::move(clothes.arrays[k]));
+    JS_SetPropertyUint32(ctx, arrays, uint32_t(k), JS_NewArrayBuffer(ctx, bytes->data(), bytes->size(), 0, handedOver, bytes, false));
+  }
+  JS_SetPropertyStr(ctx, sent, "plan", JS_NewStringLen(ctx, clothes.plan.data(), clothes.plan.size()));
+  JS_SetPropertyStr(ctx, sent, "arrays", arrays);
+  return sent;
+}
+
 }  // namespace
 
 Script::Script(const std::string& source, std::function<float(float, float)> floor, const std::string& storage, const std::string& region) : floorAt(std::move(floor)), impl_(new Impl) {
@@ -207,6 +239,7 @@ Script::Script(const std::string& source, std::function<float(float, float)> flo
     JSValue console = JS_NewObject(impl_->ctx);
     for (const char* name : {"log", "info", "warn", "error"}) JS_SetPropertyStr(impl_->ctx, console, name, JS_NewCFunction(impl_->ctx, consoleLog, name, 1));
     JS_SetPropertyStr(impl_->ctx, global, "console", console);
+    JS_SetPropertyStr(impl_->ctx, global, "tailored", JS_NewCFunction(impl_->ctx, tailoredJs, "tailored", 1));
     JSValue ls = JS_NewObject(impl_->ctx);
     JS_SetPropertyStr(impl_->ctx, ls, "getItem", JS_NewCFunction(impl_->ctx, storageGet, "getItem", 1));
     JS_SetPropertyStr(impl_->ctx, ls, "setItem", JS_NewCFunction(impl_->ctx, storageSet, "setItem", 2));

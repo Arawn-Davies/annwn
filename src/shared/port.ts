@@ -146,6 +146,10 @@ export const RAIL_PROFILE = JSON.stringify(region().railProfile ?? []);
 export const RAIL_CUTTINGS = JSON.stringify(region().railCuttings ?? []);
 export { GRASS_LIGHT_GLSL } from "../render/grassLight";
 import { SKIN_GLSL, skinTable, vertexCodes } from "../world/skins";
+import type { Tailored } from "../npc/tailor";
+/** For the second engine, which makes the crowd's clothes (ports/core/src/tailor.cpp). */
+export { tailorFor } from "../npc/tailor";
+export { CROWD_LOOKS } from "../npc/human";
 import { GLASS_GLSL, damagedPanes } from "../world/glass";
 import { CLOSE_DETAIL_GLSL as patterns } from "../render/closeDetail";
 import { CONTACT_GLSL } from "../render/contactShade";
@@ -3778,7 +3782,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
     corners.set(i, { x: c.x, z: c.z, heading: c.heading });
     peds[i].free = { x: c.x, z: c.z, heading: c.heading };
   });
-  const crowd = createCrowd(PEOPLE_SLOTS, video.engine === "eryri", group => movers.add(group));
+  const crowd = createCrowd(PEOPLE_SLOTS, video.engine === "eryri", group => movers.add(group), (globalThis as { tailored?: Tailored }).tailored);
   crowd.group.updateMatrixWorld(true);
   const parts = crowd.group.children as THREE.InstancedMesh[];
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);

@@ -1,8 +1,9 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { fabric, tones, weatherLayer, type Appearance } from "./appearance";
-import { BONES, HIP, ROUND, bare, bodyForm, cloth, cut, handsApart, isoline, outline, reachAlong, reachOf, rim, stripes, turnedIn, type Box, type Field, type Form, type Part, type Pool } from "./body";
+import { BONES, HIP, ROUND, bare, bodyFormJob, clothJob, cut, cutJob, handsApart, isoline, outline, reachAlong, reachOf, rim, rimJob, stripes, turnedIn, type Box, type Field, type Form, type Part, type Pool } from "./body";
 import type { Outline, SkirtCut } from "./skirt";
+import { type Job, finish } from "../shared/slices";
 
 /**
  * Everything the player wears, cut from their own body (body.ts): a garment is the body's surface held off the skin and
@@ -118,10 +119,10 @@ class Tailor {
     for (let i = 0; i < faces.length; i++) faces[i] = from + (g.index ? g.index.array[i] : i);
     this.put(kind, pool, faces, hex);
   }
-  finish(kind: Kind): G | undefined {
+  *finishJob(kind: Kind): Job<G | undefined> {
     const pieces = this.pieces.filter((p) => p.kind === kind);
     if (this.refine) for (const piece of pieces) {
-      if (piece.faces.length > 300) piece.faces = refineFront(piece.pool, piece.faces);
+      if (piece.faces.length > 300) { piece.faces = refineFront(piece.pool, piece.faces); yield; }
     }
     const corners = pieces.reduce((s, p) => s + p.faces.length, 0);
     if (!corners) return undefined;
@@ -136,10 +137,11 @@ class Tailor {
         index[at++] = own[k] - 1;
       }
       froms.push(list.subarray(0, points - first));
+      if (faces.length > 3000) yield;
     }
     const p = new Float32Array(3 * points), n = new Float32Array(3 * points), rgb = new Float32Array(3 * points), bone = new Uint16Array(4 * points), share = new Float32Array(4 * points);
     let i = 0;
-    pieces.forEach(({ pool, colour: { r, g, b }, weave }, j) => {
+    for (const [j, { pool, colour: { r, g, b }, weave }] of pieces.entries()) {
       const { at, normal } = pool;
       for (const k of froms[j]) {
         const x = at[3 * k], y = at[3 * k + 1], z = at[3 * k + 2], shade = weave ? 1 + weave * Math.sin(x * 62 + y * 85 + z * 54) : 1, q = 3 * i, s = 4 * i++;
@@ -148,7 +150,8 @@ class Tailor {
         rgb[q] = r * shade; rgb[q + 1] = g * shade; rgb[q + 2] = b * shade;
         for (let c = 0; c < 4; c++) { bone[s + c] = pool.bone[4 * k + c]; share[s + c] = pool.share[4 * k + c]; }
       }
-    });
+      if (froms[j].length > 1000) yield;
+    }
     const g = new T.BufferGeometry();
     g.setAttribute("position", new T.BufferAttribute(p, 3));
     g.setAttribute("normal", new T.BufferAttribute(n, 3));
@@ -186,11 +189,19 @@ class Garment {
   private kind: Kind;
   private colour: number;
   private weave: number;
-  constructor(private tailor: Tailor, form: Form, { part, cover, ease, loose = 0, crease, kind, colour, weave = 0.036, hem = 0.008, steady, fall }: Make) {
+  private constructor(private tailor: Tailor, { kind, colour, weave = 0.036 }: Make, sheet: { pool: Pool; faces: Uint32Array }) {
     this.kind = kind;
     this.colour = colour;
     this.weave = weave;
-    const sheet = cloth(form, part, ease, loose, crease, fall), { bone, share, at, count } = (this.pool = sheet.pool);
+    this.pool = sheet.pool;
+    this.faces = this.whole = sheet.faces;
+  }
+  /** One made, a piece at a time (slices.ts). */
+  static *make(tailor: Tailor, form: Form, make: Make): Job<Garment> {
+    const { part, cover, ease, loose = 0, crease, kind, colour, hem = 0.008, steady, fall } = make;
+    const sheet = yield* clothJob(form, part, ease, loose, crease, fall);
+    yield;
+    const own = new Garment(tailor, make, sheet), { bone, share, at, count } = sheet.pool;
     // (trousers hang from the shin, whatever the foot's doing)
     if (part === "lower") for (let i = 0; i < 4 * count; i++) if (bone[i] === FOOT_R || bone[i] === FOOT_L) bone[i]--;
     if (steady !== undefined) for (let i = 0; i < count; i++) {
@@ -204,12 +215,13 @@ class Garment {
       for (let k = 4 * i; k < 4 * i + 4; k++) if (k !== own) rest += share[k];
       share[own] = 1 - rest;
     }
-    this.whole = sheet.faces;
     let edge: number[] = [];
-    this.faces = sheet.faces;
-    for (const field of [cover].flat()) ({ inside: this.faces, edge } = cut(this.pool, this.faces, field));
-    if (Array.isArray(cover)) edge = rim(this.faces);
-    if (hem) this.tailor.put(kind, this.pool, turnedIn(this.pool, edge, hem), colour);
+    yield;
+    for (const field of [cover].flat()) ({ inside: own.faces, edge } = yield* cutJob(own.pool, own.faces, field));
+    yield;
+    if (Array.isArray(cover)) edge = yield* rimJob(own.faces);
+    if (hem) tailor.put(kind, own.pool, turnedIn(own.pool, edge, hem), colour);
+    return own;
   }
   /** The cloth inside every one of some lines, cut out along each in turn (so a narrow band or a pocket has clean edges), and the rest. */
   private inside(fields: Field | Field[], box?: Box) {
@@ -474,11 +486,14 @@ function round(over: Over[], [tw, back, front]: [number, number, number], square
 }
 const SINE = Array.from({ length: ROUND }, (_, i) => Math.sin((i * 2 * Math.PI) / ROUND));
 
-export function wear(base: Appearance, weather: string): Worn {
+/** `wearJob`, all at once. */
+export const wear = (base: Appearance, weather: string): Worn => finish(wearJob(base, weather));
+/** What someone's wearing, made a piece at a time (slices.ts). */
+export function* wearJob(base: Appearance, weather: string): Job<Worn> {
   const layer = weatherLayer(base, weather);
   const a = { ...base, top: (layer === "None" ? base.top : layer) as string };
   const female = a.sex === "Female", skin = tones[a.skin], accent = fabric[a.accent];
-  const coat = fabric[a.topColour], trousers = fabric[a.legColour], form = bodyForm(a.sex, a.build), tailor = new Tailor(a.sex === "Female");
+  const coat = fabric[a.topColour], trousers = fabric[a.legColour], form = yield* bodyFormJob(a.sex, a.build), tailor = new Tailor(a.sex === "Female");
   const darker = (hex: number, by: number) => new T.Color(hex).multiplyScalar(by).getHex();
   const pit = form.pit, arm = reachOf(form.at), skinPool = bare(form), hanging: Worn["hanging"] = [];
   // the base of the neck: from the notch in front up to the nape, and round its sides; how far above it a point is
@@ -563,8 +578,8 @@ export function wear(base: Appearance, weather: string): Worn {
     return soft * lerp(trunk * (1 - smoothstep(above(x, y, z), -0.1, -0.02)), sleeve, smoothstep(r, 0.3, 0.7));
   };
   const kind: Kind = plan.woven ? "woven" : "cloth";
-  const top = new Garment(tailor, form, { part: "upper", cover: opening ? [cover, not(opening)] : cover, ease, loose: plan.loose, crease, kind, colour: coat, weave: plan.loose < 2 ? 0.012 : 0.036, hem: Math.min(0.012, plan.ease), steady: joined ? JOIN : undefined });
-  if (straps) top.straps(...straps);
+  const top = yield* Garment.make(tailor, form, { part: "upper", cover: opening ? [cover, not(opening)] : cover, ease, loose: plan.loose, crease, kind, colour: coat, weave: plan.loose < 2 ? 0.012 : 0.036, hem: Math.min(0.012, plan.ease), steady: joined ? JOIN : undefined }); yield;
+  if (straps) top.straps(...straps); yield;
   hidden.push(opening ? every(cover, not(opening)) : cover);
 
   // ---- trousers, shorts and what's under a skirt
@@ -587,43 +602,43 @@ export function wear(base: Appearance, weather: string): Worn {
     const folds: Field | undefined = loose < 3 ? undefined : (x, y, z) =>
       (loose / 14) * (0.0026 * Math.exp(-(((y + 0.45) / 0.07) ** 2)) * Math.sin(y * 105 + z * 30) + 0.0032 * smoothstep(-y, 0.6, 0.8) * Math.sin(y * 88 + z * 17 + x * 12)
         + 0.003 * Math.exp(-(((y + 0.07) / 0.06) ** 2)) * Math.sin(y * 90 + Math.abs(x) * 60));
-    const pair = new Garment(tailor, form, { part: bikini ? "hips" : "lower", cover: legCover, ease: legEase, loose, crease: folds, kind: bikini || a.legs === "Leggings" || a.legs === "Bike shorts" ? "cloth" : "woven",
-      colour: trousers, weave: 0.04, hem: Math.min(0.012, (bikini ? 0.003 : legs.ease) + 0.002), fall: legs.hem === LONG ? -0.72 : undefined });
+    const pair = yield* Garment.make(tailor, form, { part: bikini ? "hips" : "lower", cover: legCover, ease: legEase, loose, crease: folds, kind: bikini || a.legs === "Leggings" || a.legs === "Bike shorts" ? "cloth" : "woven",
+      colour: trousers, weave: 0.04, hem: Math.min(0.012, (bikini ? 0.003 : legs.ease) + 0.002), fall: legs.hem === LONG ? -0.72 : undefined }); yield;
     hidden.push(legCover);
-    if (!crop && !(opening && a.top !== "Blazer")) pair.open((x, y, z, r, down) => cover(x, y, z, r, down) - 0.035, 0, { low: hem });
+    if (!crop && !(opening && a.top !== "Blazer")) pair.open((x, y, z, r, down) => cover(x, y, z, r, down) - 0.035, 0, { low: hem }); yield;
     const band = darker(trousers, 0.8);
-    if (!bikini) pair.patch((_x, y) => y - WAIST + 0.031, 0.0018, a.legs === "Leggings" || a.legs === "Bike shorts" ? band : trousers, { low: 0.05 });
+    if (!bikini) pair.patch((_x, y) => y - WAIST + 0.031, 0.0018, a.legs === "Leggings" || a.legs === "Bike shorts" ? band : trousers, { low: 0.05 }); yield;
     const seam = (y: number) => lerp(-0.004, 0.03, smoothstep(-y, 0.1, 0.65)); // (the middle of the leg, from the side)
     const side: Field[] = [(x) => Math.abs(x) - 0.09, (_x, y, z) => z - seam(y) + 0.011, (_x, y, z) => seam(y) + 0.011 - z];
-    if (a.legs === "Track pants" || a.legs === "Running shorts") pair.paint(side, accent);
-    if (a.legs === "Beach shorts" || a.legs === "Board shorts") for (const at of [0.022, 0.054]) pair.paint([(_x, y) => y - legs.hem - at + 0.009, (_x, y) => legs.hem + at + 0.009 - y], accent, { high: legs.hem + 0.08 });
-    if (a.legs === "Bike shorts") pair.paint((_x, y) => legs.hem + 0.022 - y, darker(trousers, 0.7), { high: legs.hem + 0.04 });
-    if (a.legs === "Denim shorts") pair.patch((_x, y) => legs.hem + 0.032 - y, 0.002, darker(trousers, 1.4), { high: legs.hem + 0.06 });
-    if (ribbed) pair.paint((_x, y) => legs.hem + 0.044 - y, darker(trousers, 0.8), { high: legs.hem + 0.08 });
+    if (a.legs === "Track pants" || a.legs === "Running shorts") pair.paint(side, accent); yield;
+    if (a.legs === "Beach shorts" || a.legs === "Board shorts") for (const at of [0.022, 0.054]) pair.paint([(_x, y) => y - legs.hem - at + 0.009, (_x, y) => legs.hem + at + 0.009 - y], accent, { high: legs.hem + 0.08 }); yield;
+    if (a.legs === "Bike shorts") pair.paint((_x, y) => legs.hem + 0.022 - y, darker(trousers, 0.7), { high: legs.hem + 0.04 }); yield;
+    if (a.legs === "Denim shorts") pair.patch((_x, y) => legs.hem + 0.032 - y, 0.002, darker(trousers, 1.4), { high: legs.hem + 0.06 }); yield;
+    if (ribbed) pair.paint((_x, y) => legs.hem + 0.044 - y, darker(trousers, 0.8), { high: legs.hem + 0.08 }); yield;
     if (a.legs === "Cargo trousers" || a.legs === "Parachute cargos") {
       const pocket = (from: number, to: number, half: number): Field[] => [(x) => Math.abs(x) - 0.1, (_x, y) => y - from, (_x, y) => to - y, (_x, _y, z) => z - seam(-0.3) + half, (_x, _y, z) => seam(-0.3) + half - z];
-      pair.patch(pocket(-0.375, -0.215, 0.066), 0.011, trousers, { low: -0.4, high: -0.19 });
-      pair.patch(pocket(-0.245, -0.205, 0.07), 0.016, trousers, { low: -0.27, high: -0.18 });
+      pair.patch(pocket(-0.375, -0.215, 0.066), 0.011, trousers, { low: -0.4, high: -0.19 }); yield;
+      pair.patch(pocket(-0.245, -0.205, 0.07), 0.016, trousers, { low: -0.27, high: -0.18 }); yield;
     }
-    pair.done();
+    pair.done(); yield;
   } else {
     // a short lining, so there's cloth under the skirt whichever way it's seen
     // (no higher than where the thighs start: they'd push it out through the skirt over the hips)
     const lining: Field = (_x, y, _z, r) => (r > 0.4 ? -1 : Math.min(-0.015 - y, y + 0.13));
-    new Garment(tailor, form, { part: "hips", cover: lining, ease: () => 0.0015, kind: "cloth", colour: darker(dress ? coat : trousers, 0.45), weave: 0, hem: 0 }).done();
+    (yield* Garment.make(tailor, form, { part: "hips", cover: lining, ease: () => 0.0015, kind: "cloth", colour: darker(dress ? coat : trousers, 0.45), weave: 0, hem: 0 })).done(); yield;
     hidden.push((_x, y, _z, r) => (r > 0.4 ? -1 : Math.min(0.09 - y, y + 0.13)));
     const fitted = a.legs === "Mini skirt" || a.legs === "Pencil skirt", skinned = { pool: skinPool, faces: form.index, off: fitted ? 0.0055 : 0.01 };
     const body = dress ? [{ pool: skinPool, faces: form.index, off: plan.ease }, { pool: top.pool, faces: top.faces, off: 0 }] : tucked ? [skinned, { pool: top.pool, faces: top.faces, off: 0.0025 }] : [skinned];
-    hanging.push({ cut: skirtCut(form, a.legs, dress, coated ? coatLength : over ? -hem : 0, body), colour: dress ? coat : trousers, woven: a.legs === "Denim skirt" || a.top === "Day dress", weave: dress && plan.loose < 2 ? 0.012 : 0.036 });
+    hanging.push({ cut: skirtCut(form, a.legs, dress, coated ? coatLength : over ? -hem : 0, body), colour: dress ? coat : trousers, woven: a.legs === "Denim skirt" || a.top === "Day dress", weave: dress && plan.loose < 2 ? 0.012 : 0.036 }); yield;
   }
-  if (coated) hanging.push({ cut: { ...hangs(form, plan.ease + (plan.flare ?? 0) + 0.004, coatLength, JOIN + 0.008, [{ pool: skinPool, faces: form.index, off: plan.ease + (plan.flare ?? 0) }, { pool: top.pool, faces: top.faces, off: 0 }], true), loose: 0.03, pleats: 0 }, colour: coat, woven: plan.woven === true, weave: 0.036 });
+  if (coated) hanging.push({ cut: { ...hangs(form, plan.ease + (plan.flare ?? 0) + 0.004, coatLength, JOIN + 0.008, [{ pool: skinPool, faces: form.index, off: plan.ease + (plan.flare ?? 0) }, { pool: top.pool, faces: top.faces, off: 0 }], true), loose: 0.03, pleats: 0 }, colour: coat, woven: plan.woven === true, weave: 0.036 }); yield;
 
   // ---- what's under an open jacket
   if (opening && agape) {
     const shirt = a.top === "Blazer" ? 0xeae3cf : accent;
     const inner: Field = every((x, y, z, r) => (r > 0.3 || z > MIDDLE ? -1 : Math.min(0.15 - Math.abs(x), y + 0.02)), (x, y, z) => (a.top === "Blazer" ? 0.004 : -0.02) - above(x, y, z));
-    const under = new Garment(tailor, form, { part: "upper", cover: inner, ease: (x, y, z) => 0.0055 * taper(x, y, z), kind: "cloth", colour: shirt, loose: 3, weave: 0.02, hem: 0.004 });
-    under.done();
+    const under = yield* Garment.make(tailor, form, { part: "upper", cover: inner, ease: (x, y, z) => 0.0055 * taper(x, y, z), kind: "cloth", colour: shirt, loose: 3, weave: 0.02, hem: 0.004 }); yield;
+    under.done(); yield;
     hidden.push(inner);
     // the lapels, or a biker jacket's: folded back beside the opening
     const from = a.top === "Moto jacket" ? 0.33 : 0.2;
@@ -631,8 +646,8 @@ export function wear(base: Appearance, weather: string): Worn {
       top.patch([(x, y) => Math.abs(x) - agape(y) + 0.001, (_x, _y, _z, r) => 0.3 - r, (_x, _y, z) => MIDDLE - z, (_x, y) => y - low, (_x, y) => high - y, (x, y, z) => 0.02 - above(x, y, z), (x, y) => agape(y) + wide(y) - Math.abs(x)],
         0.0045, darker(coat, a.top === "Moto jacket" ? 0.75 : 1.16), { low, high, back: MIDDLE });
     // (with a notch where it meets the collar)
-    lapel(from, 0.455, (y) => 0.056 * smoothstep(y, from, 0.455));
-    lapel(0.461, 0.7, (y) => 0.03 + 0.012 * smoothstep(y, 0.461, 0.475));
+    lapel(from, 0.455, (y) => 0.056 * smoothstep(y, from, 0.455)); yield;
+    lapel(0.461, 0.7, (y) => 0.03 + 0.012 * smoothstep(y, 0.461, 0.475)); yield;
   }
 
   // ---- how each top's finished
@@ -643,35 +658,35 @@ export function wear(base: Appearance, weather: string): Worn {
   const along = (k: number, down: number) => (down < bent ? lerp(shoulder[k], elbow[k], down / bent) : lerp(elbow[k], wrist[k], (down - bent) / (arm - bent)));
   const outerArm: Field[] = [(_x, _y, _z, r) => r - 0.5, (x, _y, _z, _r, down) => Math.abs(x) - along(0, down), (_x, _y, z, _r, down) => z - along(2, down) + 0.01, (_x, _y, z, _r, down) => along(2, down) + 0.01 - z];
   if (striped) {
-    if (a.top === "Flannel shirt") top.checks(8, 3, 0.07, darker(accent, 0.9), (down) => [along(0, down), along(2, down)], MIDDLE);
-    top.stripe((_x, y) => (y - 0.033) / 0.068, a.top === "Flannel shirt" ? 0.09 : 0.14, accent);
+    if (a.top === "Flannel shirt") top.checks(8, 3, 0.07, darker(accent, 0.9), (down) => [along(0, down), along(2, down)], MIDDLE); yield;
+    top.stripe((_x, y) => (y - 0.033) / 0.068, a.top === "Flannel shirt" ? 0.09 : 0.14, accent); yield;
   }
-  if (a.top === "Track jacket" || a.top === "Sports jersey") top.paint(outerArm, accent);
-  if (a.top === "Bikini top") top.paint((_x, y) => hem + 0.011 - y, accent, { high: hem + 0.04 });
-  if (a.top === "Ribbed crop" || a.top === "Baby tee") top.patch([(_x, _y, _z, r) => 0.5 - r, (_x, y) => hem + 0.013 - y], 0.0012, coat, { high: hem + 0.04 });
-  if (a.top === "V-neck tee") top.paint((x, y, z, r, down) => (r < 0.5 && y > 0.42 ? 0.011 - cover(x, y, z, r, down) : -1), accent, { low: 0.42 });
+  if (a.top === "Track jacket" || a.top === "Sports jersey") top.paint(outerArm, accent); yield;
+  if (a.top === "Bikini top") top.paint((_x, y) => hem + 0.011 - y, accent, { high: hem + 0.04 }); yield;
+  if (a.top === "Ribbed crop" || a.top === "Baby tee") top.patch([(_x, _y, _z, r) => 0.5 - r, (_x, y) => hem + 0.013 - y], 0.0012, coat, { high: hem + 0.04 }); yield;
+  if (a.top === "V-neck tee") top.paint((x, y, z, r, down) => (r < 0.5 && y > 0.42 ? 0.011 - cover(x, y, z, r, down) : -1), accent, { low: 0.42 }); yield;
   const sleeved = cuff !== undefined;
   if (sleeved && !collared && !opening && a.top !== "V-neck tee" && !coated) {
     // the neckband
     const deep = a.top === "Hoodie" || a.top === "Jumper" ? 0.02 : 0.013;
-    top.patch([(_x, _y, _z, r) => 0.5 - r, (x, y, z) => above(x, y, z) - lift + deep], 0.002, darker(coat, 0.93), { low: 0.4 });
+    top.patch([(_x, _y, _z, r) => 0.5 - r, (x, y, z) => above(x, y, z) - lift + deep], 0.002, darker(coat, 0.93), { low: 0.4 }); yield;
   }
   if (a.top === "Varsity jacket") {
     const rib = darker(coat, 0.57);
-    top.paint((_x, _y, _z, r, down) => Math.min((r - 0.5) * 0.16, arm - 0.05 - down), accent);
-    top.paint((_x, _y, _z, r, down) => (r > 0.5 ? down - arm + 0.05 : -1), rib);
-    top.paint((_x, y, _z, r) => (r > 0.5 ? -1 : hem + 0.05 - y), rib, { high: hem + 0.08 });
+    top.paint((_x, _y, _z, r, down) => Math.min((r - 0.5) * 0.16, arm - 0.05 - down), accent); yield;
+    top.paint((_x, _y, _z, r, down) => (r > 0.5 ? down - arm + 0.05 : -1), rib); yield;
+    top.paint((_x, y, _z, r) => (r > 0.5 ? -1 : hem + 0.05 - y), rib, { high: hem + 0.08 }); yield;
   }
   if (["Hoodie", "Jumper", "Track jacket"].includes(a.top)) {
     const rib = darker(coat, 0.88);
-    top.paint((_x, _y, _z, r, down) => (r > 0.5 ? down - arm + 0.045 : -1), rib);
-    if (!skirt) top.paint((_x, y, _z, r) => (r > 0.5 ? -1 : hem + 0.045 - y), rib, { high: hem + 0.08 });
+    top.paint((_x, _y, _z, r, down) => (r > 0.5 ? down - arm + 0.045 : -1), rib); yield;
+    if (!skirt) top.paint((_x, y, _z, r) => (r > 0.5 ? -1 : hem + 0.045 - y), rib, { high: hem + 0.08 }); yield;
   }
   if (a.top === "Moto jacket" || a.top === "Leather jacket") {
     const metal = 0xbeb9aa;
-    top.patch([(_x, _y, _z, r) => 0.5 - r, (_x, y) => hem + 0.038 - y], 0.003, darker(coat, 0.8), { high: hem + 0.07 });
+    top.patch([(_x, _y, _z, r) => 0.5 - r, (_x, y) => hem + 0.038 - y], 0.003, darker(coat, 0.8), { high: hem + 0.07 }); yield;
     if (a.top === "Moto jacket") {
-      top.line((x, y, z) => (z > MIDDLE || !agape ? 1 : Math.abs(x) - agape(y) - 0.004), 0.0028, metal, 0.001);
+      top.line((x, y, z) => (z > MIDDLE || !agape ? 1 : Math.abs(x) - agape(y) - 0.004), 0.0028, metal, 0.001); yield;
       for (const side of [-1, 1]) button(0.445, 0.006, metal, side * 0.1);
     }
     for (const side of [-1, 1]) {
@@ -681,64 +696,64 @@ export function wear(base: Appearance, weather: string): Worn {
   }
   const chestPocket = (x0: number, x1: number, y0: number, y1: number): Field[] => [(_x, _y, z) => MIDDLE - z, (x) => Math.abs(x) - x0, (x) => x1 - Math.abs(x), (_x, y) => y - y0, (_x, y) => y1 - y];
   if (a.top === "Denim jacket" || a.top === "Field jacket" || a.top === "Wool coat" || a.top === "Raincoat" || a.top === "Linen blazer" || a.top === "Blazer") {
-    top.patch(chestPocket(0.05, 0.125, -0.02, 0.09), 0.004, coat, { low: -0.05, high: 0.12, back: MIDDLE });
-    top.patch(chestPocket(0.048, 0.127, 0.082, 0.106), 0.007, coat, { low: 0.05, high: 0.14, back: MIDDLE });
+    top.patch(chestPocket(0.05, 0.125, -0.02, 0.09), 0.004, coat, { low: -0.05, high: 0.12, back: MIDDLE }); yield;
+    top.patch(chestPocket(0.048, 0.127, 0.082, 0.106), 0.007, coat, { low: 0.05, high: 0.14, back: MIDDLE }); yield;
   }
   if (a.top === "Denim jacket" || a.top === "Field jacket") {
-    top.patch(chestPocket(0.045, 0.118, 0.33, 0.42), 0.003, coat, { low: 0.30, high: 0.45, back: MIDDLE });
-    top.patch(chestPocket(0.043, 0.12, 0.404, 0.43), 0.0055, coat, { low: 0.37, high: 0.46, back: MIDDLE });
+    top.patch(chestPocket(0.045, 0.118, 0.33, 0.42), 0.003, coat, { low: 0.30, high: 0.45, back: MIDDLE }); yield;
+    top.patch(chestPocket(0.043, 0.12, 0.404, 0.43), 0.0055, coat, { low: 0.37, high: 0.46, back: MIDDLE }); yield;
   }
-  if (a.top === "Hoodie") top.patch((x, y, z) => (z > 0 ? -1 : Math.min(0.125 - 0.5 * Math.max(0, y - 0.07) - Math.abs(x), y - 0.015, 0.15 - y)), 0.006, coat, { low: 0, high: 0.17, back: 0 });
-  if (a.top === "Shirt" || a.top === "Oxford shirt" || a.top === "Flannel shirt") top.patch([(_x, _y, z) => MIDDLE - z, (x) => x + 0.013, (x) => 0.013 - x], 0.0016, coat, { back: MIDDLE });
+  if (a.top === "Hoodie") top.patch((x, y, z) => (z > 0 ? -1 : Math.min(0.125 - 0.5 * Math.max(0, y - 0.07) - Math.abs(x), y - 0.015, 0.15 - y)), 0.006, coat, { low: 0, high: 0.17, back: 0 }); yield;
+  if (a.top === "Shirt" || a.top === "Oxford shirt" || a.top === "Flannel shirt") top.patch([(_x, _y, z) => MIDDLE - z, (x) => x + 0.013, (x) => 0.013 - x], 0.0016, coat, { back: MIDDLE }); yield;
   const chest = NOTCH[0] - 0.02;
   if (a.top === "Henley" || a.top === "Polo") {
-    top.patch([(_x, _y, z) => MIDDLE - z, (x) => x + 0.014, (x) => 0.014 - x, (_x, y) => y - chest + 0.13], 0.0016, coat, { low: chest - 0.16, back: MIDDLE });
+    top.patch([(_x, _y, z) => MIDDLE - z, (x) => x + 0.014, (x) => 0.014 - x, (_x, y) => y - chest + 0.13], 0.0016, coat, { low: chest - 0.16, back: MIDDLE }); yield;
     for (const y of [chest - 0.1, chest - 0.06, chest - 0.02]) button(y, 0.006, 0xe5ded0);
   }
   if (a.top === "Blazer" || a.top === "Linen blazer") for (const y of a.top === "Blazer" ? [0.06, 0.16] : [0.17]) button(y, 0.0085, darker(coat, 0.5), 0.02);
   else if (a.top.endsWith("shirt") && a.top !== "T-shirt" || a.top === "Shirt" || a.top === "Denim jacket" || a.top === "Varsity jacket") for (let y = Math.max(0.0, hem + 0.05); y < chest; y += 0.088) button(y, a.top === "Varsity jacket" ? 0.0085 : 0.0055, a.top === "Varsity jacket" ? 0xbeb9aa : 0xd6cbb8);
   if (a.top === "Wool coat") for (const y of [0.05, 0.16, 0.27, 0.38]) for (const side of [-1, 1]) button(y, 0.013, 0x38291c, side * 0.05);
-  if (["Puffer", "Raincoat", "Track jacket", "Field jacket", "Leather jacket"].includes(a.top)) top.line((x) => x, 0.0035, 0x292925, 0.002, true);
+  if (["Puffer", "Raincoat", "Track jacket", "Field jacket", "Leather jacket"].includes(a.top)) top.line((x) => x, 0.0035, 0x292925, 0.002, true); yield;
 
   // collars: a band that stands up round the neck and folds over
-  const roundNeck = (height: Field, out: number, hex: number, thick: number, gap: Field | undefined, loose = 2) => {
+  const roundNeck = function* (height: Field, out: number, hex: number, thick: number, gap: Field | undefined, loose = 2): Job {
     const field = gap ? every(height, not(gap)) : height;
-    const band = new Garment(tailor, form, { part: "neck", cover: field, ease: () => out, kind, colour: hex, loose, weave: 0.02, hem: thick });
+    const band = yield* Garment.make(tailor, form, { part: "neck", cover: field, ease: () => out, kind, colour: hex, loose, weave: 0.02, hem: thick });
     band.done();
   };
   const split = (from: number): Field => (x, y, z) => (z > 0.02 ? -1 : 0.002 + 0.55 * Math.max(0, from - above(x, y, z)) - Math.abs(x));
   if (collared) {
     const hex = a.top === "Blazer" ? 0xeae3cf : coat;
-    roundNeck((x, y, z, r) => (r > 0.4 || y < 0.4 ? -1 : 0.017 - Math.abs(above(x, y, z) - 0.02)), 0.0065, hex, 0.003, split(0.034));
+    yield* roundNeck((x, y, z, r) => (r > 0.4 || y < 0.4 ? -1 : 0.017 - Math.abs(above(x, y, z) - 0.02)), 0.0065, hex, 0.003, split(0.034)); yield;
     // (its leaves lie down over the shirt, to a point each side of the throat)
-    roundNeck((x, y, z, r) => (r > 0.4 || y < 0.4 ? -1 : Math.min(0.036 - above(x, y, z), above(x, y, z) + 0.02 + 0.026 * Math.exp(-(((Math.abs(x) - 0.05) / 0.028) ** 2)) * (z < MIDDLE ? 1 : 0))), plan.ease + 0.0055, hex, 0.004, split(0.034));
+    yield* roundNeck((x, y, z, r) => (r > 0.4 || y < 0.4 ? -1 : Math.min(0.036 - above(x, y, z), above(x, y, z) + 0.02 + 0.026 * Math.exp(-(((Math.abs(x) - 0.05) / 0.028) ** 2)) * (z < MIDDLE ? 1 : 0))), plan.ease + 0.0055, hex, 0.004, split(0.034)); yield;
   }
-  if (a.top === "Wool coat" && a.accessory !== "Scarf") roundNeck((x, y, z, r) => (r > 0.4 || y < 0.4 ? -1 : 0.045 - Math.abs(above(x, y, z) + 0.008)), 0.034, 0xc7b69a, 0.014, split(0.04), 6);
+  if (a.top === "Wool coat" && a.accessory !== "Scarf") yield* roundNeck((x, y, z, r) => (r > 0.4 || y < 0.4 ? -1 : 0.045 - Math.abs(above(x, y, z) + 0.008)), 0.034, 0xc7b69a, 0.014, split(0.04), 6); yield;
   if (a.top === "Raincoat" || a.top === "Hoodie") {
     // the hood, down: a roll of cloth round the neck, full behind
-    roundNeck((x, y, z, r) => (y < 0.35 ? -1 : Math.min((0.4 - r) * 0.16, 0.032 - above(x, y, z), 0.612 - y, above(x, y, z) + 0.062 + 0.07 * smoothstep(z, 0, 0.1))), 0.03, coat, 0.02, split(0.03), 8);
+    yield* roundNeck((x, y, z, r) => (y < 0.35 ? -1 : Math.min((0.4 - r) * 0.16, 0.032 - above(x, y, z), 0.612 - y, above(x, y, z) + 0.062 + 0.07 * smoothstep(z, 0, 0.1))), 0.03, coat, 0.02, split(0.03), 8); yield;
     // (wide at the nape, hanging to a rounded point, fullest low down)
     const drop = (y: number) => clamp((0.61 - y) / 0.23, 0, 1), within = (x: number, y: number) => 0.135 * Math.sqrt(1 - drop(y) ** 2.6) - Math.abs(x);
-    new Garment(tailor, form, { part: "upper", cover: (x, y, z, r) => (r > 0.5 || z < 0.02 ? -1 : Math.min(within(x, y), y - 0.38)),
+    (yield* Garment.make(tailor, form, { part: "upper", cover: (x, y, z, r) => (r > 0.5 || z < 0.02 ? -1 : Math.min(within(x, y), y - 0.38)),
       ease: (x, y) => plan.ease + 0.004 + (0.02 + 0.04 * smoothstep(drop(y), 0.1, 0.7)) * Math.sqrt(clamp(within(x, y) / 0.07, 0, 1)), kind, colour: coat, loose: 5,
-      crease: (x, y) => 0.0035 * Math.sin(y * 62 + 420 * x * x), weave: 0.036, hem: 0.02 }).done();
+      crease: (x, y) => 0.0035 * Math.sin(y * 62 + 420 * x * x), weave: 0.036, hem: 0.02 })).done(); yield;
     for (const side of [-1, 1]) {
       const path = [0.5, 0.47, 0.43, 0.39, 0.36].map((y, i) => top.front(side * (0.046 - 0.001 * i), y, 0.0045));
       top.pin(cord(0.0033, ...path.map((v) => [v.x, v.y, v.z] as [number, number, number])), 0xccc3ac);
     }
   }
   if (a.top === "Field jacket" || a.top === "Leather jacket" || a.top === "Denim jacket" || a.top === "Moto jacket")
-    roundNeck((x, y, z, r) => (r > 0.4 || y < 0.4 ? -1 : 0.025 - Math.abs(above(x, y, z) - 0.008)), plan.ease + 0.004, darker(coat, 0.9), 0.008, split(0.03));
-  if (a.top === "Puffer" || a.top === "Track jacket") roundNeck((x, y, z, r) => (r > 0.4 || y < 0.4 ? -1 : 0.026 - Math.abs(above(x, y, z) - 0.012)), a.top === "Puffer" ? 0.022 : 0.01, coat, 0.008, split(0.036));
-  if (a.top === "Day dress") top.patch([(_x, _y, _z, r) => 0.5 - r, (_x, y) => y - 0.188, (_x, y) => 0.212 - y], 0.0025, darker(coat, 0.67), { low: 0.16, high: 0.24 });
+    yield* roundNeck((x, y, z, r) => (r > 0.4 || y < 0.4 ? -1 : 0.025 - Math.abs(above(x, y, z) - 0.008)), plan.ease + 0.004, darker(coat, 0.9), 0.008, split(0.03)); yield;
+  if (a.top === "Puffer" || a.top === "Track jacket") yield* roundNeck((x, y, z, r) => (r > 0.4 || y < 0.4 ? -1 : 0.026 - Math.abs(above(x, y, z) - 0.012)), a.top === "Puffer" ? 0.022 : 0.01, coat, 0.008, split(0.036)); yield;
+  if (a.top === "Day dress") top.patch([(_x, _y, _z, r) => 0.5 - r, (_x, y) => y - 0.188, (_x, y) => 0.212 - y], 0.0025, darker(coat, 0.67), { low: 0.16, high: 0.24 }); yield;
 
   // ---- accessories
   if (a.accessory === "Chain" && !jacket) {
     // (round the base of the neck and down to a point in front, on the skin or on the cloth over it)
     const bareNeck = !sleeved || a.top === "V-neck tee", low = bareNeck ? 0.49 : 0.46, gold = 0xe0b264;
-    const on = new Garment(tailor, form, { part: "neck", cover: () => 1, ease: bareNeck ? () => 0.001 : ease, kind: "cloth", colour: gold, loose: bareNeck ? 0 : plan.loose, crease: bareNeck ? undefined : crease, hem: 0 });
+    const on = yield* Garment.make(tailor, form, { part: "neck", cover: () => 1, ease: bareNeck ? () => 0.001 : ease, kind: "cloth", colour: gold, loose: bareNeck ? 0 : plan.loose, crease: bareNeck ? undefined : crease, hem: 0 }); yield;
     const link = on.line((x,y,z,r) => r > 0.5 ? -1 :
-      lerp(above(x,y,z), y-low-0.85*Math.abs(x), smoothstep(-z,0.015,0.075)), 0.002, gold, 0.003);
+      lerp(above(x,y,z), y-low-0.85*Math.abs(x), smoothstep(-z,0.015,0.075)), 0.002, gold, 0.003); yield;
     // Anchor the pendant to the actual chain after fitting and resampling it.
     if (link) {
       const y = link.y-HIP, x = link.x;
@@ -747,40 +762,42 @@ export function wear(base: Appearance, weather: string): Worn {
       on.pin(oval(x,y-0.016,z,0.0095,0.012,0.003,12),gold);
     }
   } else if (a.accessory === "Scarf") {
-    roundNeck((x, y, z, r) => (y < 0.35 ? -1 : Math.min((0.4 - r) * 0.16, 0.048 - Math.abs(above(x, y, z) + 0.004))), plan.ease + 0.024, accent, 0.016, undefined, 8);
-    top.patch([(_x, _y, z) => MIDDLE - z, (x) => x - 0.02, (x) => 0.092 - x, (_x, y) => y - 0.26], 0.016, accent, { low: 0.23, back: MIDDLE });
-    top.patch([(_x, _y, z) => MIDDLE - z, (x) => x + 0.029, (x) => 0.041 - x, (_x, y) => y - 0.34], 0.011, accent, { low: 0.31, back: MIDDLE });
+    yield* roundNeck((x, y, z, r) => (y < 0.35 ? -1 : Math.min((0.4 - r) * 0.16, 0.048 - Math.abs(above(x, y, z) + 0.004))), plan.ease + 0.024, accent, 0.016, undefined, 8); yield;
+    top.patch([(_x, _y, z) => MIDDLE - z, (x) => x - 0.02, (x) => 0.092 - x, (_x, y) => y - 0.26], 0.016, accent, { low: 0.23, back: MIDDLE }); yield;
+    top.patch([(_x, _y, z) => MIDDLE - z, (x) => x + 0.029, (x) => 0.041 - x, (_x, y) => y - 0.34], 0.011, accent, { low: 0.31, back: MIDDLE }); yield;
   } else if (a.accessory === "Backpack") {
     const back = form.girth(0.3)[2] + plan.ease;
     top.pin(oval(0, 0.33, back + 0.075, 0.16, 0.245, 0.1, 20), accent);
     top.pin(oval(0, 0.255, back + 0.15, 0.125, 0.13, 0.05, 16), darker(accent, 0.9));
     const strap = (x: number, y: number) => Math.abs(x) - 0.114 - 0.008 * (1 - smoothstep(y, 0.26, 0.4));
-    top.patch([(_x, y, z) => (z < 0 ? y - 0.23 : y - 0.44), (x, y) => strap(x, y) + 0.02, (x, y) => 0.02 - strap(x, y)], 0.006, 0x25272a, { low: 0.17 });
+    top.patch([(_x, y, z) => (z < 0 ? y - 0.23 : y - 0.44), (x, y) => strap(x, y) + 0.02, (x, y) => 0.02 - strap(x, y)], 0.006, 0x25272a, { low: 0.17 }); yield;
   } else if (a.accessory === "Tie") {
     const knot = NOTCH[0] - 0.022, width = (y: number) => (y > knot - 0.028 ? 0.016 + 0.2 * (y - knot + 0.028) : lerp(0.031, 0.013, clamp((y - 0.13) / (knot - 0.158), 0, 1)));
-    top.patch([(_x, _y, z) => MIDDLE - z, (x, y) => width(y) - x, (x, y) => width(y) + x, (_x, y) => knot + 0.008 - y, (x, y) => y - 0.1 - Math.abs(x) * 0.9], 0.007, accent, { low: 0.07, back: MIDDLE });
+    top.patch([(_x, _y, z) => MIDDLE - z, (x, y) => width(y) - x, (x, y) => width(y) + x, (_x, y) => knot + 0.008 - y, (x, y) => y - 0.1 - Math.abs(x) * 0.9], 0.007, accent, { low: 0.07, back: MIDDLE }); yield;
   }
-  top.done();
+  top.done(); yield;
 
   // ---- the skin that shows, and tights
   // (not under what's worn, by more than a little; the foot's in the shoe; and the neck stops where the painted head begins)
-  const { hands, rest } = handsApart(), covered = hidden.length;
-  let shown = cut(skinPool, rest, (x, y, z, r, down) => {
+  const { hands, rest } = handsApart(), covered = hidden.length; yield;
+  let shown = (yield* cutJob(skinPool, rest, (x, y, z, r, down) => {
     let least = y + HIP - 0.045;
     for (let i = 0; i < covered && least > 0; i++) least = Math.min(least, 0.014 - hidden[i](x, y, z, r, down));
     return least;
-  }).inside;
+  })).inside; yield;
   if (exposed && stocking !== skin) {
-    const leg = cut(skinPool, shown, (_x, y, _z, r) => (r > 0.4 ? -1 : 0.1 - y), { high: 0.12 });
-    tailor.put("skin", skinPool, leg.inside, stocking);
+    const leg = cut(skinPool, shown, (_x, y, _z, r) => (r > 0.4 ? -1 : 0.1 - y), { high: 0.12 }); yield;
+    tailor.put("skin", skinPool, leg.inside, stocking); yield;
     shown = leg.outside;
   }
-  tailor.put("skin", skinPool, shown, skin);
-  tailor.put("skin", skinPool, hands, skin);
-  if (exposed && a.hosiery === "Knee socks") new Garment(tailor, form, { part: "lower", cover: (_x, y, _z, r) => (r > 0.4 ? -1 : Math.min(-0.49 - y, y + 0.84)), ease: () => 0.003, kind: "cloth", colour: accent, weave: 0.03, hem: 0.003 }).done();
+  tailor.put("skin", skinPool, shown, skin); yield;
+  tailor.put("skin", skinPool, hands, skin); yield;
+  if (exposed && a.hosiery === "Knee socks") (yield* Garment.make(tailor, form, { part: "lower", cover: (_x, y, _z, r) => (r > 0.4 ? -1 : Math.min(-0.49 - y, y + 0.84)), ease: () => 0.003, kind: "cloth", colour: accent, weave: 0.03, hem: 0.003 })).done(); yield;
 
-  const shoe = footwear(a, female, stocking);
-  return { form, hanging, leftShoe: shoe, rightShoe: shoe.clone(), sheets: { skin: tailor.finish("skin"), cloth: tailor.finish("cloth"), woven: tailor.finish("woven") } };
+  const shoe = footwear(a, female, stocking); yield;
+  const bareSkin = yield* tailor.finishJob("skin"); yield;
+  const plainCloth = yield* tailor.finishJob("cloth"); yield;
+  return { form, hanging, leftShoe: shoe, rightShoe: shoe.clone(), sheets: { skin: bareSkin, cloth: plainCloth, woven: yield* tailor.finishJob("woven") } };
 }
 
 /** A shoe's shape, sole to top: outlines at each height, a foot's own (rounder at the toes, narrow at the heel). */

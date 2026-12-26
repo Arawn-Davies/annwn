@@ -1,3 +1,5 @@
+import { type Job, finish } from "../shared/slices";
+import { facingJob } from "./portraitMesh";
 import * as T from "three";
 import type { Form } from "./body";
 import type { Appearance } from "./appearance";
@@ -19,7 +21,10 @@ export const tiedStyle = (style:Style) => ["Ponytail","Low ponytail","Plait","Tw
 
 /** Comb the hair from the crown over the temples. The longer styles continue
  * down the back with a tapered return surface, so the ends have thickness. */
-export function locks(style: Appearance["hair"], dye: number, female: boolean, form?: Form, heightScale = 1) {
+export const locks = (style: Appearance["hair"], dye: number, female: boolean, form?: Form, heightScale = 1) =>
+  finish(locksJob(style,dye,female,form,heightScale));
+/** locks a piece at a time (slices.ts). */
+export function* locksJob(style: Appearance["hair"], dye: number, female: boolean, form?: Form, heightScale = 1): Job<T.BufferGeometry> {
   const cut = cuts[style], long = !!cut;
   const pixie=style==="Textured pixie", crop=style==="French crop", slick=style==="Slick back";
   const quiff=style==="Quiff", bangs=style==="French bob" || crop;
@@ -73,6 +78,7 @@ export function locks(style: Appearance["hair"], dye: number, female: boolean, f
     const k=points.length/3;
     vertex(x,y,z,shade);
     if (j && i<n) stitch(k-n-1,k);
+    if (i===n && j%4===3) yield;
   }
   if (long) {
     const count=end-start+1;
@@ -81,6 +87,7 @@ export function locks(style: Appearance["hair"], dye: number, female: boolean, f
     // using the adjacent torso sections, sampled once per hairstyle.
     const sections = form && Array.from({length:90},(_,i)=>form.girth(0.27+i*0.005));
     for (let j=1;j<=rows*2;j++) for (let i=start;i<=end;i++) {
+      if (i===start && j%3===1) yield;
       const angle=i*tau/n;
       const t=Math.min(j,2*rows-j)/rows;
       const {x,y,z,shade}=profile(angle,1);
@@ -167,6 +174,7 @@ export function locks(style: Appearance["hair"], dye: number, female: boolean, f
   if (!short) {
     const first=(rings+1)*(n+1), columns=end-start+1;
     for (let strand=0;strand<160;strand++) {
+      if (strand%32===0) yield;
       const i=Math.floor(strand*n/160);
       if (i===splitAt-1 || i===n-splitAt) continue;
       const phase=strand*2.39996, falls=long && i>=start && i<end;
@@ -192,8 +200,10 @@ export function locks(style: Appearance["hair"], dye: number, female: boolean, f
   const g=new T.BufferGeometry();
   g.setAttribute("position",new T.Float32BufferAttribute(points,3));
   g.setAttribute("color",new T.Float32BufferAttribute(colours,3));
+  g.setAttribute("normal",new T.BufferAttribute(new Float32Array(points.length),3));
   g.setIndex(triangles);
-  g.computeVertexNormals();
+  yield;
+  yield* facingJob(g);
   return g;
 }
 
@@ -201,7 +211,8 @@ export function locks(style: Appearance["hair"], dye: number, female: boolean, f
 // Each has three free particles and a fixed root. The shared rest mesh
 // already includes the collision envelope fitted to the player's torso.
 const links=3, guides=4, count=1+links*guides, length=0.105;
-export function drapedHair(g: T.BufferGeometry, material: T.Material) {
+/** Which chains each point of loose hair goes with, and how much. */
+export function onChains(g: T.BufferGeometry) {
   if (!g.hasAttribute("skinIndex")) {
     const p = g.attributes.position;
     const ids = new T.Uint8BufferAttribute(new Uint8Array(p.count*4),4);
@@ -219,6 +230,10 @@ export function drapedHair(g: T.BufferGeometry, material: T.Material) {
     g.setAttribute("skinIndex",ids);
     g.setAttribute("skinWeight",weights);
   }
+  return g;
+}
+export function drapedHair(g: T.BufferGeometry, material: T.Material) {
+  onChains(g);
   const mesh = new T.SkinnedMesh(g,material);
   const bones = Array.from({length:count},()=>{
     const bone = new T.Bone();

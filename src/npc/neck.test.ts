@@ -1,7 +1,7 @@
-import { test,expect } from "vitest";
+import { test,expect,vi } from "vitest";
 import * as T from "three";
 import {bodyForm,rim} from "./body";
-import {buildHumanFigure} from "./human";
+import {buildHumanFigure,pedestrianLook} from "./human";
 import {dressFigures} from "./avatar";
 import {defaultLook} from "./appearance";
 
@@ -25,4 +25,13 @@ test("neck follows jaw",()=>{
    expect(headWeight).toBeCloseTo(1,6);
  }
  }
+});
+
+test("joining the head on looks at the points by the neck, not the whole head for each", () => {
+  const figure = buildHumanFigure(0, true, true);
+  const read = vi.spyOn(T.BufferAttribute.prototype, "getY");
+  dressFigures(pedestrianLook(0), figure.group);
+  const reads = read.mock.calls.length;
+  read.mockRestore();
+  expect(reads).toBeLessThan(600_000);
 });

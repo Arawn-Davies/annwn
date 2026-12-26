@@ -7,9 +7,12 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#include "tailor.h"
 
 
 struct PadInput {
@@ -318,6 +321,8 @@ class Script {
   std::unordered_map<std::string, uint32_t> coverColours();
 
   std::function<float(float, float)> floorAt;
+  /** Makes the clothes of the people you pass, if the host has a thread for it (the script makes them itself otherwise). */
+  std::unique_ptr<Tailor> tailor;
   std::function<bool(float, float, bool)> wooded;
 
  private:
