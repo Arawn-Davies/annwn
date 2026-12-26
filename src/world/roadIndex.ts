@@ -3,8 +3,13 @@ import { batches, finish, type Job } from "../shared/slices";
 import { tileKey } from "./tileGrid";
 
 type Segment = { ax: number; az: number; bx: number; bz: number; half: number };
-/** Carriageways a car can drive on, found by chunk. */
-export type RoadIndex = { size: number; chunks: Map<string, Segment[]> };
+/** Carriageways a car can drive on, found by chunk; `near`, those by each small cell asked about so far. */
+export type RoadIndex = { size: number; chunks: Map<string, Segment[]>; near: Map<number, Segment[]> };
+
+/** The small cells along a chunk's side (16 m each in a 256 m one): a town's chunk has thousands of pieces of road,
+ * a cell a few, and grass, animals and props ask about hundreds of points at once. */
+const CELLS = 16;
+const MOST_CELLS = 20000; // (kept for the places you've been: a long drive starts them afresh)
 
 /** Index the roads and tracks (not footpaths or steps) by the chunks they pass through. */
 export const buildRoadIndex = (roads: Road[], size: number): RoadIndex => finish(roadIndexJob(roads, size));
@@ -31,14 +36,30 @@ export function* roadIndexJob(roads: Road[], size: number): Job<RoadIndex> {
     }
   };
   yield* batches(roads, 40, (some) => some.forEach(file));
-  return { size, chunks };
+  return { size, chunks, near: new Map() };
+}
+
+/** The pieces of road that reach the small cell (cx, cz): looked for once. */
+function nearCell(index: RoadIndex, cx: number, cz: number): Segment[] {
+  const key = (cx + 1048576) * 2097152 + (cz + 1048576);
+  let list = index.near.get(key);
+  if (!list) {
+    const cell = index.size / CELLS;
+    const x0 = cx * cell, z0 = cz * cell, x1 = x0 + cell, z1 = z0 + cell;
+    list = (index.chunks.get(tileKey(Math.floor(cx / CELLS), Math.floor(cz / CELLS))) ?? []).filter((s) => {
+      const reach = s.half + 0.01;
+      return Math.min(s.ax, s.bx) - reach <= x1 && Math.max(s.ax, s.bx) + reach >= x0 && Math.min(s.az, s.bz) - reach <= z1 && Math.max(s.az, s.bz) + reach >= z0;
+    });
+    if (index.near.size >= MOST_CELLS) index.near.clear();
+    index.near.set(key, list);
+  }
+  return list;
 }
 
 /** Whether (x, z) is on a carriageway. */
 export function onRoad(x: number, z: number, index: RoadIndex): boolean {
-  const list = index.chunks.get(tileKey(Math.floor(x / index.size), Math.floor(z / index.size)));
-  if (!list) return false;
-  for (const s of list) {
+  const cell = index.size / CELLS;
+  for (const s of nearCell(index, Math.floor(x / cell), Math.floor(z / cell))) {
     const ex = s.bx - s.ax;
     const ez = s.bz - s.az;
     const len2 = ex * ex + ez * ez;

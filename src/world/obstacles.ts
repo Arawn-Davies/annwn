@@ -92,6 +92,24 @@ export function eachNear(index: ObstacleIndex, x0: number, z0: number, x1: numbe
         }
 }
 
+/** Each footprint's extent, found when it's first asked about (they never change once filed). */
+const extents = new WeakMap<number[], [x0: number, z0: number, x1: number, z1: number]>();
+/** Whether a footprint's whole extent is at least `radius` from (x, z): nothing of it to go round the walls for. */
+function clearOf(x: number, z: number, radius: number, f: number[]): boolean {
+  let e = extents.get(f);
+  if (!e) {
+    e = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < f.length; i += 2) {
+      e[0] = Math.min(e[0], f[i]);
+      e[1] = Math.min(e[1], f[i + 1]);
+      e[2] = Math.max(e[2], f[i]);
+      e[3] = Math.max(e[3], f[i + 1]);
+    }
+    extents.set(f, e);
+  }
+  return x <= e[0] - radius || x >= e[2] + radius || z <= e[1] - radius || z >= e[3] + radius;
+}
+
 /** Push (x, z) out of one footprint if a circle of `radius` there overlaps it. */
 function pushOut(x: number, z: number, radius: number, f: number[]): { x: number; z: number } | undefined {
   const n = f.length / 2;
@@ -144,11 +162,22 @@ function pushOut(x: number, z: number, radius: number, f: number[]): { x: number
   return { x: bx + (sign * dx * radius) / best, z: bz + (sign * dz * radius) / best };
 }
 
-/** Where a circle of `radius` asked to be at (x, z) ends up once buildings push back. */
-/** Whether (x, z) is inside any footprint (pushed out of one, it would move). */
+/** Whether (x, z) is inside any footprint, or within 5 cm of one (pushed out of it, it would move). Stops at the first. */
 export function insideAny(x: number, z: number, index: ObstacleIndex): boolean {
-  const p = resolve(x, z, 0.05, index);
-  return Math.abs(p.x - x) + Math.abs(p.z - z) > 1e-6;
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false; // (its cell loop would never end)
+  const r = 0.05;
+  for (const [map, s] of [[index.chunks, index.size], [index.fine, FINE]] as const)
+    for (let cx = Math.floor((x - r) / s); cx <= Math.floor((x + r) / s); cx++)
+      for (let cz = Math.floor((z - r) / s); cz <= Math.floor((z + r) / s); cz++) {
+        const list = map.get(cellKey(cx, cz));
+        if (!list) continue;
+        for (const f of list) {
+          if (clearOf(x, z, r, f) || index.except?.has(f) || index.felled?.has(f)) continue;
+          const p = pushOut(x, z, r, f);
+          if (p && Math.abs(p.x - x) + Math.abs(p.z - z) > 1e-6) return true;
+        }
+      }
+  return false;
 }
 
 /** How far up you step without a jump: a top this little above your feet (or below them) you walk onto. */
@@ -165,7 +194,7 @@ export function resolve(x: number, z: number, radius: number, index: ObstacleInd
     let moved = false;
     const at = p;
     eachNear(index, at.x - radius, at.z - radius, at.x + radius, at.z + radius, new Set(), (f) => {
-      if (below?.(f)) return;
+      if (clearOf(p.x, p.z, radius, f) || below?.(f)) return;
       const out = pushOut(p.x, p.z, radius, f);
       if (out) {
         p = out;
