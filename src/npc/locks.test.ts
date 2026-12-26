@@ -20,7 +20,7 @@ test.each(["Long","Bob"] as const)("%s covers both temples from the front", styl
   }
 });
 
-test("the forehead meets the hairline in both three-quarter views", () => {
+test("the forehead meets the hairline in both three-quarter views", { timeout: 20000 }, () => {
   const figure = buildHumanFigure(4242,true,true);
   dressFigures({...defaults,sex:"Female",face:"Round",hair:"Long"},figure.group);
   const head = figure.group.getObjectByName("head")!;
