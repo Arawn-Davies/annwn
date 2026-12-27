@@ -1366,7 +1366,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
                   perf_.movers / n, perf_.hud / n);
     perfText_ = line;
     static int logged = 0;
-    if (++logged % 10 == 0) std::printf("perf: %s\n", line);  // every five seconds, to the card's log
+    if (++logged % 10 == 0) std::printf("perf: %s%s%s\n", line, inRoom ? "  indoors" : "", bigOpen_ ? "  map" : "");  // every five seconds, to the card's log
     perf_ = Perf{};
     perfAge_ = 0;
   }
@@ -1984,12 +1984,15 @@ void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, fl
     if (k == "wood") return rgb(0xbfe3a4);
     return rgb(0xf2f2f2);
   };
-  std::vector<const MapPlace*> order;
-  for (const auto& p : places_) order.push_back(&p);
-  std::stable_sort(order.begin(), order.end(), [&](const MapPlace* a, const MapPlace* b) { return rank(*a) < rank(*b); });
-  for (const MapPlace* p : order) {
-    const int k = rank(*p);
-    if (range > reach(k)) continue;
+  // (only those on this piece of the map: sorting and measuring all six counties' names took 9 ms a frame)
+  std::vector<std::pair<int, const MapPlace*>> order;
+  for (const auto& p : places_) {
+    const float px = x0 + w / 2 + (p.x - cx) * scale, py = y0 + h / 2 + (p.z - cz) * scale;
+    if (px < x0 || px > x0 + w || py < y0 - 60 * s || py > y0 + h) continue;
+    if (const int k = rank(p); range <= reach(k)) order.emplace_back(k, &p);
+  }
+  std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  for (const auto& [k, p] : order) {
     const float px = x0 + w / 2 + (p->x - cx) * scale, py = y0 + h / 2 + (p->z - cz) * scale;
     const float size = (k == 0 ? 19 : k == 1 ? 16 : k == 4 ? 11 : 13) * s;
     const std::string label = (p->kind == "peak" ? std::string("\u25B2 ") : std::string()) + p->name;
