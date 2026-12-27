@@ -97,7 +97,7 @@ import { homeField } from "../air/homeField";
 import { type Body, airClear, airContact, carSolid, clearOfBodies, flown } from "../air/contact";
 import { HELIBIKE_KEYS, HELIBIKE_PAD } from "../air/hoverbike";
 import { rideHoverbike } from "../air/hoverbikeMesh";
-import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol } from "../air/flight";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol, vtolLine } from "../air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
 import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
@@ -2869,7 +2869,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         me.z = plane.z;
         me.y = plane.y;
         yaw = h;
-        if (hintFor <= 0) hint = "";
+        if (hintFor <= 0) hint = t(vtolLine(plane, keyboardLast ? "U" : "RB"));
       } else if (mode === "drive") {
         driving.throttle = Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0)));
         driving.handbrake = pad.jump;

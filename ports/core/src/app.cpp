@@ -1431,6 +1431,7 @@ void App::hud(int width, int height) {
     const glm::vec3 gold(1,.83f,.3f);
     for (int side : {-1,1}) text_->line(x+side*6*k,y,x+side*26*k,y,3*k,gold);
     text_->rect(x-2*k,y-2*k,4*k,4*k,gold);
+    text_->write(h.flightMode,x-104*k,y-37*k,12*k,gold,.5f);
     text_->write(h.speed,x-104*k,y-16*k,13*k,glm::vec3(1),.5f);
     text_->write(h.altitude,x+104*k,y-16*k,13*k,glm::vec3(1),.5f);
     text_->write(h.heading,x-104*k,y+6*k,13*k,glm::vec3(1),.5f);
@@ -1551,7 +1552,8 @@ void App::hud(int width, int height) {
     text_->rect(bx - 2 * s, by - 2 * s, bw + 4 * s, bh + 4 * s, glm::vec3(0.05f), 0.7f);
     text_->rect(bx, by, bw * std::clamp(view_.nitroTank, 0.0f, 1.0f), bh, fill, 1);
   }
-  if (!view_.hint.empty()) text_->write(view_.hint, width / 2.0f, height - 30 * s, 20 * s, glm::vec3(1), 0.5f);
+  // (flying, over the instruments, not on them)
+  if (!view_.hint.empty()) text_->write(view_.hint, width / 2.0f, height - (h.speed.empty() ? 30 * s : 129 * std::min(s, width / 342.f) + 16 * s), 20 * s, glm::vec3(1), 0.5f);
   text_->end();
 }
 

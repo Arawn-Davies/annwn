@@ -98,7 +98,10 @@ export const VTOL_SAID: Record<"hover" | "jet", string> = {
   jet: "Jet mode",
 };
 
-/** A jump jet's mode switched (T, or RB on a controller): the new mode, or undefined for any other aircraft. */
+/** What's kept on the screen in a jump jet: the mode it's in, and the key for the other. Nothing in any other aircraft. */
+export const vtolLine = (a: Aircraft, key: string): string => (!hoversOrFlies(a) ? "" : a.vtol === "jet" ? `Jet mode · ${key}: hover mode` : `Hover mode · ${key}: jet mode`);
+
+/** A jump jet's mode switched (U, or RB on a controller): the new mode, or undefined for any other aircraft. */
 export function toggleVtol(a: Aircraft): "hover" | "jet" | undefined {
   if (!hoversOrFlies(a)) return undefined;
   a.vtol = a.vtol === "jet" ? "hover" : "jet";

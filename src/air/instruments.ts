@@ -1,4 +1,4 @@
-import { type Aircraft, fixedGear } from "./flight";
+import { type Aircraft, fixedGear, hoversOrFlies } from "./flight";
 import { engineCount } from "./birds";
 
 export function instruments(a: Aircraft) {
@@ -9,6 +9,7 @@ export function instruments(a: Aircraft) {
   const failed = a.failed ?? 0, engines = engineCount(a);
   return {
     gear: fixedGear(a) ? "FIXED GEAR" : "X / G  GEAR " + (a.gearUp ? "UP" : "DN"),
+    mode: hoversOrFlies(a) ? "RB / U  " + (a.vtol === "jet" ? "JET" : "HOVER") : "",
     roll: a.roll, pitch: a.pitch,
     speed: speed+" KT", altitude: altitude+" FT",
     heading: "HDG "+String(heading).padStart(3,"0"),
@@ -60,6 +61,7 @@ export function flightDisplay() {
     c.fillRect(-2,-2,4,4);
     c.fillStyle = "#e7f4ff";
     c.fillText(f.speed,-104,-16);
+    c.fillText(f.mode,-104,-37,115);
     c.fillText(f.altitude,104,-16);
     c.fillText(f.heading,-104,6);
     c.fillText(f.climb,104,6);

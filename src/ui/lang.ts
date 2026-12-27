@@ -462,6 +462,7 @@ const PATTERNS: [RegExp, (...m: string[]) => string][] = [
   [/^"That's a write-off\. We can sort it\." \(you have £([\d.]+)\)$/, (_, p) => `"Mae hwnna'n racs. Gallwn ni ei drefnu." (mae gennych £${p})`],
   [/^(\d\. )?Repaired and delivered to you: £(\d+)$/, (_, n, p) => `${n ?? ""}Wedi'i drwsio a'i ddanfon atoch: £${p}`],
   [/^(\d\. )?Repaired; collect it yourself from the beach car park: £(\d+)$/, (_, n, p) => `${n ?? ""}Wedi'i drwsio; casglwch ef eich hun o faes parcio'r traeth: £${p}`],
+  [/^(Hover|Jet) mode · (U|RB): (hover|jet) mode$/, (_, is, k) => (is === "Jet" ? `Modd jet · ${k}: modd hofran` : `Modd hofran · ${k}: modd jet`)],
   [/^E: train to (.+) · (£[\d.]+)$/, (_, s, p) => `E: trên i ${s} · ${p}`],
   [/^([EY]): steal the (.+)$/, (_, k, v) => `${k}: dwyn: ${CY[v] ?? v}`],
   [/^Stolen: (.+)$/, (_, v) => `Wedi'i ddwyn: ${CY[v] ?? v}`],

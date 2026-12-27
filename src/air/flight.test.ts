@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { AIRCRAFT } from "./types";
-import { type Aircraft, attitude, chaseUp, newAircraft, nozzlesDown, stepAircraft, toggleGear, toggleVtol } from "./flight";
+import { type Aircraft, attitude, chaseUp, newAircraft, nozzlesDown, stepAircraft, toggleGear, toggleVtol, vtolLine } from "./flight";
 
 const flat = () => 0;
 const idle = { throttle: 0, pitch: 0, roll: 0, yaw: 0 };
@@ -656,4 +656,14 @@ test("a helicopter lifts straight off, flies nose down as fast as a real one, sl
   expect(h.speed).toBeLessThan(5);
   for (let t = 0; t < 200 && !h.grounded && !h.wrecked; t += 1 / 60) stepAircraft(h, { ...hands, throttle: h.climb < -2.5 ? 1 : -1 }, 1 / 60, flat);
   expect(h.grounded, `down safely (wrecked: ${h.wrecked})`).toBe(true);
+});
+
+test("a jump jet says which mode it's in, and the key for the other", () => {
+  const flat = () => 0, j = newAircraft(0, 0, 0, flat, 0, "jumpjet");
+  toggleVtol(j);
+  const now = j.vtol;
+  expect(vtolLine(j, "U")).toBe(now === "jet" ? "Jet mode · U: hover mode" : "Hover mode · U: jet mode");
+  toggleVtol(j);
+  expect(vtolLine(j, "RB")).toBe(now === "jet" ? "Hover mode · RB: jet mode" : "Jet mode · RB: hover mode");
+  expect(vtolLine(newAircraft(0, 0, 0, flat), "U")).toBe("");
 });

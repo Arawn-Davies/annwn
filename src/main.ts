@@ -34,7 +34,7 @@ import { setWrecked } from "./world/wreck";
 import { type Body, airClear, airContact, carSolid, clearOfBodies, flown } from "./air/contact";
 import { HELIBIKE_KEYS } from "./air/hoverbike";
 import { rideHoverbike } from "./air/hoverbikeMesh";
-import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol } from "./air/flight";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol, vtolLine } from "./air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
 import { AIRFIELD } from "./air/planes";
 import { BIKE_COLOURS, BIKES_PER_KM, BIKE_REACH, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "./items/bikes";
@@ -2132,7 +2132,6 @@ async function start(): Promise<void> {
   const carried = () => SUBSTANCES.filter((s) => habit.stash[s.id] > 0);
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyU" && cycling?.bmx && e.key === PAD_KEY) return; // (RB hops a BMX)
-    if (e.code === "KeyU") chosen += 1;
     if (e.code === "KeyG" && !e.repeat && (riding || onBus !== undefined)) return skipRide(); // (aboard: skip the ride)
     // at the controls: G (X) the gear, U (RB) a jump jet's mode; nothing taken while flying
     if (controls.mode() === "pilot") {
@@ -2142,6 +2141,7 @@ async function start(): Promise<void> {
       if (m) overlay.say(VTOL_SAID[m]);
       return;
     }
+    if (e.code === "KeyU") chosen += 1;
     if (e.code === "KeyG" && !e.repeat) {
       const have = carried();
       if (have.length === 0) return;
@@ -3820,7 +3820,7 @@ async function start(): Promise<void> {
         : `E: buy ${substance(dealerOffer(nearDealer)).name} · ${wallet.cash === 0 ? "free" : `£${PRICES[dealerOffer(nearDealer)]}`}`;
     const on = habit.active.map((a) => `${substance(a.id).name}${a.down ? " (coming down)" : ""} ${Math.ceil(a.left)}s`);
     overlay.setItems(
-      [have.length ? `${have[chosen % have.length].name} ×${habit.stash[have[chosen % have.length].id]} · U change · G take` : "", on.join(" · ")]
+      [controls.mode() === "pilot" ? vtolLine(ownPlane, "U") : have.length ? `${have[chosen % have.length].name} ×${habit.stash[have[chosen % have.length].id]} · U change · G take` : "", on.join(" · ")]
         .concat(dealerLine)
         .concat(drunk.units >= 0.5 ? `Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}` : "")
         .concat(atBar() && !ordering ? "C: order" : "")

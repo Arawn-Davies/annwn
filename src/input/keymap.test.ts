@@ -205,3 +205,39 @@ test("in a tank Q and E swing the turret, so X is the way out; anywhere else the
   expect(applyKeys({ ...still, use: true }, held("turretRight"), held("turretRight"), "drive")).toMatchObject({ use: true });
   expect(applyKeys(still, held("rudderRight"), held("rudderRight"), "drive").use ?? false).toBe(false);
 });
+
+/** Each section of the controls doc: its keyboard column's keys, and the rows that name each. */
+function keysBySection(): Map<string, Map<string, string[]>> {
+  const out = new Map<string, Map<string, string[]>>();
+  let section = "", col = -1;
+  for (const line of CONTROLS.split("\n")) {
+    if (/^#+ /.test(line)) (section = line.replace(/^#+ /, "")), (col = -1);
+    if (!line.startsWith("|")) continue;
+    const cells = line.split("|").map((c: string) => c.trim());
+    const k = cells.findIndex((c: string) => /^Keyboard/.test(c));
+    if (k >= 0) {
+      col = k;
+      continue;
+    }
+    if (col < 0 || /^-+$/.test(cells[1] ?? "")) continue;
+    const keys = out.get(section) ?? new Map<string, string[]>();
+    out.set(section, keys);
+    for (const m of (cells[col] ?? "").replace(/\(.*?\)/g, "").matchAll(/\b([A-Z])\b/g)) keys.set(m[1], [...(keys.get(m[1]) ?? []), cells[1]]);
+  }
+  return out;
+}
+
+test("no key does two things at once, whatever you're at the controls of", () => {
+  // (the same key for two things you can't be doing together: the helibike's own keys, the parachute's)
+  const apart = /helibike|parachute|Climb out|Brakes|sail|at the bar|On a train or bus/;
+  const clashes: string[] = [];
+  for (const [section, keys] of keysBySection()) for (const [key, rows] of keys) {
+    const together = rows.filter((r) => !apart.test(r));
+    if (together.length > 1) clashes.push(`${section}: ${key}: ${together.join(" / ")}`);
+  }
+  expect(clashes).toEqual([]);
+});
+
+test("the chat's and the maps' keys are nothing else's", () => {
+  for (const [section, keys] of keysBySection()) if (section !== "Maps") for (const key of ["T", "M", "N"]) expect(`${section}: ${keys.get(key) ?? "free"}`).toBe(`${section}: free`);
+});

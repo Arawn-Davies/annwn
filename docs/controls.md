@@ -96,7 +96,7 @@ ring fills, gold, as the next round is loaded.
 | Look round the aircraft: behind, over, under | mouse | right stick |
 | Rudder | Z / X | |
 | Landing gear up or down (not the light aircraft's) | G | X |
-| The jump jet: hover mode or jet mode | U | RB |
+| The jump jet: hover mode or jet mode (the panel says which it's in) | U | RB |
 | Fire rockets (the fighter, the jump jet and the military helicopter) | click | B |
 | The helibike: on and back | W and S | ZR and ZL |
 | The helibike: turn | A and D, or ← and → | left stick |
