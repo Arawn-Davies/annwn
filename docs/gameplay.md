@@ -143,7 +143,13 @@ touring racer and a GT racer, faster again.
 - **The tank's gun.** The turret turns to where you look, no faster than a tank's does, and stays on its mark while the hull
   turns under it. Hold W and the hull comes slowly round to where the turret's aimed as you go. A shell takes about two
   seconds to load, and goes off where it lands: on people, cars, parked aircraft and those sent after you.
-- **Bullet holes.** A bullet leaves its hole in a building's wall or roof, in the ground or in a car, bus or police vehicle (which now stop it, and carry the hole away with them), for three minutes or until there are 256.
+- **Damage.** Bodywork dents where it's hit, deeper the harder it is. Bumpers, bonnets, doors and lamps come loose and
+  fall off, the glass goes, and a car hit hard enough burns and blows up. Hit someone else's car and it's thrown as its
+  weight says: a tank hardly notices a hatchback.
+- **Shot at.** Bullets break a car's glass and go on through where it was. A tyre shot out goes down onto its rim, and
+  the car pulls to that side.
+- **Bullet holes.** A bullet leaves its hole in a building's wall or roof, in the ground, or in a vehicle, which carries
+  it away with it, for three minutes or until there are 256.
 - **Broken windows.** With the glass out you see the room behind it.
 - **Drive-bys.** You can shoot from a car, a bus or a bike, at whoever's under the crosshair, with any gun you have.
 - **Jumping out.** E gets you out at any speed: moving, you're thrown clear and tumble, and the car rolls on.
@@ -152,6 +158,8 @@ touring racer and a GT racer, faster again.
 - **Taking theirs.** So can the police cars, armed police vans, army jeeps and personnel carriers sent after you, once
   they've pulled up: E next to one. Whoever's still in it is thrown out, and that's an assault on the police; an empty
   one is only a car stolen, but they always know it's gone.
+- **Parked ones.** Police cars stand by the road in the towns, and jeeps, personnel carriers and a tank at the military
+  airfields. E next to one takes it.
 
 ### Bicycles
 

@@ -82,7 +82,7 @@ import {
 import { CAR_RADIUS, GROUND_SURFACE, ROAD_SURFACE, crashDamage, nitrousText } from "./player/car";
 import { buildCarMesh, flashBlues, seatOf, setCarKind, setCarPaint, shadeOf, turnCarWheels } from "./player/carMesh";
 import { nitroFov, showNitro } from "./player/nitroFx";
-import { CAR_KINDS, type CarKind, carKindFor, fitCar, sizeOf, spawnAhead } from "./player/carKinds";
+import { CAR_KINDS, type CarKind, carKindFor, fitCar, justACar, sizeOf, spawnAhead } from "./player/carKinds";
 import { TAKES } from "./npc/hauledOut";
 import { OWN_BODIES } from "./player/vehicleMesh";
 import { BOAT_SPAWNS, CAR_SPAWNS } from "./game/spawnKinds";
@@ -1061,14 +1061,14 @@ async function start(): Promise<void> {
         gettingIn = TAKES;
       };
       // (or one that's been knocked out of the traffic or the chase, or that's parked)
-      const left = wrecks?.beside(me);
-      if (wrecks && left && left.d < Math.min(best >= 0 ? bestD : Infinity, ownD, doorD, theirs?.d ?? Infinity)) {
-        const { l } = left, { name, paint } = CAR_KINDS[l.kind];
+      const left = wrecks?.beside(me, own && { car: own, kind: carKind });
+      if (wrecks && left && left.d < Math.min(best >= 0 ? bestD : Infinity, doorD, theirs?.d ?? Infinity)) {
+        const { l } = left;
         parkedForces.taken(l.place);
         wrecks.take(l);
         take(l.kind, l.colour, l);
         combat.report(CRIME.carTheft, l.x, l.z);
-        overlay.say(paint === undefined ? "Car stolen" : `Stolen: ${name}`);
+        overlay.say(justACar(l.kind) ? "Car stolen" : `Stolen: ${CAR_KINDS[l.kind].name}`);
         return true;
       }
       // (or one of the police's or the army's, stopped by you)
@@ -3829,7 +3829,7 @@ async function start(): Promise<void> {
         .concat(nearestBike() ? "E: ride" : "")
         .concat(controls.mode() === "walk" && !indoors && trafficPoses.some((p) => Math.hypot(p.x - controls.player().x, p.z - controls.player().z) < STEAL_REACH) ? "E: steal car" : "")
         .concat((() => {
-          const theirs = controls.mode() === "walk" && !indoors ? wrecks?.beside(controls.player())?.l ?? combat.pursuerBeside() : undefined;
+          const theirs = controls.mode() === "walk" && !indoors ? wrecks?.beside(controls.player(), controls.car() && { car: controls.car()!, kind: carKind })?.l ?? combat.pursuerBeside() : undefined;
           return theirs ? `E: steal the ${CAR_KINDS[theirs.kind].name}` : "";
         })())
         .concat(controls.mode() === "walk" && zone.nearGate(controls.player().x, controls.player().z) ? zone.hint() : "")

@@ -10,7 +10,7 @@ import { type Car, crashDamage } from "./car";
 import { CAR_KINDS, type CarKind, MASS, sizeOf } from "./carKinds";
 import { type Moving, knock, meeting, shareOf } from "./collide";
 import { metAt } from "./crumple";
-import { type Aboard, BULLET, type Loose, type Stood, createLoose, into, outOf, wheelsOf } from "./loose";
+import { type Aboard, BULLET, type Loose, type Stood, createLoose, fromSide, into, outOf, wheelsOf } from "./loose";
 
 /**
  * What cars do to each other, the same in both games: yours dented where it's hit, losing its doors, bumpers, glass and
@@ -350,8 +350,13 @@ export function createRoadDamage(o: {
     wreckUnit(u: Unit, from?: { x: number; z: number }) {
       loose.blow(outOfChase(u, true), 6, from);
     },
-    /** The one you're stood beside that you could get into, and how far to the middle of it. */
-    beside: (me: { x: number; z: number }) => loose.beside(me, IN_REACH),
+    /** The one you're stood beside that you could get into, unless your own car's nearer; and how far it is, as if to
+     * the middle of a car whose door you're at (a tank's middle is five metres from its back). */
+    beside(me: { x: number; z: number }, own?: Pick<Yours, "car" | "kind">) {
+      const by = loose.beside(me, IN_REACH);
+      if (!by || (own && fromSide({ ...own.car, ...sizeOf(own.kind) }, me) < by.d)) return undefined;
+      return { l: by.l, d: by.d + 1 };
+    },
     /** The one you've got into: yours to be made, looking as it did. */
     take(l: Loose): Loose {
       if (l.aboard) o.letOut(l, l.width, l.aboard);

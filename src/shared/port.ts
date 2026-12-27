@@ -157,7 +157,7 @@ import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, cra
 import { coast, driveStep } from "../player/drive";
 import { buildCarMesh, flashBlues, seatOf, setCarKind, setCarPaint, shadeOf, turnCarWheels } from "../player/carMesh";
 import { nitroFov, showNitro } from "../player/nitroFx";
-import { CAR_KINDS, type CarKind, carKindFor, fitCar, reachOf, sizeOf, spawnAhead } from "../player/carKinds";
+import { CAR_KINDS, type CarKind, carKindFor, fitCar, justACar, reachOf, sizeOf, spawnAhead } from "../player/carKinds";
 import { TAKES } from "../npc/hauledOut";
 import { BOAT_SPAWNS, CAR_SPAWNS } from "../game/spawnKinds";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "../world/roadIndex";
@@ -2381,15 +2381,15 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       gettingIn = TAKES;
     };
     // (or one that's been knocked out of the traffic or the chase, or that's parked)
-    const left = wrecks?.beside(me);
+    const left = wrecks?.beside(me, { car, kind });
     const theirs = combat?.pursuerBeside();
-    if (wrecks && combat && left && left.d < Math.min(best >= 0 ? bestD : Infinity, own, doorD, theirs?.d ?? Infinity)) {
-      const { l } = left, { name, paint: colour } = CAR_KINDS[l.kind], ordinary = !!l.colour && colour === undefined;
+    if (wrecks && combat && left && left.d < Math.min(best >= 0 ? bestD : Infinity, doorD, theirs?.d ?? Infinity)) {
+      const { l } = left;
       parkedForces?.taken(l.place);
       wrecks.take(l);
       take(l.kind, l.colour, l);
       combat.report(CRIME.carTheft, l.x, l.z);
-      say(t(ordinary ? "Car stolen" : `Stolen: ${name}`));
+      say(t(justACar(l.kind) ? "Car stolen" : `Stolen: ${CAR_KINDS[l.kind].name}`));
       return;
     }
     // (or one of the police's or the army's, stopped by you)
@@ -3003,7 +3003,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const dealer = street ? nearestDealer(street, me.x, me.z) : undefined;
         const dealerLine =
           dealer === undefined ? "" : t(`E: buy ${substance(dealerOffer(dealer)).name} · ${wallet.cash === 0 ? "free" : `£${PRICES[dealerOffer(dealer)]}`}`).replace(/^E:/, "Y:");
-        const left = mode === "walk" ? wrecks?.beside(me)?.l : undefined, named = left && CAR_KINDS[left.kind].paint !== undefined;
+        const left = mode === "walk" ? wrecks?.beside(me, cycling ? undefined : { car, kind })?.l : undefined, named = left && !justACar(left.kind);
         const steal = (left && !named) || (town?.traffic.poses() ?? []).some((p) => Math.hypot(p.x - me.x, p.z - me.z) < STEAL_REACH);
         const theirs = named ? left : mode === "walk" ? combat?.pursuerBeside() : undefined;
         const bike = bikes.some((b) => b.mesh.visible && Math.hypot(b.x - me.x, b.z - me.z) < BIKE_REACH);

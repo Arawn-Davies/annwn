@@ -161,3 +161,14 @@ test("a wall you hit dents the end that hit it", () => {
   expect(press.press.at.z).toBeLessThan(-1.5);
   expect(y.car.struck).toBeUndefined();
 });
+
+test("stood at the back of a tank it's the tank you'd take, though the middle of your own car's nearer", () => {
+  const { roads, mine } = street(), y = mine();
+  roads.loose.put({ kind: "tank", x: 0, z: -5, heading: 0 });
+  Object.assign(y.car, { x: 3.6, z: 0 });
+  const tank = roads.beside({ x: 0, z: -0.6 }, y);
+  expect(tank?.l.kind).toBe("tank");
+  expect(tank!.d).toBeLessThan(2);
+  expect(roads.beside({ x: 2.3, z: 0 }, y)).toBeUndefined(); // at your own car's door
+  expect(roads.beside({ x: 0, z: -0.6 })?.l.kind).toBe("tank");
+});
