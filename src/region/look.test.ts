@@ -54,3 +54,15 @@ test("the island's High Street is painted, each front its own, where a town's es
   expect(new Set(fronts.map((f) => f.tint)).size).toBeGreaterThan(5);
   expect(fronts.every((f) => f.shop !== undefined)).toBe(true);
 });
+
+test("a new game on the island starts beside its High Street, not in the field behind", async () => {
+  const { ynysAfallon } = await import("../../regions/afallon");
+  const osm = (await import("../../regions/afallon/osm/osm.json")).default as unknown as { ways: { tags: Record<string, string>; points: number[][] }[] };
+  const { x, z } = ynysAfallon.walkStart!;
+  const off = Math.min(...osm.ways.filter((w) => w.tags.name === "High Street").flatMap((w) => w.points.slice(1).map(([e, n], k) => {
+    const [ax, az, bx, bz] = [w.points[k][0] - 200000, 320000 - w.points[k][1], e - 200000, 320000 - n], long = Math.hypot(bx - ax, bz - az);
+    const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / (long * long)));
+    return Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az));
+  })));
+  expect(off).toBeLessThan(6);
+});

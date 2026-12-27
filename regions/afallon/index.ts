@@ -12,7 +12,7 @@ export const ynysAfallon: Region = {
   seaLevel: 0,
   bridgeDatum: 0,
   start: { x: 230, z: 1950, y: 150, yaw: 0, pitch: -0.12 }, // (off the south beach: the town, and Carn Gwyn behind it)
-  walkStart: { x: 155, z: 1174 }, // (the High Street)
+  walkStart: { x: 157, z: 1202.6 }, // (the High Street, its shops across the road)
   look: {
     doors: [0x1f5f8b, 0xb03a2e, 0xe0a526, 0x2f6b4f, 0x6a3d7c, 0xe8e4d8, 0x20364f],
     building: {
