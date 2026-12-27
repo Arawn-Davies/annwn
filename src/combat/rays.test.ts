@@ -29,6 +29,18 @@ test("a wall between stops the shot", () => {
   expect(hit.distance).toBeCloseTo(5);
 });
 
+test("a shot goes over a roof it's higher than, and a fence; not through a wall it's lower than", () => {
+  const house = [-5, -6, 5, -6, 5, -5, -5, -5], fence = [-5, -3, 5, -3, 5, -2.9, -5, -2.9];
+  const walls = buildObstacleIndex([house, fence], 256), spans = new Map([[house, { bottom: 0, top: 6 }]]);
+  const at = (up: number) => {
+    const len = Math.hypot(up, 1);
+    return firstHit({ x: 0, y: 1.5, z: 0 }, { x: 0, y: up / len, z: -1 / len }, 50, nobody, flat, walls, spans);
+  };
+  expect(at(1.2).kind).toBe("nothing"); // (over the fence at 3 m, over the house at 5)
+  expect(at(0.7)).toMatchObject({ kind: "wall", distance: expect.closeTo(5 * Math.hypot(0.7, 1), 1) }); // (over the fence, into the house)
+  expect(at(0)).toMatchObject({ kind: "wall", distance: expect.closeTo(2.9, 1) });
+});
+
 test("rising ground stops the shot", () => {
   const hill = (_x: number, z: number) => (z < -8 ? 5 : 0);
   const hit = firstHit({ x: 0, y: 1.5, z: 0 }, { x: 0, y: 0, z: -1 }, 50, [{ x: 0, z: -10, y: 5 }], hill, undefined);

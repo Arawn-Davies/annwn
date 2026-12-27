@@ -108,7 +108,7 @@ test("put somewhere else, the trail's there at once", () => {
 
 test("driving, you can look from nearly overhead down to low behind, up at the sky", () => {
   expect(driveTilt(-3)).toBeLessThan(-1.2);
-  expect(driveTilt(3)).toBeGreaterThan(0.45);
+  expect(driveTilt(3)).toBeGreaterThan(1); // (up at a helicopter over you: they circle at about 45 degrees)
   expect(driveTilt(-0.4)).toBe(-0.4);
 });
 

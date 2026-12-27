@@ -21,7 +21,7 @@ test("the melee slot mixes the real and the ridiculous, all short range and quie
 
 test("guns reach further than any melee weapon, and a shotgun fires a spread of pellets", () => {
   const furthestMelee = Math.max(...WEAPONS.filter((w) => w.slot === "melee").map((w) => w.range));
-  for (const w of WEAPONS.filter((w) => w.slot !== "melee")) expect(w.range).toBeGreaterThan(furthestMelee * 5);
+  for (const w of WEAPONS.filter((w) => w.slot !== "melee" && w.id !== "mine")) expect(w.range).toBeGreaterThan(furthestMelee * 5);
   expect(weapon("shotgun").pellets).toBeGreaterThan(4);
   expect(weapon("rifle").range).toBeGreaterThan(weapon("pistol").range);
 });
@@ -145,7 +145,7 @@ test("there's a choice in every slot, and the launchers and grenades have one of
   expect(SLOTS[5]).toBe("heavy");
   for (const s of SLOTS) expect(WEAPONS.filter((w) => w.slot === s).length, s).toBeGreaterThanOrEqual(3);
   for (const w of WEAPONS) {
-    expect(!!w.round, w.id).toBe(w.slot === "heavy");
+    if (w.round) expect(w.slot, w.id).toBe("heavy");
     if (w.slot !== "melee") expect(w.magazine, w.id).toBeGreaterThan(0);
   }
   expect(new Set(WEAPONS.map((w) => w.id)).size).toBe(WEAPONS.length);
@@ -156,6 +156,16 @@ test("a game saved before the new ones has the same weapon in hand (they're save
     "pistol", "revolver", "flare_gun", "shotgun", "sawn_off", "smg", "rifle", "air_rifle"]);
 });
 
+test("the newest: a launcher that homes, a minigun, a flamethrower, mines, a crossbow, two more rifles", () => {
+  expect(WEAPONS.filter((w) => w.homes).map((w) => w.id)).toEqual(["homing_launcher"]);
+  expect(weapon("minigun").magazine).toBeGreaterThan(weapon("machine_gun").magazine!);
+  expect(weapon("minigun").cooldown).toBeLessThan(weapon("machine_gun").cooldown);
+  expect(weapon("heavy_sniper").damage).toBeGreaterThan(weapon("sniper").damage);
+  expect(weapon("crossbow").loud).toBe(false);
+  expect(weapon("flamethrower").range).toBeLessThan(20);
+  expect(weapon("mine").round).toBe("mine");
+});
+
 test("only what has a telescopic sight closes right in", () => {
-  expect(WEAPONS.filter((w) => w.zoom).map((w) => w.id)).toEqual(["rifle", "air_rifle", "sniper"]);
+  expect(WEAPONS.filter((w) => w.zoom).map((w) => w.id)).toEqual(["rifle", "air_rifle", "sniper", "heavy_sniper", "marksman", "crossbow"]);
 });

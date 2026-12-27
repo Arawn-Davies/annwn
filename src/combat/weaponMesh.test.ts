@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { WEAPONS } from "./weapons";
 import { buildWeaponMesh, weaponGeometry } from "./weaponMesh";
 
-const guns = WEAPONS.filter((w) => w.slot !== "melee" && !["grenade", "petrol_bomb"].includes(w.id));
+const guns = WEAPONS.filter((w) => w.slot !== "melee" && !["grenade", "petrol_bomb", "mine"].includes(w.id));
 const boxOf = (id: string) => new THREE.Box3().setFromObject(buildWeaponMesh(id)!);
 
 test("every weapon but bare fists has a model to hold", () => {

@@ -10,7 +10,7 @@ import type { SoundName } from "../audio/catalogue";
 export const SLOTS = ["melee", "pistol", "shotgun", "smg", "rifle", "heavy"] as const;
 export type Slot = (typeof SLOTS)[number];
 /** What flies from the hand, or from a launcher, instead of a bullet (mounted.ts HAND_ROUNDS). */
-export type HandRound = "rocket" | "shell40" | "grenade" | "petrol";
+export type HandRound = "rocket" | "missile" | "shell40" | "grenade" | "petrol" | "flame" | "mine";
 
 export type Weapon = {
   id: string;
@@ -40,6 +40,8 @@ export type Weapon = {
   zoom?: number;
   /** What it sends flying, if not a bullet. */
   round?: HandRound;
+  /** What it fires goes after what you aimed it near (mounted.ts `locked`). */
+  homes?: boolean;
   /** Its own sound, if not its slot's. */
   sound?: SoundName;
 };
@@ -86,6 +88,13 @@ export const WEAPONS: Weapon[] = [
   { id: "petrol_bomb", name: "Petrol bomb", slot: "heavy", damage: 0, range: 35, cooldown: 1.0, spread: 0, loud: false, magazine: 3, reload: 1.2, round: "petrol", sound: "swing" },
   { id: "grenade_launcher", name: "Grenade launcher", slot: "heavy", damage: 0, range: 250, cooldown: 0.8, spread: 0, loud: true, magazine: 6, reload: 3.4, round: "shell40", sound: "chute" },
   { id: "rocket_launcher", name: "Rocket launcher", slot: "heavy", damage: 0, range: 600, cooldown: 1.2, spread: 0, loud: true, magazine: 1, reload: 3.0, round: "rocket", sound: "chute" },
+  { id: "homing_launcher", name: "Homing launcher", slot: "heavy", damage: 0, range: 900, cooldown: 1.2, spread: 0, loud: true, magazine: 1, reload: 2.6, round: "missile", homes: true, sound: "chute" },
+  { id: "minigun", name: "Minigun", slot: "heavy", damage: 22, range: 180, cooldown: 0.045, spread: 0.028, loud: true, magazine: 300, reload: 5.0, sound: "smg" },
+  { id: "flamethrower", name: "Flamethrower", slot: "heavy", damage: 0, range: 14, cooldown: 0.07, spread: 0, loud: false, magazine: 150, reload: 3.5, round: "flame", sound: "swing" },
+  { id: "mine", name: "Proximity mine", slot: "heavy", damage: 0, range: 8, cooldown: 0.9, spread: 0, loud: false, magazine: 4, reload: 1.0, round: "mine", sound: "swing" },
+  { id: "heavy_sniper", name: "Heavy sniper rifle", slot: "rifle", damage: 330, range: 900, cooldown: 1.9, spread: 0.0005, loud: true, magazine: 5, reload: 3.4, zoom: 0.12 },
+  { id: "marksman", name: "Marksman rifle", slot: "rifle", damage: 68, range: 380, cooldown: 0.28, spread: 0.0025, loud: true, magazine: 10, reload: 2.4, zoom: 0.24 },
+  { id: "crossbow", name: "Crossbow", slot: "rifle", damage: 130, range: 110, cooldown: 0.5, spread: 0.002, loud: false, magazine: 1, reload: 1.8, zoom: 0.45 },
 ];
 
 export function weapon(id: string): Weapon {

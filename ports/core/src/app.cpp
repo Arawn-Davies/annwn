@@ -1001,8 +1001,9 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   glm::vec3 eye(view_.camX, view_.camY, view_.camZ);
   // an earthquake: the camera shakes, as the web game's
   float roll = view_.roll;
+  auto jitter = [] { return float(std::rand()) / float(RAND_MAX) - 0.5f; };
+  const glm::vec3 groundShake = menu_.open ? glm::vec3(0) : glm::vec3(jitter(), jitter() * 0.7f, jitter()) * sky_.groundQuake;
   if (sky_.quake > 0 && !menu_.open) {  // (nothing shakes behind the menu)
-    auto jitter = [] { return float(std::rand()) / float(RAND_MAX) - 0.5f; };
     eye.x += jitter() * sky_.quake;
     eye.y += jitter() * sky_.quake;
     roll += jitter() * sky_.quake * 0.05f;
@@ -1106,6 +1107,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     if (std::abs(want - leafScale_) > 0.2f) leafScale_ = want;
   }
   int sorts = missingNear_ > 0 ? 12 : 3;
+  renderer_->setShake(groundShake);
   std::merge(fixedUnits_.begin(), fixedUnits_.end(), activeUnits_.begin(), activeUnits_.end(), std::back_inserter(drawOrder_));
   for (int ki : drawOrder_) {
     const size_t k = size_t(ki);
@@ -1180,6 +1182,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   renderer_->setFallen(false);
   renderer_->cutGround(true);
   renderer_->drawGround();
+  renderer_->setShake(glm::vec3(0));
   renderer_->cutGround(false);  // (nothing after the world's units is ground)
   for (const Instanced& t : town_)
     if (t.count) renderer_->draw(t);

@@ -151,6 +151,8 @@ class Renderer {
   /** The castle's walls, floodlit from round (x, z), their foot at `foot` where the ground under them isn't known,
    * this brightly (0: not, and nothing else is). */
   void setFlood(float x, float z, float foot, float strength);
+  /** What's drawn next stands this far from its place: the ground and all on it, an earthquake seen from the air. */
+  void setShake(const glm::vec3& by) { shake_ = by; }
   /** What's drawn next is buildings, those that have come down (Frame::fallen) drawn as they lie; or it isn't. */
   void setFallen(bool buildings);
   /** `alpha` below 1: see-through (draw it after the solid things); `unlit`: its own colour, as a flame. */
@@ -174,6 +176,7 @@ class Renderer {
     int packed = -1, weather = -1, cliff = -1;  // ERYRI's (-1 in Classic's)
   };
   std::string vs_;  // the vertex shader's source (world/ruins.ts's in front)
+  glm::vec3 shake_{0};
   int fallen_ = 0;  // how many ruins what's drawn now is told of (setFallen)
   std::string fs_;  // the fragment shader's source (the fog's and the water's functions in front)
   Program make(bool instanced, bool eryri) const;

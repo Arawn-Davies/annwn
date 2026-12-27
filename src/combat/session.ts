@@ -37,6 +37,7 @@ const BLAST_HEARD = 300; // and within which someone will have reported it
 const BESIDE = 2; // metres from the middle of a car to what it has just hit
 const REGEN = 2; // health per second once you have been left alone
 const REGEN_AFTER = 6; // seconds
+const SKY_RANGE = 130; // metres: a loud gun's bullets carry at least this far to what's up in the sky
 const TRACER_TIME = 0.08;
 const CAR_DAMAGE = 3; // health per metre per second of impact speed
 const BODY_RADIUS = 0.5;
@@ -99,6 +100,8 @@ export function createCombat(opts: {
   roads?: () => { graph: DriveGraph; nearest: (x: number, z: number) => number | undefined } | undefined;
   /** One of them blown up, where it stood. */
   wrecked?: (at: { x: number; y: number; z: number }) => void;
+  /** An aircraft sent after you shot down with bullets: up there, where it was. */
+  shotDown?: (at: { x: number; y: number; z: number }) => void;
   /** Told whenever someone is knocked out, where they fell. */
   onKnockOut?: (x: number, z: number) => void;
   /** A sound made: at a place, or (without one) by you. */
@@ -173,7 +176,7 @@ export function createCombat(opts: {
   };
   /** Hurting `a`, or (`out`) knocking them out. */
   const against = (a: Actor, out: boolean): Crime =>
-    a.police ? (a.service && a.service !== "swat" ? CRIME.military : out ? CRIME.policeKilling : CRIME.policeAssault) : out ? CRIME.killing : CRIME.assault;
+    a.police ? (!out ? CRIME.policeAssault : a.service ? CRIME.military : CRIME.policeKilling) : out ? CRIME.killing : CRIME.assault;
   const hurt = (a: Actor, amount: number, now: number) => {
     const from = { x: player.x, z: player.z };
     const before = a.health;
@@ -202,23 +205,35 @@ export function createCombat(opts: {
       standing.push(i);
       return [{ x: at.x, z: at.z, y: groundHeight(at.x, at.z) }];
     });
+    const up = support.meets(origin, dir, w.loud && w.slot !== "shotgun" ? Math.max(w.range, SKY_RANGE) : w.range);
     const hit = firstHit(
       { x: origin.x, y: origin.y, z: origin.z },
       { x: dir.x, y: dir.y, z: dir.z },
-      w.range,
+      up?.at ?? w.range,
       people,
       groundHeight,
       opts.obstacles(),
+      opts.tops?.(),
     );
     const end = origin.clone().addScaledVector(dir, hit.distance);
-    if (hit.kind === "wall") opts.wallImpact?.(end);
+    if (up && hit.kind === "nothing") {
+      opts.sound?.("bump", end);
+      const down = up.harm(w.damage, now);
+      if (down) {
+        opts.message(SHOT_DOWN[up.kind]);
+        opts.shotDown?.(up.place);
+      }
+      offend(down ? shotDownCrime(up.kind) : CRIME.policeAssault, true);
+    } else if (hit.kind === "wall") opts.wallImpact?.(end);
     tracer(me.x, me.y + 1.3, me.z, end.x, end.y, end.z, now);
     if (hit.kind === "person" && hit.index !== undefined) {
       hurt(actors[standing[hit.index]], w.damage, now);
-    } else if (w.loud) {
+    } else if (w.loud && !(up && hit.kind === "nothing")) {
       offend(CRIME.shooting, true);
     }
   };
+  /** The police's helicopter brought down is an officer killed; a jet, the armed forces'. */
+  const shotDownCrime = (kind: keyof typeof SHOT_DOWN) => (kind === "helicopter" ? CRIME.policeKilling : CRIME.military);
 
   /** Down, or `busted`: the screen for it, and then you come round. */
   const goDown = (cause: string, busted = false) => {
@@ -328,12 +343,12 @@ export function createCombat(opts: {
       let worst: Crime = CRIME.shooting, hit = false, went = 0;
       for (const kind of support.strike(at, radius, now)) {
         opts.message(SHOT_DOWN[kind]);
-        worst = worse(worst, kind === "helicopter" ? CRIME.policeKilling : CRIME.military);
+        worst = worse(worst, shotDownCrime(kind));
         hit = true;
       }
       for (const w of units.strike(at, radius)) {
         opts.wrecked?.(w);
-        worst = worse(worst, w.kind === "police" || w.kind === "swat" ? CRIME.policeKilling : CRIME.military);
+        worst = worse(worst, w.kind === "police" ? CRIME.policeKilling : CRIME.military);
         hit = true;
       }
       const harm = (x: number, y: number, z: number) => amount * (1 - Math.hypot(x - at.x, y - at.y, z - at.z) / radius);

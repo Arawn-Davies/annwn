@@ -8,7 +8,7 @@ import { solidAhead } from "./rays";
 
 type P = { x: number; y: number; z: number };
 /** A range: what's on it, and a tank at the origin facing north (-z), the camera behind it looking along `yaw`, `pitch`. */
-const range = (o: { cars?: P[]; hostiles?: P[]; wall?: number[]; high?: number } = {}) => {
+const range = (o: { cars?: P[]; hostiles?: P[]; people?: P[]; wall?: number[]; high?: number } = {}) => {
   const fires: P[] = [], bursts: P[] = [], blasts: P[] = [], cars = [...(o.cars ?? [])], shown: THREE.Object3D[] = [];
   const index = o.wall ? buildObstacleIndex([o.wall], 32) : undefined;
   const mounted = createMounted({
@@ -18,7 +18,7 @@ const range = (o: { cars?: P[]; hostiles?: P[]; wall?: number[]; high?: number }
     cars: () => cars,
     wreckCar: (i) => void cars.splice(i, 1),
     parked: () => [],
-    combat: { blast: (at) => void blasts.push({ ...at }), hostiles: () => o.hostiles ?? [], standing: () => [] },
+    combat: { blast: (at) => void blasts.push({ ...at }), hostiles: () => o.hostiles ?? [], standing: () => o.people ?? [] },
     explode: (x, y, z) => bursts.push({ x, y, z }),
     burn: (at) => fires.push({ ...at }),
     sound: () => {},
@@ -190,6 +190,91 @@ test("a launched grenade drops as it goes, and goes off where it hits", () => {
   expect(bursts.length).toBe(1);
   expect(bursts[0].z).toBeLessThan(-60);
   expect(bursts[0].z).toBeGreaterThan(-200);
+});
+
+/** A camera at your shoulder looking at `at`. */
+const eyeOn = (camera: THREE.Camera, at: P) => {
+  camera.position.set(0, 1.6, 0);
+  camera.lookAt(at.x, at.y, at.z);
+  camera.updateMatrixWorld();
+  return camera;
+};
+
+test("a homing missile locks on to what you point it near, says so, and goes after it round the sky", () => {
+  const quarry = { x: 30, y: 45, z: -80 }, { mounted, camera, blasts, send, wait } = range({ hostiles: [quarry] });
+  mounted.step(1 / 60, 1, undefined, eyeOn(camera, { x: 22, y: 45, z: -80 }));
+  expect(mounted.locked()).toMatchObject([{ shape: "lock", at: { x: 30, z: -80 } }]);
+  send("missile", camera.getWorldDirection(new THREE.Vector3()));
+  for (let i = 0; i < 400 && !blasts.length; i++) {
+    quarry.x += 0.5; // (flying across at 30 m/s)
+    quarry.z -= 0.2;
+    wait(1 / 60);
+  }
+  expect(Math.hypot(blasts[0].x - quarry.x, blasts[0].y - quarry.y, blasts[0].z - quarry.z)).toBeLessThan(HAND_ROUNDS.missile.radius);
+});
+
+test("it locks on to cars too, not through a building, nor what's well off your aim; and put away, on to nothing", () => {
+  const car = { x: 0, y: 0, z: -60 }, step = (r: ReturnType<typeof range>, at: P) => (r.mounted.step(1 / 60, 1, undefined, eyeOn(r.camera, at)), r.mounted.locked().length);
+  expect(step(range({ cars: [car] }), { x: 2, y: 1, z: -60 })).toBe(1);
+  expect(step(range({ cars: [car] }), { x: 30, y: 1, z: -60 })).toBe(0);
+  expect(step(range({ cars: [car], wall: [-20, -30, 20, -30, 20, -34, -20, -34] }), { x: 0, y: 1, z: -60 })).toBe(0);
+  const r = range({ cars: [car] });
+  step(r, car);
+  r.wait(1 / 60);
+  expect(r.mounted.locked()).toEqual([]);
+});
+
+test("a homing missile with nothing to go after flies straight", () => {
+  const { send, wait, blasts } = range({ wall: [-20, -100, 20, -100, 20, -110, -20, -110] });
+  send("missile", new THREE.Vector3(0, 0, -1));
+  wait(3);
+  expect(blasts[0].z).toBeCloseTo(-100, 0);
+});
+
+test("a flamethrower's flame reaches a dozen metres, burns who it meets and what it lands on, with no explosion", () => {
+  const { send, wait, blasts, bursts } = range({ people: [{ x: 0, y: 0, z: -8 }] });
+  send("flame", new THREE.Vector3(0, 0, -1));
+  wait(1.5);
+  expect(blasts.length).toBe(1);
+  expect(blasts[0].z).toBeLessThan(-6);
+  expect(bursts.length).toBe(0);
+  const far = range({ people: [{ x: 0, y: 0, z: -25 }] });
+  far.send("flame", new THREE.Vector3(0, 0, -1));
+  far.wait(1.5);
+  expect(far.blasts.length).toBe(0);
+  const wall = range({ wall: [-20, -5, 20, -5, 20, -9, -20, -9] });
+  for (let i = 0; i < 12; i++) wall.send("flame", new THREE.Vector3(0, 0, -1)), wall.wait(0.07);
+  wall.wait(1);
+  expect(wall.fires.length).toBeGreaterThan(0);
+});
+
+test("a car's on fire after a second or two in the flames, and goes up", () => {
+  const { send, wait, cars, bursts } = range({ cars: [{ x: 0, y: 0, z: -7 }] });
+  for (let i = 0; i < 6; i++) send("flame", new THREE.Vector3(0, -0.05, -1)), wait(0.07);
+  expect(cars.length).toBe(1);
+  for (let i = 0; i < 24; i++) send("flame", new THREE.Vector3(0, -0.05, -1)), wait(0.07);
+  expect(cars.length).toBe(0);
+  expect(bursts.length).toBe(1);
+});
+
+test("a mine lies where it's dropped till someone comes near it, and isn't set off by what's already there", () => {
+  const passer = { x: 40, y: 0, z: -3 }, parked = { x: 2.6, y: 0, z: -4 }, { send, wait, bursts } = range({ people: [passer], cars: [parked] });
+  send("mine", new THREE.Vector3(0, 0, -1));
+  wait(30);
+  expect(bursts.length).toBe(0);
+  for (let i = 0; i < 60 * 40 && !bursts.length; i++) (passer.x -= 1.4 / 60), wait(1 / 60);
+  expect(bursts.length).toBe(1);
+  expect(passer.x).toBeLessThan(6);
+  expect(passer.x).toBeGreaterThan(-3);
+});
+
+test("explosions do real damage: a car a few metres off goes up too, not only the one that's hit", () => {
+  const { send, wait, cars } = range({ cars: [{ x: 0, y: 0, z: -60 }, { x: 7, y: 0, z: -60 }, { x: 30, y: 0, z: -60 }], wall: [-3, -61, 3, -61, 3, -64, -3, -64] });
+  send("rocket", new THREE.Vector3(0, -0.01, -1));
+  wait(2);
+  expect(cars.map((c) => c.x)).toEqual([30]);
+  for (const r of [CANNON, ROCKETS, HAND_ROUNDS.rocket, HAND_ROUNDS.missile]) expect(r.harm * (1 - 6 / r.radius), "dead at 6 m").toBeGreaterThan(100);
+  expect(HAND_ROUNDS.grenade.harm * (1 - 5 / HAND_ROUNDS.grenade.radius), "a grenade, at 5 m").toBeGreaterThan(100);
 });
 
 test("a helibike has a minigun on the trigger and rockets on the other", () => {

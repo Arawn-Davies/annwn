@@ -19,9 +19,12 @@ const FAST = 32; // m/s: as far back and as wide as it goes
 const BACK = 0.14, WIDE = 0.09; // that much further, and wider
 const TILT = 0.55; // of the car's own pitch, on a hill
 
-/** Driving: how far down on the car you can look (nearly overhead) and how far up (from low behind it), radians. */
-const LOOK_DOWN = -1.35, LOOK_UP = 0.55;
+/** Driving: how far down on the car you can look (nearly overhead) and how far up (from low behind it), radians: far
+ * enough to aim at a helicopter over you. */
+const LOOK_DOWN = -1.35, LOOK_UP = 1.2;
 export const driveTilt = (pitch: number) => Math.min(LOOK_UP, Math.max(LOOK_DOWN, pitch));
+/** On foot: nearly straight down, and nearly straight up. */
+export const walkTilt = (pitch: number) => Math.min(1.4, Math.max(-1.4, pitch));
 
 const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 const ease = (rate: number, dt: number) => -Math.expm1(-rate * dt);

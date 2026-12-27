@@ -3,7 +3,7 @@ import { SPAWNS } from "../game/spawnKinds";
 
 const places = { places: [{ name: "Harlech", kind: "town", x: 0, z: 0 }], areas: [] };
 const still = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, run: false, jump: false };
-type Step = { x: number; z: number; mode: string; yaw: number; vehicle?: string; sight?: Float32Array; camera: { x: number; y: number; z: number } };
+type Step = { x: number; z: number; mode: string; yaw: number; vehicle?: string; sight?: Float32Array; camera: { x: number; y: number; z: number }; target: { x: number; y: number; z: number } };
 let game: typeof import("./port"), p: ReturnType<typeof game.createPlayer>, town: ReturnType<typeof game.createTown>;
 const command = (line: string) => game.command(line);
 const step = (o: object = {}, frames = 1) => {
@@ -80,6 +80,17 @@ test("a tank on the keyboard: E swings its turret (the camera with it, and the h
   expect(loading(off)).toBe(false);
   expect(loading(step({ keyboard: true, keysHeld: ["fire"], keysPressed: ["fire"] }, 10)), "the next round being loaded").toBe(true);
   expect(step({ keyboard: true, keysHeld: ["rudderRight"], keysPressed: ["rudderRight"] }, 2).mode).not.toBe("drive");
+});
+
+test("on foot and at the wheel you can aim up at a helicopter overhead, and down at your feet", () => {
+  const look = (s: Step) => Math.asin((s.target.y - s.camera.y) / Math.hypot(s.target.x - s.camera.x, s.target.y - s.camera.y, s.target.z - s.camera.z));
+  expect(look(step({ lookY: -1 }, 180))).toBeGreaterThan(1.1);
+  expect(look(step({ lookY: 1 }, 240))).toBeLessThan(-1);
+  command("/spawn hatchback");
+  step({}, 2);
+  step({ use: true });
+  expect(step({}, 2).mode).toBe("drive");
+  expect(look(step({ lookY: -1 }, 180))).toBeGreaterThan(1);
 });
 
 test("every weapon has its crosshair, on foot and at the wheel; none flying the free camera", () => {

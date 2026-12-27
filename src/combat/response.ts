@@ -25,11 +25,15 @@ function vehicle(kind: Kind) {
   return craft;
 }
 
+/** What it takes to bring each down with bullets (a rifle's is 30, a pistol's 34, a sniper's 160), and how near one has to pass. */
+const TOUGH: Record<Kind, number> = { helicopter: 600, fighter: 800, jumpjet: 800 };
+const BODY: Record<Kind, number> = { helicopter: 2.6, fighter: 3.2, jumpjet: 3 };
+
 /** Seconds before another's sent for one shot down. */
 const RELIEF = 30;
 export const SHOT_DOWN: Record<Kind, string> = { helicopter: "Helicopter shot down", fighter: "Fighter shot down", jumpjet: "Jump jet shot down" };
 
-type Unit = { kind: Kind; model: THREE.Group; next: number; angle: number; back: number };
+type Unit = { kind: Kind; model: THREE.Group; next: number; angle: number; back: number; left: number };
 export function response(scene: THREE.Scene, ground: (x: number, z: number) => number) {
   const pool = new Map<string, Unit>();
   let last: Point | undefined;
@@ -48,6 +52,27 @@ export function response(scene: THREE.Scene, ground: (x: number, z: number) => n
         u.back = now + RELIEF;
       }
       return down.map((u) => u.kind);
+    },
+    /** The first of them a bullet meets, from `from` along `dir` within `far`: how far off, and `harm` to do it that much:
+     * true if that brings it down. */
+    meets(from: Position, dir: Position, far: number): { at: number; kind: Kind; place: Position; harm(amount: number, now: number): boolean } | undefined {
+      let best: Unit | undefined, at = far;
+      for (const u of pool.values()) {
+        if (!u.model.visible) continue;
+        const { x, y, z } = u.model.position, dx = x - from.x, dy = y + 1 - from.y, dz = z - from.z, t = dx * dir.x + dy * dir.y + dz * dir.z;
+        if (t > 0 && t < at && Math.hypot(dx - dir.x * t, dy - dir.y * t, dz - dir.z * t) <= BODY[u.kind]) (best = u), (at = t);
+      }
+      const u = best;
+      return u && {
+        at, kind: u.kind, place: u.model.position,
+        harm(amount, now) {
+          u.left -= amount;
+          if (u.left > 0) return false;
+          u.model.visible = false;
+          u.back = now + RELIEF;
+          return true;
+        },
+      };
     },
     update(
       stars: number,
@@ -77,7 +102,7 @@ export function response(scene: THREE.Scene, ground: (x: number, z: number) => n
           const model = vehicle(kind);
           model.visible = false;
           scene.add(model);
-          u = { kind, model, next: 0, angle: 0, back: -Infinity };
+          u = { kind, model, next: 0, angle: 0, back: -Infinity, left: 0 };
           pool.set(key, u);
         }
         if (now < u.back) return;
@@ -89,6 +114,7 @@ export function response(scene: THREE.Scene, ground: (x: number, z: number) => n
           const from = 0.4 + i * 2.1, far = jet ? 300 : 140;
           p.set(target.x + Math.cos(from) * far, target.y + (jet ? 35 : 60), target.z + Math.sin(from) * far);
           model.visible = true;
+          u.left = TOUGH[kind];
           u.next = now + (jet ? 0.65 : 3);
           u.angle = Math.atan2(p.x - target.x, p.z - target.z);
         }

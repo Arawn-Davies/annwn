@@ -20,12 +20,14 @@ const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex) => {
   const messages: string[] = [];
   const sounds: string[] = [];
   const launched: string[] = [];
+  const actors = [bystander], wrecks: { x: number; y: number; z: number }[] = [];
   let wasted: (() => void) | undefined;
   const combat = createCombat({
+    shotDown: (at) => wrecks.push({ ...at }),
     launch: (kind) => launched.push(kind),
     scene: new THREE.Scene(),
     camera,
-    actors: [bystander],
+    actors,
     graph,
     crowd: { capacity: 20, dress() {} },
     groundHeight: () => 0,
@@ -36,7 +38,7 @@ const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex) => {
     sound: (name) => sounds.push(name),
     wasted: (_cause, comeRound) => (wasted = comeRound),
   });
-  return { combat, messages, sounds, launched, comeRound: () => wasted?.() };
+  return { combat, camera, actors, wrecks, messages, sounds, launched, comeRound: () => wasted?.() };
 };
 
 test("one shotgun blast is one crime, not one a pellet", () => {
@@ -44,7 +46,7 @@ test("one shotgun blast is one crime, not one a pellet", () => {
   combat.give("shotgun");
   combat.equip("shotgun");
   combat.attack(10);
-  expect(combat.view().wanted).toBe(2); // shooting, heard: two stars (eight pellets made it four)
+  expect(combat.view().wanted).toBe(1); // shooting, heard: one star, however many pellets
 });
 
 test("a reload runs on the clock it's given", () => {
@@ -239,7 +241,7 @@ test("a blast hurts those near it, the nearer the worse, and it's a crime", () =
   expect(victim.health).toBe(100);
   combat.blast({ x: 1, y: 0, z: -11 }, 9, 200, 1);
   expect(victim.health).toBe(0);
-  expect(combat.view().wanted).toBeGreaterThanOrEqual(3);
+  expect(combat.view().wanted).toBe(2);
 });
 
 test("what an earthquake blows up is nobody's crime: people go down, and nobody stops to fight", () => {
@@ -267,6 +269,71 @@ test("the aircraft sent after you can be shot down; another comes, but not at on
   expect(combat.hostiles()).toEqual([]);
   run(40);
   expect(combat.hostiles().length).toBe(1);
+});
+
+/** Wanted at `stars` for a while, then looking straight at the first aircraft out after you, `id` in your hand. */
+const underFire = (stars: number, id: string) => {
+  const game = setup(), { combat, camera } = game;
+  combat.setInvincible(true);
+  combat.setInfiniteAmmo(true);
+  let t = 0;
+  const step = () => {
+    combat.setWanted(stars);
+    combat.update(1 / 30, (t += 1 / 30));
+  };
+  for (let i = 0; i < 300; i++) step();
+  combat.give(id);
+  combat.equip(id);
+  const shoot = (at = t) => {
+    const [unit] = combat.hostiles();
+    if (!unit) return false;
+    camera.lookAt(unit.x, unit.y + 1, unit.z);
+    camera.updateMatrixWorld();
+    combat.attack(at);
+    return true;
+  };
+  return { ...game, step, shoot };
+};
+
+test("a helicopter can be shot down with bullets: a burst or two from a rifle, a few from a sniper's, and it's a police officer killed", () => {
+  const down = (id: string) => {
+    const { step, shoot, messages, wrecks } = underFire(3, id);
+    let shots = 0;
+    for (; !messages.some((m) => /shot down/.test(m)) && shots < 2000; shots++) shoot(), step();
+    expect(wrecks.length, id).toBe(1);
+    expect(wrecks[0].y, "up where it was").toBeGreaterThan(20);
+    return shots;
+  };
+  const rifle = down("assault_rifle"), sniper = down("sniper");
+  expect(rifle).toBeLessThan(400);
+  expect(sniper).toBeLessThan(400);
+  const { combat, shoot, messages } = underFire(3, "sniper");
+  combat.setWanted(0);
+  for (let i = 1; i < 10 && !messages.some((m) => /shot down/.test(m)); i++) shoot(i * 100);
+  expect(combat.view().wanted).toBe(3);
+});
+
+test("a grenade that hurts nobody and shots in the air: one red star, and it stays one", () => {
+  const { combat } = setup();
+  combat.equip("pistol");
+  combat.setInfiniteAmmo(true);
+  for (let i = 1; i < 30; i++) combat.attack(i * 2), combat.blast({ x: 40, y: 0, z: 40 }, 11, 340, i * 2 + 1);
+  expect(combat.view()).toMatchObject({ wanted: 1, violent: true });
+});
+
+test("killing: a passer-by two stars, an officer three, five of them four, one of the armed police or the army five", () => {
+  const killed = (n: number, a: Partial<Actor>) => {
+    const { combat, actors } = setup();
+    for (let i = 0; i < n; i++) actors.push({ from: graph.find(0, 0)!, to: graph.find(0, -100)!, t: 0.6, speed: 0, seed: i, health: 100, ...a });
+    combat.blast({ x: 0, y: 0, z: -60 }, 9, 5000, 1);
+    return combat.view().wanted;
+  };
+  expect(killed(1, {})).toBe(2);
+  expect(killed(6, {})).toBe(2);
+  expect(killed(1, { police: true })).toBe(3);
+  expect(killed(4, { police: true })).toBe(3);
+  expect(killed(5, { police: true })).toBe(4);
+  for (const service of ["swat", "army", "raf"] as const) expect(killed(1, { police: true, service })).toBe(5);
 });
 
 test("the whole map's paths aren't searched for more police every frame, with no room for them or none near enough", () => {

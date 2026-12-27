@@ -86,6 +86,7 @@ struct Sky {
   float minutes = 0, sunX = 0, sunY = 1, sunZ = 0, sunStrength = 1, ambient = 0.6f, fog = 0, rain = 0, night = 0;
   bool lampsOn = false;
   float floodRise = 0, quake = 0;
+  float groundQuake = 0;  // you're in the air: the ground's shake instead of the camera's
   float fogBeta = 0, fogHeight = 1000;  // the fog (world/fog.ts)  // a storm surge's rise (m); an earthquake's shake
   bool lightning = false;          // lightning struck this tick
   std::string time, date, weather, moon;

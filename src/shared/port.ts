@@ -2,7 +2,7 @@ import { gardens, gardenSolids } from "../world/gardens";
 import { infillBlocks } from "./infill";
 import { contactShade } from "../render/contactShade";
 import { branchTracks } from "../world/branchTracks";
-import { SHOULDER_REST, createDriveView, createFlightView, driveTilt, createWalkView, driveTrail, walkTrail } from "../camera/followView";
+import { SHOULDER_REST, createDriveView, createFlightView, driveTilt, createWalkView, driveTrail, walkTilt, walkTrail } from "../camera/followView";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
 import { createLocomotion } from "../npc/locomotion";
 import { garageMenu, readGarage } from "../player/garage";
@@ -98,7 +98,7 @@ import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
 import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
 import { alarm, damage } from "../npc/behaviour";
-import { createDisasterRun } from "../world/disasters";
+import { createDisasterRun, shaken } from "../world/disasters";
 import { createExplosions } from "../world/explosions";
 import { clearRuins, ruinData } from "../world/ruins";
 import { createUpheaval } from "../world/upheaval";
@@ -434,6 +434,8 @@ let you:
       face: (heading: number) => void;
       /** Off your feet: under a parachute, or falling. */
       airborne: () => boolean;
+      /** Up in the air, flying or falling: how high over the ground (metres); else undefined. */
+      aloft: () => number | undefined;
       /** How things stand with you, for the sounds (audio/hear.ts). */
       heard: () => Pick<HearState, "camera" | "look" | "you" | "mode" | "grounded" | "swimming" | "canopy" | "jetpack" | "carried" | "car" | "carKind" | "cycling" | "drive" | "plane" | "boat" | "boatThrottle" | "ground" | "road" | "water">;
     }
@@ -615,6 +617,11 @@ const disasters = createDisasterRun({
   },
 });
 let floodRise = 0;
+/** An earthquake's shaking: the camera's, or in the air the ground's (world/disasters.ts shaken). */
+const groundMoving = (quake: number): { quake: number; groundQuake: number } => {
+  const s = shaken(quake, you?.aloft());
+  return { quake: s.camera, groundQuake: s.ground };
+};
 /** What an earthquake breaks (world/upheaval.ts, the web game's), and how hard the ground's kicking from it. */
 let upheaval: ReturnType<typeof createUpheaval> | undefined;
 let kick = 0;
@@ -1471,7 +1478,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const sights = (): Sight[] => {
     if (mounted && you?.mount()) return mounted.sights();
     const own = combat?.view().sight;
-    return own && !downed && !riding && onBus === undefined && boating < 0 && !(scope > 0.5) ? [own] : [];
+    return own && !downed && !riding && onBus === undefined && boating < 0 && !(scope > 0.5) ? [own, ...(mounted?.locked() ?? [])] : [];
   };
   let planeRoll = 0; // the chase camera banks with the aircraft
   let planeUp: { x: number; y: number; z: number } | undefined; // its up, flying (flight.ts chaseUp)
@@ -1645,6 +1652,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       yaw = heading;
     },
     airborne: () => !walker.grounded || onFoot.busy(),
+    aloft: () => {
+      const at = mode === "pilot" && ownPlane && !ownPlane.grounded ? ownPlane : mode === "fly" ? flyAt : mode === "walk" && !walker.grounded && (onFoot.flying() || onFoot.falling() || onFoot.chute() !== "none") ? walker.pos : undefined;
+      return at && Math.max(0, at.y - ground(at.x, at.z));
+    },
     heard: () => ({
       camera: camera.position,
       look: camera.getWorldDirection(looking),
@@ -2851,7 +2862,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         prof.coast += Date.now() - c0;
         const w0 = Date.now();
         yaw -= lx * speed * dt;
-        pitch = Math.max(-1.2, Math.min(0.6, pitch - ly * speed * dt));
+        pitch = walkTilt(pitch - ly * speed * dt);
         // put somewhere (respawned, teleported, out of a car, a save loaded): that's where you are now, not a step
         if (Math.hypot(walker.pos.x - lastWalkerAt.x, walker.pos.z - lastWalkerAt.z) > 1.5) lastWalkerAt = { x: walker.pos.x, z: walker.pos.z };
         if ((riding && ridingSeat) || boatSeat) {
@@ -2896,7 +2907,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           const held = keepInRoom(c.x, c.z, 0.15, indoors.building.points, indoors.plan.walls);
           c.x = held.x;
           c.z = held.z;
-          c.y = Math.min(c.y, me.y + INDOOR_HEIGHT);
+          c.y = Math.max(me.y + CAMERA_CLEARANCE, Math.min(c.y, me.y + INDOOR_HEIGHT));
         } else if (riding && ridingCar && ridingSeat) {
           const rc = ridingCamera(ridingCar, ridingSeat, yaw, pitch); // (in the carriage, never out of it)
           c = new THREE.Vector3(rc.x, rc.y, rc.z);
@@ -3253,7 +3264,7 @@ export function createSky(minutes = 9 * 60, day = today()) {
         night: light.night,
         lampsOn: light.lampsOn,
         floodRise: now.floodRise,
-        quake: Math.max(now.quake, kick),
+        ...groundMoving(Math.max(now.quake, kick)),
         lightning: now.lightning,
       };
     },
@@ -3700,6 +3711,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         me.takeJetpack();
       },
       roads: () => ({ graph: traffic.driveGraph, nearest: traffic.nearest }),
+      shotDown: (at) => explode(at.x, at.y, at.z, clockNow),
       wrecked: (at) => {
         explode(at.x, at.y + 1, at.z, clockNow);
         airport?.fires.push({ ...at, until: clockNow + 30 });
@@ -3807,7 +3819,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       if (combat && you) {
         const mount = you.mount();
         combat.setMount(mounted?.named(mount?.tank ? "tank" : mount?.plane?.kind));
-        mounted?.step(dt, clockSeconds, mount);
+        mounted?.step(dt, clockSeconds, mount, !mount && !downed && combat.current().homes && ["walk", "drive"].includes(you.controls.mode()) ? you.camera : undefined);
         if (you.attack && !downed) combat.attack(clockSeconds);
         if (you.pick) combat.select(you.pick);
         else if (you.slot) {

@@ -87,7 +87,7 @@ import { createSightOverlay } from "./ui/sightOverlay";
 import { freeze, streamChunks } from "./world/chunks";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "./world/fares";
 import { type BusStop, COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
-import { type Disaster, createDisasterRun } from "./world/disasters";
+import { type Disaster, createDisasterRun, shaken } from "./world/disasters";
 import { createExplosions } from "./world/explosions";
 import { setFireNight } from "./world/fire";
 import { createUpheaval } from "./world/upheaval";
@@ -870,6 +870,7 @@ async function start(): Promise<void> {
       controls.onFoot.pack.worn = false;
     },
     roads: () => ({ graph: trafficSystem.driveGraph, nearest: trafficSystem.nearest }),
+    shotDown: (at) => explode(at.x, at.y, at.z, performance.now() / 1000),
     wrecked: (at) => {
       explode(at.x, at.y + 1, at.z, performance.now() / 1000);
       airport.fires.push({ ...at, until: performance.now() / 1000 + 30 });
@@ -3796,9 +3797,15 @@ async function start(): Promise<void> {
     // shake added up into a drift)
     quake = Math.max(quake, kick);
     if (quake > 0 && dt > 0 && controls.mode() !== "fly") {
-      camera.position.x += (Math.random() - 0.5) * quake;
-      camera.position.y += (Math.random() - 0.5) * quake;
-      camera.rotation.z += (Math.random() - 0.5) * quake * 0.05;
+      const plane = controls.mode() === "pilot" && !ownPlane.grounded, off = controls.onFoot;
+      const flying = plane || (controls.mode() === "walk" && !controls.grounded() && (off.flying() || off.falling() || off.chute() !== "none"));
+      const me = plane ? ownPlane : controls.player(), shake = shaken(quake, flying ? Math.max(0, me.y - airGround(me.x, me.z)) : undefined);
+      const by = shake.camera + shake.ground;
+      const jolt = new THREE.Vector3((Math.random() - 0.5) * by, (Math.random() - 0.5) * by, 0);
+      camera.position.add(jolt);
+      camera.rotation.z += (Math.random() - 0.5) * shake.camera * 0.05;
+      // (in the air it's the ground that shakes: you and your aircraft go with the camera, so against it you're still)
+      if (flying) for (const o of [plane ? entryOf(ownPlane)?.mesh : undefined, figure.visible ? figure : undefined]) o?.position.add(jolt);
     }
     if (now - districtAt0 > 500) {
       const me = controls.player();
@@ -4204,10 +4211,11 @@ async function start(): Promise<void> {
         : tank && (controls.car()?.damage ?? 0) < 100 ? { camera, fire: firing, rapid, tank: { mesh: carMesh } }
         : mode === "pilot" && armedAircraft(ownPlane.kind) && !tow ? { camera, aim: planeAim, fire: firing, second: mouseAiming || padHeld.has(5), rapid, plane: ownPlane }
         : undefined;
-      mounted.step(dt, combatClock, mount);
+      const homes = !mount && combat.current().homes && (mode === "walk" || mode === "drive");
+      mounted.step(dt, combatClock, mount, homes ? camera : undefined);
       combat.setMount(mounted.named(mount?.tank ? "tank" : mount?.plane?.kind));
       const own = combat.view().sight;
-      sightOverlay.draw(minimap.bigOpen() || wheel.isOpen() || wastedScreen.active() ? [] : mount ? mounted.sights() : own && boating < 0 && !riding && onBus === undefined ? [own] : [], camera);
+      sightOverlay.draw(minimap.bigOpen() || wheel.isOpen() || wastedScreen.active() ? [] : mount ? mounted.sights() : own && boating < 0 && !riding && onBus === undefined ? [own, ...mounted.locked()] : [], camera);
     }
     combat.update(dt, combatClock);
     kick = upheaval.step(dt);

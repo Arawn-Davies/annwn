@@ -323,10 +323,19 @@ Weapons come in six slots: melee, pistols, shotguns, submachine guns, rifles and
 - **Guns.** From a stun gun to a light machine gun, by way of the farmer's shotgun, the police's carbine and the army's
   rifle. Rifles with a telescopic sight look closer as you aim, the sniper rifle closest. A long gun's held in both hands:
   up at your shoulder as you aim, low across you as you walk. Your fingers close round whatever you're holding, the first
-  one on its trigger, and the police and soldiers hold theirs the same way.
+  one on its trigger, and the police and soldiers hold theirs the same way. There's a six-barrelled minigun, a heavy
+  sniper rifle that goes through an engine block, a marksman's rifle that fires as fast as you click, and a crossbow.
 - **Explosives.** A hand grenade bounces and goes off after a few seconds; a petrol bomb breaks where it lands and burns.
-  The grenade launcher lobs its rounds, and the rocket launcher's fly nearly straight. All of them hurt you as well.
+  The grenade launcher lobs its rounds, and the rocket launcher's fly nearly straight. All of them hurt you as well, and
+  wreck any vehicle well inside the blast.
+- **Homing launcher.** Point it near an aircraft or a vehicle: a ring goes round what it's locked on to, and its missile
+  goes after that.
+- **Flamethrower.** Burns whoever's within 14 metres, and a vehicle after a few seconds of it.
+- **Proximity mine.** Throw it and walk away: it's live after a moment, and goes off when anyone, or anything driven,
+  comes near. Up to eight at once.
 - **Ammunition.** Guns carry a magazine and spare rounds, shown as "Pistol 9/36".
+- **Aiming up.** You can look nearly straight up, and shots carry over the roofs: a helicopter comes down to a gun, given
+  enough rounds.
 - **Aiming.** The camera sits over your right shoulder and shots go through the crosshair; hold the
   right button to aim down the sights. Each gun has its crosshair: a shotgun's ring shows how far it spreads, and fists
   have only a dot.
@@ -336,6 +345,19 @@ Weapons come in six slots: melee, pistols, shotguns, submachine guns, rifles and
 Witnessed crimes raise your wanted level, up to five stars (Police, on the HUD). The stars are **blue** while it's
 nothing violent: theft, damage, drugs, abuse, making off. That alone never passes two. Hurt anyone, or fire a gun, and they
 turn **red**, and the more violence there is the higher it goes. One shotgun blast is one crime, however many pellets hit.
+
+| What you've done | Stars |
+|---|---|
+| shots, or a grenade, that hurt nobody (any number of them) | 1 |
+| hit or hurt a passer-by | 1 |
+| killed someone | 2 |
+| hurt a police officer | 2 |
+| killed a police officer, or shot down their helicopter | 3 |
+| killed five police officers | 4 |
+| killed armed police, a soldier or an airman, or shot down a jet | 5 |
+
+More of the same takes you no higher than two. Killing police, armed police or soldiers is known at once, whether or not
+anybody saw.
 
 | Stars | What happens |
 |---|---|
@@ -358,7 +380,7 @@ Once you're wanted, only the police (and at five stars the army) fight you on th
 POLICE front and back, and a chequered cap; armed police in black. Everyone else runs, and below five stars soldiers and
 airmen keep to their posts. What's in the air sees you over the roofs, but not through a building or a hill. In the air
 yourself, you get two police helicopters at four stars, and two fighters and a jump jet at five. A shell or a rocket brings
-one down. Another takes its place after half a minute, if you're still wanted.
+one down, and so do enough bullets. Another takes its place after half a minute, if you're still wanted.
 
 Smashing into other people's cars, walls and buildings counts too. A knock or two is let go; about half a car's
 worth of damage in a minute or so (one crash at 35 mph, three at 22) and someone calls them. A driver you've hit

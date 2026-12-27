@@ -757,7 +757,7 @@ export function attachControls(
           const held = keepInRoom(p.x, p.z, 0.15, indoors, innerWalls);
           p.x = held.x;
           p.z = held.z;
-          p.y = Math.min(p.y, walker.pos.y + INDOOR_HEIGHT);
+          p.y = Math.max(walker.pos.y + CAMERA_CLEARANCE, Math.min(p.y, walker.pos.y + INDOOR_HEIGHT));
         } else {
           // (riding a bus or coach: behind and over it, as the chase camera; on foot over your shoulder)
           p.copy(rideView ? chaseCamera(walker.pos, yaw, pitch, RIDE_DISTANCE * busZoom.step(dt), RIDE_LIFT) : followCamera(follow, yaw, pitch, FOLLOW_DISTANCE * walkScale, shoulder));

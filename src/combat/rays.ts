@@ -26,11 +26,12 @@ function crossings(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1:
   });
 }
 
-/** Fraction along (x0,z0)-(x1,z1) where it first crosses a building wall, or undefined. */
-function firstWall(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1: number): number | undefined {
+const FENCE_TOP = 3; // metres over the ground: a shot any higher clears what has no height of its own (a fence, a trunk)
+/** Fraction along (x0,z0)-(x1,z1) where it first crosses a building wall, or undefined; `over`: it passes over (or under) that one there. */
+function firstWall(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1: number, over?: (f: number[], t: number) => boolean): number | undefined {
   let best: number | undefined;
-  crossings(walls, x0, z0, x1, z1, (_f, t) => {
-    if (best === undefined || t < best) best = t;
+  crossings(walls, x0, z0, x1, z1, (f, t) => {
+    if ((best === undefined || t < best) && !over?.(f, t)) best = t;
   });
   return best;
 }
@@ -38,7 +39,8 @@ function firstWall(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1:
 /**
  * What a shot from `origin` along unit vector `dir` hits first within
  * `range`: a person (a 0.35 m by 1.8 m upright cylinder standing at `y`),
- * a building wall, the ground, or nothing.
+ * a building wall, the ground, or nothing. With the buildings' `tops`, a shot
+ * higher than a roof goes over it; without, walls go all the way up.
  */
 export function firstHit(
   origin: V3,
@@ -47,6 +49,7 @@ export function firstHit(
   people: { x: number; z: number; y: number }[],
   groundHeight: (x: number, z: number) => number,
   walls: ObstacleIndex | undefined,
+  tops?: Spans,
 ): Hit {
   let best: Hit = { kind: "nothing", distance: range };
 
@@ -73,7 +76,10 @@ export function firstHit(
   }
 
   if (walls) {
-    const f = firstWall(walls, origin.x, origin.z, origin.x + dir.x * range, origin.z + dir.z * range);
+    const f = firstWall(walls, origin.x, origin.z, origin.x + dir.x * range, origin.z + dir.z * range, tops && ((f, t) => {
+      const x = origin.x + dir.x * range * t, y = origin.y + dir.y * range * t, z = origin.z + dir.z * range * t, s = tops.get(f);
+      return s ? y < s.bottom || y > heightOn(f, x, z, s.top) : y > groundHeight(x, z) + FENCE_TOP;
+    }));
     if (f !== undefined && f * range < best.distance) best = { kind: "wall", distance: f * range };
   }
 

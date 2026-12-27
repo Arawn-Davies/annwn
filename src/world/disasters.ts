@@ -31,6 +31,12 @@ export function intensityOf(d: Disaster, now: number): number {
   return Math.sin(t * Math.PI) ** 0.7;
 }
 
+/** What shakes with the ground, metres: the camera, stood on it; `up` metres in the air (else undefined), the ground
+ * under you, the harder the higher, so it's seen from there, and neither you nor the camera. */
+export function shaken(quake: number, up: number | undefined): { camera: number; ground: number } {
+  return up === undefined ? { camera: quake, ground: 0 } : { camera: 0, ground: quake * Math.min(6, Math.max(1, up / 12)) };
+}
+
 /** What a disaster is doing this frame: the sea's rise, the camera's shake, and whether lightning struck. */
 export type DisasterNow = { floodRise: number; quake: number; lightning: boolean };
 

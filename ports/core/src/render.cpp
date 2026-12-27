@@ -923,9 +923,9 @@ void Renderer::look(const Program& p, int k) {
 
 glm::mat4 Renderer::relative(const glm::mat4& model) const {
   glm::dmat4 d(model);
-  d[3][0] -= double(frame_.eye.x);
-  d[3][1] -= double(frame_.eye.y);
-  d[3][2] -= double(frame_.eye.z);
+  d[3][0] -= double(frame_.eye.x) - double(shake_.x);
+  d[3][1] -= double(frame_.eye.y) - double(shake_.y);
+  d[3][2] -= double(frame_.eye.z) - double(shake_.z);
   return glm::mat4(d);
 }
 
