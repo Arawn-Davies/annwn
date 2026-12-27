@@ -646,7 +646,7 @@ export function attachControls(
           const steer = impairment.steer(axis("KeyD", "KeyA"), dt);
           driveStep(
             car,
-            { ...(car.tracked ? tankDrive(car, yaw, driving.throttle, steer) : { throttle: driving.throttle, steer }), handbrake: (driving.handbrake = held.has("Space")), nitro: shift() },
+            { ...(car.tracked ? tankDrive(car, yaw, driving.throttle, steer) : { throttle: driving.throttle, steer }), handbrake: (driving.handbrake = held.has("Space")), nitro: shift(), hop: fromPad.has("KeyU"), tilt: -pad.y },
             dt,
             carFloor,
             solidAt,

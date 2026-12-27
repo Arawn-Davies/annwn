@@ -156,6 +156,12 @@ touring racer and a GT racer, faster again.
 Bicycles stand about the towns (blue on the map). E gets on and off; it goes where you leave it. You pedal:
 the cranks turn with the distance you ride, your feet on the pedals.
 
+### BMXs
+
+A few BMXs stand about the towns among the bicycles (`/spawn bmx` for one there and then). Hold Space and let go
+to bunny hop, higher the longer you hold it, up to about 1.8 m. In the air, steer to spin and lean back or forward to flip;
+the trick's named when you land it. Come down crooked and you're thrown off. Drops and crests give you longer in the air.
+
 ### Motorbikes
 
 Motorbikes stand on their side stands about the towns, fewer than the bicycles, and show on the map as

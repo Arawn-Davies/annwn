@@ -140,9 +140,11 @@ import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
 import { type BusStop, COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
 import { SEATED_DROP, SWIM_LIFT, buildHumanFigure } from "../npc/human";
-import { BIKE_COLOURS, BIKES_PER_KM, BIKE_POWER, BIKE_REACH, BIKE_TOP, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "../items/bikes";
-import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_POWER, MOTORBIKE_SEED, MOTORBIKE_TOP, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "../items/motorbikes";
+import { BIKE_COLOURS, BIKES_PER_KM, BIKE_REACH, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "../items/bikes";
+import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_SEED, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "../items/motorbikes";
 import { buildMotorbikeMesh, turnMotorbike } from "../items/motorbikeMesh";
+import { BMXES, BMX_COLOURS, BMX_KEYS, BMX_PAD, BMX_SEED, bikeName, bikePaintKey, bikePower, bikeTop, bmxColourFor, newBmx, poseBmx } from "../items/bmx";
+import { BMX_BARS, BMX_WHEEL, buildBmxMesh } from "../items/bmxMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "../items/bikeMesh";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, crashDamage, newCar, nitrousText, stepCar } from "../player/car";
 import { coast, driveStep } from "../player/drive";
@@ -442,14 +444,15 @@ let you:
     }
   | undefined;
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
-let bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; key?: string; home?: { x: number; z: number }; slide?: LeftBike["slide"] }[] = [];
+let bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; bmx?: boolean; key?: string; home?: { x: number; z: number }; slide?: LeftBike["slide"] }[] = [];
 /** The bicycles and motorbikes parked on the roads held (each road's own, by its id, as the web game's): those of
  * roads come added, those of roads gone taken away unless ridden or moved from where they were parked. */
 function* placeBikes(roads: Road[], ground: (x: number, z: number) => number): Job {
-  const want = new Map<string, { b: { x: number; z: number; heading: number }; motor: boolean }>();
+  const want = new Map<string, { b: { x: number; z: number; heading: number }; motor: boolean; bmx?: boolean }>();
   yield* batches(roads, 20, (some) => {
     for (const b of bikesByRoad(some, BIKES_PER_KM, 11)) want.set(b.key, { b, motor: false });
     for (const b of bikesByRoad(some, MOTORBIKES / 525, MOTORBIKE_SEED)) want.set(`m:${b.key}`, { b, motor: true });
+    for (const b of bikesByRoad(some, BMXES / 525, BMX_SEED)) want.set(`b:${b.key}`, { b, motor: false, bmx: true });
   });
   for (let i = bikes.length - 1; i >= 0; i--) {
     const k = bikes[i];
@@ -459,12 +462,12 @@ function* placeBikes(roads: Road[], ground: (x: number, z: number) => number): J
       bikes.splice(i, 1);
     } else if (k.key) want.delete(k.key);
   }
-  for (const [key, { b, motor }] of want) {
-    const mesh = motor ? buildMotorbikeMesh(motorbikeColourFor(b)) : buildBikeMesh(bikeColourFor(b));
+  for (const [key, { b, motor, bmx }] of want) {
+    const mesh = motor ? buildMotorbikeMesh(motorbikeColourFor(b)) : bmx ? buildBmxMesh(bmxColourFor(b)) : buildBikeMesh(bikeColourFor(b));
     mesh.position.set(b.x, ground(b.x, b.z), b.z);
     mesh.rotation.set(0, b.heading, motor ? STAND_LEAN : 0.25); // leaning on its stand
     movers.add(mesh);
-    bikes.push({ x: b.x, z: b.z, heading: b.heading, mesh, ...(motor ? { motor: true } : {}), key, home: { x: b.x, z: b.z } });
+    bikes.push({ x: b.x, z: b.z, heading: b.heading, mesh, ...(motor ? { motor: true } : bmx ? { bmx } : {}), key, home: { x: b.x, z: b.z } });
     yield;
   }
 }
@@ -1590,6 +1593,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         bikes.push({ x: ax, z: az, heading: yaw, mesh, motor: true });
         return "Motorbike ready";
       }
+      if (what === "bmx") {
+        const mesh = buildBmxMesh(bmxColourFor({ x: ax, z: az }));
+        mesh.position.set(ax, ground(ax, az), az);
+        mesh.rotation.set(0, yaw, 0.25);
+        movers.add(mesh);
+        bikes.push({ x: ax, z: az, heading: yaw, mesh, bmx: true });
+        return "BMX ready";
+      }
       if (what === "bike") {
         const mesh = buildBikeMesh(bikeColourFor({ x: ax, z: az })); // (the paint it'll be ridden in)
         mesh.position.set(ax, ground(ax, az), az);
@@ -1836,6 +1847,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const riderBikes = new Map<number, THREE.Group>(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c, true)]));
   // the ridden motorbike, in each paint one may have (keyed apart from the bicycles': the paint, negated)
   for (const c of MOTORBIKE_COLOURS) riderBikes.set(-c - 1, buildMotorbikeMesh(c, true));
+  for (const c of BMX_COLOURS) riderBikes.set(bikePaintKey({ bmx: true }, c), buildBmxMesh(c, true));
   let leanHeading = 0; // the heading a frame ago: how fast it turns, for the motorbike's lean
   let pedals = 0; // the ridden bike's cranks, and its wheels' turn (radians)
   let spokes = 0;
@@ -1844,7 +1856,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     carMesh.add(r);
   }
   const isRider = (c: THREE.Object3D) => [...riderBikes.values()].includes(c as THREE.Group);
-  let cycling: { carAt: { x: number; z: number; heading: number; damage: number; fuel?: number }; colour: number; motor?: boolean } | undefined;
+  let cycling: { carAt: { x: number; z: number; heading: number; damage: number; fuel?: number }; colour: number; motor?: boolean; bmx?: boolean } | undefined;
   parked = () => !cycling && Math.abs(car.speed)<0.5 && (mode==="drive" ||
     (mode==="walk" && Math.hypot(walker.pos.x-car.x,walker.pos.z-car.z)<5));
   selectCar = k => { kind=k; setCarKind(carMesh,k); if (CAR_KINDS[k].paint !== undefined) setCarPaint(carMesh, CAR_KINDS[k].paint!); seat(); };
@@ -2306,19 +2318,20 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       if (best) {
         const paint = (best.mesh.userData.colour as number | undefined) ?? bikeColourFor(best);
-        cycling = { carAt: { x: car.x, z: car.z, heading: car.heading, damage: car.damage, fuel: car.fuel }, colour: best.motor ? -paint - 1 : paint, motor: best.motor };
+        cycling = { carAt: { x: car.x, z: car.z, heading: car.heading, damage: car.damage, fuel: car.fuel }, colour: bikePaintKey(best, paint), motor: best.motor, bmx: best.bmx };
         best.mesh.visible = false;
         car = newCar(best.x, best.z, best.heading);
         car.pedal = !best.motor;
         car.fuel = best.mesh.userData.fuel;
-        car.tune = best.motor ? MOTORBIKE_POWER : BIKE_POWER;
-        car.topSpeed = best.motor ? MOTORBIKE_TOP : BIKE_TOP;
+        car.tune = bikePower(best);
+        car.topSpeed = bikeTop(best);
+        if (best.bmx) car.bmx = newBmx();
         leanHeading = car.heading;
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
         showBikeBody(true);
         tookWheel();
-        const off = t(best.motor ? "E to get off" : "E to get off");
-        say(keyboardLast ? off : off.replace(/\bE\b/, "Y"));
+        const off = t("E to get off");
+        say(best.bmx ? t(keyboardLast ? BMX_KEYS : BMX_PAD) : keyboardLast ? off : off.replace(/\bE\b/, "Y"));
         return;
       }
     }
@@ -2567,7 +2580,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           flyVelocity.set(0, 0, 0);
         }
       }
-      if (pad.use) use();
+      const off = mode === "drive" && !!car.bmx?.bailed;
+      if (pad.use || off) use();
+      if (off) say(t("Came off"));
       // the boats: the one you're in by your input, the rest at their moorings; you sat in yours
       if (boating>=0) fuelRules(theBoats().list[boating].boat,god);
       boatPull = boating >= 0 ? boatInput.throttle : 0;
@@ -2600,7 +2615,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         }
       }
       // the car's pull (a bicycle's pedals), and God Mode's
-      car.tune = (cycling ? (cycling.motor ? MOTORBIKE_POWER : BIKE_POWER) : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
+      car.tune = (cycling ? bikePower(cycling) : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
       fitCar(car, cycling ? undefined : kind);
       keepIntact(god, car);
       fuelRules(car,god);
@@ -2665,7 +2680,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         if (pad.x) say(t(GEAR_SAID[toggleGear(ownPlane)]));
         const m = pad.rb ? toggleVtol(ownPlane) : undefined;
         if (m) say(t(VTOL_SAID[m]));
-      } else if (pad.rb && carried.length) {
+      } else if (pad.rb && carried.length && !(cycling?.bmx && !pad.keyboard)) { // (a controller's RB hops a BMX)
         chosenSubstance += 1;
         rbChoseAt = clockNow;
         const sub = carried[chosenSubstance % carried.length];
@@ -2831,7 +2846,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const steer = impairment.steer(deadzone(pad.moveX), dt);
         driveStep(
           car,
-          { ...(car.tracked ? tankDrive(car, yaw, driving.throttle, steer) : { throttle: driving.throttle, steer }), handbrake: pad.jump, nitro: pad.run }, // (Shift or L3: nitrous)
+          { ...(car.tracked ? tankDrive(car, yaw, driving.throttle, steer) : { throttle: driving.throttle, steer }), handbrake: pad.jump, nitro: pad.run, hop: !!pad.rb && !pad.keyboard, tilt: deadzone(pad.moveY) }, // (Shift or L3: nitrous)
           dt,
           carGround,
           solidAt,
@@ -2839,6 +2854,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           surfaceAt,
         );
         knocks(true);
+        // a BMX's trick named, or off you come (items/bmx.ts)
+        if (car.bmx?.trick) say(t(car.bmx.trick));
+        if (car.bmx) car.bmx.trick = undefined;
+        if (car.bmx?.bailed) car.speed = Math.max(car.speed, STEP_OUT + 1); // (off it as the next step starts, thrown clear even at a crawl)
         // look about with the right stick or the mouse; left alone, the camera comes round behind the car again, and
         // swings after it as it turns (followView.ts)
         if (lx || ly) driveView.look(-lx * speed * dt);
@@ -3039,7 +3058,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (cycling && mode === "drive") {
         const ridden = Math.abs(car.speed) * dt;
         pedals = crankAfter(pedals, ridden);
-        spokes = wheelAfter(spokes, ridden);
+        spokes = wheelAfter(spokes, ridden, cycling.bmx ? BMX_WHEEL : undefined);
         const shown = riderBikes.get(cycling.colour) ?? riderBikes.get(BIKE_COLOURS[0]);
         if (cycling.motor) {
           // on a motorbike: feet on the pegs, the wheels turning, leaning into the turns (items/motorbikes.ts)
@@ -3052,8 +3071,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           leanHeading = car.heading;
         } else {
           if (shown) turnBike(shown, pedals, spokes);
-          driver.ride(riderTargets(pedals));
+          driver.ride(riderTargets(pedals, cycling.bmx ? BMX_BARS : undefined));
         }
+        if (car.bmx) poseBmx(carMesh, car.bmx);
       } else if (mode === "drive") driver.sit();
       // nitrous: flames from the exhaust of whatever you're in, and the view widening as you surge (nitroFx.ts)
       {
@@ -3148,7 +3168,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           : talking ? { say: t(talking.tree[talking.node].say), choices: talking.tree[talking.node].choices.map((c) => t(c.text)), pick: talking.pick } : undefined,
         vehicle: mode === "pilot" && ownPlane
           ? t(`Your ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - floorAt(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`) + nitrousText(ownPlane, t) + fuelText(ownPlane)
-          : mode === "drive" ? `${carYear} ${t(cycling ? (cycling.motor ? "motorbike" : "bicycle") : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}${nitrousText(car, t)}${fuelText(car)}` : boating>=0 ? fuelText(theBoats().list[boating].boat) : mode === "walk" && onFoot.pack.worn ? "Jetpack" + nitrousText(onFoot.pack, t) + fuelText(onFoot.pack) : "",
+          : mode === "drive" ? `${carYear} ${t(cycling ? bikeName(cycling) : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}${nitrousText(car, t)}${fuelText(car)}` : boating>=0 ? fuelText(theBoats().list[boating].boat) : mode === "walk" && onFoot.pack.worn ? "Jetpack" + nitrousText(onFoot.pack, t) + fuelText(onFoot.pack) : "",
         hint: keyedHint(hint, keyboardLast),
         panel: timetable ?? "",
       };
@@ -3410,7 +3430,7 @@ const SWITCH_CONTROLS: [string, string][] = [
   ["R", "choose what to take"],
   ["X", "take it, on foot, driving or flying (on foot with a gun in hand: reload, unless R has just chosen)"],
   ["ZR / ZL (driving)", "accelerate / brake and reverse"],
-  ["Left stick (driving)", "steer; A: handbrake"],
+  ["Left stick (driving)", "steer; A: handbrake (a BMX: hold, let go to hop; in the air the stick spins and flips it)"],
   ["ZR / ZL (flying)", "throttle up / down"],
   ["Left stick (flying)", "back lifts the nose; left and right roll"],
   ["Y (moving)", "bail out of anything, at any speed"],

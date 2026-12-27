@@ -1,4 +1,5 @@
 import { powered } from "../game/fuel";
+import type { Bmx } from "../items/bmx";
 /**
  * A small car driven over the terrain.
  *
@@ -63,6 +64,8 @@ export type Car = {
   /** The nitrous tank, 0 (empty) to 1 (full; unset is full). */
   fuel?: number;
   pedal?: boolean;
+  /** A BMX's hops and tricks (items/bmx.ts): Space hops it, and isn't its brake. */
+  bmx?: Bmx;
   unlimitedFuel?: boolean;
   nitrous?: number;
   /** Burning nitrous this step (for the flame at the exhaust and the gauge). */
@@ -84,7 +87,8 @@ export function enginePower(damage: number): number {
   return 1 - Math.max(0, damage - 50) / 80;
 }
 /** `nitro`: Shift held (L3 on a controller), burning nitrous for more power while there's any in the tank. */
-export type CarInput = { throttle: number; steer: number; handbrake: boolean; nitro?: boolean };
+/** (`hop`, a shoulder button, and `tilt`, the left stick back (positive) or forward: a BMX's only.) */
+export type CarInput = { throttle: number; steer: number; handbrake: boolean; nitro?: boolean; hop?: boolean; tilt?: number };
 
 /**
  * Nitrous, from a tank (`v.nitrous`, 0 to 1, unset full) the same in every vehicle: burnt while `want`ed (Shift

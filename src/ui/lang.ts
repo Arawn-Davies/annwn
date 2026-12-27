@@ -168,6 +168,7 @@ const ENGINE_CY: Record<string, string> = {
   "Hover mode": "Modd hofran",
   "Jet mode": "Modd jet",
   "Spawn a bicycle beside you": "Beic wrth eich ochr",
+  "Spawn a BMX beside you": "BMX wrth eich ochr",
   "Start a natural disaster": "Dechrau trychineb naturiol",
   "Sober up": "Sobri",
   "Quick actions": "Gweithredoedd cyflym",
@@ -199,6 +200,11 @@ const ENGINE_CY: Record<string, string> = {
   "personnel carrier": "cerbyd cludo milwyr",
   "Bike ready": "Beic yn barod",
   "Motorbike ready": "Beic modur yn barod",
+  "BMX ready": "BMX yn barod",
+  "Came off": "Wedi cwympo oddi arno",
+  "Bunny hop": "Naid cwningen",
+  "Hold Space, let go: hop · in the air A/D spin, W/S flip · E off": "Dal Space a gollwng: neidio · yn yr awyr A/D troelli, W/S fflipio · E i ddod oddi arno",
+  "Hold A, let go: hop · RB: a quick hop · in the air, left stick spins and flips · Y off": "Dal A a gollwng: neidio · RB: naid fach · yn yr awyr, ffon chwith i droelli a fflipio · Y i ddod oddi arno",
   "E to get off": "E i ddod oddi arno",
   "Can't go there": "Allwch chi ddim mynd yno",
   "Loading the map there": "Yn llwytho'r map yno",
@@ -421,7 +427,7 @@ const MONTHS: Record<string, string> = {
   Jul: "Gorff", Aug: "Awst", Sep: "Medi", Oct: "Hyd", Nov: "Tach", Dec: "Rhag",
 }; // prettier-ignore
 const AIRCRAFT: Record<string, string> = { "light aircraft": "awyren ysgafn", "twin-jet airliner": "awyren jet ddwy injan", "tri-jet wide-body": "awyren jet dair injan" };
-const CARS: Record<string, string> = { hatchback: "car bach", SUV: "SUV", bicycle: "beic", motorbike: "beic modur" };
+const CARS: Record<string, string> = { hatchback: "car bach", SUV: "SUV", bicycle: "beic", motorbike: "beic modur", BMX: "BMX" };
 
 // Text with numbers or names in it
 /** What the police and the army come in. */
@@ -462,8 +468,13 @@ const PATTERNS: [RegExp, (...m: string[]) => string][] = [
   [/^(.+) ×(\d+) · U change · G take$/, (_, s, n) => `${s} ×${n} · U newid · G cymryd`],
   [/^Drink: ([\d.]+) units(.*)$/, (_, u, how) => `Diod: ${u} uned${how.includes("steaming") ? " (yn chwil)" : how.includes("merry") ? " (yn llon)" : ""}`],
   [/^Your (.+?) · (\d+) kn · (\d+) ft · throttle (\d+)%$/, (_, a, kn, ft, th) => `Eich ${AIRCRAFT[a] ?? a} · ${kn} not · ${ft} tr · sbardun ${th}%`],
-  [/^(\d{4}) (hatchback|SUV|bicycle|motorbike) · wrecked$/, (_, y, c) => `${CARS[c]} ${y} · yn racs`],
-  [/^(\d{4}) (hatchback|SUV|bicycle|motorbike) · damage (\d+)%$/, (_, y, c, d) => `${CARS[c]} ${y} · difrod ${d}%`],
+  // a BMX's tricks (items/bmx.ts trickName): "Backflip", "360 double front flip"
+  [/^(?:(\d+) )?(?:(double|triple|\d+x) )?(backflip|front flip)$/i, (_, s, n, f) => {
+    const said = `${({ double: "dau ", triple: "tri " } as Record<string, string>)[n?.toLowerCase()] ?? (n ? `${n} ` : "")}${/^b/i.test(f) ? "fflip yn ôl" : "fflip ymlaen"}`;
+    return s ? `${s} ${said}` : said[0].toUpperCase() + said.slice(1);
+  }],
+  [/^(\d{4}) (hatchback|SUV|bicycle|motorbike|BMX) · wrecked$/, (_, y, c) => `${CARS[c]} ${y} · yn racs`],
+  [/^(\d{4}) (hatchback|SUV|bicycle|motorbike|BMX) · damage (\d+)%$/, (_, y, c, d) => `${CARS[c]} ${y} · difrod ${d}%`],
 ];
 
 /** `text` in the chosen language (English as written; Welsh where there's Welsh for it). */
