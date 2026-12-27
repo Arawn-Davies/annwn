@@ -93,6 +93,33 @@ export function eachNear(index: ObstacleIndex, x0: number, z0: number, x1: numbe
         }
 }
 
+/** Each footprint filed in a square the line from (x0, z0) to (x1, z1) passes through, once; until `each` says stop
+ * (true). (By the squares it crosses, not those round it: the small ones are two metres, thousands round a street.) */
+export function eachAlong(index: ObstacleIndex, x0: number, z0: number, x1: number, z1: number, each: (f: number[]) => boolean | void): void {
+  if (!Number.isFinite(x0 + z0 + x1 + z1)) return;
+  const seen = new Set<number[]>(), dx = x1 - x0, dz = z1 - z0;
+  for (const [map, s] of [[index.chunks, index.size], [index.fine, FINE]] as const) {
+    if (!map.size) continue;
+    let cx = Math.floor(x0 / s), cz = Math.floor(z0 / s);
+    const wayX = Math.sign(dx), wayZ = Math.sign(dz);
+    // (how far along the line, 0 to 1, the next square's edge is each way, and from one edge to the next)
+    let nextX = wayX ? ((cx + (wayX > 0 ? 1 : 0)) * s - x0) / dx : Infinity, nextZ = wayZ ? ((cz + (wayZ > 0 ? 1 : 0)) * s - z0) / dz : Infinity;
+    const overX = wayX ? s / Math.abs(dx) : Infinity, overZ = wayZ ? s / Math.abs(dz) : Infinity;
+    for (;;) {
+      const list = map.get(cellKey(cx, cz));
+      if (list)
+        for (const f of list) {
+          if (seen.has(f) || index.except?.has(f) || index.felled?.has(f)) continue;
+          seen.add(f);
+          if (each(f)) return;
+        }
+      if (Math.min(nextX, nextZ) > 1) break;
+      if (nextX < nextZ) (cx += wayX), (nextX += overX);
+      else (cz += wayZ), (nextZ += overZ);
+    }
+  }
+}
+
 /** Each footprint's extent, found when it's first asked about: they never change once filed (joined.ts moveFootprints
  * comes before). */
 const extents = new WeakMap<number[], [x0: number, z0: number, x1: number, z1: number]>();

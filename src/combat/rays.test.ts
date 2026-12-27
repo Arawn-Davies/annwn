@@ -44,3 +44,33 @@ test("line of sight is blocked by buildings and not by open ground", () => {
   expect(lineOfSight(0, 0, 10, 0, walls)).toBe(true);
   expect(lineOfSight(0, 0, 0, -10, undefined)).toBe(true);
 });
+
+test("a sight line looks only in the squares it passes through, and misses nothing for it", () => {
+  let s = 9;
+  const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const box = (x: number, z: number, w: number, d: number) => [x, z, x + w, z, x + w, z + d, x, z + d];
+  // houses, and lampposts and castle cells a metre across
+  const solids = Array.from({ length: 700 }, (_, k) => box(rand() * 400 - 200, rand() * 400 - 200, ...((k % 3 ? [0.6, 0.6] : [4 + rand() * 40, 4 + rand() * 9]) as [number, number])));
+  const walls = buildObstacleIndex(solids, 32);
+  let looked = 0;
+  for (const map of [walls.chunks, walls.fine]) {
+    const get = map.get.bind(map);
+    map.get = (key) => (looked++, get(key));
+  }
+  const crosses = (x0: number, z0: number, x1: number, z1: number) =>
+    solids.some((f) => [0, 2, 4, 6].some((i) => {
+      const [ax, az, bx, bz] = [f[i], f[i + 1], f[(i + 2) % 8], f[(i + 3) % 8]];
+      const side = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) => (qx - px) * (rz - pz) - (qz - pz) * (rx - px);
+      return side(ax, az, bx, bz, x0, z0) * side(ax, az, bx, bz, x1, z1) < 0 && side(x0, z0, x1, z1, ax, az) * side(x0, z0, x1, z1, bx, bz) < 0;
+    }));
+  let open = 0;
+  const lines = 600;
+  for (let k = 0; k < lines; k++) {
+    const x = rand() * 300 - 150, z = rand() * 300 - 150, a = rand() * 7, d = k % 2 ? 20 : 80, to = [x + Math.cos(a) * d, z + Math.sin(a) * d] as const;
+    const clear = lineOfSight(x, z, ...to, walls);
+    expect(clear, `${x}, ${z} to ${to}`).toBe(!crosses(x, z, ...to));
+    if (clear) open++;
+  }
+  expect(open).toBeGreaterThan(40);
+  expect(looked / lines, "squares looked in for each line").toBeLessThan(80);
+});

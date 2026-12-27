@@ -1,4 +1,4 @@
-import { type ObstacleIndex, type Spans, eachNear } from "../world/obstacles";
+import { type ObstacleIndex, type Spans, eachAlong } from "../world/obstacles";
 import { heightOn } from "../world/roofs";
 
 type V3 = { x: number; y: number; z: number };
@@ -8,46 +8,30 @@ const BODY_RADIUS = 0.35;
 const BODY_HEIGHT = 1.8; // people are life-size (npc/human.ts FIGURE_SCALE)
 const GROUND_STEP = 1; // metres between checks against the terrain
 
-/** Footprint edges near the 2D segment (x0, z0)-(x1, z1). */
-function* edgesNear(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1: number): Generator<{ f: number[]; i: number }> {
-  const seen = new Set<number[]>();
-  const len = Math.hypot(x1 - x0, z1 - z0);
-  const steps = Math.max(1, Math.ceil(len / (walls.size / 4)));
-  for (let s = 0; s <= steps; s++) {
-    const x = x0 + ((x1 - x0) * s) / steps;
-    const z = z0 + ((z1 - z0) * s) / steps;
-    // (the chunks round this point of the line: each footprint once)
-    const near: number[][] = [];
-    eachNear(walls, x - walls.size, z - walls.size, x + walls.size, z + walls.size, seen, (f) => near.push(f));
-    for (const f of near) {
-      const n = f.length / 2;
-      for (let i = 0; i < n; i++) {
-        yield { f, i };
-      }
-    }
-  }
-}
-
-/** Each footprint (x0,z0)-(x1,z1) crosses an edge of, and the fraction along it where. */
-function* crossings(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1: number): Generator<{ f: number[]; t: number }> {
+/** Each place (x0,z0)-(x1,z1) crosses a footprint's edge, as the fraction along it; until `each` says stop (true). */
+function crossings(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1: number, each: (f: number[], t: number) => boolean | void): void {
   const rx = x1 - x0;
   const rz = z1 - z0;
-  for (const { f, i } of edgesNear(walls, x0, z0, x1, z1)) {
-    const j = (i * 2 + 2) % f.length, ax = f[i * 2], az = f[i * 2 + 1];
-    const sx = f[j] - ax;
-    const sz = f[j + 1] - az;
-    const den = rx * sz - rz * sx;
-    if (Math.abs(den) < 1e-12) continue;
-    const t = ((ax - x0) * sz - (az - z0) * sx) / den;
-    const u = ((ax - x0) * rz - (az - z0) * rx) / den;
-    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) yield { f, t };
-  }
+  eachAlong(walls, x0, z0, x1, z1, (f) => {
+    for (let i = 0; i < f.length; i += 2) {
+      const j = (i + 2) % f.length, ax = f[i], az = f[i + 1];
+      const sx = f[j] - ax;
+      const sz = f[j + 1] - az;
+      const den = rx * sz - rz * sx;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((ax - x0) * sz - (az - z0) * sx) / den;
+      const u = ((ax - x0) * rz - (az - z0) * rx) / den;
+      if (t >= 0 && t <= 1 && u >= 0 && u <= 1 && each(f, t)) return true;
+    }
+  });
 }
 
 /** Fraction along (x0,z0)-(x1,z1) where it first crosses a building wall, or undefined. */
 function firstWall(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1: number): number | undefined {
   let best: number | undefined;
-  for (const { t } of crossings(walls, x0, z0, x1, z1)) if (best === undefined || t < best) best = t;
+  crossings(walls, x0, z0, x1, z1, (_f, t) => {
+    if (best === undefined || t < best) best = t;
+  });
   return best;
 }
 
@@ -104,7 +88,9 @@ export function firstHit(
 
 /** Whether nothing solid stands between two points on the ground. */
 export function lineOfSight(x0: number, z0: number, x1: number, z1: number, walls: ObstacleIndex | undefined): boolean {
-  return !walls || firstWall(walls, x0, z0, x1, z1) === undefined;
+  let clear = true;
+  if (walls) crossings(walls, x0, z0, x1, z1, () => !(clear = false));
+  return clear;
 }
 
 const HILL_STEP = 10; // metres along the line between checks against the ground
@@ -114,9 +100,11 @@ export function clearAbove(from: V3, to: V3, walls: ObstacleIndex | undefined, t
   const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, steps = Math.ceil(Math.hypot(dx, dz) / HILL_STEP);
   for (let i = 1; i < steps; i++) if (from.y + (dy * i) / steps < ground(from.x + (dx * i) / steps, from.z + (dz * i) / steps)) return false;
   if (!walls || !tops) return true;
-  for (const { f, t } of crossings(walls, from.x, from.z, to.x, to.z)) {
+  let clear = true;
+  crossings(walls, from.x, from.z, to.x, to.z, (f, t) => {
     const s = tops.get(f), y = from.y + dy * t;
-    if (s && y > s.bottom && y < heightOn(f, from.x + dx * t, from.z + dz * t, s.top)) return false;
-  }
-  return true;
+    if (s && y > s.bottom && y < heightOn(f, from.x + dx * t, from.z + dz * t, s.top)) clear = false;
+    return !clear;
+  });
+  return clear;
 }
