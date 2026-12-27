@@ -148,7 +148,8 @@ import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, cra
 import { coast, driveStep } from "../player/drive";
 import { buildCarMesh, flashBlues, seatOf, setCarKind, setCarPaint, shadeOf, turnCarWheels } from "../player/carMesh";
 import { nitroFov, showNitro } from "../player/nitroFx";
-import { CAR_KINDS, type CarKind, carKindFor, fitCar, reachOf, spawnAhead } from "../player/carKinds";
+import { CAR_KINDS, type CarKind, carKindFor, fitCar, reachOf, sizeOf, spawnAhead } from "../player/carKinds";
+import { TAKES } from "../npc/hauledOut";
 import { BOAT_SPAWNS, CAR_SPAWNS } from "../game/spawnKinds";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "../world/roadIndex";
 import { PACKS, region, walkingStart } from "../region/active";
@@ -1466,6 +1467,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   /** At the wheel of a tank. */
   const inTank = () => mode === "drive" && !!car.tracked;
   /** Into a vehicle: the camera straight behind it (over a tank's turret, and level: that's its gun's aim). */
+  let gettingIn = 0; // seconds till you're in the car you've just taken: its driver's on the way out
   const tookWheel = () => {
     mode = "drive";
     driveView.reset();
@@ -2335,20 +2337,33 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         best = k;
       }
     });
-    if (best >= 0 && town) {
-      const p = poses[best];
-      const v = town.traffic.vehicles[best];
-      paint = v.colour;
-      kind = garage.kind = v.kind ?? "hatchback";
+    const take = (taken: CarKind, colour: number, p: { x: number; z: number; heading: number }) => {
+      paint = colour;
+      kind = garage.kind = taken;
       carYear = 1996 + Math.floor(Math.random() * 29);
       setCarKind(carMesh, kind);
       seat();
       setCarPaint(carMesh, paint);
+      car = newCar(p.x, p.z, p.heading);
+      fitCar(car, kind);
+      stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+      gettingIn = TAKES;
+    };
+    // (or one of the police's or the army's, stopped by you)
+    const theirs = combat?.pursuerBeside();
+    if (combat && theirs && theirs.d < Math.min(best >= 0 ? bestD : Infinity, own, doorD)) {
+      const got = combat.takePursuer()!, { name, paint: colour } = CAR_KINDS[got.kind];
+      take(got.kind, colour ?? 0xf1f3f4, got);
+      say(t(`Stolen: ${name}`));
+      return;
+    }
+    if (best >= 0 && town) {
+      const p = poses[best];
+      const v = town.traffic.vehicles[best];
+      take(v.kind ?? "hatchback", v.colour, p);
       town.traffic.remove(best);
       combat?.report(CRIME.carTheft, p.x, p.z); // a crime, if anyone sees
-      car = newCar(p.x, p.z, p.heading);
-      stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
-      tookWheel();
+      combat?.haulDriver(p, sizeOf(kind).width);
       say(t("Car stolen"));
       return;
     }
@@ -2387,6 +2402,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       dt *= slowTime; // the weapon wheel open: time slows, as the web game's
       if (pad.keyboard !== undefined) keyboardLast = consoleKeys = pad.keyboard;
       const t0 = Date.now();
+      if (gettingIn > 0 && (gettingIn -= dt) <= 0 && mode === "walk" && !downed && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) < reachOf(car) + 2) tookWheel();
       burn(); // (a burning car goes up whatever you're doing: flying the free camera, or a plane, too)
       if (mode !== "pilot" || !ownPlane || ownPlane.wrecked) {
         tow = undefined; // (climbed out: the tug goes)
@@ -2940,6 +2956,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const dealerLine =
           dealer === undefined ? "" : t(`E: buy ${substance(dealerOffer(dealer)).name} · ${wallet.cash === 0 ? "free" : `£${PRICES[dealerOffer(dealer)]}`}`).replace(/^E:/, "Y:");
         const steal = (town?.traffic.poses() ?? []).some((p) => Math.hypot(p.x - me.x, p.z - me.z) < STEAL_REACH);
+        const theirs = mode === "walk" ? combat?.pursuerBeside() : undefined;
         const bike = bikes.some((b) => b.mesh.visible && Math.hypot(b.x - me.x, b.z - me.z) < BIKE_REACH);
         const door = !indoors && !!doorNear(me.x, me.z, buildings);
         const plane = !indoors && !!airport && !!planeInReach(airport.fleet, me.x, me.y, me.z);
@@ -2963,7 +2980,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           return t(`E: ${coaches.coaches[k].bus ? "bus" : "coach"} to ${coaches.nextStop(k) ?? "the end of the route"} · £${BUS_FARE.toFixed(2)}`).replace(/^E:/, "Y:");
         })();
         const boatNear = boating < 0 && mode === "walk" && !indoors && !riding && onBus === undefined ? theBoats().near(me.x, me.z) : -1;
-        if (hintFor <= 0) hint = downed ? "" : boating >= 0 ? t("Y: get out") : riding || onBus !== undefined ? rideHint() : boatNear >= 0 ? t(`Y: get in the ${BOATS[theBoats().list[boatNear].boat.kind].name}`) : busLine ? busLine : atGate ? t(zone.hint()).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly").replace(/^E:/, "Y:") : bike ? t("Y: ride") : steal ? t("Y: steal car") : door ? t("Y: go in") : near ? t("Y: get in") : "";
+        if (hintFor <= 0) hint = downed ? "" : boating >= 0 ? t("Y: get out") : riding || onBus !== undefined ? rideHint() : boatNear >= 0 ? t(`Y: get in the ${BOATS[theBoats().list[boatNear].boat.kind].name}`) : busLine ? busLine : atGate ? t(zone.hint()).replace(/^E:/, "Y:") : trainLine ? trainLine : barLine ? barLine : dealerLine ? dealerLine : indoors ? "" : plane ? t("E: fly").replace(/^E:/, "Y:") : bike ? t("Y: ride") : theirs ? t(`Y: steal the ${CAR_KINDS[theirs.kind].name}`) : steal ? t("Y: steal car") : door ? t("Y: go in") : near ? t("Y: get in") : "";
       }
       hintFor -= dt;
       // the figure walks with you, and the car sits on its springs, as the web game draws them

@@ -424,6 +424,8 @@ const AIRCRAFT: Record<string, string> = { "light aircraft": "awyren ysgafn", "t
 const CARS: Record<string, string> = { hatchback: "car bach", SUV: "SUV", bicycle: "beic", motorbike: "beic modur" };
 
 // Text with numbers or names in it
+/** What the police and the army come in. */
+const THEIRS: Record<string, string> = { "police car": "car heddlu", "SWAT van": "fan heddlu arfog", "army jeep": "jîp byddin", "personnel carrier": "cludwr milwyr" };
 const PATTERNS: [RegExp, (...m: string[]) => string][] = [
   [/^(.+) · Upper Town$/, (_, p) => `${p} · Y Dref Uchaf`],
   [/^(.+) · Lower Town$/, (_, p) => `${p} · Y Dref Isaf`],
@@ -454,6 +456,8 @@ const PATTERNS: [RegExp, (...m: string[]) => string][] = [
   [/^(\d\. )?Repaired and delivered to you: £(\d+)$/, (_, n, p) => `${n ?? ""}Wedi'i drwsio a'i ddanfon atoch: £${p}`],
   [/^(\d\. )?Repaired; collect it yourself from the beach car park: £(\d+)$/, (_, n, p) => `${n ?? ""}Wedi'i drwsio; casglwch ef eich hun o faes parcio'r traeth: £${p}`],
   [/^E: train to (.+) · (£[\d.]+)$/, (_, s, p) => `E: trên i ${s} · ${p}`],
+  [/^([EY]): steal the (.+)$/, (_, k, v) => `${k}: dwyn y ${THEIRS[v] ?? v}`],
+  [/^Stolen: (.+)$/, (_, v) => `Wedi'i ddwyn: ${THEIRS[v] ?? v}`],
   [/^E: buy (.+) · (£\d+|free)$/, (_, s, p) => `E: prynu ${s} · ${p === "free" ? "am ddim" : p}`],
   [/^(.+) ×(\d+) · U change · G take$/, (_, s, n) => `${s} ×${n} · U newid · G cymryd`],
   [/^Drink: ([\d.]+) units(.*)$/, (_, u, how) => `Diod: ${u} uned${how.includes("steaming") ? " (yn chwil)" : how.includes("merry") ? " (yn llon)" : ""}`],

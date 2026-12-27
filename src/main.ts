@@ -78,7 +78,8 @@ import { CAR_RADIUS, GROUND_SURFACE, ROAD_SURFACE, crashDamage, nitrousText } fr
 import { ramTraffic } from "./npc/traffic";
 import { buildCarMesh, flashBlues, seatOf, setCarKind, setCarPaint, shadeOf, turnCarWheels } from "./player/carMesh";
 import { nitroFov, showNitro } from "./player/nitroFx";
-import { CAR_KINDS, type CarKind, carKindFor, fitCar, spawnAhead } from "./player/carKinds";
+import { CAR_KINDS, type CarKind, carKindFor, fitCar, sizeOf, spawnAhead } from "./player/carKinds";
+import { TAKES } from "./npc/hauledOut";
 import { OWN_BODIES } from "./player/vehicleMesh";
 import { BOAT_SPAWNS, CAR_SPAWNS } from "./game/spawnKinds";
 import { PAD_KEY, attachControls } from "./player/controls";
@@ -1019,15 +1020,27 @@ async function start(): Promise<void> {
           best = k;
         }
       });
-      if (best >= 0) {
-        const pose = trafficPoses[best];
-        nextCar = { kind: traffic[best].kind ?? "hatchback", colour: traffic[best].colour };
+      // (or one of the police's or the army's, stopped by you)
+      const theirs = combat.pursuerBeside();
+      const take = (kind: CarKind, colour: number, at: { x: number; z: number; heading: number }) => {
+        nextCar = { kind, colour };
         // your own car, if it's a write-off, is still that (taking someone else's doesn't mend it)
         if ((controls.car()?.damage ?? 0) >= 100) ownCarWrecked = true;
+        controls.parkCarAt(at.x, at.z, at.heading);
+        gettingIn = TAKES;
+      };
+      if (theirs && theirs.d < Math.min(best >= 0 ? bestD : Infinity, ownD, doorD)) {
+        const got = combat.takePursuer()!, { name, paint } = CAR_KINDS[got.kind];
+        take(got.kind, paint ?? 0xf1f3f4, got);
+        overlay.say(`Stolen: ${name}`);
+        return true;
+      }
+      if (best >= 0) {
+        const pose = trafficPoses[best], kind = traffic[best].kind ?? "hatchback";
+        take(kind, traffic[best].colour, pose);
         trafficSystem.remove(best);
-        controls.parkCarAt(pose.x, pose.z, pose.heading);
-        controls.enterCar();
         combat.report(CRIME.carTheft, pose.x, pose.z);
+        combat.haulDriver(pose, sizeOf(kind).width);
         overlay.say("Car stolen");
         return true;
       }
@@ -1790,6 +1803,7 @@ async function start(): Promise<void> {
   let carSeen: unknown;
   let carYear = 2009;
   let carKind: CarKind = "hatchback";
+  let gettingIn = 0; // seconds till you're in the car you've just taken: its driver's on the way out
   let nextCar: { kind: CarKind; colour: number } | undefined; // the car you've just taken, to look and go like it
   let districtAt0 = 0;
   const clock = { minutes: 9 * 60, day: today() }; // a new game starts at nine this morning, today's real date
@@ -3695,6 +3709,10 @@ async function start(): Promise<void> {
         .concat(nearOwnPlane() ? "E: fly" : "")
         .concat(nearestBike() ? "E: ride" : "")
         .concat(controls.mode() === "walk" && !indoors && trafficPoses.some((p) => Math.hypot(p.x - controls.player().x, p.z - controls.player().z) < STEAL_REACH) ? "E: steal car" : "")
+        .concat((() => {
+          const theirs = controls.mode() === "walk" && !indoors ? combat.pursuerBeside() : undefined;
+          return theirs ? `E: steal the ${CAR_KINDS[theirs.kind].name}` : "";
+        })())
         .concat(controls.mode() === "walk" && zone.nearGate(controls.player().x, controls.player().z) ? zone.hint() : "")
         .concat((() => {
           const k = boardableTrain();
@@ -4229,6 +4247,7 @@ async function start(): Promise<void> {
     stepSheep(nearSheep, dt, (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }));
     flockMesh.update(nearSheep, (x, z) => Math.max(world.floorHeight(x, z), SEA_LEVEL));
     for (const [i, c] of NAMED) steerCharacter(c, pedestrians[i], combatClock); // (each haunt for a while, in turn)
+    if (gettingIn > 0 && (gettingIn -= dt) <= 0 && !wastedScreen.active()) controls.enterCar();
     if (controls.mode() !== "fly" && controls.mode() !== "pilot") bustle(camera.position.x,camera.position.z,dt);
     stepPedestrians(pedestrians, walkGraph, dt, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
     pedGrid = poseGrid(pedestrians, walkGraph, pedGrid); // where everyone is, once a frame (its arrays reused)

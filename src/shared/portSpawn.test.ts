@@ -104,3 +104,57 @@ test("every weapon has its crosshair, on foot and at the wheel; none flying the 
   step({ fly: true });
   expect(step({}, 2).sight!.length).toBe(0);
 });
+
+/** On a long road with a pavement, at noon: the cars on it, and everyone about. */
+const inTown = async () => {
+  let cars!: ReturnType<typeof import("../npc/trafficSystem").createTraffic>, fight!: ReturnType<typeof import("../combat/session").createCombat>, people!: import("../npc/behaviour").Actor[];
+  vi.doMock("../npc/trafficSystem", async (real) => {
+    const m = await real<typeof import("../npc/trafficSystem")>();
+    return { ...m, createTraffic: (...a: Parameters<typeof m.createTraffic>) => (cars = m.createTraffic(...a)) };
+  });
+  vi.doMock("../combat/session", async (real) => {
+    const m = await real<typeof import("../combat/session")>();
+    return { ...m, createCombat: (o: Parameters<typeof m.createCombat>[0]) => ((people = o.actors), (fight = m.createCombat(o))) };
+  });
+  await start();
+  const along = (x: number) => Array.from({ length: 101 }, (_, k) => [x, -1000 + k * 20]).flat();
+  town = game.createTown([{ id: "1:0", kind: "residential", width: 7, points: along(0) }, { id: "2:0", kind: "footway", width: 2, points: along(6) }] as never, () => 10);
+  vi.doUnmock("../npc/trafficSystem");
+  vi.doUnmock("../combat/session");
+  step({}, 120);
+  return { cars, fight, people };
+};
+const downBy = (people: { down?: { x: number; z: number } }[], at: { x: number; z: number }) => people.filter((p) => p.down && Math.hypot(p.down.x - at.x, p.down.z - at.z) < 5).length;
+
+test("a car taken from the traffic: its driver's out on the road before you're in it", async () => {
+  const { cars, people } = await inTown();
+  const c = cars.poses()[0], theirs = cars.vehicles[0];
+  command(`/tp ${c.x + 1.9} ${c.z}`);
+  expect(step({ use: true }).mode).toBe("walk");
+  expect(cars.vehicles).not.toContain(theirs);
+  const watching = step({}, 20);
+  expect(watching.mode).toBe("walk");
+  expect(downBy(people, watching)).toBe(1);
+  const in_ = step({}, 40);
+  expect(in_.mode).toBe("drive");
+  expect(downBy(people, in_)).toBe(1);
+  expect(Math.abs(step({ throttle: 1 }, 120).z - in_.z)).toBeGreaterThan(5);
+});
+
+test("the police car that's come for you is yours to take, and it's the police's own you drive off in", async () => {
+  const { fight } = await inTown();
+  command("/god on");
+  let u: ReturnType<typeof fight.pursuers.list>[number] | undefined, v = step();
+  for (let s = 0; s < 60 && !u; s++) {
+    command("/wanted 3");
+    v = step({}, 60);
+    u = fight.pursuers.list().find((u) => u.kind === "police" && u.stopped && Math.hypot(u.x - v.x, u.z - v.z) < 60);
+  }
+  expect(u).toBeDefined();
+  command(`/tp ${u!.x + 2} ${u!.z}`);
+  step({ use: true });
+  expect(fight.pursuers.list()).not.toContain(u);
+  v = step({}, 60);
+  expect(v.mode).toBe("drive");
+  expect(v.vehicle).toContain("police car");
+});

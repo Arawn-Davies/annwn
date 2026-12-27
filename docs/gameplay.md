@@ -145,8 +145,11 @@ touring racer and a GT racer, faster again.
   seconds to load, and goes off where it lands: on people, cars, parked aircraft and those sent after you.
 - **Drive-bys.** You can shoot from a car, a bus or a bike, at whoever's under the crosshair, with any gun you have.
 - **Jumping out.** E gets you out at any speed: moving, you're thrown clear and tumble, and the car rolls on.
-- **Taking one.** E next to a car in the traffic hauls the driver out and takes it, which is a crime
-  if anyone sees. You get the kind of car it was.
+- **Taking one.** E next to a car in the traffic hauls the driver out onto the road, and you're in. They get up in a few
+  seconds and run for it, or come at you. It's a crime if anyone sees. You get the kind of car it was.
+- **Taking theirs.** So can the police cars, armed police vans, army jeeps and personnel carriers sent after you, once
+  they've pulled up: E next to one. Whoever's still in it is thrown out, and that's an assault on the police; an empty
+  one is only a car stolen, but they always know it's gone.
 
 ### Bicycles
 

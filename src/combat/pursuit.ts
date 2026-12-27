@@ -11,7 +11,7 @@ export type Force = "police" | "swat" | "jeep" | "apc";
 export type Crew = "swat" | "army" | undefined; // (undefined: ordinary police)
 
 /** top speed and pull, m/s; how near it stops; who's in it and how many; whether it has a gun of its own. */
-const FORCE: Record<Force, { top: number; pull: number; stop: number; crew: Crew; seats: number; gun?: boolean }> = {
+export const FORCE: Record<Force, { top: number; pull: number; stop: number; crew: Crew; seats: number; gun?: boolean }> = {
   police: { top: 34, pull: 6, stop: 13, crew: undefined, seats: 2 },
   swat: { top: 27, pull: 3.6, stop: 11, crew: "swat", seats: 3 },
   jeep: { top: 29, pull: 4.5, stop: 15, crew: "army", seats: 2 },
@@ -26,6 +26,7 @@ const REACH = 520; // metres by road that the ways to you are worked out for
 const A_FRAME = 90; // of the roads' points, looked at each frame
 const FROM = 120, OUT_OF_SIGHT = 60; // metres: they start no nearer than this; and are gone past this, unseen
 const BRAKE = 7;
+const TAKEN_AT = 2; // m/s: any faster and you can't get into it
 const LET_OUT = 60; // metres within which a crew gets out
 const FROM_ROAD = 250; // or, as near as the road comes to you, within this
 const GUN = { range: 75, every: 0.4, damage: 5, hits: 0.35 };
@@ -248,6 +249,23 @@ export function createPursuit(o: {
         const { length, width } = sizeOf(u.kind), l = length / 2 - width / 2;
         return { x: u.x, z: u.z, dx: -Math.sin(u.heading) * l, dz: -Math.cos(u.heading) * l, r: width / 2, top: u.y + (u.kind === "police" ? 1.5 : 2.3) };
       }),
+    /** The one stood within `reach` metres of (x, z), measured from its side, to be got into: none on the move. */
+    beside(at: { x: number; z: number }, reach: number): Unit | undefined {
+      let best: Unit | undefined, bestD = reach;
+      for (const u of units) {
+        if (Math.abs(u.speed) > TAKEN_AT) continue;
+        const { length, width } = sizeOf(u.kind), s = Math.sin(u.heading), c = Math.cos(u.heading), dx = at.x - u.x, dz = at.z - u.z;
+        const d = Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - width / 2), Math.max(0, Math.abs(dx * s + dz * c) - length / 2));
+        if (d < bestD) (bestD = d), (best = u);
+      }
+      return best;
+    },
+    /** It's yours: no longer one of theirs. What and where it was, and how many were still in it. */
+    take(u: Unit): Pick<Unit, "kind" | "x" | "y" | "z" | "heading" | "crew"> {
+      const { kind, x, y, z, heading, crew } = u;
+      gone(u);
+      return { kind, x, y, z, heading, crew };
+    },
     /** What a shell or a rocket of yours meets: the blast wrecks them (strike). */
     targets: () => units.map((u) => ({ x: u.x, y: u.y + 1, z: u.z, r: sizeOf(u.kind).length / 2, wreck: () => {} })),
     markers: (): MapMarker[] => units.map((u) => ({ x: u.x, z: u.z, shape: "dot", size: 4, colour: u.kind === "police" || u.kind === "swat" ? "#4d8dff" : "#8fae4a", label: u.kind }) as MapMarker),

@@ -38,8 +38,8 @@ const ARMS = {
 /** Metres within which an officer can take hold of you. */
 export const HOLD = 1.8;
 const SIGHT_RANGE = 80; // metres: further off, an officer can't see you whatever's between
-const FLEE_TIME = 20;
-const FIGHT_TIME = 25;
+export const FLEE_TIME = 20;
+export const FIGHT_TIME = 25;
 const GIVE_UP = 60; // metres: an angry pedestrian gives up beyond this
 const KNOCKED_OUT = 25; // seconds before someone knocked out is back, elsewhere
 const RESPAWN_AWAY = 120; // metres from the player that the recovered reappear

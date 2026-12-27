@@ -179,3 +179,30 @@ test("pulled up by you, none is parked in another", () => {
       }
   }
 });
+
+test("one that's stopped by you can be taken: it's off the road, its crew with it, and another's sent", () => {
+  const { scene, units, run } = chase();
+  const me = { x: 4, z: 30 };
+  run(40, 3, me);
+  const u = units.list()[0], side = { x: u.x + Math.cos(u.heading) * 1.8, z: u.z - Math.sin(u.heading) * 1.8 };
+  expect(units.beside(side, 1.6)).toBe(u);
+  expect(units.beside({ x: u.x + 30, z: u.z + 30 }, 1.6)).toBeUndefined();
+  const drawn = scene.children.length, had = { x: u.x, z: u.z, heading: u.heading };
+  expect(units.take(u)).toMatchObject({ kind: "police", crew: 2, ...had });
+  expect(units.list()).not.toContain(u);
+  expect(scene.children.length).toBe(drawn - 1);
+  run(20, 3, me);
+  expect(units.list().length).toBe(2);
+});
+
+test("one on the move isn't to be had", () => {
+  const { units, run } = chase();
+  let met = 0;
+  run(12, 3, { x: 4, z: 30 }, () => {
+    const u = units.list().find((u) => u.speed > 5);
+    if (!u) return;
+    met++;
+    expect(units.beside({ x: u.x + 1.5, z: u.z }, 1.6)).toBeUndefined();
+  });
+  expect(met).toBeGreaterThan(10);
+});

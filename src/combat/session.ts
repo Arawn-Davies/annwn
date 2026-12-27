@@ -1,12 +1,14 @@
 import * as THREE from "three";
 import type { DriveGraph } from "../npc/traffic";
 import { type Actor, type CombatEvent, HOLD, alarm, damage, newPlayer, spawnPolice, stepBehaviour } from "../npc/behaviour";
+import { haulOut, someDriver } from "../npc/hauledOut";
 import { type WalkGraph, knockDown, pedestrianPose } from "../npc/pedestrians";
 import type { Car } from "../player/car";
 import type { SoundName } from "../audio/catalogue";
 import { type ObstacleIndex, type Spans, resolve } from "../world/obstacles";
 import { type Body, clearOfBodies } from "../air/contact";
-import { type Crew, createPursuit } from "./pursuit";
+import { type Crew, FORCE, type Force, createPursuit } from "./pursuit";
+import { sizeOf } from "../player/carKinds";
 import { SHOT_DOWN, response } from "./response";
 import { clearAbove, firstHit, lineOfSight } from "./rays";
 import { type Sight, sightFor } from "../ui/sights";
@@ -34,6 +36,8 @@ const FIST_ALARM = 12;
 const GUN_ALARM = 45;
 const BLAST_ALARM = 90; // metres within which a shell or a rocket going off sets people running
 const BLAST_HEARD = 300; // and within which someone will have reported it
+const IN_REACH = 1.8; // metres from the side of a police car or an army vehicle to get into it
+const ANGRY = 0.3; // how often someone thrown out of their car comes at you for it
 const BESIDE = 2; // metres from the middle of a car to what it has just hit
 const REGEN = 2; // health per second once you have been left alone
 const REGEN_AFTER = 6; // seconds
@@ -301,6 +305,35 @@ export function createCombat(opts: {
     },
     /** Taken in (you went quietly). */
     arrest,
+    /** You've taken a car, `width` across, that was being driven: out they come, onto the road beside it. */
+    haulDriver(at: { x: number; z: number; heading: number }, width: number) {
+      const i = someDriver(actors, graph, at);
+      if (i === undefined) return;
+      haulOut(actors[i], at, width, 0, Math.random() < ANGRY);
+      crowd.dress(i, false, false, i);
+      opts.sound?.("hurt", { x: at.x, y: groundHeight(at.x, at.z) + 1, z: at.z });
+    },
+    /** What's after you that you're beside, and could get into: which, and how far to the middle of it. */
+    pursuerBeside(): { kind: Force; d: number } | undefined {
+      const me = controls.player(), u = units.beside(me, IN_REACH);
+      return u && { kind: u.kind, d: Math.hypot(u.x - me.x, u.z - me.z) };
+    },
+    /** It's yours, whoever's still in it thrown out: what it is, and where. */
+    takePursuer(): { kind: Force; x: number; z: number; heading: number } | undefined {
+      const u = units.beside(controls.player(), IN_REACH);
+      if (!u) return undefined;
+      const { kind, x, y, z, heading, crew: aboard } = units.take(u), crew = FORCE[kind].crew, width = sizeOf(kind).width;
+      for (let seat = 0; seat < aboard && actors.length < crowd.capacity; seat++) {
+        const a: Actor = { from: 0, to: 0, t: 0, speed: 1.4, seed: policeSeed++, health: 100, police: true, mood: "chase", ...(crew ? { service: crew } : {}) };
+        haulOut(a, { x, z, heading }, width, seat, false);
+        actors.push(a);
+        dress(a, actors.length - 1);
+      }
+      if (aboard) opts.sound?.("hurt", { x, y: y + 1, z });
+      // (theirs, and they know where it is: it needs nobody to see)
+      crime(wanted, aboard ? CRIME.policeAssault : CRIME.carTheft, true);
+      return { kind, x, z, heading };
+    },
     /** Down (the Wasted screen up): a game saved now comes back at a health centre. */
     isDown: () => dying,
     /** Down for an arrest: on your feet still. */

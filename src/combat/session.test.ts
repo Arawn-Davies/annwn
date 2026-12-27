@@ -530,3 +530,71 @@ test("a rifle that isn't a hunting one still sounds like a rifle, and a quiet on
     expect(sounds, id).toEqual([sound]);
   }
 });
+
+/** In a town with a road, at (0, 0), with people about it, near and far. */
+const inTown = (stars: number, seconds: number) => {
+  const points = Array.from({ length: 51 }, (_, k) => [-500 + k * 20, 0]).flat();
+  const road = buildDriveGraph([{ id: "r", kind: "residential", width: 7, points }]);
+  const walk = buildWalkGraph([{ id: "w", kind: "footway", width: 1, points: [0, 6, 300, 6] }]);
+  const walker = (t: number): Actor => ({ from: walk.find(0, 6)!, to: walk.find(300, 6)!, t, speed: 0, seed: 3, health: 100 });
+  const actors = [walker(0.02), walker(0.9)], messages: string[] = [], dressed: { i: number; police: boolean }[] = [], me = { x: 0, y: 0, z: 0 };
+  const combat = createCombat({
+    scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), actors, graph: walk, crowd: { capacity: 20, dress: (i, police) => dressed.push({ i, police }) }, groundHeight: () => 0, obstacles: () => undefined,
+    controls: { mode: () => "walk", player: () => me, heading: () => 0, car: () => undefined, respawn() {} },
+    respawnAt: () => ({ x: 0, z: 0, name: "Harlech" }), message: (t) => messages.push(t),
+    roads: () => ({ graph: road, nearest: (x) => road.find(Math.round(x / 20) * 20, 0) }),
+  });
+  combat.setInvincible(true);
+  for (let i = 0; i < seconds * 20; i++) {
+    combat.setWanted(stars);
+    combat.update(1 / 20, i / 20);
+  }
+  return { combat, actors, me, dressed, messages };
+};
+
+test("a car taken from the traffic had someone driving: they're thrown out beside it, and it's nobody you could see who's gone", () => {
+  const { combat, actors, dressed } = inTown(0, 0);
+  dressed.length = 0;
+  combat.haulDriver({ x: 1.5, z: 0, heading: 0 }, 1.8);
+  expect(actors.length).toBe(2);
+  expect(actors[0].down).toBeUndefined();
+  const out = actors[1].down!;
+  expect(Math.hypot(out.x - 1.5, out.z)).toBeLessThan(2);
+  expect(actors[1].health).toBe(100); // (shaken, not hurt)
+  expect(dressed).toEqual([{ i: 1, police: false }]); // (drawn from now, where they are)
+});
+
+test("a police car stopped by you can be taken: those still in it are thrown out, and it's a crime against the police", () => {
+  const { combat, actors, me } = inTown(3, 40);
+  const u = combat.pursuers.list().find((u) => u.kind === "police")!;
+  expect(combat.pursuerBeside()).toBeUndefined();
+  Object.assign(me, { x: u.x + Math.cos(u.heading) * 1.9, z: u.z - Math.sin(u.heading) * 1.9 });
+  u.crew = 2;
+  const before = actors.length;
+  combat.setWanted(0);
+  expect(combat.pursuerBeside()).toMatchObject({ kind: "police", d: expect.closeTo(1.9, 1) });
+  const got = combat.takePursuer()!;
+  expect(got).toMatchObject({ kind: "police", x: u.x, z: u.z, heading: u.heading });
+  expect(combat.pursuers.list()).not.toContain(u);
+  const crew = actors.slice(before);
+  expect(crew.length).toBe(2);
+  for (const a of crew) {
+    expect(a.police).toBe(true);
+    expect(Math.hypot(a.down!.x - u.x, a.down!.z - u.z)).toBeLessThan(3);
+  }
+  expect(Math.hypot(crew[0].down!.x - crew[1].down!.x, crew[0].down!.z - crew[1].down!.z)).toBeGreaterThan(2); // (one a side)
+  expect(combat.view().wanted).toBe(2);
+});
+
+test("an empty police car is only a car stolen, seen or not", () => {
+  const { combat, actors, me } = inTown(3, 40);
+  const u = combat.pursuers.list().find((u) => u.kind === "police")!;
+  Object.assign(me, { x: u.x, z: u.z + 2.5 });
+  u.crew = 0;
+  const before = actors.length;
+  for (const a of actors) if (a.police) a.down = { x: 0, z: 0, heading: 0, elapsed: 0 };
+  combat.setWanted(0);
+  expect(combat.takePursuer()?.kind).toBe("police");
+  expect(actors.length).toBe(before);
+  expect(combat.view().wanted).toBe(1);
+});
