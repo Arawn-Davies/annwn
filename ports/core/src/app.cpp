@@ -956,6 +956,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     boardsAge_ += dt;
     if (boardsAge_ > 1) {
       boards_ = script_->boards(view_.x, view_.z);
+      shopSigns_ = script_->shopSigns(view_.x, view_.z);
       boardsAge_ = 0;
     }
     marksAge_ += dt;
@@ -1752,6 +1753,11 @@ void App::drawMark(const std::string& shape, float x, float y, float r, glm::vec
     text_->rect(x - w - o, y - r * 1.5f - o, 2 * (w + o), r * 2.9f + 2 * o, dark, 0.85f);
     text_->rect(x - w, y - r * 1.5f, 2 * w, r * 2.9f, rgb(0xe0a020));
     text_->rect(x - w, y - r * 1.5f, 2 * w, r * 0.7f, rgb(0xfff8e0));  // its head
+  } else if (shape == "till") {
+    // somewhere with money in it: a coin in its trade's colour, a pound sign on it
+    text_->disc(x, y, r * 1.4f + o, dark);
+    text_->disc(x, y, r * 1.4f, c);
+    text_->write("\xc2\xa3", x, y + r * 0.8f, r * 2.3f, dark, 0.5f);
   } else if (shape == "pig") {
     // a police officer: a pink face with a snout, under a blue hat
     text_->disc(x, y + r * 0.2f, r * 1.2f + o, dark);
@@ -2171,6 +2177,26 @@ void App::drawBoards(int width, int height) {
       text_->write(r.status, 16, 122 + 56 * float(i), 24, r.onTime ? rgb(0x7ee07a) : rgb(0xff6b4a), 0);
     }
     if (b.rows.empty()) text_->write("No more trains today", 16, 110, 24, amber, 0);
+    text_->end();
+  }
+  // the shops' names over their doors (src/world/shopFronts.ts): 4 m by 0.5 m, flat on the wall, in the web sign's
+  // 1024 x 128 units
+  for (const auto& b : shopSigns_) {
+    const glm::vec3 at(b.x, b.y, b.z), out(std::sin(b.facing), 0, std::cos(b.facing));
+    if (glm::dot(eye - at, out) <= 0) continue;  // (behind it is the shop)
+    const glm::vec3 right(std::cos(b.facing), 0, -std::sin(b.facing));
+    const float u = 4.0f / 1024;  // metres a unit
+    glm::mat4 m(1);
+    m[0] = glm::vec4(right * u, 0);
+    m[1] = glm::vec4(glm::vec3(0, -u, 0), 0);
+    m[2] = glm::vec4(out, 0);
+    m[3] = glm::vec4(at - right * 2.0f + glm::vec3(0, 0.5f, 0), 1);  // its top left corner
+    text_->beginPlane(viewProj_ * m);
+    text_->rect(0, 0, 1024, 128, rgb(b.board), 1);
+    text_->rect(0, 108, 1024, 20, rgb(b.stripe), 1);
+    float size = 72;
+    while (size > 28 && text_->width(b.name, size) > 980) size -= 4;
+    text_->write(b.name, 512, 56 + size * 0.35f, size, rgb(b.ink), 0.5f);
     text_->end();
   }
 }

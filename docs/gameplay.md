@@ -70,6 +70,10 @@ from OpenStreetMap. The hills beyond come from OS Terrain 50.
   in a chapel, a reception and couches in a surgery, tables in a school, a table and sofa in a house. Taller houses
   have stairs to each floor. You can see into buildings through their windows; the glass is clear up close and darkens
   with distance.
+- **Banks, shops and takeaways.** Banks, supermarkets, off-licences, petrol stations, fast food places, jewellers
+  and fast-cash shops each have their own insides, a sign over the door, and a £ on the map in their own colour.
+  What a place is comes from its name on OpenStreetMap; a shop the map leaves unnamed is given a trade and a made-up
+  name, the same one every time you play.
 - **Front doors.** About half the houses have something outside. Mostly it's what you'd expect (a
   wheelie bin, plant pots, a bike), sometimes odd (a shopping trolley, a gnome), and now and then
   bizarre (a bathtub of geraniums, a red dragon, a suit of armour).

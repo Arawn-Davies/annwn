@@ -110,7 +110,7 @@ import { liftOnto } from "./world/underfoot";
 import { FIELD_LIFT, withAirfields } from "./world/airfieldTop";
 import { type Job, batches, finish } from "./shared/slices";
 import { spreadJob } from "./world/layoutRun";
-import { type Building, isShopName } from "./world/buildings";
+import { type Building } from "./world/buildings";
 import { type Plan, floorLevel, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "./items/pubs";
 import { createImpairment } from "./items/impairment";
@@ -155,6 +155,8 @@ import { createRailways } from "./world/railways";
 import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear, insideYou } from "./camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
 import { createPassengers } from "./world/passengers";
+import { shopFronts, tradeMarks, TRADE_MARKS } from "./world/shopFronts";
+import { createShopSigns } from "./world/shopSigns";
 import { signBoard } from "./world/signBoard";
 import { CHARACTERS, makeCharacter, steerCharacter } from "./region/characters";
 import type { Character } from "./region/api";
@@ -703,6 +705,7 @@ async function start(): Promise<void> {
   // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
   let pubNames = pubNamesOf(world.buildings); // (and the buildings marked as pubs: again when they're laid out again)
   const signs: THREE.Object3D[] = [];
+  const shopSigns = createShopSigns((o) => scene.add(o), (o) => scene.remove(o), (x, z) => world.groundHeight(x, z));
   // (placed again when a sector of the map comes or goes: the pubs' and shops' that are loaded)
   const placeSigns = () => {
     for (const sg of signs) {
@@ -743,33 +746,8 @@ async function start(): Promise<void> {
       scene.add(sprite);
       signs.push(sprite);
     }
-    // the shops, by their own names, on a sign over the door (white, dark letters: not a pub's)
-    for (const b of world.buildings) {
-      if (!b.door || !isShopName(b.name)) continue;
-      const c = document.createElement("canvas");
-      c.width = 1024;
-      c.height = 128;
-      const g = c.getContext("2d")!;
-      g.fillStyle = "#f3f1ea";
-      g.fillRect(0, 0, 1024, 128);
-      g.fillStyle = "#1b4f8a";
-      g.fillRect(0, 108, 1024, 20);
-      g.fillStyle = "#1d1d1d";
-      let px = 64;
-      g.font = `bold ${px}px Helvetica, Arial, sans-serif`;
-      while (g.measureText(b.name).width > 980 && px > 28) g.font = `bold ${(px -= 4)}px Helvetica, Arial, sans-serif`;
-      g.textAlign = "center";
-      g.textBaseline = "middle";
-      g.fillText(b.name, 512, 56);
-      const out = stepOutside(b);
-      const ox = (out.x - b.door[0]) / 1.2, oz = (out.z - b.door[1]) / 1.2;
-      // flat on the wall above the door, facing out
-      const sign = signBoard(new THREE.CanvasTexture(c), 4, 0.5, { facing: Math.atan2(ox, oz), bottom: 0, posts: false });
-      sign.position.set(b.door[0] + ox * 0.08, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 2.5, b.door[1] + oz * 0.08);
-      sign.name = `sign:${b.name}`;
-      scene.add(sign);
-      signs.push(sign);
-    }
+    // the shops, by their names, each in its trade's colours (world/shopFronts.ts)
+    shopSigns.set(shopFronts(world.buildings));
   };
   placeSigns();
   obstacles = buildObstacleIndex(world.solid, SOLID_CHUNK);
@@ -1473,6 +1451,7 @@ async function start(): Promise<void> {
       { colour: "#1c3fb0", shape: "pig" as const, text: "Police officer" },
       ...CHARACTERS.map((c) => ({ colour: c.map.colour, shape: "footprint" as const, text: c.map.key })),
       { colour: "#e0a020", shape: "pint" as const, text: "Pub or bar" },
+      ...Object.values(TRADE_MARKS).map((m) => ({ ...m, shape: "till" as const })),
       { colour: "#ff3b3b", shape: "weapon" as const, text: "Weapon" },
       { colour: "#ffffff", shape: "plane" as const, text: "Aircraft (flying)" },
       { colour: "#9fe3ff", shape: "plane" as const, text: "Aircraft you can take (E)" },
@@ -3680,6 +3659,8 @@ async function start(): Promise<void> {
       if (Math.hypot(at.x - me.x, at.z - me.z) > 80 && Math.hypot(c.x - me.x, c.z - me.z) > 80) p.free = { ...c };
     }
     for (const sg of signs) sg.visible = !indoors;
+    shopSigns.show(!indoors);
+    shopSigns.update(camera.position.x, camera.position.z, dt);
     if (ordering && !atBar()) {
       ordering = false;
       showMenu();
@@ -3767,6 +3748,7 @@ async function start(): Promise<void> {
       const marks: MapMarker[] = mapMarkers({
         radar: combat.radar(),
         pubs: PUBS.map((pub) => ({ name: pub.name, door: world.buildings.find((x) => x.id === pub.building)?.door })),
+        shops: tradeMarks(shopSigns.fronts()),
         packets: pickups.map((p) => ({ x: p.x, z: p.z, taken: p.taken, colour: PACKET_CSS[p.id] })),
         weapons: weaponPickups,
         cash: cashDrops,

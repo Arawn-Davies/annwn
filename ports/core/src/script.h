@@ -317,6 +317,13 @@ class Script {
     std::vector<Row> rows;
   };
   std::vector<Board> boards(float x, float z);
+  /** The shops' signs near (x, z) (src/world/shopFronts.ts): its foot's middle, the way it faces, its colours. */
+  struct ShopSign {
+    float x, y, z, facing;
+    std::string name;
+    uint32_t board, ink, stripe;
+  };
+  std::vector<ShopSign> shopSigns(float x, float z);
   /** The desktops' keyboard and mouse map from the rules (src/input/keymap.ts), as JSON. */
   std::string keymap();
   /** You, at (x, z) (the large map's "go there"). */
