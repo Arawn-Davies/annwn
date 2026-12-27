@@ -28,8 +28,9 @@ export function wasteOver(v: Box): string {
   for (const d of devastation()) {
     const near = Math.hypot(Math.max(v.x0 - d.x, 0, d.x - v.x1), Math.max(v.z0 - d.z, 0, d.z - v.z1));
     if (d.reach <= near) continue;
-    if (d.reach >= Math.hypot(Math.max(d.x - v.x0, v.x1 - d.x), Math.max(d.z - v.z0, v.z1 - d.z))) return "all";
-    over.push(`${d.x},${d.z},${d.reach}`);
+    const left = d.left === undefined ? "" : ` ${Math.ceil(d.left * 12)}`; // (being put back: drawn again a few times as it is)
+    if (d.reach >= Math.hypot(Math.max(d.x - v.x0, v.x1 - d.x), Math.max(d.z - v.z0, v.z1 - d.z))) return `all${left}`;
+    over.push(`${d.x},${d.z},${d.reach}${left}`);
   }
   return over.join(" ");
 }
@@ -44,17 +45,17 @@ export function burnMap(px: Uint8ClampedArray, w: number, h: number, v: Box): vo
       const across = d.reach * d.reach - (z - d.z) ** 2;
       if (across <= 0) return [];
       const half = Math.sqrt(across);
-      return [[Math.max(0, Math.round((d.x - half - v.x0) * kx)), Math.min(w, Math.round((d.x + half - v.x0) * kx))]];
+      return [[Math.max(0, Math.round((d.x - half - v.x0) * kx)), Math.min(w, Math.round((d.x + half - v.x0) * kx)), d.left ?? 1]];
     }).sort((a, b) => a[0] - b[0]);
     let done = 0;
-    for (const [from, to] of parts) {
+    for (const [from, to, by] of parts) {
       for (let col = Math.max(from, done); col < to; col++) {
         const k = (row * w + col) * 4, r = px[k], g = px[k + 1], b = px[k + 2];
         if (b - Math.max(r, g) > WATER) continue;
         const left = BURNT[Math.round(r * 0.3 + g * 0.59 + b * 0.11)];
-        px[k] = left[0];
-        px[k + 1] = left[1];
-        px[k + 2] = left[2];
+        px[k] = r + (left[0] - r) * by;
+        px[k + 1] = g + (left[1] - g) * by;
+        px[k + 2] = b + (left[2] - b) * by;
       }
       done = Math.max(done, to);
     }

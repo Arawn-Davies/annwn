@@ -358,7 +358,8 @@ Weapons come in six slots: melee, pistols, shotguns, submachine guns, rifles and
   back; buildings and walls are pressed to rubble, trees blown over away from the middle, and the ground is burnt black.
   Roads, railways and bridges are left standing, but nothing runs on them. It kills you too, unless God Mode's infinite
   health is on. The maps show it: the land burnt black out to where it's got to, with a glowing line round the edge.
-  A line at the end says how many it was. It stays like that in your saved game, until you start a new one.
+  A line at the end says how many it was. God Mode's **Undo the nuke** (or `/rebuild`) puts it all back in six seconds: the
+  land, the houses and trees, the street furniture, then the people and the traffic, with the wrecks and fires cleared. It stays like that in your saved game, until you start a new one.
 - **Ammunition.** Guns carry a magazine and spare rounds, shown as "Pistol 9/36".
 - **Aiming up.** You can look nearly straight up, and shots carry over the roofs: a helicopter comes down to a gun, given
   enough rounds.

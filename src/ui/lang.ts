@@ -222,6 +222,9 @@ const ENGINE_CY: Record<string, string> = {
   "View": "Golwg",
   "Menu": "Dewislen",
   "Repair the car": "Trwsio'r car",
+  "Undo the nuke: put everything back": "Dadwneud y bom niwclear: popeth yn ôl",
+  "Everything's being put back as it was.": "Mae popeth yn dod yn ôl fel yr oedd.",
+  "Nothing here's been laid waste.": "Does dim wedi'i ddifetha yma.",
   "Teleport to": "Mynd yn syth i",
   "Go there": "Mynd yno",
   // controls

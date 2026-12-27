@@ -55,10 +55,16 @@ void main() {
   vec2 px = uCentre + vec2(vLocal.x, vLocal.y * uAspect) * uSpan * 0.5;
   vec3 c = (px.x < 0.0 || px.y < 0.0 || px.x > uSize.x || px.y > uSize.y) ? vec3(0.184, 0.29, 0.165) : texture(uMap, px / uSize).rgb;
   // burnt where a bomb's been, and a glowing line round the edge of it
-  float within = -1e9;
-  for (int i = 0; i < uWasteCount; i++) within = max(within, uWaste[i].z - distance(vLocal * uHalf, uWaste[i].xy));
-  if (within > 0.0) c = wastedMap(c);
-  if (uWasteCount > 0) c = mix(c, vec3(0.878, 0.337, 0.11), 1.0 - smoothstep(1.0, 2.0, abs(within) / (pixel * uHalf.x)));
+  // (being put back, its last number's less than nought: how much is left to go)
+  float within = -1e9, burnt = 0.0, edge = 0.0;
+  for (int i = 0; i < uWasteCount; i++) {
+    float in1 = uWaste[i].z - distance(vLocal * uHalf, uWaste[i].xy), left = uWaste[i].w < 0.0 ? -uWaste[i].w : 1.0;
+    if (in1 > 0.0) burnt = max(burnt, left);
+    within = max(within, in1);
+    edge = max(edge, left);
+  }
+  c = mix(c, wastedMap(c), burnt);
+  if (uWasteCount > 0) c = mix(c, vec3(0.878, 0.337, 0.11), edge * (1.0 - smoothstep(1.0, 2.0, abs(within) / (pixel * uHalf.x))));
   // you: an arrow pointing the way you face (north up), white with a dark edge
   float s = sin(uHeading), co = cos(uHeading);
   vec2 l = vec2(vLocal.x - uYou.x, (vLocal.y - uYou.y) * uAspect);
@@ -231,7 +237,7 @@ void MapView::drawRect(int width, int height, float x0, float y0, float w, float
   glUniform1i(glGetUniformLocation(program_, "uMap"), 0);
   float rings[32] = {};
   const int count = std::min(8, int(waste.size() / 4));
-  for (int k = 0; k < count; k++) rings[k * 4] = waste[k * 4] - cx, rings[k * 4 + 1] = waste[k * 4 + 1] - cz, rings[k * 4 + 2] = waste[k * 4 + 2];
+  for (int k = 0; k < count; k++) rings[k * 4] = waste[k * 4] - cx, rings[k * 4 + 1] = waste[k * 4 + 1] - cz, rings[k * 4 + 2] = waste[k * 4 + 2], rings[k * 4 + 3] = waste[k * 4 + 3];
   glUniform1i(glGetUniformLocation(program_, "uWasteCount"), count);
   if (count) glUniform4fv(glGetUniformLocation(program_, "uWaste[0]"), count, rings);
   glUniform2f(glGetUniformLocation(program_, "uHalf"), range / 2, range / 2 * h / w);

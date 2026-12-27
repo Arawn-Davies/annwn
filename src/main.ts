@@ -96,7 +96,7 @@ import { type Disaster, createDisasterRun, shaken } from "./world/disasters";
 import { createExplosions } from "./world/explosions";
 import { setFireNight } from "./world/fire";
 import { createUpheaval } from "./world/upheaval";
-import { createNuke, razeVehicles } from "./combat/nuke";
+import { clearWrecks, createNuke, razeVehicles } from "./combat/nuke";
 import { devastated, passes, restoreWaste, savedWaste, setWasteGround } from "./world/devastation";
 import { drawWaste, wasteMesh } from "./world/wasteLook";
 import { fogModel } from "./world/fog";
@@ -1863,6 +1863,13 @@ async function start(): Promise<void> {
       if (controls.mode() === "pilot") ownPlane.wrecked = true;
       combat.hurt(1000, combatClock, "Caught in a nuclear explosion");
     },
+    healed: () => {
+      clearWrecks({ loose: wrecks?.loose, forces: parkedForces, fleet, fires: airport.fires });
+      if ((controls.car()?.damage ?? 0) >= 100) repairCar();
+      // (stood where a house has gone up again: out beside it)
+      const me = controls.player();
+      if (controls.mode() === "walk" && !indoors && obstacles && insideAny(me.x, me.z, obstacles)) controls.respawn(me.x, me.z);
+    },
     after: () => void (combat.anyoneLeft() && combat.offend(CRIME.military)),
     sound: (name, at) => hearing.play(name, at),
     say: (text) => overlay.say(text),
@@ -2472,6 +2479,7 @@ async function start(): Promise<void> {
       clock,
       weather,
       disaster: (kind, magnitude) => startDisaster({ kind, magnitude, start: gameMinute(), length: 0 }),
+      rebuild: () => nuke.undo(),
       debug: { god: () => god, set, drunk, repairCar },
       god: {
         on: () => god.on,
@@ -2803,6 +2811,7 @@ async function start(): Promise<void> {
           startDisaster({ kind: kinds[Math.floor(Math.random() * 3)], start: gameMinute(), length: 0 });
         },
         repairCar: () => overlay.say(repairCar() ? "Repaired" : "No car"),
+        rebuild: () => nuke.undo(),
         teleport: {
           targets: teleportTargets,
           go: (to) =>

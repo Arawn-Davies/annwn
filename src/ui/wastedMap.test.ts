@@ -60,3 +60,13 @@ test("the pubs and bus stops there are gone from the map", () => {
   restoreDevastation([{ x: 0, z: 0, r: 500, reach: 500 }]);
   expect(mapMarkers(s).map((m) => m.x)).toEqual([900, 900]);
 });
+
+test("put back, the map's colours come back with the land", () => {
+  const land = light(rgb(MAP_STYLE.land)), all = { x: 0, z: 0, r: 500, reach: 500 };
+  restoreDevastation([all]);
+  const gone = light(burnt(MAP_STYLE.land)), key = wasteOver(box);
+  restoreDevastation([{ ...all, left: 0.5 }]);
+  expect(wasteOver(box)).not.toBe(key);
+  expect(light(burnt(MAP_STYLE.land))).toBeGreaterThan(gone + 10);
+  expect(light(burnt(MAP_STYLE.land))).toBeLessThan(land - 10);
+});

@@ -15,6 +15,8 @@ export type Devastation = {
   r: number;
   /** Metres from the middle the front has reached: `r` once it's done. */
   reach: number;
+  /** Being put back: how much of it is left to go, 1 to 0. */
+  left?: number;
 };
 
 let circles: Devastation[] = [];
@@ -26,11 +28,23 @@ export function devastate(x: number, z: number, r = NUKE_RADIUS): Devastation {
   return d;
 }
 
+export const HEALS = 6; // seconds it takes to put it all back
+
+/** Put everything back as it was, all of it together (God Mode): false if there's nothing to. */
+export function healDevastation(): boolean {
+  for (const d of circles) d.left ??= 1;
+  return circles.length > 0;
+}
+
 /** Let the fronts go on for `dt` seconds: whether any was still going out. */
 export function stepDevastation(dt: number): boolean {
   let going = false;
+  if (circles.some((d) => d.left !== undefined)) {
+    for (const d of circles) if (d.left !== undefined) d.left -= dt / HEALS;
+    circles = circles.filter((d) => (d.left ?? 1) > 0);
+  }
   for (const d of circles) {
-    if (d.reach >= d.r) continue;
+    if (d.reach >= d.r || d.left !== undefined) continue;
     going = true;
     d.reach = Math.min(d.r, d.reach + FRONT_SPEED * dt);
   }
@@ -61,7 +75,8 @@ export function parseDevastation(v: unknown): Devastation[] {
 /** Every region's, for the saved game: this one's, and what was read of the others'. */
 let others: Record<string, Devastation[]> = {};
 export function savedWaste(region: string): Record<string, Devastation[]> | undefined {
-  const { [region]: _here, ...rest } = others, all = { ...rest, ...(circles.length ? { [region]: circles } : {}) };
+  const here = circles.filter((d) => d.left === undefined); // (one being put back is as good as gone)
+  const { [region]: _here, ...rest } = others, all = { ...rest, ...(here.length ? { [region]: here } : {}) };
   return Object.keys(all).length ? all : undefined;
 }
 /** Take up a saved game's in `region` (none: the land as it was). */
@@ -83,10 +98,11 @@ export const setWasteGround = (ground: (x: number, z: number) => number): void =
 export const rubbleTop = (x: number, z: number): number => groundAt(x, z) + rubble(x, z);
 
 const data = new Float32Array(MOST_DEVASTATION * 4);
-/** For the shaders: each circle's middle, how far its front has got and its radius; undefined with none. */
+/** For the shaders: each circle's middle, how far its front has got and its radius (or, being put back, less than nought:
+ * how much is left to go); undefined with none. */
 export function wasteData(): Float32Array | undefined {
   if (!circles.length) return undefined;
-  circles.forEach((d, i) => data.set([d.x, d.z, d.reach, d.r], i * 4));
+  circles.forEach((d, i) => data.set([d.x, d.z, d.reach, d.left === undefined ? d.r : -Math.max(0.001, d.left)], i * 4));
   return data.subarray(0, circles.length * 4);
 }
 
@@ -121,9 +137,11 @@ vec3 wasteFront(vec2 p) {
   for (int i = 0; i < uWasteCount; ++i) {
     vec2 d = p - uWaste[i].xy;
     float far = length(d), behind = uWaste[i].z - far;
+    // (being put back: everywhere at once, its colour first and then up it comes)
+    if (behind > 0.0 && uWaste[i].w < 0.0) behind = 180.0 * -uWaste[i].w;
     if (behind > out3.z) out3 = vec3(far > 0.01 ? d / far : vec2(1.0, 0.0), behind);
     // (its edge: once the front's stopped, what's inside is as gone as the rest)
-    if (behind > 0.0 && uWaste[i].z >= uWaste[i].w) out3.z = max(out3.z, 1000.0);
+    if (behind > 0.0 && uWaste[i].w > 0.0 && uWaste[i].z >= uWaste[i].w) out3.z = max(out3.z, 1000.0);
   }
   return out3;
 }

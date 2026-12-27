@@ -1,6 +1,6 @@
 import type * as THREE from "three";
 import type { SoundName } from "../audio/catalogue";
-import { devastate, devastated, devastation, stepDevastation } from "../world/devastation";
+import { devastate, devastated, devastation, healDevastation, stepDevastation } from "../world/devastation";
 import { createExplosions } from "../world/explosions";
 
 /**
@@ -45,6 +45,19 @@ export function razeVehicles(o: {
   return n;
 }
 
+/** The land put back (`undo`): what's burnt out about the place cleared away, and what's parked there stood there again. */
+export function clearWrecks<L extends { burnt: boolean }>(o: {
+  loose?: { list: () => readonly L[]; gone: (l: L) => void };
+  forces?: { clear: () => void };
+  fleet: readonly { craft: { wrecked: boolean }; wreckedAt?: number }[];
+  fires?: unknown[];
+}): void {
+  for (const l of [...(o.loose?.list() ?? [])]) if (l.burnt) o.loose!.gone(l);
+  o.forces?.clear();
+  if (o.fires) o.fires.length = 0;
+  for (const f of o.fleet) if (f.craft.wrecked) f.wreckedAt = -Infinity; // (the airport sees to the rest)
+}
+
 export function createNuke(o: {
   add: (m: THREE.Object3D) => void;
   remove: (m: THREE.Object3D) => void;
@@ -54,6 +67,8 @@ export function createNuke(o: {
   raze: () => Toll;
   /** Its front has reached you. */
   caught: () => void;
+  /** Undone (God Mode), and everything's back where it was: whatever was wrecked can be put right. */
+  healed?: () => void;
   /** It's over: `toll` in all. */
   after?: (toll: Toll) => void;
   sound: (name: SoundName, at: V3) => void;
@@ -63,7 +78,7 @@ export function createNuke(o: {
   const clouds: { at: V3; age: number; next: number; turn: number }[] = [];
   const later: { at: number; name: SoundName; from: V3 }[] = [];
   let clock = 0, white = Infinity, shook = Infinity, look = 0, toll: Toll = { people: 0, vehicles: 0 };
-  let going = false, looked = false;
+  let going = false, looked = false, healing = false;
   const safe = new Set<object>(); // (those that have been over you, or were done before you came)
 
   /** One more puff of a cloud `c.age` seconds old: into its cap, rolling over, or up its stem. */
@@ -96,6 +111,15 @@ export function createNuke(o: {
       // (low and long: the bang, and the thunder of it coming back off the hills; heard where you are)
       for (const [wait, name] of [[0, "boom"], [0.5, "thunder"], [2.2, "thunder"], [4.6, "boom"], [6, "thunder"], [10, "thunder"], [15, "thunder"]] as const) later.push({ at: clock + wait, name, from });
     },
+    /** Put back everything that's been laid waste (God Mode), over a few seconds: false if nothing has. */
+    undo(): boolean {
+      if (!healDevastation()) return false;
+      healing = true;
+      going = false;
+      clouds.length = later.length = 0;
+      white = shook = Infinity;
+      return true;
+    },
     /** Let `dt` seconds pass: how hard the ground's shaking (as an earthquake's: disasters.ts). */
     step(dt: number): number {
       if (dt <= 0) return 0;
@@ -105,13 +129,18 @@ export function createNuke(o: {
       if (!devastation().length) {
         safe.clear();
         going = looked = false;
+        smoke?.step(dt, clock, []); // (what's in the air still, blowing away)
         return 0;
       }
       const travelling = stepDevastation(dt), me = o.you();
+      if (healing && !devastation().some((d) => d.left !== undefined)) {
+        healing = false;
+        o.healed?.();
+      }
       // (a game taken up again where one's been: what's there was gone already, and you weren't)
       if (!looked) for (const d of devastation()) if (!clouds.some((c) => c.at.x === d.x && c.at.z === d.z)) safe.add(d);
       for (const d of devastation()) {
-        if (safe.has(d) || Math.hypot(me.x - d.x, me.z - d.z) > d.reach) {
+        if (d.left !== undefined || safe.has(d) || Math.hypot(me.x - d.x, me.z - d.z) > d.reach) {
           if (d.reach >= d.r) safe.add(d); // (past its edge: walking in later doesn't kill you)
           continue;
         }
@@ -122,7 +151,7 @@ export function createNuke(o: {
       look -= dt;
       if (look <= 0 || (going && !travelling)) {
         look = travelling ? LOOKS : 1;
-        const n = travelling || going || !looked ? o.raze() : undefined;
+        const n = travelling || going || (!looked && !healing) ? o.raze() : undefined;
         looked = true;
         if (n && going) (toll.people += n.people), (toll.vehicles += n.vehicles);
       }

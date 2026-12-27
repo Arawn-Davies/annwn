@@ -106,7 +106,7 @@ import { createDisasterRun, shaken } from "../world/disasters";
 import { createExplosions } from "../world/explosions";
 import { clearRuins, ruinData } from "../world/ruins";
 import { createUpheaval } from "../world/upheaval";
-import { createNuke, razeVehicles } from "../combat/nuke";
+import { clearWrecks, createNuke, razeVehicles } from "../combat/nuke";
 import { devastated, passes, restoreWaste, savedWaste, setWasteGround, wasteData } from "../world/devastation";
 import { setWrecked } from "../world/wreck";
 import { createImpairment } from "../items/impairment";
@@ -3440,6 +3440,7 @@ export function command(line: string): string {
     },
     weather: skyWeather,
     disaster: startDisaster,
+    rebuild: () => nuke?.undo() ?? false,
     debug: { god: () => god, set: setGod, drunk, repairCar: me.repairCar },
     god: { on: () => god.on, set: (on) => (on && setGod("infiniteHealth")(true), setGod("on")(on)) }, // (as the web's: nothing hurts you)
     refuel: me.refuel,
@@ -3539,6 +3540,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
       close: () => model.close(),
       spawn: (kind) => you?.spawn(kind) ?? "",
       repairCar: () => you?.repairCar(),
+      rebuild: () => nuke?.undo() ?? false,
       disaster: () => {
         const kinds = ["surge", "earthquake", "gale"] as const;
         startDisaster(kinds[Math.floor(Math.random() * 3)]);
@@ -3857,6 +3859,13 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         if (car) car.damage = 100;
         if (plane) plane.wrecked = true;
         fight.hurt(1000, clockNow, "Caught in a nuclear explosion");
+      },
+      healed: () => {
+        clearWrecks({ loose: wrecks?.loose, forces: parkedForces, fleet: airport?.fleet ?? [], fires: airport?.fires });
+        const car = me.controls.car(), at = me.controls.player();
+        if (car && car.damage >= 100) car.damage = 0;
+        // (stood where a house has gone up again: out beside it)
+        if (me.controls.mode() === "walk" && !indoors && obstacles && insideAny(at.x, at.z, obstacles)) me.controls.respawn(at.x, at.z);
       },
       after: () => void (fight.anyoneLeft() && fight.offend(CRIME.military)),
       sound: (name, at) => hearing.play(name, at),

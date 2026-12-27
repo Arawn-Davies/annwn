@@ -4,6 +4,8 @@ import { SUBSTANCES, type SubstanceId, substance } from "../items/substances";
 import type { UI } from "../ui/menuModel";
 import { type GodState, type GodWeather, LIMITS, WEATHERS } from "./god";
 
+export const REBUILT = "Everything's being put back as it was.";
+
 /**
  * What God Mode works on. The web game passes everything; a port passes what it has (an action whose
  * system isn't given isn't offered).
@@ -21,6 +23,8 @@ export type GodDeps = {
   spawn?: (kind: SpawnKind) => string;
   disaster?: () => void;
   repairCar?: () => void;
+  /** Put back what a nuclear bomb's laid waste: false if nothing has been. */
+  rebuild?: () => boolean;
   teleport?: { targets: () => { name: string; x: number; z: number }[]; go: (t: { name: string; x: number; z: number }) => void };
 };
 
@@ -74,6 +78,8 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
     d.say("Sober");
   });
   if (repair) ui.action("Repair the car", repair);
+  const rebuild = d.rebuild;
+  if (rebuild) ui.action("Undo the nuke: put everything back", () => (d.say(rebuild() ? REBUILT : "Nothing here's been laid waste."), d.close()));
   if (disaster) ui.action("Start a natural disaster", () => (disaster(), d.close()));
   // then the switches and sliders
   ui.note("Nothing below applies until God mode is on. Kept between visits.");

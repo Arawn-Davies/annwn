@@ -1,3 +1,4 @@
+import { REBUILT } from "./godMenu";
 import { SPAWNS, spawnNamed } from "./spawnKinds";
 import { debugCommand, type DebugControls } from "./debugCommand";
 import { destinations } from "../region/active";
@@ -38,6 +39,8 @@ export type CommandDeps = {
   /** Start one: false if refused (one's already on, and it said so). */
   debug?: DebugControls & { drunk: { units: number }; repairCar: () => boolean | void };
   disaster?: (kind: DisasterKind, magnitude?: number) => boolean | void;
+  /** Put back what a bomb's laid waste: false if nothing has been. */
+  rebuild?: () => boolean;
   god: { on: () => boolean; set: (on: boolean) => void };
   /** Into the free camera. */
   refuel?: () => string;
@@ -63,6 +66,8 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       return d.debug ? debugCommand(c.name === "debug" ? c.args : [c.name, ...c.args], d.debug) : ["! Debug unavailable."];
     case "repair":
       return !d.debug || d.debug.repairCar() === false ? ["! No car."] : ["Repaired"];
+    case "rebuild":
+      return d.rebuild?.() ? [REBUILT] : ["! Nothing here's been laid waste."];
     case "bonus":
       d.wallet.cash += 1000;
       return ["+£1,000"];

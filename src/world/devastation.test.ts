@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { FRONT_SPEED, NUKE_RADIUS, clearDevastation, devastate, devastated, devastation, parseDevastation, restoreDevastation, passes, restoreWaste, rubble, rubbleTop, savedWaste, setWasteGround, stepDevastation, wasteData, wasteKind, WASTE } from "./devastation";
+import { FRONT_SPEED, NUKE_RADIUS, clearDevastation, devastate, devastated, devastation, healDevastation, HEALS, parseDevastation, restoreDevastation, passes, restoreWaste, rubble, rubbleTop, savedWaste, setWasteGround, stepDevastation, wasteData, wasteKind, WASTE } from "./devastation";
 import { buildObstacleIndex, buildTopIndex, insideAny, topUnder } from "./obstacles";
 import { isRuined } from "./ruins";
 import { parseSave } from "../save";
@@ -113,5 +113,38 @@ describe("what a nuclear bomb has laid waste", () => {
     expect(wasteKind("vegetation:trees:2")).toBe(WASTE.tree);
     for (const n of ["tile:3_4", "backdrop", "roads:tarmac"]) expect(wasteKind(n), n).toBe(WASTE.scorched);
     for (const n of ["bridges", "water", "floodlights:lamp", ""]) expect(wasteKind(n), n).toBe(WASTE.none);
+  });
+
+  it("can be put back: all of it together, in a few seconds, and then nothing's been laid waste", () => {
+    expect(healDevastation()).toBe(false);
+    devastate(0, 0);
+    stepDevastation(1000);
+    expect(wasteData()![3]).toBeCloseTo(NUKE_RADIUS, 0);
+    expect(healDevastation()).toBe(true);
+    expect(stepDevastation(HEALS / 2)).toBe(false); // (no front going out)
+    expect(devastated(100, 0)).toBe(true); // (nothing to walk into, till it's stood up again)
+    expect(wasteData()![3]).toBeCloseTo(-0.5); // (for the shaders: half of it left to go, wherever it is)
+    stepDevastation(HEALS);
+    expect(devastated(100, 0)).toBe(false);
+    expect(devastation()).toEqual([]);
+    expect(wasteData()).toBeUndefined();
+  });
+
+  it("isn't in a game saved while it's being put back", () => {
+    devastate(0, 0);
+    stepDevastation(3);
+    healDevastation();
+    stepDevastation(1);
+    expect(savedWaste("here")).toBeUndefined();
+  });
+
+  it("stops a front that's still going out, but not another that goes off after", () => {
+    devastate(0, 0);
+    stepDevastation(2);
+    healDevastation();
+    devastate(90000, 0);
+    stepDevastation(HEALS + 1);
+    expect(devastation()).toHaveLength(1);
+    expect(devastated(90000, 0) && !devastated(0, 0)).toBe(true);
   });
 });

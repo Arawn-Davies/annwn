@@ -1,13 +1,13 @@
 import * as THREE from "three";
 import { afterEach, expect, test } from "vitest";
 import { NUKE_RADIUS, clearDevastation, devastated, devastation, restoreDevastation } from "../world/devastation";
-import { createNuke, razeVehicles } from "./nuke";
+import { clearWrecks, createNuke, razeVehicles } from "./nuke";
 
 afterEach(clearDevastation);
 
 const bomb = (you = { x: 5000, z: 0 }) => {
   const said: string[] = [], heard: { name: string; at: number }[] = [], shown: THREE.Object3D[] = [];
-  let now = 0, caught = 0, over: unknown, razed = 0;
+  let now = 0, caught = 0, over: unknown, razed = 0, healed = 0;
   const alive = [{ x: 500, z: 0 }, { x: 0, z: 9000 }, { x: 90000, z: 0 }];
   const nuke = createNuke({
     add: (m) => void shown.push(m),
@@ -21,6 +21,7 @@ const bomb = (you = { x: 5000, z: 0 }) => {
       return { people: gone.length, vehicles: 0 };
     },
     caught: () => void caught++,
+    healed: () => void healed++,
     after: (toll) => void (over = toll),
     sound: (name) => void heard.push({ name, at: now }),
     say: (text) => void said.push(text),
@@ -30,7 +31,7 @@ const bomb = (you = { x: 5000, z: 0 }) => {
     for (let t = 0; t < seconds; t += 0.05) (now += 0.05), (most = Math.max(most, nuke.step(0.05)));
     return most;
   };
-  return { nuke, run, alive, said, heard, shown, you, caught: () => caught, over: () => over, razed: () => razed };
+  return { nuke, run, alive, said, heard, shown, you, caught: () => caught, over: () => over, razed: () => razed, healed: () => healed };
 };
 
 test("it kills what's in its way as the front gets there, and says how many when it's done", () => {
@@ -140,4 +141,39 @@ test("cars, planes, trains and buses are wrecked where it's been, but not the tr
   expect(trains[0].cars.every((c) => !c.visible)).toBe(true);
   expect(coaches.map((c) => c.done)).toEqual([true, true]);
   expect(n).toBe(5);
+});
+
+test("undone: everything put back in a few seconds, nobody else killed, and the cloud's stopped", () => {
+  const b = bomb();
+  expect(b.nuke.undo()).toBe(false); // (nothing to put back)
+  b.nuke.detonate({ x: 0, y: 0, z: 0 });
+  b.run(3);
+  const razed = b.razed(), alive = b.alive.length;
+  expect(b.nuke.undo()).toBe(true);
+  expect(b.run(5)).toBe(0); // (the ground's still)
+  expect(b.healed()).toBe(0);
+  b.run(3);
+  expect(b.healed()).toBe(1);
+  expect(b.razed()).toBe(razed);
+  expect(b.alive).toHaveLength(alive);
+  expect(b.caught()).toBe(0);
+  expect(b.over()).toBeUndefined(); // (no count of the dead, and nobody after you for it)
+  expect(b.said).toEqual([]);
+  expect(devastation()).toEqual([]);
+  b.run(30);
+  expect(b.healed()).toBe(1);
+  b.nuke.detonate({ x: 0, y: 0, z: 0 });
+  b.run(2);
+  expect(devastated(0, 0)).toBe(true);
+});
+
+test("with the land put back, the burnt-out wrecks are gone, and the parked ones stood there again", () => {
+  const all = [{ burnt: true }, { burnt: false }, { burnt: true }], fleet = [{ craft: { wrecked: true }, wreckedAt: 50 }, { craft: { wrecked: false } }];
+  const fires = [{ x: 0 }, { x: 1 }];
+  let forces = 0;
+  clearWrecks({ loose: { list: () => all, gone: (l) => void all.splice(all.indexOf(l), 1) }, forces: { clear: () => void forces++ }, fleet, fires });
+  expect(fires).toEqual([]);
+  expect(all).toEqual([{ burnt: false }]);
+  expect(forces).toBe(1);
+  expect(fleet).toEqual([{ craft: { wrecked: true }, wreckedAt: -Infinity }, { craft: { wrecked: false } }]); // (cleared away straight off, and another's put there)
 });
