@@ -439,8 +439,9 @@ How much there is of it is **Options → Blood and gore**:
 | full (to begin with) | Blood sprays, pools under whoever's lying there, smears where they slid, and comes off your tyres for 13 m once you've driven over them. Limbs come off |
 | extreme | The same, with chunks and entrails: on the ground, and on the cars they land on, which carry them off |
 
-- **Limbs.** A shotgun within 9 m takes off the arm, leg or head it hits; a big sniper rifle does from anywhere, and lesser
-  guns only a head. An axe, a machete, a spade or a slab of slate takes an arm or a head.
+- **Limbs.** A shotgun within 9 m takes off the arm, leg or head it hits, and a sniper rifle does from anywhere. The heavy
+  pistol, the hunting rifle and the marksman rifle take off only a head; smaller guns, nothing. An axe, a machete, a spade or
+  a slab of slate takes an arm or a head.
 - **Explosions.** Within about 5 m of a rocket there are only pieces; a little further out, a limb or two goes. The dead can be
   blown up again.
 - **Cars.** At 40 mph a leg can come off, and from 67 mph they come apart.
