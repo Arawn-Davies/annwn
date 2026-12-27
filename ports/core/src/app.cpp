@@ -146,6 +146,7 @@ App::App(const AppConfig& cfg) {
   script_->createMenu(
       "Contains OS data © Crown copyright and database right; LiDAR from Natural Resources Wales (Open Government Licence); "
       "map data © OpenStreetMap contributors (ODbL).\nContains Ordnance Survey data © Crown copyright and database right 2026.", cfg.installedWorlds);
+  if (cfg.straightIn) script_->menuCommand("skipTitle");
   menu_ = script_->menuView();
   // the people: the web game's walkers, near you
   stage(0.55f);
@@ -1008,6 +1009,25 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       soundFrames_ = 0;
     }
   }
+  // the title: the game stood still, and the camera flying round where it'll start, on a fine evening (view_ and the
+  // sky are the game's own again with its first step)
+  const bool title = menu_.open && menu_.atTitle;
+  if (title) {
+    if (titleAge_ < 0) titleSky_ = script_->titleSky();
+    titleAge_ = titleAge_ < 0 ? 0 : titleAge_ + std::min(dt, 0.1f);
+    const std::string place = view_.place;
+    float eyeAt[3], lookAt[3];
+    script_->titleView(titleAge_, eyeAt, lookAt);
+    view_ = View{};
+    view_.place = place;
+    view_.x = view_.camX = eyeAt[0];
+    view_.y = view_.camY = eyeAt[1];
+    view_.z = view_.camZ = eyeAt[2];
+    view_.lookX = lookAt[0];
+    view_.lookY = lookAt[1];
+    view_.lookZ = lookAt[2];
+    sky_ = titleSky_;
+  } else titleAge_ = -1;
   // Altitude above local terrain, not sea level. Ease changes over ridges.
   const float clearance = view_.camY - floorAt(view_.camX, view_.camZ);
   // Ignore menu edits and isolated stalls. Recover more slowly than we
@@ -1108,7 +1128,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   }
   // Scale only the 3D scene. Text, markers and the map always use the
   // drawable resolution, including when moving between displays.
-  const float scale = view_.sceneScale > 0 ? view_.sceneScale : 1.f;
+  const float scale = title ? std::min(1.f, 720.f / float(std::max(height, 1))) : view_.sceneScale > 0 ? view_.sceneScale : 1.f;  // (the title's is out of focus)
   const int rw = std::max(1, int(std::round(width * scale))), rh = std::max(1, int(std::round(height * scale)));
   const bool preview = menu_.open && menu_.portrait > 0;
   if (preview) {
@@ -1129,13 +1149,13 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     f.night = f.fogBeta = 0;
     f.lamps = false;
   }
-  const bool filtered = !preview && (view_.filtered() || scale < 1);
+  const bool filtered = !preview && (title || view_.filtered() || scale < 1);
   if (filtered) post_.begin(rw, rh);
   renderer_->begin(f, preview ? width : rw, preview ? height : rh);
   {
     // indoors: the ground not drawn in the room (a hill behind a house on a steep plot came up through it)
     float box[7];
-    const bool in = !preview && script_->groundCut(box);
+    const bool in = !preview && !title && script_->groundCut(box);
     renderer_->setCut(in, box);
   }
 
@@ -1302,10 +1322,12 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   const auto f5 = Clock::now();
   perf_.draws += renderer_->draws;
   perf_.triangles += renderer_->triangles;
-  if (filtered) post_.end(view_.colour, view_.offset, view_.blur * scale, width, height);
-  if (!preview) hud(width, height);
+  if (filtered && title) post_.endSoft(width, height);
+  else if (filtered) post_.end(view_.colour, view_.offset, view_.blur * scale, width, height);
+  if (!preview && !title) hud(width, height);
   if (!preview && bigOpen_) drawBigMap(width, height);
-  if (menu_.open) drawMenu(width, height);
+  if (title && menu_.logo && !preview) drawTitle(width, height);
+  else if (menu_.open) drawMenu(width, height);
   const auto f6 = Clock::now();
   // a frame that took long enough to be seen: logged with where the time went (ARDUDWY_HITCHES)
   if (static const bool hitches = std::getenv("ARDUDWY_HITCHES") != nullptr; hitches) {
@@ -1350,7 +1372,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     }
   }
   if (!travelGoing_.empty()) drawCrossing(*text_, crossing_, width, height, uiScale_);
-  drawPerf(width, height);
+  if (!title) drawPerf(width, height);
 }
 
 std::string App::keymap() { return script_->keymap(); }
@@ -1581,7 +1603,7 @@ void App::drawMenu(int width, int height) {
   const float s = height / 720.0f * uiScale_;
   const glm::vec3 white(0.93f, 0.95f, 0.96f), red(0.784f, 0.063f, 0.18f), muted(0.62f, 0.69f, 0.74f);
   text_->begin(width, height);
-  if (!menu_.portrait) text_->rect(0, 0, float(width), float(height), glm::vec3(0.02f, 0.03f, 0.04f), 0.7f);
+  if (!menu_.portrait) text_->rect(0, 0, float(width), float(height), glm::vec3(0.02f, 0.03f, 0.04f), menu_.atTitle ? 0.2f : 0.7f);  // (the title's scenery shows round its pages)
   const float cw = menu_.portrait ? std::min(454 * s, width * 0.46f) : std::min(720 * s, width * 0.94f);
   const float x0 = menu_.portrait ? width * 0.96f - cw : (width - cw) / 2, pad = 26 * s;
   const float bh = 44 * s, gap = 6 * s;
@@ -1758,6 +1780,54 @@ void App::drawMenu(int width, int height) {
     menuHits_.push_back({x0 + pad, by, inner, bh, placeOf(done), false, 0, 0});
     text_->write(done->text, x0 + cw / 2, by + bh / 2 + 5 * s, 15 * s, white, 0.5f);
   }
+  text_->end();
+}
+
+void App::drawTitle(int width, int height) {
+  // the title's own page: the game's name over the scenery, and its buttons down the middle
+  const float s = height / 720.0f * uiScale_, mid = width / 2.0f;
+  const glm::vec3 white(0.93f, 0.95f, 0.96f), red(0.784f, 0.063f, 0.18f), dark(0.03f, 0.045f, 0.06f);
+  text_->begin(width, height);
+  // the name, its letters spaced and on their red, as the logo's
+  const std::string name = "ANNWN";
+  const float big = 92 * s, apart = 10 * s, foot = 142 * s;
+  float w = -apart;
+  for (char c : name) w += text_->width(std::string(1, c), big) + apart;
+  float x = mid - w / 2;
+  for (char c : name) {
+    const std::string letter(1, c);
+    text_->write(letter, x + 4 * s, foot + 4 * s, big, glm::vec3(0), 0, 0.45f);
+    for (const auto& o : {glm::vec2(-1, 0), glm::vec2(1, 0), glm::vec2(0, -1), glm::vec2(0, 1), glm::vec2(1, 1)}) text_->write(letter, x + o.x * 2 * s, foot + o.y * 2 * s, big, red);
+    text_->write(letter, x, foot, big, glm::vec3(1));
+    x += text_->width(letter, big) + apart;
+  }
+  // the buttons
+  menuHits_.clear();
+  std::vector<const MenuView::Item*> rows;
+  std::string said;
+  for (const auto& it : menu_.items)
+    if (!it.plain()) rows.push_back(&it);
+    else if (!it.text.empty()) said = it.text;
+  const float top = 188 * s, room = height - top - 44 * s, gap = 7 * s;
+  const float bh = std::min(44 * s, room / std::max<float>(1, float(rows.size())) - gap), bw = std::min(360 * s, width * 0.86f), x0 = mid - bw / 2;
+  focusAbove_ = focusBelow_ = -1;
+  int live = 0, at = 0;  // (those that can be pressed: what "focus:N" counts)
+  for (size_t k = 0; k < rows.size(); k++) {
+    const auto& it = *rows[k];
+    const float y = top + float(k) * (bh + gap);
+    text_->rect(x0, y, bw, bh, it.focused ? red : dark, it.disabled ? 0.34f : it.focused ? 0.82f : 0.62f);
+    if (it.focused) text_->rect(x0, y, 4 * s, bh, glm::vec3(1), 0.95f);
+    const float font = 17 * s * std::min(1.f, (bw - 24 * s) / std::max(1.f, text_->width(it.text, 17 * s)));
+    text_->write(it.text, mid, y + bh / 2 + font * 0.35f, font, it.disabled ? glm::vec3(0.6f, 0.65f, 0.69f) : white, 0.5f, it.disabled ? 0.75f : 1.f);
+    if (it.disabled) continue;
+    if (it.focused) at = live;
+    menuHits_.push_back({x0, y, bw, bh, live++, false, 0, 0});
+  }
+  if (live > 1) {
+    focusAbove_ = (at + live - 1) % live;
+    focusBelow_ = (at + 1) % live;
+  }
+  if (!said.empty()) text_->write(said, mid, top + float(rows.size()) * (bh + gap) + 18 * s, 14 * s, white, 0.5f);
   text_->end();
 }
 

@@ -170,6 +170,10 @@ class Script {
 
   void createSky();
   Sky tickSky(float dt);
+  /** The sky behind the title (a fine evening), and the camera there `t` seconds in (0: from the start, round
+   * where you are now): where it is and what it looks at (src/ui/titleFlight.ts). */
+  Sky titleSky();
+  void titleView(float t, float eye[3], float look[3]);
   void setTime(float minutes);
 
   /** Everything solid (solids.bin's bytes), for walking round; returns how many footprints. */

@@ -179,6 +179,7 @@ import { inPoly, publicLand, publicLandJob } from "./world/publicLand";
 import { type WaterIndex, indexWater, waterSurface } from "./world/water";
 import { worldSolidParts, worldSolidPartsJob } from "./world/worldSolids";
 import { createSplashProgress } from "./ui/splash";
+import { TITLE_TIME, titleFlight } from "./ui/titleFlight";
 import { mapMarkers } from "./ui/mapMarkers";
 import { swimFloor } from "./player/walker";
 import { STEP_OUT, thrownFrom } from "./player/onFoot";
@@ -2402,6 +2403,12 @@ async function start(): Promise<void> {
       const MENU_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Tab", "Enter", "Space"];
       if (e.target instanceof HTMLElement && e.target.closest(".amenu") && MENU_KEYS.includes(e.code)) return;
       e.stopImmediatePropagation();
+      // and the buttons by keyboard, as the desktop game's: the arrows, and Enter or Space
+      const act = { ArrowUp: () => menu.move(-1), ArrowDown: () => menu.move(1), ArrowLeft: () => menu.adjust(-1), ArrowRight: () => menu.adjust(1),
+        Enter: () => void (e.repeat || menu.choose()), Space: () => void (e.repeat || menu.choose()) }[e.code];
+      if (!act || !menu.isOpen()) return;
+      e.preventDefault();
+      act();
     },
     { capture: true },
   );
@@ -3470,7 +3477,33 @@ async function start(): Promise<void> {
       fires, rain: weather.kind === "snow" ? 0 : light.rain /* (snow falls without a sound) */, storm: weather.kind === "thunderstorm", lightning: performance.now() < lightningUntil,
     };
   };
+  // behind the title: the camera flown round where you'll start, on a fine evening (ui/titleFlight.ts), and only the
+  // scenery and the menu showing. Your own camera's kept aside and put back before the controls have it again.
+  let titled: { at: number; fly: ReturnType<typeof titleFlight> } | undefined;
+  let mine: { position: THREE.Vector3; rotation: THREE.Euler } | undefined;
+  const fineEvening = newWeather();
+  const titleCamera = (now: number) => {
+    if (!menu.model.atTitle()) {
+      if (titled) document.body.classList.remove("at-title");
+      titled = undefined;
+      return;
+    }
+    if (!titled) {
+      titled = { at: now, fly: titleFlight(controls.player(), (x, z) => world.groundHeight(x, z)) };
+      document.body.classList.add("at-title");
+    }
+    mine ??= { position: camera.position.clone(), rotation: camera.rotation.clone() };
+    const v = titled.fly((now - titled.at) / 1000);
+    camera.position.set(v.x, v.y, v.z);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(v.lookX, v.lookY, v.lookZ);
+  };
   const frame = (now: number) => {
+    if (mine) {
+      camera.position.copy(mine.position);
+      camera.rotation.copy(mine.rotation);
+      mine = undefined;
+    }
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
     const dt = menu.isOpen() || minimap.bigOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1) * wastedScreen.timeScale(); // the big map pauses, as GTA's does
@@ -3500,6 +3533,7 @@ async function start(): Promise<void> {
       overlay.say("Parachute caught · cut away to drop");
     controls.onFoot.vehicleRules(god);
     controls.update(dt);
+    titleCamera(now);
     const propFocus = controls.mode() === "pilot" ? ownPlane : controls.mode() === "drive" && movingCar ? movingCar : controls.player();
     scenery.update(propFocus.x, propFocus.z, dt, obstacles);
     if (scenery.trees.data) {
@@ -3915,10 +3949,11 @@ async function start(): Promise<void> {
       quake = now2.quake;
       if (now2.lightning) lightningUntil = now + 120;
     }
-    const light = lightingAt(clock.minutes, weather);
-    const sunNow = sunAt(clock.minutes);
-    const moonNow = moonAt(clock.day, clock.minutes);
-    const lunar = moonPhase(clock.day, clock.minutes);
+    const minutes = titled ? TITLE_TIME : clock.minutes;
+    const light = lightingAt(minutes, titled ? fineEvening : weather);
+    const sunNow = sunAt(minutes);
+    const moonNow = moonAt(clock.day, minutes);
+    const lunar = moonPhase(clock.day, minutes);
     const moonUp = moonNow.y > -0.02;
     if (sunNow.y > -0.05) SUN_DIR.set(sunNow.x, Math.max(sunNow.y, 0.02), sunNow.z);
     else if (moonUp) SUN_DIR.set(moonNow.x, Math.max(moonNow.y, 0.05), moonNow.z); // moonlight, from the moon
@@ -4469,6 +4504,7 @@ async function start(): Promise<void> {
     // your back to a wall, the camera's where you are: it looks out as from your own eyes, for this picture
     inYou = !controls.onFoot.limp && figure.visible && controls.mode() === "walk" && insideYou(camera.position, figure.position, inYou);
     if (inYou) figure.visible = false;
+    titleCamera(now); // (whatever's had it since)
     const preview = portrait();
     if (preview) previewHead.rotation.y = preview.headYaw;
     for (const g of [player.group, driver.group, mannequin]) (g.userData.drape as (() => boolean) | undefined)?.();

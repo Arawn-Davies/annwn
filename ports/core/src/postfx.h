@@ -10,8 +10,14 @@ class PostFX {
   void begin(int width, int height);
   /** Onto the screen: rgb' = matrix · rgb + offset (row by row), blurred by `blur` pixels. */
   void end(const float matrix[9], const float offset[3], float blur, int width, int height);
+  /** Onto the screen out of focus and a little darker, for the title to be read over. */
+  void endSoft(int width, int height);
 
  private:
+  void makeSoft();
+  void quad();
+  unsigned softProgram_ = 0, soft_[2] = {0, 0}, softFbo_[2] = {0, 0};
+  int softW_ = 0, softH_ = 0;
   void make(int width, int height);
   unsigned fbo_ = 0, colour_ = 0, depth_ = 0, program_ = 0, vao_ = 0, vbo_ = 0;
   int w_ = 0, h_ = 0;

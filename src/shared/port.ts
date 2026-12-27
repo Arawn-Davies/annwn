@@ -52,6 +52,7 @@ import { addOptions, createMenuModel, type MenuModel } from "../ui/menuModel";
 import { controlsPages } from "../ui/controlsPages";
 import { goStraightIn, takeStraightIn, titleMenu } from "../ui/titleMenu";
 import { adaptiveScale } from "../ui/adaptiveScale";
+import { TITLE_TIME, type TitleView, titleFlight } from "../ui/titleFlight";
 import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, hostVideo, nativeVideoFailed, parseNativeVideo } from "../ui/nativeVideo";
 import { alignSpans } from "../world/spanGrade";
 import { suspensionBridge } from "../world/suspensionBridge";
@@ -1469,6 +1470,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const floorAt = onDecks(hostFloor);
   bareGround = hostFloor;
   fileLandmarks();
+  titleGround = hostFloor;
   showGardens = gardens(movers,region().gardens ?? [],floorAt,groundIn);
   useLang(language);
   const places: Places = parsePlaces(placesJson);
@@ -3372,8 +3374,27 @@ export function createSky(minutes = 9 * 60, day = today()) {
         whiteout: nuke?.flash() ?? 0,
       };
     },
+    /** The sky behind the title: a fine evening, whatever the time and the weather in the game (which stand still). */
+    title() {
+      const fine = newWeather(), light = lightingAt(TITLE_TIME, fine), fog = fogModel(light.fog, light.night), sun = sunAt(TITLE_TIME);
+      return {
+        minutes: TITLE_TIME, time: "", date: "", weather: "", moon: "",
+        sun: { x: sun.x, y: sun.y, z: sun.z }, sunStrength: light.sun, ambient: light.ambient,
+        fog: light.fog, fogBeta: fog.beta, fogHeight: fog.height, rain: 0, cover: light.cover, night: light.night, lampsOn: false,
+        floodRise: 0, quake: 0, groundQuake: 0, lightning: false, whiteout: 0,
+      };
+    },
     setTime: (m: number) => (clock.minutes = m),
   };
+}
+
+/** The camera behind the title, `t` seconds after it came up (src/ui/titleFlight.ts): [x, y, z, looking at x, y, z]. */
+let titleWay: ((t: number) => TitleView) | undefined;
+let titleGround: FloorAt = () => NaN;
+export function titleView(t: number): Float64Array {
+  if (!titleWay || t === 0) titleWay = titleFlight(you?.controls.player() ?? { x: 0, z: 0 }, titleGround);
+  const v = titleWay(t);
+  return Float64Array.of(v.x, v.y, v.z, v.lookX, v.lookY, v.lookZ);
 }
 
 /**

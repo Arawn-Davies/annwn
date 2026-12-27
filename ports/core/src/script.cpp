@@ -1206,10 +1206,8 @@ void Script::createSky() {
 
 
 
-Sky Script::tickSky(float dt) {
-  JSContext* ctx = impl_->ctx;
-  JSValue args[1] = {JS_NewFloat64(ctx, dt)};
-  JSValue r = callMethod(ctx, impl_->sky, "tick", 1, args);
+namespace {
+Sky skyFrom(JSContext* ctx, JSValue r) {
   Sky s;
   s.minutes = float(num(ctx, r, "minutes"));
   s.sunStrength = float(num(ctx, r, "sunStrength"));
@@ -1244,6 +1242,28 @@ Sky Script::tickSky(float dt) {
   s.moon = str(ctx, r, "moon");
   JS_FreeValue(ctx, r);
   return s;
+}
+}  // namespace
+
+Sky Script::tickSky(float dt) {
+  JSValue args[1] = {JS_NewFloat64(impl_->ctx, dt)};
+  return skyFrom(impl_->ctx, callMethod(impl_->ctx, impl_->sky, "tick", 1, args));
+}
+
+Sky Script::titleSky() { return skyFrom(impl_->ctx, callMethod(impl_->ctx, impl_->sky, "title", 0, nullptr)); }
+
+void Script::titleView(float t, float eye[3], float look[3]) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[1] = {JS_NewFloat64(ctx, t)};
+  JSValue r = callMethod(ctx, impl_->game, "titleView", 1, args);
+  for (uint32_t k = 0; k < 6; k++) {
+    JSValue v = JS_GetPropertyUint32(ctx, r, k);
+    double n = 0;
+    JS_ToFloat64(ctx, &n, v);
+    JS_FreeValue(ctx, v);
+    (k < 3 ? eye[k] : look[k - 3]) = float(n);
+  }
+  JS_FreeValue(ctx, r);
 }
 
 void Script::setTime(float minutes) {

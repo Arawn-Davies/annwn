@@ -4,6 +4,7 @@
 //
 //   ardudwy [--world DIR/] [--logic FILE] [--lang en|cy] [--at X Z] [--time HH:MM] [--shot OUT.ppm [--frames N]] [--size WxH]
 //           [--press plus,down,a,...]   (buttons pressed one by one, for checking the menu in a shot)
+//           [--title]   (start at the title even so: --at, --shot, --bench and --command go straight into the game)
 #include <SDL.h>
 
 #include "audio.h"
@@ -322,6 +323,7 @@ int main(int argc, char** argv) {
   std::string logic = LOGIC_FILE, shot, splashShot, presses, bench, benchOut = "bench.csv";
   bool retina = false;  // (the bench at the screen's full sharpness, not the size asked for)
   bool sizeGiven = false;
+  bool title = false;
   int frames = 120, width = 1280, height = 720;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
@@ -361,7 +363,9 @@ int main(int argc, char** argv) {
       if (!sizeGiven) width = 1920, height = 1080;  // (the web game's render cap, unless --size)
     } else if (a == "--out" && k + 1 < argc) benchOut = argv[++k];
     else if (a == "--retina") retina = true;
+    else if (a == "--title") title = true;  // (a picture of the title itself: the others go straight into the game)
   }
+  cfg.straightIn = !title && (!shot.empty() || !splashShot.empty() || !bench.empty() || !cfg.commands.empty() || !std::isnan(cfg.startX));
   cfg.logicSource = readText(logic);
   if (cfg.logicSource.empty()) {
     std::fprintf(stderr, "can't read %s\n", logic.c_str());

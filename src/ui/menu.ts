@@ -54,8 +54,19 @@ const CSS = `
 .amenu .keyrow span + span { color:#eef2f5; }
 .amenu .keyrow.head span { color:#9fb0bd; font-size:12px; font-weight:600; }
 .amenu .btn.disabled { opacity:.4; cursor:default; }
-.amenu.title .page { width:min(420px,94%); }
-.amenu.title h1, .amenu.title h2 { font-size:54px; font-weight:800; }
+/* at the title: only the scenery (main.ts flies the camera round) and the menu */
+body.at-title > :not(#view):not(#splash):not(.amenu) { visibility:hidden !important; }
+.at-title .amenu { background:radial-gradient(ellipse at 50% 45%, rgba(6,10,14,.1), rgba(4,6,8,.45)); }
+.amenu.title .page { width:min(420px,94%); max-height:100%; background:none; border:none; box-shadow:none; padding:8px 28px; }
+.amenu.title h2 { margin:0 -60px 18px; text-align:center; text-transform:uppercase; font-size:min(92px,17vh,21vw); line-height:1; font-weight:900; letter-spacing:.09em; text-indent:.09em;
+  color:#fff; -webkit-text-stroke:4px #c8102e; paint-order:stroke fill; text-shadow:0 5px 0 rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.45); }
+.amenu.title h2::after { display:none; }
+.amenu.title .btn { justify-content:center; background:rgba(8,12,16,.6); }
+.amenu.title .btn:hover, .amenu.title .btn.focus { background:rgba(200,16,46,.82); transform:none; }
+.amenu.title .btn:hover::before, .amenu.title .btn.focus::before { background:#fff; }
+.amenu.title .btn.disabled { background:rgba(8,12,16,.35); opacity:.6; }
+.amenu.title .btn.disabled::before { display:none; }
+.amenu.title .note { text-align:center; color:#eef2f5; }
 .amenu .about { white-space:pre-wrap; font-weight:400; font-size:14px; line-height:1.55; background:rgba(255,255,255,.04); border-radius:8px; padding:14px 16px; }
 `;
 

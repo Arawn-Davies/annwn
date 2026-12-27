@@ -42,6 +42,7 @@ struct AppConfig {
   float startX = NAN, startZ = NAN;  // where a new game starts (not given: the region's)
   float startYaw = NAN;              // facing (radians), if given
   float startMinutes = -1;           // the time of day to start at (-1: mid-morning)
+  bool straightIn = false;           // into the game at once, not to the title (pictures, the bench, --at)
   /** Where the game, the settings and God Mode are kept, ending in '/' (empty: nothing kept, as in shots). */
   std::string saveDir;
   bool langGiven = false;
@@ -208,6 +209,9 @@ class App {
   std::unique_ptr<Text> text_;
   std::unique_ptr<MapView> map_;
   PostFX post_;
+  float titleAge_ = -1;  // how long the title's been up (-1: it isn't), and its sky
+  Sky titleSky_;
+  void drawTitle(int width, int height);
   std::vector<Unit> units_;
   // the world held by sector (sectors.json): its folder, each held sector's tiles (its floor), and when last looked
   std::string worldDir_;
