@@ -276,7 +276,7 @@ const ENGINE_CY: Record<string, string> = {
   Dealer: "Deliwr",
   "Police officer": "Heddwas",
   "Pub or bar": "Tafarn neu far",
-  '"Don\'t shoot! Take it!" · The alarm\'s gone': '"Peidiwch â saethu! Cymerwch o!" · Mae\'r larwm wedi canu',
+  '"Don\'t shoot! Take it!" · The alarm\'s going off': '"Peidiwch â saethu! Cymerwch o!" · Mae\'r larwm wedi canu',
   '"There\'s nothing left in it!"': '"Does dim ar ôl ynddo!"',
   "Filled up": "Tanc llawn",
   "Filling up · drive off when you've had enough": "Yn llenwi · gyrrwch i ffwrdd pan gewch ddigon",
