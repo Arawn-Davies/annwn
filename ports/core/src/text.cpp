@@ -205,7 +205,13 @@ void Text::write(const std::string& utf8, float x, float y, float size, glm::vec
 
 void Text::end() {
   if (!texture_ || verts_.empty()) return;
-  glDisable(GL_DEPTH_TEST);
+  // on the screen, over everything; on a board out in the world, behind whatever stands in front of it
+  if (onPlane_) {
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(-1, -1);  // (flat on its wall: a little nearer, so they don't flicker far off)
+  } else glDisable(GL_DEPTH_TEST);
   glDisable(GL_CULL_FACE);
   glEnable(GL_BLEND);
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -222,6 +228,10 @@ void Text::end() {
   glDrawArrays(GL_TRIANGLES, 0, GLsizei(verts_.size() / 8));
   glBindVertexArray(0);
   glDisable(GL_BLEND);
+  if (onPlane_) {
+    glDepthMask(GL_TRUE);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+  }
   glEnable(GL_DEPTH_TEST);
   glEnable(GL_CULL_FACE);
 }
