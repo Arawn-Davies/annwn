@@ -79,6 +79,9 @@ import { type Water, type WaterIndex, indexWater, parseWater, waterSurface } fro
 import { PUBLIC_WAYS, RESERVOIR_WATER } from "../world/publicLand";
 import { floorLevel } from "../world/storeys";
 import { windowDamage } from "../world/impacts";
+import { bulletHoles } from "../combat/bulletHoles";
+import { type HitBox, groundFacing } from "../combat/rays";
+import { carBox, coachBoxes, trafficBoxes, unitBoxes } from "../combat/vehicleBoxes";
 import { MAX_POLICE, createCombat } from "../combat/session";
 import { MAX_LEVEL as MAX_WANTED } from "../combat/wanted";
 import type { Actor } from "../npc/behaviour";
@@ -414,6 +417,8 @@ let you:
       hold: (id: string, aim: boolean) => void;
       /** Your car, when you're not in it, for a shell to land on. */
       wreckable: () => Target[];
+      /** Your car, when you're not in it, for a bullet to hit. */
+      hitBoxes: () => HitBox[];
       /** Your car, when you're not in it (for the maps). */
       car: () => { x: number; z: number } | undefined;
       /** The aircraft you're flying, if you are. */
@@ -1580,6 +1585,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     refuel: () => refuel(boating>=0 ? theBoats().list[boating].boat : mode==="drive" ? car : mode==="pilot" ? ownPlane : mode === "walk" && onFoot.pack.worn ? onFoot.pack : undefined,wallet,god),
     flying: () => (mode === "pilot" ? ownPlane : undefined),
     car: () => (mode === "drive" || cycling ? undefined : car),
+    hitBoxes: () => {
+      const mine = car, was = kind;
+      return mode === "drive" || cycling ? [] : [carBox(mine, was, carMesh, () => car === mine && kind === was && !cycling)];
+    },
     wreckable: () => (mode === "drive" || cycling || car.damage >= 100 ? [] : [{ x: car.x, y: car.y + 1, z: car.z, r: 2 + (car.ends ?? 0), wreck: () => void (car.damage = 100) }]),
     spawn: (what) => {
       if (what === "jetpack") return wearJetpack();
@@ -3705,6 +3714,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   gateMesh = zone.buildGate(ground);
   if (gateMesh) movers.add(gateMesh.group);
   for (const m of loot.meshes) movers.add(m);
+  const holes = bulletHoles((o) => movers.add(o));
   let dropSeed = 1;
   let resetHospitals = () => {};
   if (you) {
@@ -3724,7 +3734,18 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       obstacles: () => obstacles,
       tops: () => spans,
       blood: (x, y, z) => scenery.burst("blood", x, y, z),
-      wallImpact: at => { if (hitPane(at, 0, buildings, ground, true)) hearing.play("smash", at); },
+      wallImpact: at => {
+        const pane = hitPane(at, 0, buildings, ground, true);
+        if (pane === "shatter") hearing.play("smash", at);
+        return !!pane;
+      },
+      vehicles: () => [...me.hitBoxes(), ...trafficBoxes(traffic), ...unitBoxes(combat!.pursuers.list()), ...coachBoxes(coaches?.coaches ?? [])],
+      hole: (at, facing, now, scale, vehicle) => {
+        if (facing) return holes.mark(at, facing, now, scale, vehicle);
+        if (wetAt(floorAt, at.x, at.z)) return;
+        const y = ground(at.x, at.z);
+        holes.mark({ x: at.x, y: y + underfoot(at.x, at.z, y), z: at.z }, groundFacing(ground, at.x, at.z), now, scale);
+      },
       controls: me.controls as never,
       respawnAt: () => wakePoint!(),
       message: (text) => me.say(t(text)),
@@ -4095,6 +4116,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
           you.say(t(`Lost your grip · woke up at ${woke.name}`));
         }
       }
+      holes.update(clockSeconds); // (after everything that moves has)
       const tOut = Date.now();
       timing.rest += tOut - tRest;
       const out = [...people.parts, ...traffic.meshes].map(instancesOf);

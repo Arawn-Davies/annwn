@@ -143,6 +143,8 @@ touring racer and a GT racer, faster again.
 - **The tank's gun.** The turret turns to where you look, no faster than a tank's does, and stays on its mark while the hull
   turns under it. Hold W and the hull comes slowly round to where the turret's aimed as you go. A shell takes about two
   seconds to load, and goes off where it lands: on people, cars, parked aircraft and those sent after you.
+- **Bullet holes.** A bullet leaves its hole in a building's wall or roof, in the ground or in a car, bus or police vehicle (which now stop it, and carry the hole away with them), for three minutes or until there are 256.
+- **Broken windows.** With the glass out you see the room behind it.
 - **Drive-bys.** You can shoot from a car, a bus or a bike, at whoever's under the crosshair, with any gun you have.
 - **Jumping out.** E gets you out at any speed: moving, you're thrown clear and tumble, and the car rolls on.
 - **Taking one.** E next to a car in the traffic hauls the driver out onto the road, and you're in. They get up in a few

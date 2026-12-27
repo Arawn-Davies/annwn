@@ -424,6 +424,7 @@ void main() {
   } else if (window) {
     vec4 room = roomBehind(vLocal, normalize(vNormal), vWorld - uEye, vec4(vColour, (vGlow - 1.0) * 256.0 / 255.0));
     base = room.rgb * 0.62 + vec3(0.68,0.79,0.85) * fracture(vWorld);
+    if (paneGone && !gl_FrontFacing) discard;
     emission = uLight.z * room.a;
     glowing *= 0.25 + 1.6 * room.rgb;
   }
@@ -548,7 +549,7 @@ void main() {
     lit += direct * (a2 / (3.14159 * d * d)) * fresnel * 0.25 * max(dot(n, uSun), 0.0) * uLight.x * 0.45;
   }
 #endif
-  if (window) {
+  if (window && !paneGone) {
     // the sky in the glass, and the street below the horizon
     vec3 v = normalize(uEye - vWorld), ray = reflect(-v, n);
     vec3 env = mix(vec3(0.16, 0.15, 0.135) * uLight.y, uSky * (1.0 - 0.35 * max(ray.y, 0.0)), smoothstep(-0.06, 0.06, ray.y));
