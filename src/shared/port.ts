@@ -79,6 +79,7 @@ import { PUBLIC_WAYS, RESERVOIR_WATER } from "../world/publicLand";
 import { floorLevel } from "../world/storeys";
 import { windowDamage } from "../world/impacts";
 import { bodyShadows } from "../combat/bodyShadows";
+import { createBloodshed } from "../combat/bloodshed";
 import { bulletHoles } from "../combat/bulletHoles";
 import { type HitBox, groundFacing } from "../combat/rays";
 import { carBox } from "../combat/vehicleBoxes";
@@ -427,7 +428,8 @@ let you:
       /** Your car, when you're not in it, for a shell to land on. */
       wreckable: () => Target[];
       /** Your car, when you're not in it, for a bullet to hit. */
-      hitBoxes: () => HitBox[];
+      /** Your own car, unless you're on a bicycle; `driven`, when you're in it too. */
+      hitBoxes: (driven?: boolean) => HitBox[];
       carMesh: THREE.Object3D;
       /** Your car, when you're not in it (for the maps). */
       car: () => { x: number; z: number } | undefined;
@@ -1607,9 +1609,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     flying: () => (mode === "pilot" ? ownPlane : undefined),
     car: () => (mode === "drive" || cycling ? undefined : car),
     carMesh,
-    hitBoxes: () => {
+    hitBoxes: (driven = false) => {
       const mine = car, was = kind;
-      return mode === "drive" || cycling ? [] : [carBox(mine, was, carMesh, () => car === mine && kind === was && !cycling)];
+      return (mode === "drive" && !driven) || cycling ? [] : [carBox(mine, was, carMesh, () => car === mine && kind === was && !cycling)];
     },
     wreckable: () => (mode === "drive" || cycling || car.damage >= 100 ? [] : [{ x: car.x, y: car.y + 1, z: car.z, r: 2 + (car.ends ?? 0), wreck: () => void (car.damage = 100) }]),
     spawn: (what) => {
@@ -3719,7 +3721,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   }, (x,z) => devastated(x,z) || !!upheaval?.split(x,z) || !!(town && onRoad(x,z,town.roadIndex)) || paved(x,z) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z), 0.48, true);
   const roadsideDetail = roadside(o => movers.add(o), laid,
     (x,z) => wetAt(floorAt,x,z) || !!(obstacles && insideAny(x,z,obstacles)), () => video.engine === "eryri");
-  const scenery = streetProps = streetDamage(o => movers.add(o), ground, false, () => settings.blood, at => hearing.play("timber", at));
+  const scenery = streetProps = streetDamage(o => movers.add(o), ground, false, at => hearing.play("timber", at));
   const pools = createLampPools((o) => movers.add(o), (x, z, up) => (up ? ground : laid)(x, z), scenery);
   function* furniture(roads: RoadIndex): Job {
     const list: Placed[] = [];
@@ -3745,6 +3747,15 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   if (gateMesh) movers.add(gateMesh.group);
   for (const m of loot.meshes) movers.add(m);
   const holes = bulletHoles((o) => movers.add(o));
+  const blood = createBloodshed({
+    add: (o) => movers.add(o),
+    ground: (x, z, y) => {
+      const floor = floorAt(x, z, y);
+      return indoors ? floor : floor + underfoot(x, z, floor);
+    },
+    boxes: () => wrecks?.boxes(you?.hitBoxes(true) ?? [], coaches?.coaches ?? []) ?? [],
+    level: () => settings.gore,
+  });
   const burntIn = bodyShadows({ add: (o) => movers.add(o), streets: people.network, surface: (x, z) => { const y = ground(x, z); return y + underfoot(x, z, y); }, bare: (x, z) => wetAt(floorAt, x, z) });
   let dropSeed = 1;
   let resetHospitals = () => {};
@@ -3764,7 +3775,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       groundHeight: ground,
       obstacles: () => obstacles,
       tops: () => spans,
-      blood: (x, y, z) => scenery.burst("blood", x, y, z),
+      wounds: blood.wounds,
       wallImpact: at => {
         const pane = hitPane(at, 0, buildings, ground, true);
         if (pane === "shatter") hearing.play("smash", at);
@@ -3867,6 +3878,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         clearWrecks({ loose: wrecks?.loose, forces: parkedForces, fleet: airport?.fleet ?? [], fires: airport?.fires });
         const car = me.controls.car(), at = me.controls.player();
         if (car && car.damage >= 100) car.damage = 0;
+        blood.clear();
         // (stood where a house has gone up again: out beside it)
         if (me.controls.mode() === "walk" && !indoors && obstacles && insideAny(at.x, at.z, obstacles)) me.controls.respawn(at.x, at.z);
       },
@@ -4209,6 +4221,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         }
       }
       holes.update(clockSeconds); // (after everything that moves has)
+      if (you) blood.update(dt, you.camera.position, people.peds, you.controls.car());
       burntIn.update(x, z, dt);
       const tOut = Date.now();
       timing.rest += tOut - tRest;

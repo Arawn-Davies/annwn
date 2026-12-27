@@ -1,3 +1,4 @@
+import type { By, createWounds } from "./wounds";
 import * as THREE from "three";
 import type { DriveGraph } from "../npc/traffic";
 import { type Actor, type CombatEvent, HOLD, alarm, damage, newPlayer, spawnPolice, stepBehaviour } from "../npc/behaviour";
@@ -90,7 +91,8 @@ export function createCombat(opts: {
   obstacles: () => ObstacleIndex | undefined;
   /** How high the buildings are: what an aircraft sees you over. */
   tops?: () => Spans | undefined;
-  blood?: (x: number, y: number, z: number) => void;
+  /** What it does to whoever's hit: the blood, and the limbs (wounds.ts). */
+  wounds?: ReturnType<typeof createWounds>;
   /** A shot in a wall: whether there was a window there (so no hole). */
   wallImpact?: (at: THREE.Vector3) => boolean | void;
   /** A bullet in a building or a vehicle (`facing` out of it), or in the ground: its hole (bulletHoles.ts), `scale` against a pistol's. */
@@ -192,12 +194,12 @@ export function createCombat(opts: {
   /** Hurting `a`, or (`out`) knocking them out. */
   const against = (a: Actor, out: boolean): Crime =>
     a.police ? (!out ? CRIME.policeAssault : a.service ? CRIME.military : CRIME.policeKilling) : out ? CRIME.killing : CRIME.assault;
-  const hurt = (a: Actor, amount: number, now: number) => {
+  const hurt = (a: Actor, amount: number, now: number, by: By) => {
     const from = { x: player.x, z: player.z };
     const before = a.health;
     const at = pedestrianPose(a, graph);
     const out = damage(a, amount, from, graph);
-    if (a.health < before) opts.blood?.(at.x, groundHeight(at.x, at.z) + 1.1, at.z);
+    if (a.health < before) opts.wounds?.shot(a, at, amount, by);
     if (out && a.down) opts.onKnockOut?.(a.down.x, a.down.z);
     const loud = arsenal.current.loud;
     offend(loud ? worse(against(a, out), CRIME.shooting) : against(a, out), loud);
@@ -249,7 +251,7 @@ export function createCombat(opts: {
     } else if (hit.kind === "ground" && bore) opts.hole?.(end, undefined, now, bore);
     tracer(me.x, me.y + 1.3, me.z, end.x, end.y, end.z, now);
     if (hit.kind === "person" && hit.index !== undefined) {
-      hurt(actors[standing[hit.index]], w.damage, now);
+      hurt(actors[standing[hit.index]], w.damage, now, { w, at: end, way: dir, d: Math.hypot(end.x - me.x, end.z - me.z) });
     } else if (w.loud && !(up && hit.kind === "nothing")) {
       offend(CRIME.shooting, true);
     }
@@ -422,12 +424,15 @@ export function createCombat(opts: {
       }
       const harm = (x: number, y: number, z: number) => amount * (1 - Math.hypot(x - at.x, y - at.y, z - at.z) / radius);
       for (const a of actors) {
-        if (a.down) continue;
         const p = pedestrianPose(a, graph), y = groundHeight(p.x, p.z), h = harm(p.x, y, p.z);
         if (h <= 0) continue;
+        if (a.down) {
+          opts.wounds?.blown(a, p, at, h); // (dead already, or knocked down: blown up all the same)
+          continue;
+        }
         hit = true;
-        opts.blood?.(p.x, y + 1.1, p.z);
         const out = damage(a, h, at, graph);
+        opts.wounds?.blown(a, p, at, h);
         if (out) opts.onKnockOut?.(p.x, p.z), went++;
         worst = worse(worst, against(a, out));
       }
@@ -629,7 +634,7 @@ export function createCombat(opts: {
           }
         }
         if (target) {
-          hurt(target, w.damage, now);
+          hurt(target, w.damage, now, { w, way: { x: fx, y: 0, z: fz }, d: best });
           opts.sound?.("punch");
           if (w.hitLine) opts.message(w.hitLine);
           alarm(actors, graph, me.x, me.z, FIST_ALARM, rand);
@@ -682,8 +687,9 @@ export function createCombat(opts: {
         const speed = Math.abs(car.speed);
         knockDown(actors, graph, car, clear, (p) => {
           const a = p as Actor;
-          if (speed >= 5 && a.health > 0 && a.down) opts.blood?.(a.down.x, car.y + 1, a.down.z);
+          const lived = a.health > 0;
           a.health = Math.max(0, a.health - speed * CAR_DAMAGE);
+          if (lived) opts.wounds?.runDown(a, car, speed * CAR_DAMAGE);
           opts.sound?.("bump", { x: car.x, y: car.y, z: car.z });
           if (a.health === 0 && a.down) {
             a.down.lasts = Infinity;
@@ -824,7 +830,7 @@ export function createCombat(opts: {
       });
       vehicles = units.solids(me.x, me.z);
       police(dt, now, Math.hypot(pace.x, pace.z), airborne);
-      if (!invincible && player.health < before) opts.blood?.(me.x, me.y + 1, me.z);
+      if (!invincible && player.health < before) opts.wounds?.you({ x: me.x, y: me.y + 1, z: me.z }, before - player.health);
       stepWanted(wanted, dt, seen || !!tracked);
       stepHavoc(havoc, dt);
 

@@ -11,6 +11,7 @@ import { closeDetail } from "../render/closeDetail";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { eryri } from "../render/eryri";
+import { GONE, HANGS, TORSO, severedMatrix } from "./severed";
 import { type Outfit, accessories, chested, face, facialFeatures, hair } from "./wardrobe";
 import { type Pedestrian, type WalkGraph, pedestrianPoseInto, type PedestrianPose } from "./pedestrians";
 
@@ -713,6 +714,20 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
   };
   const guns = { pistol: armed("pistol"), carbine: armed("carbine"), assault_rifle: armed("assault_rifle") };
   const white = new THREE.Color(1, 1, 1);
+  // where a limb's come off: raw, on it and on what it came off (made once there's one)
+  const STUMPS = 64, STUMP_NEAR = 60;
+  const stumps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 8, 5).scale(1, 0.45, 1), new THREE.MeshStandardMaterial({ roughness: 0.35 }), STUMPS);
+  stumps.frustumCulled = false;
+  stumps.name = "crowd:stumps";
+  stumps.setColorAt(0, white);
+  stumps.count = 0;
+  group.add(stumps);
+  const raw = new THREE.Color(0x4a0508), seat = new THREE.Matrix4();
+  const stump = (part: THREE.Matrix4, down: number, wide: number) => {
+    if (stumps.count >= STUMPS) return;
+    stumps.setMatrixAt(stumps.count, seat.makeScale(wide, 1, wide).setPosition(0, down, 0).premultiply(part));
+    stumps.setColorAt(stumps.count++, raw);
+  };
   /** How someone with a gun has it: where it is (before their size), the way it points, and how far their shoulders are
    * turned to it; `left`, the hand to a pistol that's aimed. */
   const HOLDS = {
@@ -867,6 +882,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
       }
       for (const item of trim) item.mesh.count = 0;
       for (const mesh of Object.values(guns)) mesh.count = 0;
+      stumps.count = 0;
       for (let i = 0; i < count; i++) {
         const pose = pedestrianPoseInto(peds[i], graph, POSE);
         const near = Math.hypot(pose.x - viewerX, pose.z - viewerZ) <= range;
@@ -910,7 +926,17 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
         if (rag) {
           PARTS.forEach((part, k) => {
             joint.makeTranslation(part.pivot[0], part.pivot[1], part.pivot[2]);
-            const j = part.name === "hair" ? HEAD : k, limb = rag.limbs[j], flung = rag.limbs[(j + 3) % rag.limbs.length].angle * 0.5; // (the hair goes with the head)
+            const j = part.name === "hair" ? HEAD : k, off = rag.off?.[j];
+            if (off) {
+              // (it's come off: severed.ts)
+              meshes[k].setMatrixAt(slot, severedMatrix(off, j, peds[i].scale ?? 1, out));
+              if (off === GONE || j !== k || Math.hypot(pose.x - viewerX, pose.z - viewerZ) > STUMP_NEAR) return;
+              const wide = HANGS[j].middle < -0.4 ? 1.25 : 1;
+              stump(out, 0, wide);
+              if (rag.off![TORSO] !== GONE) stump(out.multiplyMatrices(body, joint), 0, wide);
+              return;
+            }
+            const limb = rag.limbs[j], flung = rag.limbs[(j + 3) % rag.limbs.length].angle * 0.5; // (the hair goes with the head)
             const loose = part.pivot[0] ? 1 : 0.35; // (a back and a neck bend less than an arm)
             swing.makeRotationX(limb.angle * loose).multiply(flail.makeRotationZ(flung * loose * (1 - rag.lying) + Math.sign(part.pivot[0]) * limb.out * rag.lying));
             out.multiplyMatrices(body, joint).multiply(swing);
@@ -963,7 +989,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
         m.instanceMatrix.needsUpdate = true;
         m.instanceColor!.needsUpdate = true;
       }
-      for (const mesh of [...trim.map((item) => item.mesh), ...Object.values(guns)])
+      for (const mesh of [...trim.map((item) => item.mesh), ...Object.values(guns), stumps])
         if (mesh.count) {
           mesh.instanceMatrix.needsUpdate = true;
           mesh.instanceColor!.needsUpdate = true;

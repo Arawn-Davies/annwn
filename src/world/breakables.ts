@@ -2,7 +2,6 @@ import { devastated, passes } from "./devastation";
 import { quakeForce } from "./disasters";
 import { treeDamage } from "./treeDamage";
 import { fragments } from "./fragments";
-import type { Settings } from "../input/gamepad";
 import * as THREE from "three";
 import { buildClutterGeometry, type Placed } from "./clutter";
 import { postSolid } from "./solids";
@@ -32,8 +31,8 @@ function clearPost(index: ObstacleIndex, p: Point) {
 }
 
 export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: number, z: number) => number, lightweight = false,
-  blood: () => Settings["blood"] = () => "low", timber?: (at: Point & { y:number }) => void) {
-  const effects = fragments(add, ground, lightweight, blood);
+  timber?: (at: Point & { y:number }) => void) {
+  const effects = fragments(add, ground, lightweight);
   const trees = treeDamage(ground, (at, broken) => {
     timber?.(at);
     if (broken) effects.burst("wood", at.x, at.y, at.z);

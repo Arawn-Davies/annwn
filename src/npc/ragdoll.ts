@@ -6,6 +6,8 @@
  * statue.
  */
 
+import type { Off } from "./severed";
+
 const GRAVITY = 9.81;
 const REST = 0.12; // metres the middle of a lying body sits above the ground
 const HALF = 0.7; // metres from the middle of a body to where its shoulders and its knees lie
@@ -44,6 +46,8 @@ export type Ragdoll = {
   /** From 0, in the air, to 1, its arms and legs on the ground with it. */
   lying: number;
   settled: boolean;
+  /** What's come off it, by limb (severed.ts). */
+  off?: Off;
   seed: number;
   flailIn: number;
 };

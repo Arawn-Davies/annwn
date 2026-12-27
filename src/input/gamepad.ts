@@ -22,11 +22,14 @@ export type Settings = {
   effects: number;
   /** Heard while the game's window isn't in front. */
   hudScale: number;
-  blood: "off" | "low" | "full";
+  /** Blood and gore: a few specks at "low"; pools, smears and limbs off at "full"; entrails as well at "extreme". */
+  gore: "off" | "low" | "full" | "extreme";
   soundAway: boolean;
 };
 
-export const DEFAULT_SETTINGS: Settings = { controller: true, sensitivity: 1, invertY: false, deadzone: 0.15, volume: 0.8, ambience: 1, engines: 1, effects: 1, hudScale: 1, blood: "low", soundAway: false };
+export const DEFAULT_SETTINGS: Settings = { controller: true, sensitivity: 1, invertY: false, deadzone: 0.15, volume: 0.8, ambience: 1, engines: 1, effects: 1, hudScale: 1, gore: "full", soundAway: false };
+
+export const GORE = ["off", "low", "full", "extreme"] as const;
 
 /** Where the settings are kept (the browser's storage; the Switch's card). */
 export const SETTINGS_KEY = "ardudwy-settings";
@@ -46,7 +49,8 @@ export function parseSettings(text: string | null): Settings {
       effects: share(o.effects, DEFAULT_SETTINGS.effects),
       ambience: share(o.ambience, DEFAULT_SETTINGS.ambience),
       hudScale: typeof o.hudScale === "number" && o.hudScale >= 0.5 && o.hudScale <= 1.5 ? o.hudScale : 1,
-      blood: o.blood === "off" || o.blood === "full" ? o.blood : DEFAULT_SETTINGS.blood,
+      // (it was "blood", with less of it: off is still off)
+      gore: GORE.includes(o.gore!) ? o.gore! : (o as { blood?: string }).blood === "off" ? "off" : DEFAULT_SETTINGS.gore,
       soundAway: typeof o.soundAway === "boolean" ? o.soundAway : DEFAULT_SETTINGS.soundAway,
     };
   } catch {

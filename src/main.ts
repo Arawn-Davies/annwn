@@ -58,6 +58,7 @@ import { lang, t, tLines } from "./ui/lang";
 import { type SpawnKind, runCommand } from "./game/runCommand";
 import { windowDamage } from "./world/impacts";
 import { bodyShadows } from "./combat/bodyShadows";
+import { createBloodshed } from "./combat/bloodshed";
 import { bulletHoles } from "./combat/bulletHoles";
 import { groundFacing } from "./combat/rays";
 import { carBox } from "./combat/vehicleBoxes";
@@ -510,7 +511,7 @@ async function start(): Promise<void> {
   const roadsideDetail = roadside(o => scene.add(o), (x,z) => world.laidHeight(x,z),
     (x,z) => wet(x,z) || !!(obstacles && insideAny(x,z,obstacles)), () => eryri() && gfx.eryriGrass !== "off");
   const tiltTrees = fallenTrees();
-  const scenery = streetDamage(o => scene.add(o), (x,z) => Math.max(world.groundHeight(x,z), SEA_LEVEL), true, () => settings.blood, at => hearing.play("timber", at));
+  const scenery = streetDamage(o => scene.add(o), (x,z) => Math.max(world.groundHeight(x,z), SEA_LEVEL), true, at => hearing.play("timber", at));
   let movingCar: ReturnType<typeof controls.car>;
   let parkedPlanes: (x: number, z: number, me?: Aircraft) => Body[] = () => []; // (the airfield's, once there is one)
   let pursuing: (x: number, z: number) => Body[] = () => []; // (and what's after you by road)
@@ -855,6 +856,20 @@ async function start(): Promise<void> {
   let combatClock = 0;
   const hitPane = windowDamage(undefined, (x, y, z) => scenery.burst("glass", x, y, z));
   const holes = bulletHoles((o) => scene.add(o));
+  /** Your own car, unless you're on a bicycle: `parked`, only when you're not in it. */
+  const ownBox = (parked: boolean) => {
+    const car = controls.car(), kind = carKind;
+    return car && !cycling && !(parked && controls.mode() === "drive") ? [carBox(car, kind, carMesh, () => controls.car() === car && carKind === kind && !cycling)] : [];
+  };
+  const blood = createBloodshed({
+    add: (o) => scene.add(o),
+    ground: (x, z, y) => {
+      const floor = floorAt(x, z, y);
+      return indoors ? floor : floor + underfoot(x, z, floor);
+    },
+    boxes: () => wrecks?.boxes(ownBox(false), coachService.coaches) ?? [],
+    level: () => settings.gore,
+  });
   const burntIn = bodyShadows({ add: (o) => scene.add(o), streets: walkNetwork, surface: drawnFloor, bare: wet });
   const combat = createCombat({
     scene,
@@ -867,17 +882,13 @@ async function start(): Promise<void> {
     groundHeight: (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
     obstacles: () => obstacles,
     tops: () => spans,
-    blood: (x, y, z) => scenery.burst("blood", x, y, z),
+    wounds: blood.wounds,
     wallImpact: at => {
       const pane = hitPane(at, 0, world.buildings, world.groundHeight, true);
       if (pane === "shatter") hearing.play("smash", at);
       return !!pane;
     },
-    vehicles: () => {
-      const car = controls.car(), kind = carKind;
-      const yours = car && !cycling && controls.mode() !== "drive" ? [carBox(car, kind, carMesh, () => controls.car() === car && carKind === kind && !cycling)] : [];
-      return wrecks?.boxes(yours, coachService.coaches) ?? [];
-    },
+    vehicles: () => wrecks?.boxes(ownBox(true), coachService.coaches) ?? [],
     hole: (at, facing, now, scale, vehicle) => {
       if (facing) return holes.mark(at, facing, now, scale, vehicle);
       if (wet(at.x, at.z)) return;
@@ -1869,6 +1880,7 @@ async function start(): Promise<void> {
     healed: () => {
       clearWrecks({ loose: wrecks?.loose, forces: parkedForces, fleet, fires: airport.fires });
       if ((controls.car()?.damage ?? 0) >= 100) repairCar();
+      blood.clear();
       // (stood where a house has gone up again: out beside it)
       const me = controls.player();
       if (controls.mode() === "walk" && !indoors && obstacles && insideAny(me.x, me.z, obstacles)) controls.respawn(me.x, me.z);
@@ -4429,6 +4441,7 @@ async function start(): Promise<void> {
     carShade(carMesh,world.floorHeight,!cycling,underfoot,shadeOf(carKind));
     footShade(figure,world.floorHeight,controls.mode()==="walk" && !controls.swimming(),underfoot);
     holes.update(combatClock);
+    blood.update(dt, camera.position, pedestrians, controls.car());
     burntIn.update(camera.position.x, camera.position.z, dt);
     // your back to a wall, the camera's where you are: it looks out as from your own eyes, for this picture
     inYou = !controls.onFoot.limp && figure.visible && controls.mode() === "walk" && insideYou(camera.position, figure.position, inYou);

@@ -62,7 +62,8 @@ const ENGINE_CY: Record<string, string> = {
   "Display": "Dangos",
   Volume: "Lefel y sain",
   "Weather and wildlife": "Tywydd a byd natur",
-  "Blood effects": "Effeithiau gwaed",
+  "Blood and gore": "Gwaed a pherfedd",
+  extreme: "eithafol",
   "Sound in the background": "Sain yn y cefndir",
   "the horn": "y corn",
   "Controllers only work over a secure connection: open the game at its https:// address (see docs/building.md), or on this computer at localhost.":

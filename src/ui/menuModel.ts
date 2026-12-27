@@ -1,4 +1,4 @@
-import type { Settings } from "../input/gamepad";
+import { GORE, type Settings } from "../input/gamepad";
 import { lang, setLang, t as tr, type Lang } from "./lang";
 
 /**
@@ -261,7 +261,7 @@ export function addOptions(model: MenuModel, s: Settings, changed: () => void, r
   ui.slider("Weather and wildlife", 0, 1, 0.01, () => s.ambience, (v) => ((s.ambience = v), changed()), (v) => (v > 0 ? `${Math.round(v * 100)}%` : "off"));
   ui.toggle("Sound in the background", () => s.soundAway, (v) => ((s.soundAway = v), changed()));
   ui.note("Display");
-  ui.cycle("Blood effects", ["off", "low", "full"] as const, v => v, () => s.blood, v => ((s.blood = v), changed()));
+  ui.cycle("Blood and gore", [...GORE], v => v, () => s.gore, v => ((s.gore = v), changed()));
   ui.slider("HUD scale", 0.5, 1.5, 0.05, () => s.hudScale, v => ((s.hudScale = v), changed()), v => Math.round(v*100)+"%");
   return options;
 }
