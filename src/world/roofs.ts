@@ -25,11 +25,15 @@ export function matchRoofs(footprints: number[][], corners: number[][]): number[
     if (list) list.push(k);
     else byFirst.set(at, [k]);
   });
-  return corners.map((p) => byFirst.get(key(f32(p[0]), f32(p[1])))?.find((k) => {
-    const f = footprints[k];
-    if (f.length !== p.length) return false;
-    for (let i = 0; i < f.length; i++) if (f[i] !== f32(p[i])) return false;
-    return true;
-  }) ?? -1);
+  return corners.map((p) => {
+    const list = byFirst.get(key(f32(p[0]), f32(p[1]))) ?? [];
+    const at = list.findIndex((k) => {
+      const f = footprints[k];
+      if (f.length !== p.length) return false;
+      for (let i = 0; i < f.length; i++) if (f[i] !== f32(p[i])) return false;
+      return true;
+    });
+    return at < 0 ? -1 : list.splice(at, 1)[0]; // (each once: two buildings can stand on the very same corners)
+  });
 }
 export { roofHeight };

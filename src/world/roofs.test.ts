@@ -111,4 +111,6 @@ test("a map's footprints find their buildings by their corners, as they're writt
   const prints = [Float32Array.from(a.points), step, Float32Array.from(b.points)] as unknown as number[][];
   expect(matchRoofs(prints, [a, b].map((o) => o.points))).toEqual([0, 2]);
   expect(matchRoofs(prints, [placed(house, 5, 5)])).toEqual([-1]);
+  // (two on the very same corners: one each, or the second stayed a flat block over the first's roof)
+  expect(matchRoofs([prints[0], prints[2], prints[0].slice()], [a.points, a.points])).toEqual([0, 2]);
 });
