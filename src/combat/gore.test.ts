@@ -126,6 +126,8 @@ test("however much of it there's been, there's never more than was allowed for: 
   expect(g.all()).toBeGreaterThan(200);
   expect(g.meshes.reduce((n, m) => n + (m.geometry.getIndex()?.count ?? m.geometry.getAttribute("position").count) / 3 * m.instanceMatrix.count, 0)).toBeLessThanOrEqual(15000);
   expect(g.meshes.every((m) => m.name.startsWith("gore:"))).toBe(true);
+  // (or the native games leave them all out a way from the middle of the map)
+  expect(g.meshes.every((m) => m.userData.cullRadius === 1e9)).toBe(true);
   g.clear();
   expect(g.all()).toBe(0);
 });

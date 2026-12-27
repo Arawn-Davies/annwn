@@ -27,7 +27,8 @@ const LIFT = 0.02, STACK = 0.0014; // metres off the ground, and between one sta
 const GRAVITY = 9.8;
 const FLUNG = 6; // metres a second: a car stopped, turned or knocked by more than this at once throws off what's on it
 
-const WET = [0.13, 0.0035, 0.003], DRY = [0.034, 0.011, 0.007]; // (linear)
+// (linear; nothing here's glossy: low on the ground, a gloss has more of the sky in it than of the red)
+const WET = [0.125, 0.0016, 0.0016], DRY = [0.05, 0.009, 0.006];
 const FLESH = [0.24, 0.03, 0.025], GUT = [0.33, 0.085, 0.075];
 
 /** A flat outline a metre across, facing up. */
@@ -94,7 +95,8 @@ export function createGore(o: {
     made.visible = false; // (nothing to go through with none)
     made.frustumCulled = false;
     made.receiveShadow = true;
-    if (still) (made.userData.still = true), (made.userData.cullRadius = 1e9);
+    made.userData.cullRadius = 1e9; // (its place is the map's middle, and what's in it is anywhere)
+    if (still) made.userData.still = true;
     o.add(made);
     return made;
   };
@@ -110,9 +112,9 @@ export function createGore(o: {
   });
   type Bits = ReturnType<typeof bits>;
 
-  const pools = [1.3, 4.1, 7.7].map((seed, i) => flats(`pool:${i}`, blob(18, 0.42, seed), POOLS, 0.18));
-  const spots = [2.2, 5.9].map((seed, i) => flats(`spot:${i}`, spot(seed), SPOTS, 0.3));
-  const smears = flats("smear", streak(), SMEARS, 0.35);
+  const pools = [1.3, 4.1, 7.7].map((seed, i) => flats(`pool:${i}`, blob(18, 0.42, seed), POOLS, 0.75));
+  const spots = [2.2, 5.9].map((seed, i) => flats(`spot:${i}`, spot(seed), SPOTS, 0.9));
+  const smears = flats("smear", streak(), SMEARS, 0.9);
   const stains = [...pools, ...spots, smears];
   const drops = bits("drop", new THREE.TetrahedronGeometry(0.5), DROPS, WET, 0.3);
   const chunks = bits("chunk", new THREE.IcosahedronGeometry(0.5, 0).scale(1, 0.7, 0.8), CHUNKS, FLESH, 0.35);
