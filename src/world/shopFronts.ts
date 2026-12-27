@@ -3,7 +3,7 @@ import { finish } from "../shared/slices";
 import { type Building, isShopName } from "./buildings";
 import { devastated } from "./devastation";
 import { isRuined } from "./ruins";
-import { type Trade, nameOf, tradeOf } from "./usage";
+import { type Trade, nameOf, tradeOf, useOf } from "./usage";
 
 /**
  * The shops' fronts: a sign over each one's door, in its trade's colours, and its mark on the map. Shared by the web
@@ -60,7 +60,8 @@ export function* shopFrontsJob(buildings: Building[]): Job<Front[]> {
     if (i % 400 === 399) yield;
     if (!b.door || b.kind === "pub") continue;
     const trade = tradeOf(b);
-    if (!trade && !isShopName(b.name)) continue;
+    // (a shop or a café by what it is or what it's called, if it has a name to put up)
+    if (!trade && !(b.name && (isShopName(b.name) || ["shop", "cafe"].includes(useOf(b))))) continue;
     out.push({ building: b, name: nameOf(b)!, trade, door: b.door, facing: outward(b) });
   }
   return out;

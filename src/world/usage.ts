@@ -49,7 +49,7 @@ const NAMES: [RegExp, Use][] = [
   [/\b(barclays|hsbc|natwest|lloyds bank|santander|halifax|tsb|nationwide$|handelsbanken|banking hub|co-operative bank|bank of (?!america)\w+|building society|banc)\b(?!.*\b(house|head office|farm|cottages?)\b)/, "bank"],
   [/\b(petrol|filling station|service station|texaco|esso|shell|bp)\b(?!.*\b(house|farm|cottages?|car wash)\b)/, "petrol"],
   [/\b(jewell?ers?|jewell?ery|goldsmiths?|gemydd(ion)?)\b(?!.*\bhouse$)/, "jeweller"],
-  [/\b(pawn ?brokers?|cash converters|cash generator|cash (for|4) gold)\b(?!.*\bhead office\b)/, "pawn"],
+  [/\b(pawn ?brokers?|cash converters|cash generator|cash (for|4) gold|(fast|quick|speedy) ?cash)\b(?!.*\bhead office\b)/, "pawn"],
   [/\b(off[- ]?licen[cs]es?|bargain booze|wines?|spirits)\b(?!.*\bbar\b)/, "offlicence"],
   [/\b(mcdonald'?s?|kfc|burgers?|burger king|subway|greggs|kebabs?|takeaway|take away|chippy|fish (&|and) chips?|chips|pizza|fried chicken)\b(?!.*\bcaf[eé]\b)/, "fastfood"],
   [/\b(caf[eé]|caffi|coffee|costa|starbucks|tea ?rooms?|tearoom|restaurant|bistro|pizza|pizzeria|grill|kebab|takeaway|chippy|fish (&|and) chips?|chips|mcdonald'?s?|kfc|burger king|subway|greggs|tandoori|balti|canteen|cafeteria)\b/, "cafe"],

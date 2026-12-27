@@ -538,7 +538,7 @@ export function fitOut(use: Use, s: Shell, floors: number[], ceilings: number[],
       const tills = big ? Math.min(use === "supermarket" ? 8 : 6, Math.floor(dep / (use === "supermarket" ? 3.2 : 4))) : 1;
       // (what a supermarket and a petrol station have that a corner shop hasn't: they stand first, the shelves round them)
       if (use === "supermarket" && k === 0) {
-        for (let z = -H + 1.2, i = 0; z < H - 1; z += 2.4, i++) set(f, produce(seed + i), -head * (L - 5.4), z, 1);
+        for (let z = -H + 1.2, i = 0; z < H - 1; z += 2.4, i++) if (i % 3 !== 2) set(f, produce(seed + i), -head * (L - 5.4), z, 1);
         for (let x = -L + 9; x < L - 3; x += 2.4) set(f, freezer, head * x, -H + 0.6);
       } else if (use === "petrol") set(f, coffee, 0, H - 0.4, 2), set(f, coffee, 0.9, H - 0.4, 2);
       for (let i = 0; i < tills; i++) staff(counter(1.9, use === "supermarket" ? GREEN : use === "petrol" ? RED : BLUE), -head * (L - 2.6), (i - (tills - 1) / 2) * 3, head > 0 ? 3 : 1, 0.8);

@@ -15,7 +15,7 @@ test.each([
   ["Derby Road Off Licence", "offlicence"], ["Bargain Booze", "offlicence"], ["Superior Wines & Spirits", "offlicence"], ["The Wine Bar", "pub"],
   ["Cotgrave Service Station", "petrol"], ["Morrison's Petrol Station", "petrol"], ["Shell", "petrol"], ["Shell Cottage", "home"], ["Petrolheads", undefined],
   ["McDonald's", "fastfood"], ["Star Kebab House", "fastfood"], ["Valley Fish and Chips", "fastfood"], ["Crown Jewellers", "jeweller"], ["Kareena Jewellery", "jeweller"],
-  ["Cash Converters", "pawn"], ["Bestway Cash & Carry", undefined], ["Co-operative Funeral Care", "shop"], ["Tesco Express", "shop"],
+  ["Cash Converters", "pawn"], ["Fast Cash", "pawn"], ["Bestway Cash & Carry", undefined], ["Co-operative Funeral Care", "shop"], ["Tesco Express", "shop"],
 ] as const)("%s is a %s by its name", (name, use) => {
   const got = useOf({ kind: "yes", name, points: sq(12) });
   if (use) expect(got).toBe(use);
