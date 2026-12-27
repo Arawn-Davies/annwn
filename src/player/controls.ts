@@ -13,7 +13,7 @@ import { SHOULDER_REST, createDriveView, createFlightView, createWalkView, drive
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
 import { CANNON } from "../combat/mounted";
 import { TANK_LIFT, TANK_PITCH, tankDrive } from "./tank";
-import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
+import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
@@ -752,7 +752,7 @@ export function attachControls(
         const shoulder = SHOULDER * (SHOULDER_REST + (1 - SHOULDER_REST) * shoulderBlend);
         if (indoors) {
           // close in over the shoulder, and never through the walls
-          p.copy(followCamera(walker.pos, yaw, Math.max(pitch, -0.6), INDOOR_DISTANCE * walkScale, shoulderBlend * SHOULDER * 0.4));
+          p.copy(followCamera(walker.pos, yaw, Math.max(pitch, -0.6), ROOM_DISTANCE * walkScale, ROOM_SHOULDER));
           p.lerp(new THREE.Vector3(walker.pos.x, p.y, walker.pos.z), 1 - clearToWalls(walker.pos, p, innerWalls)); // (never in the next room)
           const held = keepInRoom(p.x, p.z, 0.15, indoors, innerWalls);
           p.x = held.x;

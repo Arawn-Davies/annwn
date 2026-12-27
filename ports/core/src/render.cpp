@@ -408,7 +408,7 @@ void main() {
     outColour = vec4(pow(vColour,vec3(1.0/2.2)),uMat.x*contactOpacity(vDetailPosition.xz));
     return;
   }
-  if (uSurface.z > 11.5) {
+  if (uSurface.z > 11.5 && uSurface.z < 19.5) {
     // flames, and what's soft at its edges: smoke, dust, a fireball (world/fire.ts)
     float facing = abs(dot(normalize(vNormal), normalize(uEye - vWorld)));
     vec4 fire = uSurface.z < 12.5 ? flameShade(vColour.r, facing) : uSurface.z < 13.5 ? vec4(vColour, softEdge(facing)) : smokeShade(vColour, facing, uLight.z);
@@ -416,7 +416,7 @@ void main() {
     outColour = vec4(pow(mix(fire.rgb, uSky, haze), vec3(1.0 / 2.2)), uMat.x * fire.a);
     return;
   }
-  if (uSurface.z > 9.5) {
+  if (uSurface.z > 9.5 && uSurface.z < 19.5) {
     // a lamp's glow (world/lampPools.ts), added to what's behind it: by how squarely its ball faces you here
     float square = dot(normalize(vNormal), normalize(uEye - vWorld));
     float out1 = sqrt(max(0.0, 1.0 - square * square));
@@ -424,7 +424,7 @@ void main() {
     outColour = vec4(pow(vColour, vec3(1.0 / 2.2)), uMat.x * lampLight(out1) * (1.0 - haze));
     return;
   }
-  float surfaceLight = uSurface.z > 0.5 ? closeDetail(vDetailPosition, uSurface.z) : 1.0;
+  float surfaceLight = uSurface.z > 0.5 && uSurface.z < 19.5 ? closeDetail(vDetailPosition, uSurface.z) : 1.0;
   base *= surfaceLight;
 #endif
   float dist = length(vWorld - uEye);
@@ -446,6 +446,15 @@ void main() {
     emission = uLight.z * room.a;
     glowing *= 0.25 + 1.6 * room.rgb;
   }
+#ifdef INSTANCED
+  if (inRoom(vWorld)) {
+    // indoors: by its lamps and its windows, not the open sky (src/render/roomShade.ts)
+    if (uSurface.z > 19.5) roomSurface(uSurface.z, vWorld, n, base, rough);
+    vec3 lit = uMat.y > 0.5 ? vColour : roomLit(base, n, vWorld, uEye, rough, uSurface.y, uSun, uSky, uLight.xy, vGlow > 1.002 ? 0.0 : vGlow);
+    outColour = vec4(pow(lit, vec3(1.0 / 2.2)), uMat.x);
+    return;
+  }
+#endif
 #ifdef LOOKS
   // Past the scan fade, keep the broad cliff/colour variation. No
   // high-frequency colour, normal or mask contribution survives there.
@@ -575,7 +584,7 @@ void main() {
   }
   // lit windows after dark
 #ifdef INSTANCED
-  if (uSurface.z > 8.5) {
+  if (uSurface.z > 8.5 && uSurface.z < 19.5) {
     glowing = lensEmission(vDetailPosition, surfaceLight);
     emission = mix(0.22, 1.0, emission);
   }
@@ -787,6 +796,7 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     p.groundK = glGetUniformLocation(p.id, "uGroundK");
     p.cutA = glGetUniformLocation(p.id, "uCutA");
     p.cutB = glGetUniformLocation(p.id, "uCutB");
+    p.room = glGetUniformLocation(p.id, "uRoom[0]");
     p.trees = glGetUniformLocation(p.id, "uTreeFalls[0]");
     p.treeCount = glGetUniformLocation(p.id, "uTreeCount");
     p.fallen = glGetUniformLocation(p.id, "uFallen[0]");
@@ -973,6 +983,10 @@ void Renderer::use(const Program& p) {
   glUniform3f(p.light, frame_.sun, frame_.ambient, frame_.night);
   glUniform1f(p.time, frame_.time);
   glUniform4fv(p.groundK, 1, groundK_);
+  if (p.room >= 0) {
+    const float none[4] = {0, 0, 0, 0};
+    glUniform4fv(p.room, room_.empty() ? 1 : GLsizei(room_.size() / 4), room_.empty() ? none : room_.data());
+  }
   // (indoors, what's drawn as copies is the room and who's in it: the street's lamps don't reach in)
   if (p.trees >= 0 && !frame_.treeFalls.empty()) glUniform4fv(p.trees, GLsizei(frame_.treeFalls.size()/4), frame_.treeFalls.data());
   if (p.fallen >= 0 && !frame_.fallen.empty()) glUniform4fv(p.fallen, GLsizei(frame_.fallen.size() / 4), frame_.fallen.data());

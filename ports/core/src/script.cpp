@@ -536,7 +536,8 @@ static float surfaceValue(JSContext* ctx, JSValueConst m, const char* name, floa
 // silently turn every patterned surface into cloth.
 static float detailKind(JSContext* ctx, JSValueConst m) {
   const double v = num(ctx, m, "detailKind");
-  return v >= 1 && v <= 14 && v == std::floor(v) ? float(v) : 0.f;  // (the last: LAMPLIGHT's, world/lampPools.ts, and flames' and smoke's, world/fire.ts)
+  // (10 to 14: LAMPLIGHT's, world/lampPools.ts, and flames' and smoke's, world/fire.ts; 20 to 28, a room's: render/roomShade.ts)
+  return ((v >= 1 && v <= 14) || (v >= 20 && v <= 28)) && v == std::floor(v) ? float(v) : 0.f;
 }
 
 void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed, std::vector<MoverSkin>* skins) {
@@ -650,6 +651,16 @@ bool Script::groundCut(float out[7]) {
   JS_FreeValue(ctx, r);
   if (text.empty()) return false;
   return std::sscanf(text.c_str(), "%f,%f,%f,%f,%f,%f,%f", &out[0], &out[1], &out[2], &out[3], &out[4], &out[5], &out[6]) == 7;
+}
+
+std::vector<float> Script::roomLight(float x, float y, float z) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[3] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, y), JS_NewFloat64(ctx, z)};
+  JSValue r = callMethod(ctx, impl_->game, "roomLightAt", 3, args);
+  std::vector<float> out;
+  if (JS_IsObject(r)) out = typedArrayOf<float>(ctx, r);
+  JS_FreeValue(ctx, r);
+  return out;
 }
 
 std::string Script::sectorUpdate(float x, float z) {

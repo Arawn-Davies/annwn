@@ -4,6 +4,7 @@ import { PUBS, planVisit } from "../items/pubs";
 import { buildHumanFigure } from "../npc/human";
 import { type Building, isCanopy } from "./buildings";
 import { type Spots, buildInterior } from "./interiors";
+import { roomFinish, roomLight } from "./roomLight";
 import type { Plan } from "./storeys";
 import { calledOf, speakerIn, useOf } from "./usage";
 
@@ -45,6 +46,8 @@ export function pubNamesOf(buildings: Building[]): Map<number, string> {
 export function furnishRoom(b: Building, ground: (x: number, z: number) => number, pubName: string | undefined, now: number, random = Math.random) {
   const room: THREE.Object3D = buildInterior(b, ground, { lights: false });
   const plan = room.userData.plan as Plan;
+  const light = roomLight(b, room, plan, ground);
+  roomFinish(room, light);
   const people: Occupant[] = [];
   let pub: PubVisit | undefined;
   if (pubName) {
@@ -86,7 +89,7 @@ export function furnishRoom(b: Building, ground: (x: number, z: number) => numbe
   const arrival = pubName
     ? `${pubName} · C to order · E to leave`
     : `${calledOf(b)}${plan.storeys > 1 ? ` · ${plan.storeys} floors` : ""} · E to leave`;
-  return { room, plan, people, pub, arrival };
+  return { room, plan, people, pub, arrival, light };
 }
 
 /** Pounds for a round for the whole pub. */

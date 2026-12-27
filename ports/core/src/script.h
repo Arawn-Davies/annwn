@@ -197,6 +197,8 @@ class Script {
   bool sectorWork(double ms);
   /** Indoors, the room's box the ground isn't drawn in (cx, cz, ux, uz, hu, hv, floor); false outdoors. */
   bool groundCut(float out[7]);
+  /** And its light, seen from (x, y, z), as the shader takes it (src/world/roomLight.ts); empty outdoors. */
+  std::vector<float> roomLight(float x, float y, float z);
   /** Going to another region (flown past this one's edge): what you carry (its "to" the region), once; else "". */
   std::string travelPending();
   /** The renderer chosen in the menu (port.ts nativeVideo): ERYRI or not, and its texture quality (1, 2 or 4). */

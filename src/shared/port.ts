@@ -16,8 +16,9 @@ import { driverDetail, dressForWeather } from "../npc/avatar";
  */
 import { type HearState, createHearing, packVoices } from "../audio/hear";
 import { boatControl, triggersFight } from "../boats/boatInput";
-import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
+import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
+import { type RoomLight, roomNumbers } from "../world/roomLight";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topUnder, lowerBlock } from "../world/obstacles";
 import { batches, finish, type Job } from "./slices";
@@ -189,6 +190,7 @@ export { CROWD_LOOKS } from "../npc/human";
 import { GLASS_GLSL, damagedPanes } from "../world/glass";
 import { CLOSE_DETAIL_GLSL as patterns } from "../render/closeDetail";
 import { CONTACT_GLSL } from "../render/contactShade";
+import { ROOM_GLSL } from "../render/roomShade";
 import { PLANTS, PLANT_GREENS, plantShape } from "../world/foliage";
 /** The buildings' and streets' scans and the rooms behind their windows, for the native renderer (skins.ts, glass.ts). */
 export { FALLEN_GLSL } from "../world/ruins";
@@ -197,7 +199,7 @@ export { WASTED_MAP_GLSL } from "../ui/wastedMap";
 export { FIRE_GLSL } from "../world/fire";
 export const SURFACE_GLSL = "uniform sampler2D uLeaves;\n#define SKIN_LEAVES uLeaves\n" + MATTER_GLSL + SKIN_GLSL + GLASS_GLSL;
 export const SKIN_TABLE = JSON.stringify(skinTable());
-export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL + LAMPLIGHT_GLSL;
+export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL + LAMPLIGHT_GLSL + ROOM_GLSL;
 /** The trees and bushes for the native renderer (foliage.ts): their leaves' picture, and every kind's shape near to far. */
 export { FOLIAGE_GLSL, LEAF_ATLAS, PLANT_REACH, leafAtlas } from "../world/foliage";
 export const plantGreens = () => new Uint32Array(PLANTS.map((p) => PLANT_GREENS[p]));
@@ -519,7 +521,7 @@ let pubNames = new Map<number, string>();
 let fronts: Front[] = [];
 let signGround: (x: number, z: number) => number = () => NaN; // (createPlayer sets it: the floor's the host's)
 /** Inside a building: which, its rooms (drawn with the movers), its floors, who's there. */
-let indoors: { building: Building; room: THREE.Object3D; plan: Plan; people: Occupant[]; pub?: PubVisit } | undefined;
+let indoors: { building: Building; room: THREE.Object3D; plan: Plan; people: Occupant[]; pub?: PubVisit; light: RoomLight } | undefined;
 
 /** Read the buildings (the bake's buildings.json), as the web game's loader does; returns how many. */
 export function setBuildings(json: unknown): number {
@@ -766,6 +768,9 @@ export function groundCut(): string {
   const c = cutBox(indoors.building.points, indoors.plan.floor0);
   return [c.cx, c.cz, c.ux, c.uz, c.hu, c.hv, c.floor].join(",");
 }
+
+/** Indoors, the room's lamps and windows as the shader takes them (world/roomLight.ts), seen from there; outdoors, nothing. */
+export const roomLightAt = (x: number, y: number, z: number) => (indoors ? roomNumbers(indoors.light, { x, y, z }) : undefined);
 
 /** What the HUD shows: health, sanity, police, cash and what's in your hand; and the screen when you go down. */
 export function hud() {
@@ -2452,12 +2457,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (b) {
         const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow);
         placedWhereItStands(f.room);
-        // (nothing lights a ceiling from below here, and it was near black: drawn in its own colour, a little down)
-        f.room.traverse((o) => {
-          if (/^ceiling/.test(o.name)) (o as THREE.Mesh).material = new THREE.MeshBasicMaterial({ color: 0xbdb9b0 });
-        });
         movers.add(f.room);
-        indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub };
+        indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub, light: f.light };
         hearing.play("door", { x: me0.x, y: me0.y + 1, z: me0.z });
         const at = stepInside(b, me0);
         walker.pos.x = at.x;
@@ -3002,7 +3003,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const follow = new THREE.Vector3(trail.x, trail.y, trail.z).lerp(me, ads);
         const shoulder = SHOULDER * (SHOULDER_REST + (1 - SHOULDER_REST) * ads);
         if (indoors) {
-          c = followCamera(me, yaw, Math.max(pitch, -0.6), INDOOR_DISTANCE * walkScale, SHOULDER * 0.4 * ads);
+          c = followCamera(me, yaw, Math.max(pitch, -0.6), ROOM_DISTANCE * walkScale, ROOM_SHOULDER);
           c.lerp(new THREE.Vector3(me.x, c.y, me.z), 1 - clearToWalls(me, c, indoors.plan.walls)); // (never in the next room)
           const held = keepInRoom(c.x, c.z, 0.15, indoors.building.points, indoors.plan.walls);
           c.x = held.x;
@@ -3677,7 +3678,7 @@ const PEOPLE_SLOTS = 80;
 const PEOPLE_REFRESH = 0.5;
 
 /** Meshes lit after dark by the web game's own clock (trainService), which natively glow by the shader's night. */
-const GLOWS_AFTER_DARK = new Set(["ceilingLights", "trainWindows"]);
+const GLOWS_AFTER_DARK = new Set(["ceilingLights", "trainWindows", "roomGlow"]);
 /** A shape to draw many of: its arrays, colour (sRGB hex) and whether it glows after dark. */
 type Shape = { look: string; detailKind: number; roughness: number; metalness: number; name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number; bone?: Uint8Array; share?: Float32Array };
 const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => meshShape(m, glow);

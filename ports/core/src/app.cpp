@@ -1149,7 +1149,10 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     f.night = f.fogBeta = 0;
     f.lamps = false;
   }
-  const bool filtered = !preview && (title || view_.filtered() || scale < 1);
+  std::vector<float> room = preview || title ? std::vector<float>() : script_->roomLight(eye.x, eye.y, eye.z);
+  const bool inRoom = !room.empty();
+  const bool filtered = !preview && (title || view_.filtered() || scale < 1 || inRoom);
+  renderer_->setRoom(std::move(room));
   if (filtered) post_.begin(rw, rh);
   renderer_->begin(f, preview ? width : rw, preview ? height : rh);
   {
@@ -1322,6 +1325,10 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   const auto f5 = Clock::now();
   perf_.draws += renderer_->draws;
   perf_.triangles += renderer_->triangles;
+  if (inRoom) {
+    const glm::mat4 back = glm::inverse(f.viewProjRel);
+    post_.shadeRoom(&back[0][0]);
+  }
   if (filtered && title) post_.endSoft(width, height);
   else if (filtered) post_.end(view_.colour, view_.offset, view_.blur * scale, width, height);
   if (!preview && !title) hud(width, height);

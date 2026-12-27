@@ -54,6 +54,9 @@ const HEAD_HEIGHT = 1.6; // where the follow camera looks from, about the figure
 /** Metres the camera trails you on foot, and indoors; how high indoors it may rise (under the ceiling). */
 export const FOLLOW_DISTANCE = 4.5;
 export const INDOOR_DISTANCE = 1.6;
+/** On foot in a room, how far behind you it is, and to your right: past your shoulder, so the room's seen and not your head. */
+export const ROOM_DISTANCE = 1.9;
+export const ROOM_SHOULDER = 0.62;
 export const INDOOR_HEIGHT = 2.2;
 /** Metres to your right the camera sits, so the crosshair isn't hidden behind you. */
 export const SHOULDER = 0.9;
