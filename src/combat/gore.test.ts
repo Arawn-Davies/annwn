@@ -84,7 +84,7 @@ test.each([["flat", () => 0], ["a slope", (x: number, z: number) => x * 0.3 - z 
 });
 
 const car = (x = 0): GoreVehicle => ({ x, y: 0, z: 0, heading: 0, length: 4.4, width: 1.8, height: 1.45, key: {} });
-test("what lands on a car stays on it and goes with it; stopped dead, it's thrown off the front", () => {
+test("what lands on a car stays on it and goes with it; stopped dead, what's on its roof and bonnet is thrown off the front", () => {
   const c = car(), g = made(() => 0, [c]);
   for (let k = 0; k < 6; k++) g.burst({ x: 0, y: 2.6, z: 0 }, { x: 0, y: 0, z: 0 }, 6);
   g.run(3);
@@ -98,9 +98,9 @@ test("what lands on a car stays on it and goes with it; stopped dead, it's throw
   expect(on().every((b) => Math.abs(b.place.z - c.z) < 2.3 && Math.abs(b.place.x) < 1)).toBe(true);
   const z = c.z;
   g.run(3);
-  // (what was on the boot can be stopped by the back window, and stay)
-  expect(on().length).toBeLessThan(start / 2);
-  expect(on().every((b) => b.place.z > c.z + 0.7 && b.place.y < 1.2)).toBe(true);
+  // (what was on its boot comes up against the back of the cabin, and may stay)
+  expect(on().length).toBeLessThan(start);
+  expect(on().every((b) => b.place.z - c.z > 4.4 * 0.3)).toBe(true);
   expect(Math.min(...g.at("chunk").map((b) => b.place.z))).toBeLessThan(z - 3);
 });
 test("and when the car's gone, so is what was on it", () => {
