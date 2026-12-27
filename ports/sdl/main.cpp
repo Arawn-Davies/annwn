@@ -406,7 +406,7 @@ int main(int argc, char** argv) {
   // the region the game was left in (src/region/active.ts REGION_KEY, kept with the save), unless one's asked for
   if (cfg.region.empty() && cfg.worldDir == WORLD_DIR && std::isnan(cfg.startX) && !cfg.saveDir.empty()) {
     const std::string left = readText(cfg.saveDir + "ardudwy-region.json");
-    if (left == "leicestershire" && !joinedOn(left)) {
+    if ((left == "leicestershire" || left == "afallon") && !joinedOn(left)) {
       if (auto* index = openFile(worldFor(left) + "pack.json", "rb")) {
         std::fclose(index);
         cfg.worldDir = worldFor(left);
@@ -534,7 +534,7 @@ int main(int argc, char** argv) {
 #endif
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
-  for (const std::string region : {"gogledd-cymru", "leicestershire"}) {
+  for (const std::string region : {"gogledd-cymru", "leicestershire", "afallon"}) {
     if (auto* index = openFile(worldFor(region) + "pack.json", "rb")) {
       std::fclose(index);
       cfg.installedWorlds += region + " ";
