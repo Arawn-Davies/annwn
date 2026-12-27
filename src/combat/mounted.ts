@@ -30,6 +30,8 @@ export const HAND_ROUNDS: Record<HandRound, { speed: number; fall: number; life:
   grenade: { speed: 17, fall: 9.8, life: 3, radius: 11, harm: 340, bounce: 0.32, up: 0.22 },
   petrol: { speed: 15, fall: 9.8, life: 6, radius: 4.5, harm: 150, burns: 16, up: 0.22 },
   flame: { speed: 20, fall: 0, life: 0.62, radius: 1.7, harm: 60 },
+  // (it does no harm of its own as others do: that's all nuke.ts's)
+  nuke: { speed: 85, fall: 2.6, life: 45, radius: 0, harm: 0, up: 0.06 },
   mine: { speed: 5, fall: 9.8, life: 600, radius: 11, harm: 380, bounce: 0.1, up: 0.2, trips: { person: 2.2, vehicle: 3.4 } },
 };
 /** Radians off its nose an aircraft's rockets can be sent: more at a hover, where it's you who looks about, not it. */
@@ -82,6 +84,8 @@ export function createMounted(o: {
     standing: () => readonly V3[];
   };
   explode: (x: number, y: number, z: number) => void;
+  /** A nuclear bomb going off (nuke.ts). */
+  nuke?: (at: V3) => void;
   /** Set the ground alight there, for `seconds`. */
   burn?: (at: V3, seconds: number) => void;
   sound: (name: SoundName, at: V3) => void;
@@ -102,6 +106,7 @@ export function createMounted(o: {
     rocket: new THREE.CylinderGeometry(0.07, 0.07, 1.5, 8).rotateX(Math.PI / 2),
     flame: new THREE.ConeGeometry(0.13, 1.1, 8).rotateX(Math.PI / 2).translate(0, 0, 1.3),
     puff: new THREE.SphereGeometry(0.5, 12, 9),
+    bomb: new THREE.CapsuleGeometry(0.2, 0.5, 6, 14).rotateX(Math.PI / 2),
     small: new THREE.CylinderGeometry(0.035, 0.035, 0.5, 8).rotateX(Math.PI / 2),
     jet: new THREE.ConeGeometry(0.06, 0.6, 8).rotateX(Math.PI / 2).translate(0, 0, 0.5),
     tracer: new THREE.CylinderGeometry(0.022, 0.012, 2.6, 5).rotateX(Math.PI / 2),
@@ -111,6 +116,7 @@ export function createMounted(o: {
     if (kept) return kept;
     const g = is === "grenade" || is === "mine" ? buildWeaponMesh(is)! : is === "petrol" ? buildWeaponMesh("petrol_bomb")! : new THREE.Group();
     g.name = is === "shell" || is === "shell40" ? "shell" : is === "rocket" || is === "bullet" ? is : is === "missile" ? "rocket" : `thrown:${is}`;
+    if (is === "nuke") g.add(new THREE.Mesh(shapes.bomb, casing), new THREE.Mesh(shapes.flame, flame));
     if (is === "rocket" || is === "missile") g.add(new THREE.Mesh(shapes.rocket, casing), new THREE.Mesh(shapes.flame, flame));
     else if (is === "shell") g.add(new THREE.Mesh(shapes.shell, glow));
     else if (is === "bullet") g.add(new THREE.Mesh(shapes.tracer, glow));
@@ -181,6 +187,7 @@ export function createMounted(o: {
 
   const burst = (at: THREE.Vector3, r: Round, now: number) => {
     const { radius, harm } = r.burst;
+    if (r.is === "nuke") return o.nuke?.({ x: at.x, y: at.y, z: at.z });
     if (r.hand?.burns) {
       // (a bottle broken: fire where it lands, and round about)
       o.sound("smash", at);
@@ -308,7 +315,7 @@ export function createMounted(o: {
         r.puffAt = now + 0.05;
         puff(r.at, 0.35, 0.3, 0xff8a2a);
       }
-      if ((r.is === "rocket" || r.is === "missile") && now >= r.puffAt) {
+      if ((r.is === "rocket" || r.is === "missile" || r.is === "nuke") && now >= r.puffAt) {
         r.puffAt = now + 0.035;
         puff({ x: r.at.x - r.dir.x * 2, y: r.at.y - r.dir.y * 2, z: r.at.z - r.dir.z * 2 }, 1.1, 0.9, 0xb9b9b4);
       }
@@ -432,7 +439,7 @@ export function createMounted(o: {
       const mines = is === "mine" ? rounds.filter((r) => r.is === "mine") : [];
       if (mines.length >= MINES) mines[0].until = now; // (one too many: the first goes off)
       rounds.push({ mesh, at: from, dir: to.normalize(), speed: hr.speed, until: now + hr.life, is, burst: hr, hand: hr, quarry: is === "missile" ? mark : undefined, puffAt: now, born: now });
-      if (rocket || is === "shell40") puff(from, 0.9, 0.35, 0xd8d2c4);
+      if (rocket || is === "shell40" || is === "nuke") puff(from, 0.9, 0.35, 0xd8d2c4);
     },
     /** This frame: what you're in laid on where you look, and fired; and everything in the air. `now`: game seconds.
      * `homing`: the camera you aim along, with a homing launcher in your hands. */

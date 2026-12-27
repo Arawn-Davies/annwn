@@ -97,6 +97,9 @@ import { type Disaster, createDisasterRun, shaken } from "./world/disasters";
 import { createExplosions } from "./world/explosions";
 import { setFireNight } from "./world/fire";
 import { createUpheaval } from "./world/upheaval";
+import { createNuke, razeVehicles } from "./combat/nuke";
+import { devastated, passes, restoreWaste, savedWaste, setWasteGround } from "./world/devastation";
+import { drawWaste, wasteMesh } from "./world/wasteLook";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
@@ -498,7 +501,7 @@ async function start(): Promise<void> {
   let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
   let pedGrid: PoseGrid | undefined;
   const ON_FOOT = 0.5; // metres: bodies narrower than this are people (the car is wider)
-  const wildlife = woodlandWildlife(o => scene.add(o), (x,z) => world.coverAt(x,z)==="woodland" && !world.pavedAt(x,z)
+  const wildlife = woodlandWildlife(o => scene.add(o), (x,z) => world.coverAt(x,z)==="woodland" && !devastated(x,z) && !world.pavedAt(x,z)
     && !(roadIndex && onRoad(x,z,roadIndex)) && !(obstacles && insideAny(x,z,obstacles)), (x,z) => world.groundHeight(x,z));
   const roadsideDetail = roadside(o => scene.add(o), (x,z) => world.laidHeight(x,z),
     (x,z) => wet(x,z) || !!(obstacles && insideAny(x,z,obstacles)), () => eryri() && gfx.eryriGrass !== "off");
@@ -1524,6 +1527,7 @@ async function start(): Promise<void> {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.name = `clutter:${kind.id}`;
+      wasteMesh(mesh, mesh.name);
       scene.add(mesh);
       clutterMeshes.push(mesh);
       clutterNear.push(nearInstances(mesh));
@@ -1789,9 +1793,36 @@ async function start(): Promise<void> {
     },
     combat,
     explode: (x, y, z) => explode(x, y, z, performance.now() / 1000),
+    nuke: (at) => nuke.detonate(at),
     burn: (at, seconds) => void airport.fires.push({ ...at, until: performance.now() / 1000 + seconds }),
     sound: (name, at) => hearing.play(name, at),
   });
+  // a nuclear bomb (combat/nuke.ts, shared), and what it leaves (world/devastation.ts)
+  setWasteGround(airGround);
+  const nuke = createNuke({
+    add: (m) => scene.add(m),
+    remove: (m) => scene.remove(m),
+    ground: airGround,
+    you: () => controls.player(),
+    raze: () => {
+      const { people, vehicles } = combat.raze(combatClock), secs = performance.now() / 1000;
+      return { people, vehicles: vehicles + razeVehicles({ cars: carsNow, wreckCar, trains, coaches: coachService.coaches, aboard: { train: riding?.train, coach: onBus },
+        parked: () => airport.targets(controls.mode() === "pilot" ? ownPlane : undefined, secs), explode: (x, y, z) => explode(x, y, z, secs) }) };
+    },
+    caught: () => {
+      if (god.on && god.infiniteHealth) return;
+      const car = controls.car();
+      if (car && !cycling) car.damage = 100;
+      if (controls.mode() === "pilot") ownPlane.wrecked = true;
+      combat.hurt(1000, combatClock, "Caught in a nuclear explosion");
+    },
+    after: () => void (combat.anyoneLeft() && combat.offend(CRIME.military)),
+    sound: (name, at) => hearing.play(name, at),
+    say: (text) => overlay.say(text),
+  });
+  const whiteout = document.createElement("div");
+  whiteout.style.cssText = "position:fixed;inset:0;background:#fff;pointer-events:none;z-index:5;display:none";
+  document.body.append(whiteout);
   const coachService = createCoaches(() => trafficSystem.driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
   for (const m of trafficSystem.meshes) scene.add(m);
 
@@ -2118,6 +2149,7 @@ async function start(): Promise<void> {
     }
   })();
   if (saved) {
+    restoreWaste(saved.waste, region().id);
     if (placed) controls.restore(saved);
     else if (saved.car) {
       const { car: _car, ...now } = controls.snapshot();
@@ -2168,7 +2200,7 @@ async function start(): Promise<void> {
   const save = (verify = false) => {
     if (travelling) return false;
     try {
-      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), jetFuel: controls.onFoot.pack.fuel, jetNitrous: controls.onFoot.pack.nitrous, ...(controls.onFoot.pack.worn ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
+      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), jetFuel: controls.onFoot.pack.fuel, jetNitrous: controls.onFoot.pack.nitrous, ...(controls.onFoot.pack.worn ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), waste: savedWaste(region().id), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
       games.keep(state);
       if (verify) games.keepGod(god);
       return !verify || localStorage.getItem(games.key) === state;
@@ -3151,7 +3183,7 @@ async function start(): Promise<void> {
   roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
   // ERYRI: grass and flowers round you on the grassy ground (meadow.ts), off the roads and out of buildings;
   // not made at all on Classic
-  const groundCover = eryri() && gfx.eryriGrass !== "off" ? meadow(scene, { groundHeight: world.laidHeight, coverAt: world.coverAt, layersVersion: () => world.layersVersion() + upheaval.version() / 1024 }, (x, z) => upheaval.split(x, z) || !!(roadIndex && onRoad(x, z, roadIndex)) || world.pavedAt(x, z) || world.platformAt(x, z) !== undefined || !!(obstacles && insideAny(x, z, obstacles)), gfx.eryriGrass === "dense" ? 1.7 : 1) : undefined;
+  const groundCover = eryri() && gfx.eryriGrass !== "off" ? meadow(scene, { groundHeight: world.laidHeight, coverAt: world.coverAt, layersVersion: () => world.layersVersion() + (upheaval.version() + 64 * passes(camera.position.x, camera.position.z)) / 1024 }, (x, z) => devastated(x, z) || upheaval.split(x, z) || !!(roadIndex && onRoad(x, z, roadIndex)) || world.pavedAt(x, z) || world.platformAt(x, z) !== undefined || !!(obstacles && insideAny(x, z, obstacles)), gfx.eryriGrass === "dense" ? 1.7 : 1) : undefined;
   // sheep in the fields: flocks over the farmland and meadows, not on a road, in a building or in water
   const flocks = createFlocks(mapGround.has, manifest.tileSize, world.coverAt, (x, z) =>
     wet(x, z) || (roadIndex ? onRoad(x, z, roadIndex) : false) || (obstacles ? insideAny(x, z, obstacles) : false));
@@ -3855,6 +3887,7 @@ async function start(): Promise<void> {
       waterWindow = groundWindow(camera.position.x, camera.position.z, (x, z) => world.groundHeight(x, z));
       setGroundWindow(WATER, waterWindow);
     }
+    drawWaste(camera.position.x, camera.position.z, (x, z) => world.groundHeight(x, z));
     fogColour.copy(daySky).lerp(greySky, Math.min(1, light.fog * 900)).lerp(nightSky, light.night);
     setFireNight(light.night);
     setFog(scene.fog as THREE.Fog, fogModel(light.fog, light.night), fogColour);
@@ -3978,7 +4011,7 @@ async function start(): Promise<void> {
         me,
         camera: camera.position,
         minutes: clock.minutes,
-        scale: god.on ? god.traffic : 1,
+        scale: devastated(me.x, me.z) ? 0 : god.on ? god.traffic : 1,
         inTheWay,
         dt,
         now: now / 1000,
@@ -4011,15 +4044,15 @@ async function start(): Promise<void> {
 
     // the timetable: send out what's due; coaches for the cancelled ones
     if (rail) {
-      const day = clock.day ?? 0;
+      const day = clock.day ?? 0, wasteland = devastated(controls.player().x, controls.player().z); // (nothing runs there now)
       // (the signals work from where you are: the train you're riding, else you; signalling.ts)
       const viewer = riding ? trainService.pose(riding.train, 0) : controls.player();
-      for (const { svc, minutesIn, stations } of trainService.dispatch(day, clock.minutes, viewer)) {
+      for (const { svc, minutesIn, stations } of wasteland ? [] : trainService.dispatch(day, clock.minutes, viewer)) {
         if (minutesIn < 30) coachService.send(stations, svc.dir, svc.id); // a rail replacement coach, by road
       }
       // the regular bus, both ways along the coast road every hour (only what's just due: a jump in the
       // clock doesn't send out a day's buses at once)
-      if (busRoute.length > 1) {
+      if (busRoute.length > 1 && !wasteland) {
         if (busesSentTo < 0 || clock.minutes < busesSentTo || clock.minutes - busesSentTo > 30) busesSentTo = clock.minutes;
         for (const b of busesDue(day, busesSentTo, clock.minutes)) coachService.sendVia(b.dir === 1 ? busRoute : [...busRoute].reverse(), b.id, true);
         busesSentTo = clock.minutes;
@@ -4284,12 +4317,14 @@ async function start(): Promise<void> {
       sightOverlay.draw(minimap.bigOpen() || wheel.isOpen() || wastedScreen.active() ? [] : mount ? mounted.sights() : own && boating < 0 && !riding && onBus === undefined ? [own, ...mounted.locked()] : [], camera);
     }
     combat.update(dt, combatClock);
-    kick = upheaval.step(dt);
+    kick = Math.max(upheaval.step(dt), nuke.step(dt));
+    whiteout.style.display = nuke.flash() > 0 ? "" : "none";
+    whiteout.style.opacity = String(nuke.flash());
     // the sheep near the view: who's near looked at once a second, those walked and drawn
     sheepSince += dt;
     if (sheepSince > 1) {
       sheepSince = 0;
-      nearSheep = flocks.near(camera.position.x, camera.position.z, SHEEP_RANGE, SHEEP_DRAWN);
+      nearSheep = flocks.near(camera.position.x, camera.position.z, SHEEP_RANGE, SHEEP_DRAWN).filter((s) => !devastated(s.x, s.z));
     }
     for (const c of clutterNear) c.update(camera.position.x, camera.position.z, CLUTTER_RANGE * gfx.distance);
     stepSheep(nearSheep, dt, (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }));
