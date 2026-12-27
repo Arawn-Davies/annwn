@@ -61,6 +61,82 @@ export function hair() {
   return scalp;
 }
 
+/** A round torso made a chest's shape: flatter front to back, the neck forward of the shoulders. */
+export function chested(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i), z = p.getZ(i);
+    const shoulder = THREE.MathUtils.smoothstep(y, 0.41, 0.54);
+    const neck = THREE.MathUtils.smoothstep(y, 0.54, 0.65);
+    const depth = 0.66 - 0.125 * shoulder + 0.28 * neck;
+    const chest = Math.exp(-(((y - 0.43) / 0.12) ** 2));
+    p.setZ(i, z * (depth + (z < 0 ? 0.084 * chest : 0)) + 0.012 * neck);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A geometry all one colour, kept in its corners. */
+function inColour(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const c = new THREE.Color(hex), out = g.index ? g.toNonIndexed() : g;
+  const all = new Float32Array(out.attributes.position.count * 3);
+  for (let i = 0; i < all.length; i += 3) c.toArray(all, i);
+  out.setAttribute("color", new THREE.BufferAttribute(all, 3));
+  out.deleteAttribute("uv");
+  return out;
+}
+const LETTERS: Record<string, string[]> = {
+  P: ["1110", "1001", "1001", "1110", "1000", "1000", "1000"],
+  O: ["0110", "1001", "1001", "1001", "1001", "1001", "0110"],
+  L: ["1000", "1000", "1000", "1000", "1000", "1000", "1111"],
+  I: ["111", "010", "010", "010", "010", "010", "111"],
+  C: ["0110", "1001", "1000", "1000", "1000", "1001", "0110"],
+  E: ["1111", "1000", "1000", "1110", "1000", "1000", "1111"],
+};
+/** The jacket's half-width at height `y`, a little proud of it (human.ts jacket). */
+const girth = (y: number) => 0.006 + (y < 0.21 ? THREE.MathUtils.mapLinear(y, 0.08, 0.21, 0.201, 0.174) : THREE.MathUtils.mapLinear(Math.min(y, 0.42), 0.21, 0.42, 0.174, 0.199));
+/** A police officer's jacket: two silver bands round it, and POLICE in white on blue across the back and the chest. */
+export function policeJacket(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const y of [0.1, 0.235]) {
+    // (round it in as many sides as the jacket's turned with, or it sinks in between them)
+    const edge = (h: number) => new THREE.Vector2(girth(h), h);
+    parts.push(inColour(chested(new THREE.LatheGeometry([edge(y - 0.022), edge(y + 0.022)], 12)), 0xdfe4e8));
+  }
+  // a flat piece laid on the jacket, `way` 1 the back, -1 the chest, and `proud` of it
+  const patch = (x0: number, x1: number, y0: number, y1: number, way: number, proud: number, hex: number) => {
+    const across = Math.max(1, Math.round((x1 - x0) / 0.03));
+    const g = new THREE.PlaneGeometry(x1 - x0, y1 - y0, across, 1).translate((x0 + x1) / 2, (y0 + y1) / 2, 0), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), r = girth(y) + proud;
+      p.setXYZ(i, x * way, y, way * Math.sqrt(Math.max(0, r * r - x * x))); // (read from behind on the back, from in front on the chest)
+    }
+    parts.push(inColour(chested(g), hex));
+  };
+  for (const way of [1, -1]) {
+    patch(-0.14, 0.14, 0.325, 0.425, way, 0.003, 0x10245c);
+    const px = 0.0088, word = [..."POLICE"];
+    let x = -(word.reduce((n, c) => n + LETTERS[c][0].length + 1, -1) * px) / 2;
+    for (const c of word) {
+      LETTERS[c].forEach((row, j) => {
+        for (let i = 0; i < row.length; i++) if (row[i] === "1") patch(x + i * px, x + (i + 1) * px, 0.406 - (j + 1) * px, 0.406 - j * px, way, 0.007, 0xffffff);
+      });
+      x += (LETTERS[c][0].length + 1) * px;
+    }
+  }
+  return mergeGeometries(parts)!;
+}
+/** A police officer's cap: black, a peak, and a black and white chequered band. */
+export function policeCap(): THREE.BufferGeometry {
+  const parts = [inColour(oval(0,0.245,0,0.128,0.052,0.14), 0x0d1016), inColour(oval(0,0.2,-0.112,0.092,0.009,0.075), 0x0d1016)];
+  const squares = 24;
+  for (let row = 0; row < 2; row++) for (let i = 0; i < squares; i++) {
+    const g = new THREE.CylinderGeometry(0.122, 0.122, 0.019, 1, 1, true, (i / squares) * Math.PI * 2, (Math.PI * 2) / squares);
+    parts.push(inColour(g.scale(1, 1, 1.1).translate(0, 0.21 + row * 0.019, 0), (i + row) % 2 ? 0xf4f4f0 : 0x0d1016));
+  }
+  return mergeGeometries(parts)!;
+}
+
 export type Outfit = { style: number; hair: number; skin: number; coat: number; police: boolean; beard: boolean; hood: boolean; long: boolean };
 export function accessories() {
   const dark = 0x282422;
@@ -78,8 +154,9 @@ export function accessories() {
     { joint: "head", name: "locks", geometry: oval(0,0.084,0.064,0.111,0.156,0.082), colour: (o: Outfit) => o.long ? o.hair : undefined },
     { joint: "torso", name: "zipper", geometry: zip, colour: () => 0x8b8a83 },
     { joint: "torso", name: "hood", geometry: oval(0,0.546,0.113,0.187,0.146,0.093), colour: (o: Outfit) => o.hood ? o.coat : undefined },
-    { joint: "head", name: "cap", geometry: mergeGeometries([oval(0,0.235,0,0.118,0.064,0.131),oval(0,0.202,-0.107,0.098,0.009,0.088)]), colour: (o: Outfit) => o.police ? 0x111b2a : o.style===5 ? o.coat : undefined },
-    { joint: "torso", name: "vest", geometry: mergeGeometries([-1,1].map(s => oval(s*0.124,0.405,0,0.053,0.22,0.15))), colour: (o: Outfit) => o.police ? 0xc3d64a : undefined },
+    { joint: "head", name: "cap", geometry: mergeGeometries([oval(0,0.235,0,0.118,0.064,0.131),oval(0,0.202,-0.107,0.098,0.009,0.088)]), colour: (o: Outfit) => o.style===5 ? o.coat : undefined },
+    { joint: "torso", name: "policeJacket", geometry: policeJacket(), colour: (o: Outfit) => o.police ? 0xffffff : undefined },
+    { joint: "head", name: "policeCap", geometry: policeCap(), colour: (o: Outfit) => o.police ? 0xffffff : undefined },
   ];
   for (const side of ["left","right"]) {
     parts.push({ joint: side+"Leg", name: side+"Boot", geometry: oval(0,-0.843,-0.042,0.079,0.058,0.145), colour: () => dark });

@@ -23,6 +23,15 @@ export function joinedSave(s: SaveState, base: string, joins: Join[]): SaveState
       ...(s.car ? { car: car(s.car, from) } : {}),
     };
   }
+  if (out.waste && joins.some((j) => out.waste![j.region])) {
+    // (what's laid waste in a region that's part of this map: on this map)
+    const { ...waste } = out.waste, all = [...(waste[base] ?? [])];
+    for (const j of joins) {
+      all.push(...(waste[j.region] ?? []).map((d) => ({ ...d, x: d.x + j.x, z: d.z + j.z })));
+      delete waste[j.region];
+    }
+    out = { ...out, waste: { ...waste, [base]: all } };
+  }
   if (out.elsewhere) {
     const elsewhere = { ...out.elsewhere };
     let mine = out.car;

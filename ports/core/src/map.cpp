@@ -40,6 +40,9 @@ uniform float uRound;   // 1: clipped to a circle; 0: the whole rectangle
 uniform float uAspect;  // its height over its width
 uniform float uArrow;   // the arrow's scale: its units across the map over the arrow's own (it's ~14 px on screen)
 out vec4 outColour;
+uniform vec4 uWaste[8];   // where a bomb's been (wastedMap.ts), from the middle of the map, metres: x, z, how far its front is
+uniform int uWasteCount;
+uniform vec2 uHalf;     // metres from the middle to its edges
 // how far inside a triangle, from its nearest edge (less than 0: outside it)
 float inside(vec2 p, vec2 a, vec2 b, vec2 c) {
   vec2 ab = normalize(b - a), bc = normalize(c - b), ca = normalize(a - c);
@@ -51,6 +54,17 @@ void main() {
   if (cover <= 0.0) discard;
   vec2 px = uCentre + vec2(vLocal.x, vLocal.y * uAspect) * uSpan * 0.5;
   vec3 c = (px.x < 0.0 || px.y < 0.0 || px.x > uSize.x || px.y > uSize.y) ? vec3(0.184, 0.29, 0.165) : texture(uMap, px / uSize).rgb;
+  // burnt where a bomb's been, and a glowing line round the edge of it
+  // (being put back, its last number's less than nought: how much is left to go)
+  float within = -1e9, burnt = 0.0, edge = 0.0;
+  for (int i = 0; i < uWasteCount; i++) {
+    float in1 = uWaste[i].z - distance(vLocal * uHalf, uWaste[i].xy), left = uWaste[i].w < 0.0 ? -uWaste[i].w : 1.0;
+    if (in1 > 0.0) burnt = max(burnt, left);
+    within = max(within, in1);
+    edge = max(edge, left);
+  }
+  c = mix(c, wastedMap(c), burnt);
+  if (uWasteCount > 0) c = mix(c, vec3(0.878, 0.337, 0.11), edge * (1.0 - smoothstep(1.0, 2.0, abs(within) / (pixel * uHalf.x))));
   // you: an arrow pointing the way you face (north up), white with a dark edge
   float s = sin(uHeading), co = cos(uHeading);
   vec2 l = vec2(vLocal.x - uYou.x, (vLocal.y - uYou.y) * uAspect);
@@ -64,10 +78,10 @@ void main() {
 }
 )";
 
-unsigned compile(unsigned kind, const char* src) {
+unsigned compile(unsigned kind, const char* src, const char* shared = "") {
   unsigned s = glCreateShader(kind);
-  const char* parts[2] = {shaderHeader(), src};
-  glShaderSource(s, 2, parts, nullptr);
+  const char* parts[3] = {shaderHeader(), shared, src};
+  glShaderSource(s, 3, parts, nullptr);
   glCompileShader(s);
   return s;
 }
@@ -81,7 +95,7 @@ std::string readAll(const std::string& path) {
 
 }  // namespace
 
-MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int(float, float)>& worldAt) {
+MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int(float, float)>& worldAt, const std::string& wastedMap) {
   const std::string& dir = worlds[0].dir;
   const std::string text = readAll(dir + "map.json");
   if (text.empty()) return;
@@ -110,7 +124,7 @@ MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   program_ = glCreateProgram();
   glAttachShader(program_, compile(GL_VERTEX_SHADER, VS));
-  glAttachShader(program_, compile(GL_FRAGMENT_SHADER, FS));
+  glAttachShader(program_, compile(GL_FRAGMENT_SHADER, FS, wastedMap.c_str()));
   glLinkProgram(program_);
   const float quad[12] = {-1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1};
   glGenVertexArrays(1, &vao_);
@@ -196,7 +210,9 @@ void MapView::drawRect(int width, int height, float x0, float y0, float w, float
   if (!texture_) return;
   // from its shapes, to the pixel (so on whole ones); else the picture's part of it
   const float px = std::round(x0), py = std::round(y0), pw = std::round(w), ph = std::round(h);
-  unsigned texture = shapes_->draw(round ? 0 : 1, cx, cz, range, int(pw), int(ph), float(height) / 720.0f, {texture_, w_, h_, scale_, x0_, z0_});
+  float offX = 0, offZ = 0;
+  const float spare = round ? 1.4f : 1.0f;
+  unsigned texture = shapes_->draw(round ? 0 : 1, cx, cz, range, int(pw), int(ph), float(height) / 720.0f, {texture_, w_, h_, scale_, x0_, z0_}, spare, &offX, &offZ);
   const bool sharp = texture != 0;
   if (sharp) x0 = px, y0 = py, w = pw, h = ph;
   else texture = texture_;
@@ -207,8 +223,8 @@ void MapView::drawRect(int width, int height, float x0, float y0, float w, float
   glUseProgram(program_);
   glUniform4f(glGetUniformLocation(program_, "uRect"), x0, y0, w, h);
   glUniform2f(glGetUniformLocation(program_, "uScreen"), float(width), float(height));
-  glUniform2f(glGetUniformLocation(program_, "uCentre"), sharp ? w / 2 : (cx - x0_) * scale_, sharp ? h / 2 : (cz - z0_) * scale_);
-  glUniform2f(glGetUniformLocation(program_, "uSize"), sharp ? w : float(w_), sharp ? h : float(h_));
+  glUniform2f(glGetUniformLocation(program_, "uCentre"), sharp ? std::ceil(w * spare) / 2 + offX : (cx - x0_) * scale_, sharp ? std::ceil(h * spare) / 2 + offZ : (cz - z0_) * scale_);
+  glUniform2f(glGetUniformLocation(program_, "uSize"), sharp ? std::ceil(w * spare) : float(w_), sharp ? std::ceil(h * spare) : float(h_));
   glUniform1f(glGetUniformLocation(program_, "uSpan"), sharp ? w : range * scale_);
   glUniform1f(glGetUniformLocation(program_, "uHeading"), heading);
   glUniform2f(glGetUniformLocation(program_, "uYou"), (mx - cx) / (range / 2), (mz - cz) / (range / 2 * h / w));
@@ -219,6 +235,12 @@ void MapView::drawRect(int width, int height, float x0, float y0, float w, float
   // (the corner map's smaller, not to hide the street you're in)
   glUniform1f(glGetUniformLocation(program_, "uArrow"), (w / 2) / ((round ? 9.0f : 12.0f) * float(height) / 720.0f));
   glUniform1i(glGetUniformLocation(program_, "uMap"), 0);
+  float rings[32] = {};
+  const int count = std::min(8, int(waste.size() / 4));
+  for (int k = 0; k < count; k++) rings[k * 4] = waste[k * 4] - cx, rings[k * 4 + 1] = waste[k * 4 + 1] - cz, rings[k * 4 + 2] = waste[k * 4 + 2], rings[k * 4 + 3] = waste[k * 4 + 3];
+  glUniform1i(glGetUniformLocation(program_, "uWasteCount"), count);
+  if (count) glUniform4fv(glGetUniformLocation(program_, "uWaste[0]"), count, rings);
+  glUniform2f(glGetUniformLocation(program_, "uHalf"), range / 2, range / 2 * h / w);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, texture);
   glBindVertexArray(vao_);

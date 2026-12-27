@@ -40,7 +40,7 @@ Leicester. Drive it, fly it, take the train or a boat, or just wander about.
 - **You.** One continuous body with a wardrobe to match: men and women, five builds, and every top, coat, skirt and
   pair of trousers cut from the body that wears it.
 - **Drive, ride, sail and fly.** Cars, bicycles, motorbikes, buses, trains you sit inside, boats, light aircraft,
-  airliners, a fighter, a jump jet and a jetpack. Bail out of any of them at any speed.
+  airliners, a fighter, a jump jet, a military helicopter, a helibike and a jetpack. Bail out of any of them at any speed.
 - **A living town.** 1,400 people on the streets, traffic that follows the rush hour, pubs with regulars, people
   indoors to talk to, sheep in the fields.
 - **Trouble.** Weapons from a pistol to a frozen leek, a wanted level and the Heddlu, cars to take, and things to buy
@@ -61,7 +61,8 @@ Leicester. Drive it, fly it, take the train or a boat, or just wander about.
 | Browser | the whole joined map |
 | macOS app | the whole joined map, and the fastest way to play |
 | Switch (homebrew) | the same game code; not yet tried on a console with the newest maps, buildings and figures ([details](ports/switch/README.md)) |
-| Windows and Linux | the native code is written to build there too (Linux does, in Docker), but Windows isn't checked and nothing is packaged |
+| Windows | the native game, with the whole joined map; built in Docker and started on Windows by CI. Nothing is packaged to download yet ([build it](docs/building.md#the-native-game-on-windows)) |
+| Linux | the native code builds in Docker; nothing is packaged |
 
 ## Play it
 
@@ -89,13 +90,13 @@ for Windows, macOS and Linux are in [docs/building.md](docs/building.md).
 | Run / jump | Shift / Space | L3 / A |
 | Use (doors, cars, bikes, boats, aircraft, trains), and get or bail out | E | Y |
 | Shoot / aim | click / hold right button | RT / LT |
-| Choose what to take / take it (not while flying) | T / G | RB / X (X reloads a gun in hand, unless RB has just chosen) |
+| Choose what to take / take it (not while flying) | U / G | RB / X (X reloads a gun in hand, unless RB has just chosen) |
 | Bring your car | V | R3 |
 | Jetpack on or off | B | God Mode |
 | Map | M | D-pad up |
 | Walk or fly the free camera | F | View |
 | Pause menu | Esc | Menu |
-| Command console | `` ` `` or / | |
+| Chat and commands | T, `` ` `` or / | |
 
 Every control, for each vehicle, is in [docs/controls.md](docs/controls.md) and in the pause menu.
 
@@ -129,5 +130,5 @@ The code is MIT licensed (see [LICENSE](LICENSE)). The data keeps its own licenc
 - Photographed surfaces are CC0, from ambientCG and Poly Haven (see `public/textures/README.md`).
 - The player's body, head and hands are derived from MakeHuman's CC0 mesh (see `LICENSES/MakeHuman.md`).
 
-Sources, licences and checksums for every dataset are in each region's `sources.toml`. The pubs in
-the game have made-up names.
+Sources, licences and checksums for every dataset are in each region's `sources.toml`. A few of the
+pubs have made-up names.

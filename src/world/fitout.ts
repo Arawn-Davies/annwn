@@ -1,10 +1,13 @@
-import * as THREE from "three";
+import type * as THREE from "three";
+import { BLACK, BLUE, CREAM, DARK, GREEN, GREY, type Part, Pieces, RED, STEEL, type Thing, WHITE, WOOD, vary } from "./fitParts";
+import { type Role, type Room as ShopRoom, hasRoom, layOut } from "./shopRooms";
+import { pendant, spot, strip } from "./shopThings";
 import type { Use } from "./usage";
 
 /**
  * How a building with a use is fitted out: a reception inside its door, a corridor with rooms off it, and what's in
- * each (a surgery's couches, a school's tables, a shop's aisles). All of it is one mesh in vertex colours, so a big
- * building costs a draw or two. Shared by the web game and the native ports.
+ * each (a surgery's couches, a school's tables; shops and pubs: shopRooms.ts). All of it is one mesh for each material
+ * (fitParts.ts), so a big building costs a handful of draws. Shared by the web game and the native ports.
  */
 
 type Pt = { x: number; z: number };
@@ -16,7 +19,7 @@ const MOST_PLANNED = 16000; // square metres: past this, one open floor
 const HEAD = 2.05; // metres to a doorway's top
 const CORRIDOR = 2.2;
 const RECEPTION = 7;
-const MOST_BOXES = 3200;
+const MOST_BOXES = 3200, MOST_IN_SHOP = 8500;
 
 /** How wide a use's rooms are along the corridor; those not here are one open room. */
 const ROOMS: Partial<Record<Use, number>> = { clinic: 3.8, office: 4.8, school: 7.5, hotel: 4 };
@@ -36,58 +39,15 @@ export type Shell = {
   windows: { x: number; z: number; w: number }[];
 };
 
-export type Fitout = { walls: Wall[]; mesh?: THREE.BufferGeometry; people: Pt[] };
+/** Somebody's place: which way they face, what they're there for, and how high they sit, if they do. */
+export type Place = Pt & { yaw?: number; role?: Role; seat?: number };
+export type Lamp = { x: number; y: number; z: number; colour: number; power: number; reach: number; kind: "pendant" | "strip" | "spot" };
+/** `tills`: how many counters there are with someone behind them. `bar`, `tables`: a pub's. */
+export type Fitout = { walls: Wall[]; meshes: THREE.Mesh[]; people: Place[]; tills: number; lamps: Lamp[]; bar?: Pt & { yaw: number }; tables: Pt[] };
 
-/** Boxes gathered into one mesh, each in its own colour. */
-class Boxes {
-  position: number[] = [];
-  normal: number[] = [];
-  colour: number[] = [];
-  index: number[] = [];
-  count = 0;
-  private c = new THREE.Color();
-  /** Centred at (x, y, z), `w` along the unit (ux, uz), `h` up, `d` across. */
-  add(x: number, y: number, z: number, ux: number, uz: number, w: number, h: number, d: number, hex: number) {
-    this.count++;
-    this.c.setHex(hex);
-    const axes = [[ux, 0, uz, w / 2], [0, 1, 0, h / 2], [-uz, 0, ux, d / 2]];
-    for (let k = 0; k < 3; k++)
-      for (const s of [1, -1]) {
-        const n = axes[k], p = axes[(k + 1) % 3], q = axes[(k + 2) % 3];
-        const base = this.position.length / 3;
-        for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-          this.position.push(
-            x + s * n[0] * n[3] + i * p[0] * p[3] + j * q[0] * q[3],
-            y + s * n[1] * n[3] + i * p[1] * p[3] + j * q[1] * q[3],
-            z + s * n[2] * n[3] + i * p[2] * p[3] + j * q[2] * q[3],
-          );
-          this.normal.push(s * n[0], s * n[1], s * n[2]);
-          this.colour.push(this.c.r, this.c.g, this.c.b);
-        }
-        const f = s > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-        for (const i of f) this.index.push(base + i);
-      }
-  }
-  geometry() {
-    if (!this.count) return undefined;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(this.position), 3));
-    g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(this.normal), 3));
-    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(this.colour), 3));
-    g.setIndex(this.index);
-    return g;
-  }
-}
-
-const WOOD = 0xa9835a, DARK = 0x5a4632, WHITE = 0xe8e8e4, STEEL = 0x9aa0a6, BLACK = 0x23262a, BLUE = 0x4a6c94, GREEN = 0x5c8a5a, RED = 0x9c3f3a, CREAM = 0xd9cfb8, GREY = 0x6d7278;
 const GOODS = [0x9e4a3c, 0xc2a057, 0x55785a, 0x47678c, 0xd6d1c2, 0x75567a, 0xb87a4c, 0x6a979b, 0x3a3f4a, 0xb9b2a2, 0x7f3238];
-/** The same number every time for the j-th thing on shelf k: 0 to 1. */
-const vary = (seed: number, k: number, j: number) => { const h = Math.sin(seed * 12.9 + k * 78.2 + j * 37.7) * 43758.5; return h - Math.floor(h); };
 const goods = (seed: number, k: number, j: number) => GOODS[Math.floor(vary(seed, k + 9, j) * GOODS.length)];
 
-/** A box of a thing: x, y (its foot), z, w, h, d, colour, in the thing's own place (z to its front). */
-type Part = [number, number, number, number, number, number, number];
-type Thing = { w: number; d: number; parts: Part[] };
 const legs = (w: number, d: number, h: number, hex: number): Part[] =>
   [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [i * (w / 2 - 0.04), 0, j * (d / 2 - 0.04), 0.05, h, 0.05, hex]);
 const chair = (hex: number): Thing => ({ w: 0.5, d: 0.5, parts: [...legs(0.44, 0.44, 0.44, STEEL), [0, 0.44, 0, 0.46, 0.06, 0.46, hex], [0, 0.5, -0.21, 0.46, 0.42, 0.05, hex]] });
@@ -111,13 +71,6 @@ const notices: Thing = { w: 1.4, d: 0.1, parts: [[0, 1.05, -0.02, 1.4, 0.95, 0.0
 const counter = (w: number, front: number): Thing => ({ w, d: 0.8, parts: [[0, 0, 0, w, 1.02, 0.6, front], [0, 1.02, 0, w + 0.06, 0.05, 0.72, WOOD], [w * 0.22, 1.07, -0.05, 0.5, 0.34, 0.05, BLACK], [-w * 0.25, 1.07, 0.05, 0.3, 0.02, 0.22, WHITE]] });
 const plant: Thing = { w: 0.5, d: 0.5, parts: [[0, 0, 0, 0.36, 0.4, 0.36, CREAM], [0, 0.4, 0, 0.08, 0.5, 0.08, DARK], [0, 0.75, 0, 0.5, 0.5, 0.5, GREEN], [0, 1.15, 0, 0.34, 0.34, 0.34, 0x6f9c62]] };
 const bed: Thing = { w: 1.5, d: 2.1, parts: [[0, 0, 0, 1.45, 0.35, 2, DARK], [0, 0.35, 0, 1.42, 0.2, 1.95, WHITE], [0, 0.5, 0.35, 1.48, 0.08, 1.2, BLUE], [-0.35, 0.55, -0.75, 0.55, 0.12, 0.35, WHITE], [0.35, 0.55, -0.75, 0.55, 0.12, 0.35, WHITE], [0, 0, -1.02, 1.5, 1.05, 0.06, DARK]] };
-/** A shop's shelves, goods on both sides. */
-const gondola = (w: number, seed: number): Thing => ({
-  w, d: 0.9,
-  parts: [[0, 0, 0, w, 0.14, 0.86, GREY], [0, 0.14, 0, w, 1.5, 0.05, WHITE],
-    ...[0, 1, 2].flatMap((k): Part[] => [[0, 0.14 + k * 0.47, 0, w, 0.03, 0.8 - k * 0.12, WHITE], ...Array.from({ length: Math.round(w / (w > 2 ? 0.9 : 0.45)) }, (_, j): Part => [(j + 0.5) * (w / Math.round(w / (w > 2 ? 0.9 : 0.45))) - w / 2, 0.17 + k * 0.47, 0, w / Math.round(w / (w > 2 ? 0.9 : 0.45)) - 0.03, 0.18 + vary(seed, k, j) * 0.18, 0.72 - k * 0.12, goods(seed, k, j)])])],
-});
-const fridge: Thing = { w: 1.8, d: 0.75, parts: [[0, 0, 0, 1.8, 2, 0.7, WHITE], [0, 0.25, 0.33, 1.68, 1.55, 0.06, BLACK], ...[0, 1, 2, 3].map((k): Part => [0, 0.32 + k * 0.38, 0.35, 1.6, 0.22, 0.06, GOODS[(k * 3 + 3) % 11]])] };
 const bench: Thing = { w: 2, d: 0.8, parts: [[0, 0.82, 0, 2, 0.08, 0.75, DARK], ...legs(1.9, 0.7, 0.82, STEEL), [0, 0.2, 0, 1.8, 0.04, 0.6, STEEL], [-0.7, 0.9, 0.1, 0.24, 0.24, 0.2, BLUE], [0.4, 0.9, -0.1, 0.6, 0.18, 0.3, RED], [0, 1.1, -0.36, 2, 0.9, 0.03, GREY]] };
 const racking = (seed: number): Thing => ({
   w: 2.6, d: 1,
@@ -129,20 +82,25 @@ const pew: Thing = { w: 3, d: 0.8, parts: [[0, 0.42, 0, 3, 0.05, 0.4, DARK], [0,
 const loo: Thing = { w: 0.6, d: 0.7, parts: [[0, 0, 0.05, 0.36, 0.4, 0.5, WHITE], [0, 0.4, -0.24, 0.42, 0.4, 0.18, WHITE], [0, 0.4, 0.06, 0.38, 0.03, 0.46, 0xdadada]] };
 const basin: Thing = { w: 0.6, d: 0.5, parts: [[0, 0.7, 0, 0.5, 0.16, 0.4, WHITE], [0, 0, -0.08, 0.16, 0.7, 0.16, WHITE], [0, 1.2, -0.2, 0.5, 0.7, 0.02, 0xb9ccd2]] };
 
+
 /** A place on the plan to set things out from: an origin, and which way its x and z run. */
 type Frame = { x: number; z: number; ux: number; uz: number; vx: number; vz: number };
 
-export function fitOut(use: Use, s: Shell, floors: number[], ceilings: number[], seed: number): Fitout {
-  const boxes = new Boxes();
-  const people: Pt[] = [];
+export function fitOut(what: Use, s: Shell, floors: number[], ceilings: number[], seed: number): Fitout {
+  const use = what;
+  const boxes = new Pieces();
+  const people: Place[] = [], lamps: Lamp[] = [], tables: Pt[] = [];
+  let bar: Fitout["bar"];
   const doorway = (x: number, z: number, r: number) => s.doors.some((d) => Math.hypot(d.x - x, d.z - z) < r);
   let y = floors[0];
   const width = (s.a1 - s.a0) * (s.b1 - s.b0) < MOST_PLANNED ? ROOMS[use] : undefined;
   const huge = (s.a1 - s.a0) * (s.b1 - s.b0) > 4000;
   const DOORWAY = huge ? 1.9 : 1.2; // (a big building's are double doors)
   /** `thing` at (x, z) of the frame, its front to +z (`turn` 1: to +x, 2: to -z, 3: to -x); left out where it doesn't fit. */
+  let tills = 0;
+  const kept: { x: number; z: number; y: number; r: number }[] = []; // (a counter that had to be found a place, and whoever's behind it: nothing else there)
   const set = (f: Frame, thing: Thing, x: number, z: number, turn = 0): Pt | undefined => {
-    if (boxes.count > MOST_BOXES) return undefined;
+    if (boxes.count > (hasRoom(use) ? MOST_IN_SHOP : MOST_BOXES)) return undefined;
     const c = [1, 0, -1, 0][turn & 3], n = [0, -1, 0, 1][turn & 3];
     const X = { x: f.ux * c + f.vx * n, z: f.uz * c + f.vz * n }, Z = { x: -f.ux * n + f.vx * c, z: -f.uz * n + f.vz * c };
     const px = f.x + f.ux * x + f.vx * z, pz = f.z + f.uz * x + f.vz * z;
@@ -150,7 +108,8 @@ export function fitOut(use: Use, s: Shell, floors: number[], ceilings: number[],
       const cx = px + (X.x * i * thing.w + Z.x * j * thing.d) / 2, cz = pz + (X.z * i * thing.w + Z.z * j * thing.d) / 2;
       if (!s.inside(cx, cz, 0.12) || !s.clear(cx, cz, 0.05) || doorway(cx, cz, 1.5)) return undefined;
     }
-    for (const [bx, by, bz, w, h, d, hex] of thing.parts) boxes.add(px + X.x * bx + Z.x * bz, y + by + h / 2, pz + X.z * bx + Z.z * bz, X.x, X.z, w, h, d, hex);
+    for (const t of kept) if (t.y === y && Math.hypot(px - t.x, pz - t.z) < t.r + Math.hypot(thing.w, thing.d) / 2) return undefined;
+    boxes.thing(thing, px, y, pz, X, Z);
     return { x: px, z: pz };
   };
   // the inner walls, on the plan
@@ -208,7 +167,7 @@ export function fitOut(use: Use, s: Shell, floors: number[], ceilings: number[],
     }
     for (const part of parts) part(k);
   }
-  return { walls, mesh: boxes.geometry(), people: people.filter((p) => s.inside(p.x, p.z, 0.4) && s.clear(p.x, p.z, 0.4)) };
+  return { walls, meshes: boxes.meshes(), lamps, bar, tables, tills, people: people.filter((p) => s.inside(p.x, p.z, 0.4) && s.clear(p.x, p.z, 0.4)) };
 
   /** The walls between wing `w` and the rest of the building, a way through at its corridor's end. */
   function border(w: Shell) {
@@ -468,33 +427,90 @@ export function fitOut(use: Use, s: Shell, floors: number[], ceilings: number[],
     }
   }
 
-  /** One open room: a shop's aisles, a café's tables, a hall's stage. */
+  /** The room shopRooms.ts lays out: x towards the end the door isn't at, whichever that is. */
+  function shopRoom(f: Frame, L: number, H: number, head: number): ShopRoom {
+    const tall = ceilings[0] - floors[0];
+    const taken: { x: number; z: number; w: number; d: number }[] = [];
+    const local2 = local(s.at((s.a0 + s.a1) / 2, mid));
+    const facing = (turn: number) => (head > 0 ? [0, 1, 2, 3] : [0, 3, 2, 1])[turn & 3];
+    /** (Turn's back faces the door's end: -x.) */
+    const turned = (turn: number) => facing([0, 3, 2, 1][turn & 3]);
+    const over = (thing: Thing, x: number, z: number, turn: number) => {
+      const w = (turn & 1 ? thing.d : thing.w) - 0.04, d = (turn & 1 ? thing.w : thing.d) - 0.04;
+      return { x, z, w, d, hit: taken.some((t) => Math.abs(t.x - x) < (t.w + w) / 2 && Math.abs(t.z - z) < (t.d + d) / 2) };
+    };
+    const put = (thing: Thing, x: number, z: number, turn: number) => {
+      const o = over(thing, x, z, turn);
+      if (o.hit || !set(f, thing, head * x, z, turned(turn))) return false;
+      taken.push(o);
+      return true;
+    };
+    const yawOf = (turn: number) => {
+      const t = turned(turn), n = [0, 1, 0, -1][t], c = [1, 0, -1, 0][t]; // its front, in the frame
+      return Math.atan2(-(f.ux * n + f.vx * c), -(f.uz * n + f.vz * c));
+    };
+    const place = (role: Role, x: number, z: number, turn: number, seat?: number): Place => ({ ...on(f, head * x, z), yaw: yawOf(turn), role, ...(seat ? { seat } : {}) });
+    const fits = (p: Pt) => s.inside(p.x, p.z, 0.4) && s.clear(p.x, p.z, 0.4);
+    return {
+      use, seed, L, H, tall,
+      door: { x: head * (door.a - local2.a), z: door.b - local2.b },
+      put,
+      hang(thing, x, z, turn) {
+        const p = on(f, head * x, z), t = turned(turn);
+        if (s.windows.some((w) => Math.hypot(w.x - p.x, w.z - p.z) < (w.w + thing.w) / 2 + 0.1)) return false;
+        if (thing.parts.some(([, py, , , h]) => py + h > tall - 0.05)) return false;
+        return !!set(f, thing, head * x, z, t);
+      },
+      serve(make, w, x, z, turn, o = {}) {
+        const { back = 0.8, role = "till" } = o;
+        const attempt = (cw: number, cx: number, cz: number, ct: number) => {
+          const bx = cx + [0, 1, 0, -1][ct] * back, bz = cz + [-1, 0, 1, 0][ct] * back, by = place(role, bx, bz, ct);
+          if (!fits(by) || taken.some((t) => Math.abs(t.x - bx) < t.w / 2 + 0.2 && Math.abs(t.z - bz) < t.d / 2 + 0.2) || !put(make(cw), cx, cz, ct)) return false;
+          taken.push({ x: bx, z: bz, w: ct & 1 ? 0.7 : cw, d: ct & 1 ? cw : 0.7 }); // (whoever serves: nothing else there)
+          people.push(by);
+          tills++;
+          if (use === "pub") bar = { x: by.x, z: by.z, yaw: by.yaw! };
+          return true;
+        };
+        for (const cw of [w, w * 0.75, w * 0.5]) if (cw >= 1 && attempt(cw, x, z, turn)) return true;
+        if (!o.must) return false;
+        for (const ct of [turn, 0, 2, (turn + 2) & 3])
+          for (const cw of [1.9, 1.4, 1])
+            for (let cx = L - 0.9; cx > -L + 0.6; cx -= 0.35)
+              for (let cz = 0; cz < H - 0.3; cz += 0.35) for (const e of cz ? [1, -1] : [1]) if (attempt(cw, cx, e * cz, ct)) return true;
+        return false;
+      },
+      person(role, x, z, turn, seat) {
+        const p = place(role, x, z, turn, seat);
+        if (fits(p) && (seat || !taken.some((t) => Math.abs(t.x - x) < t.w / 2 + 0.2 && Math.abs(t.z - z) < t.d / 2 + 0.2))) people.push(p);
+      },
+      light(kind, x, z) {
+        const p = on(f, head * x, z);
+        if (!s.inside(p.x, p.z, 0.3) || !s.clear(p.x, p.z, 0.2) || tall < 2.2) return;
+        const lamp = kind === "pendant" ? pendant(tall) : kind === "strip" ? strip(tall) : spot(tall);
+        boxes.thing(lamp, p.x, y, p.z, { x: f.ux, z: f.uz }, { x: f.vx, z: f.vz });
+        lamps.push({ x: p.x, y: y + tall - (kind === "pendant" ? 0.7 : 0.2), z: p.z, kind, ...(kind === "pendant" ? { colour: 0xffcf96, power: 7, reach: 7 } : kind === "strip" ? { colour: 0xf2f6ff, power: 10, reach: 9 } : { colour: 0xffeed2, power: 6, reach: 6 }) });
+      },
+      table: (x, z) => void tables.push(on(f, head * x, z)),
+    };
+  }
+
+  /** One open room: a library's shelves, a hall's stage, whatever a shop has (shopRooms.ts). */
   function open(k: number) {
     const f = frameAt((s.a0 + s.a1) / 2, mid);
     const L = len / 2, H = dep / 2;
     const head = door.a > (s.a0 + s.a1) / 2 ? -1 : 1; // the end the door isn't at
     const big = len * dep > 500;
     const staff = (thing: Thing, x: number, z: number, turn: number, back: number) => {
+      const by = on(f, x + [0, -1, 0, 1][turn] * back, z + [-1, 0, 1, 0][turn] * back);
+      if (k === 0 && !(s.inside(by.x, by.z, 0.4) && s.clear(by.x, by.z, 0.4))) return undefined; // (nowhere to stand)
       const p = set(f, thing, x, z, turn);
-      if (p && k === 0 && people.length < 3) people.push(on(f, x + [0, -1, 0, 1][turn] * back, z + [-1, 0, 1, 0][turn] * back));
+      if (p && k === 0 && people.length < 3) people.push(by);
+      if (p && k === 0 && thing !== desk) tills++;
       return p;
     };
-    if (use === "shop") {
-      const tills = big ? Math.min(6, Math.floor(dep / 4)) : 1;
-      for (let i = 0; i < tills; i++) staff(counter(1.9, BLUE), -head * (L - 2.6), (i - (tills - 1) / 2) * 3, head > 0 ? 3 : 1, 0.8);
-      const w = big ? 3.6 : 1.8, gap = big ? 3.1 : 2.3;
-      const rows = Math.max(1, Math.floor((dep - 2.6) / gap));
-      for (let j = 0; j < rows; j++)
-        for (let x = -L + 4.8, i = 0; x + w / 2 < L - 1.7; x += w + 0.02, i++) if (i % 5 !== 4) set(f, gondola(w, i + j * 3 + seed), head * x, (j - (rows - 1) / 2) * gap);
-      for (let z = -H + 1; z < H - 0.8; z += 1.85) set(f, fridge, head * (L - 0.45), z, head > 0 ? 3 : 1);
-    } else if (use === "cafe") {
-      staff(counter(Math.min(3.6, dep * 0.5), 0x4f6b5a), head * (L - 1.8), 0, head > 0 ? 3 : 1, 0.8);
-      set(f, books(seed), head * (L - 0.3), 0, head > 0 ? 3 : 1);
-      for (let x = -L + 1.3; x < L - 3; x += 2.3)
-        for (let z = -H + 1.1; z < H - 0.8; z += 2.1) {
-          if (!set(f, table(0.8, 0.8), head * x, z)) continue;
-          set(f, chair(DARK), head * x, z - 0.65), set(f, chair(DARK), head * x, z + 0.65, 2);
-        }
+    if (hasRoom(use)) {
+      if (k === 0) layOut(shopRoom(f, L, H, head));
     } else if (use === "library") {
       staff(counter(2.2, WOOD), -head * (L - 3), H - 2, 2, 0.8);
       for (let x = -L + 0.9, i = 0; x < L - 0.7; x += 1.25, i++) set(f, books(i + seed), x, -H + 0.3), set(f, books(i + 5), x, H - 0.3, 2);

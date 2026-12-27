@@ -16,7 +16,8 @@ Three maps, all from real ground, roads and buildings:
 **They are one map,** in the browser and the native game. Leicestershire stands just east of Shrewsbury, not at its true
 distance, and the A5 runs across a short stretch of ordinary country between them. You can drive, walk or fly from
 Harlech to Leicester without a break (see [Going to Leicestershire](#going-to-leicestershire)). Trains run on the
-Cambrian coast line; the other railways have their tracks, stations and platforms, but no trains yet.
+Cambrian coast line and on the main line of each county joined to it (Leicester's is one); the other railways have their
+tracks, stations and platforms, but no trains yet. You can walk, ride and drive under every bridge that has the room.
 
 Harlech, its castle, the reservoir and the Ardudwy towns have content of their own: named pubs, Dewi, dialogue, the
 castle's real plan, Llanbedr's traffic. Elsewhere it's what the map gives: streets, buildings, people, traffic, and
@@ -37,8 +38,10 @@ from OpenStreetMap. The hills beyond come from OS Terrain 50.
   shelters are solid on foot and in a car. You stop against them and slide along them. What you see
   is what's solid: a building or the castle is a block from the ground (or an arch) to its top. Below
   that top you're stopped, from a step under it you stand on it, and under an arch you walk through.
-  Come down onto a wall or a roof (out of the free camera) and you can walk along it, and off its end.
-  A small closed ring of wall (a plinth, a bin store) is one solid block.
+  Come down onto a wall or a roof (out of the free camera) and you can walk along it, and off its end. A pitched roof is
+  walked as it slopes: up from the eaves, over the ridge and down the other side.
+  A small closed ring of wall (a plinth, a bin store) is one solid block. Parked aircraft and your own parked car are
+  solid too. Only the free camera goes through things: no car or aircraft does, in God Mode or out of it.
 - **Ways through.** Walls and fences always have a gap where a road or path crosses them. Every
   field and yard has at least one gateway.
 - **Harlech castle.** Built to its real plan: G.T. Clark's measured description (1884), the old plans,
@@ -67,6 +70,9 @@ from OpenStreetMap. The hills beyond come from OS Terrain 50.
   in a chapel, a reception and couches in a surgery, tables in a school, a table and sofa in a house. Taller houses
   have stairs to each floor. You can see into buildings through their windows; the glass is clear up close and darkens
   with distance.
+- **Real businesses.** Every bank, shop, garage, car dealer, café, takeaway and pub that OpenStreetMap has in a building
+  you can go into is in that building, under its own name: about 21,000 of them. Each kind has its own insides, a sign
+  over the door, and its own colour on the map and in the map's key.
 - **Front doors.** About half the houses have something outside. Mostly it's what you'd expect (a
   wheelie bin, plant pots, a bike), sometimes odd (a shopping trolley, a gnome), and now and then
   bizarre (a bathtub of geraniums, a red dragon, a suit of armour).
@@ -87,6 +93,15 @@ from OpenStreetMap. The hills beyond come from OS Terrain 50.
 - **Natural disasters.** Once in a while (a chance in a hundred each game hour) a storm surge, an
   earthquake or a gale hits the coast, one at a time (starting another from God Mode or the console
   waits for the first to end). A gale brings the rain in over a minute or so.
+- **Earthquakes.** How bad one is goes by its magnitude: one that comes of itself is anything from 4 to 8.5, more
+  often small than great, and `/earthquake 1` to `10` sets one off. Under 5 it's a shaking, broken windows and
+  fallen bins. From 5 up the ground splits open in cracks that run across fields, roads and tracks, buildings come
+  down in heaps you can climb on, bricks and slates fall off the ones still standing, and gas mains and cars go up.
+  What's burning burns for a minute or so, and burns you if you stand in it. From 6.5 there are aftershocks. People
+  run for it, and are killed by all of this; so are you, unless God Mode's on. None of it counts as your crime. At
+  the end you're told how many were hurt or killed and how many buildings are down. The building you're in, and the
+  landmarks, are always left standing. At most 12 are down at once; the first is up again for a 13th, and all of
+  them are when the game's next started.
 
 ## You
 
@@ -124,14 +139,41 @@ touring racer and a GT racer, faster again.
   £10 to collect it yourself from the beach car park.
 - **Garage and boot.** Stopped in your car or standing beside it, the pause menu's Garage & boot changes which vehicle
   it is and keeps things in its boot. Each kind has a boot of its own.
+- **Anything else.** `/spawn` in the console brings any other vehicle to drive in place of your car: a tank (37 mph, turns on
+  the spot, hardly marked by what it hits), a police car, ambulance or fire engine (their blue lights flash while you drive), a
+  bus, a coach or the airfield's tug. The big ones need the room they look like they need: they don't fit through gaps a
+  car does. `/spawn hatchback` gives you a car again.
+- **The tank's gun.** The turret turns to where you look, no faster than a tank's does, and stays on its mark while the hull
+  turns under it. Hold W and the hull comes slowly round to where the turret's aimed as you go. A shell takes about two
+  seconds to load, and goes off where it lands: on people, cars, parked aircraft and those sent after you.
+- **Damage.** Bodywork dents where it's hit, deeper the harder it is. Bumpers, doors and mirrors come off, lamps and
+  glass break, and a car hit hard enough burns and blows up. Hit someone else's car and it's thrown as its
+  weight says: a tank hardly notices a hatchback.
+- **Shot at.** Bullets break a car's glass and go on through where it was. A tyre shot out goes down onto its rim, and
+  the car pulls to that side.
+- **Bullet holes.** A bullet leaves its hole in a building's wall or roof, in the ground, or in a vehicle, which carries
+  it away with it, for three minutes or until there are 256.
+- **Broken windows.** With the glass out you see the room behind it.
+- **Drive-bys.** You can shoot from a car, a bus or a bike, at whoever's under the crosshair, with any gun you have.
 - **Jumping out.** E gets you out at any speed: moving, you're thrown clear and tumble, and the car rolls on.
-- **Taking one.** E next to a car in the traffic hauls the driver out and takes it, which is a crime
-  if anyone sees. You get the kind of car it was.
+- **Taking one.** E next to a car in the traffic hauls the driver out onto the road, and you're in. They get up in a few
+  seconds and run for it, or come at you. It's a crime if anyone sees. You get the kind of car it was.
+- **Taking theirs.** So can the police cars, armed police vans, army jeeps and personnel carriers sent after you, once
+  they've pulled up: E next to one. Whoever's still in it is thrown out, and that's an assault on the police; an empty
+  one is only a car stolen, but they always know it's gone.
+- **Parked ones.** Police cars stand by the road in the towns, and jeeps, personnel carriers and a tank at the military
+  airfields. E next to one takes it.
 
 ### Bicycles
 
 Bicycles stand about the towns (blue on the map). E gets on and off; it goes where you leave it. You pedal:
 the cranks turn with the distance you ride, your feet on the pedals.
+
+### BMXs
+
+A few BMXs stand about the towns among the bicycles (`/spawn bmx` for one there and then). Hold Space and let go
+to bunny hop, higher the longer you hold it, up to about 1.8 m. In the air, steer to spin and lean back or forward to flip;
+the trick's named when you land it. Come down crooked and you're thrown off. Drops and crests give you longer in the air.
 
 ### Motorbikes
 
@@ -143,6 +185,7 @@ into the turns, more the faster and tighter you go.
 
 Hold Shift (L3 on a controller) in a car, on a bike or motorbike, or in an aircraft for a burst of power. The
 tank lasts six seconds, fills again in fifteen, and run dry it waits for a fifth of a tank before it burns again.
+It drinks fuel, ten times what the engine does flat out: one whole burn takes a twentieth of a car's petrol.
 The vehicle line under the place name, and a NITROUS bar over the speed (blue, orange while it burns), show
 how much is left. While it burns, flames roar from the exhausts and the view widens with the speed.
 
@@ -205,13 +248,23 @@ Those top speeds are with God Mode off. Its vehicle power goes for aircraft too,
 times, which takes the light aircraft past 300 knots.
 
 There's also a **fighter jet**, the quickest thing to turn or roll, which lifts off at about 145 knots; and a **jump
-jet**. T (RB) switches it between hover mode, where it rises, hangs and lands straight up and down, and jet mode, where
+jet**. U (RB) switches it between hover mode, where it rises, hangs and lands straight up and down, and jet mode, where
 it flies like the others and lifts off a runway at about 115 knots.
+
+The **military helicopter** rises, hangs and lands straight up and down, and has no gear to raise.
+
+The **helibike** (`/spawn helibike`) is a hover bike you sit astride, ridden like a motorbike rather than flown: let go of
+everything and it stops and hangs where it is. Low down it skims over the ground, hills and water. It has a minigun on
+one trigger and rockets on the other; a vehicle takes about a second of bullets. Touching a wall slowly only stops it,
+and you can get off from a low hover: it's set down.
+
+The fighter, the jump jet and the helicopter carry **rockets** (as the helibike does). They go where the ring is: along the nose, or a little off it as you look about (further at a
+hover). Near an aircraft that's after you, a red mark shows on it and the rocket turns after it.
 
 G (X) raises and lowers the landing gear on the jets. Gear up there's less drag; land without it and you're down on the
 belly.
 
-- **Parked planes.** The apron has an airliner, a wide-body, a fighter, a jump jet and light aircraft, as room allows,
+- **Parked planes.** The apron has an airliner, a wide-body, a fighter, a jump jet, a military helicopter and light aircraft, as room allows,
   and more stand outside the hangars. Take one and another is wheeled out shortly.
 - **The tug.** Stopped on the ground at the airfield, V (R3) calls the tug. It tows you out to the
   end of the runway and lines you up for take-off. It takes the straight way there, across the
@@ -220,9 +273,9 @@ belly.
   One in a hundred dives on wherever you are.
 - **Stalling.** Pull up too steeply or fly too slowly and the wings let go: the nose drops and you fall until you've
   speed again. More engine doesn't hold you up. The height is yours to lose.
-- **Landing and crashing.** Land gently with the wings level. Flying into a building or the castle
-  below its top is a crash; skimming low over fences, walls, hedges and trees isn't. A crash leaves
-  a burnt, broken wreck where it came down.
+- **Landing and crashing.** Land gently with the wings level. Flying any of it (nose, tail or a wingtip) into a
+  building or the castle below its top is a crash, and so is running into a parked aircraft or a car at speed; skimming
+  low over fences, walls, hedges and trees isn't. A crash leaves a burnt, broken wreck where it came down.
 - **Bailing out.** E gets you out, in the air or rolling along the ground. From more than about 25 m up you've a
   parachute on: you fall free until Space (A) opens it, and it opens itself in the end, 130 m up. E again cuts it away,
   and you fall. The aircraft flies on, nose dropping, until it comes down, and goes up in a fireball.
@@ -274,7 +327,7 @@ small hours.
 - **Dewi.** A big hairy man, twice anyone else's size, runs about Harlech: round the castle for a
   few minutes, then down to the beach, and back. He's on both maps as a big brown footprint. Talk
   to him (C) and it's even odds: he gives you two bags of something, or he comes for you.
-- **Pubs.** There's one wherever OpenStreetMap has one, under made-up names (Yr Hebog, Tafarn y
+- **Pubs.** There's one wherever OpenStreetMap has one, under its own name; a few have the game's (Yr Hebog, Tafarn y
   Graig, Y Llong Lwyd, Bar y Seren). C at the bar orders from ten drinks; drink makes the world
   sway and wears off at a unit an hour. On 44% of visits the barman drops a glass and the whole pub
   cheers.
@@ -283,21 +336,86 @@ small hours.
 
 ### Weapons
 
-Weapons come in five slots: melee, pistols, shotguns, submachine guns and rifles.
+Weapons come in six slots: melee, pistols, shotguns, submachine guns, rifles and explosives.
 
 - **What you start with.** Fists and a pistol. The rest lie about the streets, marked with a red
   star on the map; walk over one to pick it up.
-- **Melee.** From the real (a cricket bat, a crowbar, a machete) to the ridiculous (a frozen leek, a
-  giant love spoon, an inflatable daffodil, a wet fish, a slab of Blaenau slate).
+- **Melee.** From the real (a cricket bat, a crowbar, a kitchen knife, a fire axe, a police baton) to the ridiculous
+  (a frozen leek, a giant love spoon, an inflatable daffodil, a wet fish, a slab of Blaenau slate, a stale bara brith).
+- **Guns.** From a stun gun to a light machine gun, by way of the farmer's shotgun, the police's carbine and the army's
+  rifle. Rifles with a telescopic sight look closer as you aim, the sniper rifle closest. A long gun's held in both hands:
+  up at your shoulder as you aim, low across you as you walk. Your fingers close round whatever you're holding, the first
+  one on its trigger, and the police and soldiers hold theirs the same way. There's a six-barrelled minigun, a heavy
+  sniper rifle that goes through an engine block, a marksman's rifle that fires as fast as you click, and a crossbow.
+- **Explosives.** A hand grenade bounces and goes off after a few seconds; a petrol bomb breaks where it lands and burns.
+  The grenade launcher lobs its rounds, and the rocket launcher's fly nearly straight. All of them hurt you as well, and
+  wreck any vehicle well inside the blast.
+- **Homing launcher.** Point it near an aircraft or a vehicle: a ring goes round what it's locked on to, and its missile
+  goes after that.
+- **Flamethrower.** Burns whoever's within 14 metres, and a vehicle after a few seconds of it.
+- **Proximity mine.** Throw it and walk away: it's live after a moment, and goes off when anyone, or anything driven,
+  comes near. Up to eight at once.
+- **Nuclear launcher.** One slow, heavy round, and no more unless you find another. Where it lands, everything within 25
+  miles is gone: there's a white flash, a cloud that climbs for over a minute, and a front that goes out at a kilometre a
+  second, so you see it coming. Everyone and every animal it reaches is dead and every vehicle wrecked, and none come
+  back; buildings and walls are pressed to rubble, trees blown over away from the middle, and the ground is burnt black.
+  Roads, railways and bridges are left standing, but nothing runs on them. It kills you too, unless God Mode's infinite
+  health is on. People leave their shadows, burnt into the ground where they stood and thrown away from where it went
+  off: whoever died near you, and along the pavements of every town it reached. The maps show it: the land burnt black
+  out to where it's got to, with a glowing line round the edge.
+  A line at the end says how many it was. God Mode's **Undo the nuke** (or `/rebuild`) puts it all back in six seconds: the
+  land, the houses and trees, the street furniture, then the people and the traffic, with the wrecks and fires cleared. Otherwise it stays like that in your
+  saved game, until you start a new one.
 - **Ammunition.** Guns carry a magazine and spare rounds, shown as "Pistol 9/36".
+- **Aiming up.** You can look nearly straight up, and shots carry over the roofs: a helicopter comes down to a gun, given
+  enough rounds.
 - **Aiming.** The camera sits over your right shoulder and shots go through the crosshair; hold the
-  right button to aim down the sights.
+  right button to aim down the sights. Each gun has its crosshair: a shotgun's ring shows how far it spreads, and fists
+  have only a dot.
 
 ### The police
 
-Witnessed crimes raise your wanted level, up to five stars (Police, on the HUD). The police turn out in
-proportion: at one star they come to grab you, from two they shoot. Stay out of sight for 20
-seconds to drop a level. One shotgun blast is one crime, however many pellets hit.
+Witnessed crimes raise your wanted level, up to five stars (Police, on the HUD). The stars are **blue** while it's
+nothing violent: theft, damage, drugs, abuse, making off. That alone never passes two. Hurt anyone, or fire a gun, and they
+turn **red**, and the more violence there is the higher it goes. One shotgun blast is one crime, however many pellets hit.
+
+| What you've done | Stars |
+|---|---|
+| shots, or a grenade, that hurt nobody (any number of them) | 1 |
+| hit or hurt a passer-by | 1 |
+| robbed a shop | 1 |
+| robbed a bank or a jeweller | 2 |
+| killed someone | 2 |
+| hurt a police officer | 2 |
+| killed a police officer, or shot down their helicopter | 3 |
+| killed five police officers | 4 |
+| killed armed police, a soldier or an airman, or shot down a jet | 5 |
+
+More of the same takes you no higher than two. Killing police, armed police or soldiers is known at once, whether or not
+anybody saw.
+
+| Stars | What happens |
+|---|---|
+| 1 | an officer stops you: pay a £1,000 fine, or be arrested. Walk off and it's two |
+| 2 | they come to arrest you, and there's no paying your way out: held for a moment and a half, you're nicked |
+| 3 | they draw their pistols and shoot, with a police helicopter overhead |
+| 4 | armed police in SWAT vans as well, and the road ahead of you blocked |
+| 5 | the army too: soldiers in jeeps, a personnel carrier with a gun on it, a fighter and a jump jet |
+
+Arrested, you're **BUSTED**: your weapons, what you're carrying and your jetpack are gone, and you're let out in the
+nearest town.
+
+Stay out of sight for 20 seconds and a star goes, then another, until you're clear. Behave yourself in plain sight and they
+lose interest more slowly, but never below two stars: for that you have to get away. Any new crime starts it all again.
+
+They come by road, and get out when they reach you. Their vehicles are solid; a shell or a rocket wrecks one. You can drive
+the same ones yourself (`/spawn swat`, `/spawn jeep`, `/spawn apc`).
+
+Once you're wanted, only the police (and at five stars the army) fight you on the ground: bright yellow jackets with
+POLICE front and back, and a chequered cap; armed police in black. Everyone else runs, and below five stars soldiers and
+airmen keep to their posts. What's in the air sees you over the roofs, but not through a building or a hill. In the air
+yourself, you get two police helicopters at four stars, and two fighters and a jump jet at five. A shell or a rocket brings
+one down, and so do enough bullets. Another takes its place after half a minute, if you're still wanted.
 
 Smashing into other people's cars, walls and buildings counts too. A knock or two is let go; about half a car's
 worth of damage in a minute or so (one crash at 35 mph, three at 22) and someone calls them. A driver you've hit
@@ -305,9 +423,31 @@ always does. A wall's only reported if somebody's near enough to hear it.
 
 ### People in a fight
 
-People who see trouble run, and about one in four comes at you. Knocked down, they go as ragdolls,
+People who see trouble run, and while you're not wanted about one in four comes at you. Knocked down, they go as ragdolls,
 thrown the way the blow came, and are back on their feet elsewhere after a while. Anyone you knock
 out drops some cash.
+
+### Blood and gore
+
+How much there is of it is **Options → Blood and gore**:
+
+| Setting | What you see |
+|---|---|
+| off | None |
+| low | A few specks where someone's hit |
+| full (to begin with) | Blood sprays, pools under whoever's lying there, smears where they slid, and comes off your tyres for 13 m once you've driven over them. Limbs come off |
+| extreme | The same, with chunks and entrails: on the ground, and on the cars they land on, which carry them off |
+
+- **Limbs.** A shotgun within 9 m takes off the arm, leg or head it hits, and a sniper rifle does from anywhere. The heavy
+  pistol, the hunting rifle and the marksman rifle take off only a head; smaller guns, nothing. An axe, a machete, a spade or
+  a slab of slate takes an arm or a head.
+- **Explosions.** Within about 5 m of a rocket there are only pieces; a little further out, a limb or two goes. The dead can be
+  blown up again.
+- **Cars.** At 40 mph a leg can come off, and from 67 mph they come apart.
+- **No blood** from a stun gun, a wet fish or an inflatable daffodil.
+
+It dries brown in three minutes and is gone in five. The code is `src/combat/gore.ts` (what's drawn), `wounds.ts` (what does it)
+and `src/npc/severed.ts` (the limbs).
 
 ### Health
 
@@ -324,12 +464,28 @@ health centre all the same. A wrecked car you left is a burnt-out shell when you
 
 Survival starts you with £100. Cash lies about the streets (£1 to £100, mostly small change).
 
+**Petrol stations.** Most have a canopy and two pumps out in front, where there's room for them. Stop by a pump in a car
+or on a motorbike and it fills, about nine seconds from empty and £70 for a whole tank: drive off when you've had enough
+and you pay for what you took. (`/refuel` still works anywhere.)
+
+**Robbing a shop.** Go into a shop, café, bank or any of the others with a till, and aim a gun at whoever's behind the
+counter (or swing something heavy at them, close to). They put their hands up and hand it over a bit at a time; the alarm
+goes as soon as you start, and the police know. Walk off early and you keep what you've got so far. The till's empty for
+twelve hours on the game's clock after, about 24 minutes.
+
+| Where | What's in the till | Stars |
+|---|---|---|
+| café, shop, off-licence, takeaway, petrol station | £60 to £450 | 1 |
+| supermarket, fast-cash shop | £400 to £1,500 | 1 |
+| jeweller | £1,500 to £4,500 | 2 |
+| bank | £4,000 to £12,000 | 2 |
+
 ## Drugs and drink
 
 Packets lie about the streets and on the floor in about one house in three, and about one person
 in thirty is a dealer (dark hoodie, grey
 joggers) working a street corner. E next to a dealer buys what they sell (£10 to £50), and with no
-cash they give you one free every two minutes. T chooses what to take and G takes it.
+cash they give you one free every two minutes. U chooses what to take and G takes it.
 
 - **The effects.** Each substance has stylised effects of its kind on speed, damage, healing, aim
   and the view, and many wear off into a come-down. Doubling up or mixing costs health, and too much at once is an
@@ -350,8 +506,10 @@ cannabis slowest).
   - Tripping takes a little health; you can't trip in mid-jump, falling, or on a train.
 - **Taking them.** You can take what you carry on foot or driving (G; X on a controller), but not at the controls of
   an aircraft, where those are its gear and a jump jet's mode.
-- **Sanity.** It runs down once you've gone two minutes without anything working. A dose lifts it,
-  and the come-down lets it slip. Low sanity sways, greys and shakes the view, and at none you black out.
+- **Sanity.** Drugs are what run it down: a dose lifts it, but once it wears off the come-down and then the craving for
+  more take off more than it gave, for a minute or two after cannabis and four after heroin or LSD, and longer the more
+  you've had. Clean again, it climbs slowly back. Low sanity sways, greys and shakes the view, and at none you black out and
+  come round nearby. It never runs down while you're flying an aircraft. A big earthquake shakes it too.
 - **The law.** Taking anything where the police can see is a crime.
 
 ## The reservoir
@@ -367,7 +525,7 @@ God Mode, in the pause menu, bends the rules while it's switched on. It's kept b
 quick actions come first, at the top: the spawns, every weapon, five of everything, full health,
 £1,000, sobering up, mending the car and starting a disaster.
 - **Rules you can switch off.** Infinite health, sanity, money, ammo or nitrous, rapid fire, indestructible vehicles (cars, bikes
-  and aircraft: they bump down, stop at a wall and float, and never wreck), and the
+  and aircraft: they bump down, stop at a wall, sit on a roof and float, and never wreck), and the
   wanted level held at any number of stars. Infinite health is on to start with, and `god on` in the
   console turns it on: then nothing hurts you at all, not a fall, a train or a burning car.
 - **What you can tune.** The speed of time, walking speed, the free camera's speed, vehicle power, traffic, fixed
@@ -376,7 +534,7 @@ quick actions come first, at the top: the spawns, every weapon, five of everythi
   health, £1,000, a repaired car, and teleporting to any town, station or pub.
 - **Spawning.** A car, a bicycle, any of the five aircraft, or the jetpack.
 
-The command console (`` ` ``) does much of the same from the keyboard. See
+The chat (T, or `/` to start a command) does much of the same from the keyboard. See
 [controls.md](controls.md#the-command-console).
 
 ## Graphics
@@ -385,6 +543,9 @@ The pause menu's Video Settings have five presets: ultra low, low, medium, high 
 
 - **ERYRI.** An experimental second renderer with finer ground, trees and grass, slower than the Classic one
   ([eryri.md](eryri.md)).
+- **What things are made of.** In both renderers platforms have paving, edges and white lines, the track has
+  sleepers, chairs and ballast, and walls, fences and hedges are stone, timber and leaf. In ERYRI trees and bushes
+  have leaves and bark as well; Classic's keep their simple shapes.
 - **Every setting on its own.** Render resolution, render distance, shadows, anti-aliasing, the
   night glow, sky lighting, how many buildings show their rooms, surfaces (plain, made-up detail or
   photographed) and tree detail.

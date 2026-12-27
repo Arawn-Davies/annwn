@@ -1,7 +1,10 @@
+import { BOATS, type BoatKind } from "./boats/boat";
 import { readGarage, type Garage } from "./player/garage";
 import { appearanceFrom, type Appearance } from "./npc/appearance";
 import { DEFAULT_REGION, PACKS } from "./region/active";
 import { SUBSTANCE_IDS } from "./items/substances";
+import { type Robbed, parseRobbed } from "./game/robbery";
+import { type Devastation, parseDevastation } from "./world/devastation";
 
 export type SavedCar = { x: number; z: number; heading: number; speed: number; damage?: number; fuel?: number };
 
@@ -22,12 +25,16 @@ export type SaveState = {
   car?: SavedCar;
   health: number;
   wanted: number;
+  /** There's violence in what you're wanted for. */
+  violent?: boolean;
   /** 1-based weapon number. */
   weapon: number;
   /** What you carry, by substance id. */
   stash?: Record<string, number>;
   /** 0 to 100. */
   sanity?: number;
+  /** Seconds of craving more still to come (items/substances.ts). */
+  craving?: number;
   /** Pounds in your pocket. */
   cash?: number;
   /** Weapons you own, by id. */
@@ -44,10 +51,14 @@ export type SaveState = {
   minutes?: number;
   /** The weather. */
   weather?: "clear" | "cloudy" | "rain" | "fog" | "snow" | "thunderstorm";
+  /** What's been laid waste (world/devastation.ts), by region: places on its map. */
+  waste?: Record<string, Devastation[]>;
+  /** The tills you've emptied (game/robbery.ts), by building. */
+  robbed?: Robbed;
   /** Saved while down (the Wasted screen up): you come round at a health centre, not where you fell. */
   down?: boolean;
-  /** Saved in a boat: which mooring's boat (boats/moorings.json), and where it lay. */
-  boat?: { mooring: number; x: number; z: number; heading: number; fuel?: number };
+  /** Saved in a boat: which mooring's boat (boats/moorings.json), or past them one you'd spawned, of this kind; and where it lay. */
+  boat?: { mooring: number; kind?: BoatKind; x: number; z: number; heading: number; fuel?: number };
 };
 
 /** Where games were kept when each region had its own (localStorage, or a file natively). One of them goes on as the
@@ -106,6 +117,7 @@ export function parseSave(text: string | null): SaveState | undefined {
     wanted: Math.min(5, Math.max(0, Math.round(o.wanted as number))),
     weapon: o.weapon as number,
   };
+  if (o.violent === true && s.wanted > 0) s.violent = true;
   if (isRegion(o.region)) s.region = o.region;
   if (typeof o.elsewhere === "object" && o.elsewhere !== null) {
     s.elsewhere = {};
@@ -114,8 +126,8 @@ export function parseSave(text: string | null): SaveState | undefined {
   if (o.garage) s.garage = readGarage(o.garage as Garage);
   if (o.appearance) s.appearance = appearanceFrom(o.appearance);
   if (point(o.boat, ["mooring", "x", "z", "heading"])) {
-    const b = o.boat as { mooring: number; x: number; z: number; heading: number; fuel?: number };
-    s.boat = { mooring: Math.trunc(b.mooring), x: b.x, z: b.z, heading: b.heading, ...(finite(b.fuel)?{fuel:Math.max(0,Math.min(1,b.fuel))}:{}) }; // (a damaged one: left out, the rest loads)
+    const b = o.boat as { mooring: number; kind?: BoatKind; x: number; z: number; heading: number; fuel?: number };
+    s.boat = { mooring: Math.trunc(b.mooring), ...(b.kind && Object.hasOwn(BOATS, b.kind) ? { kind: b.kind } : {}), x: b.x, z: b.z, heading: b.heading, ...(finite(b.fuel)?{fuel:Math.max(0,Math.min(1,b.fuel))}:{}) }; // (a damaged one: left out, the rest loads)
   }
   if (o.car !== undefined) s.car = readCar(o.car as SavedCar);
   if (o.ammo && typeof o.ammo === "object") {
@@ -129,12 +141,21 @@ export function parseSave(text: string | null): SaveState | undefined {
   if (Number.isInteger(o.day)) s.day = o.day as number;
   if (finite(o.minutes)) s.minutes = ((o.minutes % 1440) + 1440) % 1440;
   if (o.weather === "clear" || o.weather === "cloudy" || o.weather === "rain" || o.weather === "fog" || o.weather === "snow" || o.weather === "thunderstorm") s.weather = o.weather;
+  if (typeof o.waste === "object" && o.waste !== null) {
+    for (const [id, all] of Object.entries(o.waste)) {
+      const kept = isRegion(id) ? parseDevastation(all) : [];
+      if (kept.length) (s.waste ??= {})[id] = kept;
+    }
+  }
+  const robbed = parseRobbed(o.robbed);
+  if (robbed) s.robbed = robbed;
   if (o.down === true) s.down = true;
   if (finite(o.jetFuel)) s.jetFuel = Math.max(0, Math.min(1, o.jetFuel));
   if (finite(o.jetNitrous)) s.jetNitrous = Math.max(0, Math.min(1, o.jetNitrous));
   if (o.jetpack === true) s.jetpack = true;
   if (finite(o.cash)) s.cash = Math.max(0, Math.round(o.cash * 100) / 100); // to the penny: drinks cost £4.20
   if (finite(o.sanity)) s.sanity = Math.min(100, Math.max(1, o.sanity));
+  if (finite(o.craving)) s.craving = Math.min(900, Math.max(0, o.craving));
   if (typeof o.stash === "object" && o.stash !== null) {
     const kept: Record<string, number> = {};
     for (const [id, n] of Object.entries(o.stash as Record<string, unknown>)) {

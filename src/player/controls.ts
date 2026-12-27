@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { FlightInput } from "../air/flight";
 import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
+import { reachOf } from "./carKinds";
 import { type Wall, clearToWalls } from "../world/fitout";
 import { keepInRoom } from "../world/interiors";
 import { type Probe, holdClear } from "../camera/clearView";
@@ -10,7 +11,9 @@ import { type OnFoot, STEP_OUT, createOnFoot, thrownFrom } from "./onFoot";
 import { coast, driveStep } from "./drive";
 import { SHOULDER_REST, createDriveView, createFlightView, createWalkView, driveTilt, driveTrail, walkTrail } from "../camera/followView";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
-import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
+import { CANNON } from "../combat/mounted";
+import { TANK_LIFT, TANK_PITCH, tankDrive } from "./tank";
+import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
@@ -52,7 +55,7 @@ export function attachControls(
   /** Where a body of `radius` asked to be at (x, z) can actually be, given what is solid. */
   /** Where a body of `radius` may stand near (x, z); `probe` only asks (walls and traffic: a parking spot,
    * a place to put you), moving nothing on and judging no boundary. */
-  solidAt: (x: number, z: number, radius: number, probe?: boolean | "buildings" | "hop", feet?: number) => { x: number; z: number },
+  solidAt: (x: number, z: number, radius: number, probe?: boolean | "buildings" | "hop" | "end", feet?: number) => { x: number; z: number },
   /** What the car's wheels are on at (x, z). */
   surfaceAt: (x: number, z: number) => Surface,
   /** The top of a wall or building you stand on at (x, z) with your feet at `feet` (else -Infinity). */
@@ -92,6 +95,8 @@ export function attachControls(
   setFlyPace(p: number): void;
   /** Where the water is, for walking (walker.ts swimFloor): the floor you stand on (or swim at), and whether you swim. */
   setSwim(fn: (x: number, z: number) => { floor: number; swimming: boolean }): void;
+  /** Where there's a bridge, over (x, z) or underfoot: the step at its end can be climbed. */
+  setBridges(fn: (x: number, z: number) => boolean): void;
   /** Swimming now (out of your depth, on foot). */
   swimming(): boolean;
   /** Called first when E is pressed; returning true means it was used (a door). */
@@ -147,6 +152,8 @@ export function attachControls(
   /** Flying, which way the camera looks: along its nose, or wherever you've turned the view (followView.ts). */
   flightLook(nose: THREE.Vector3, roof: THREE.Vector3, dt: number, still: boolean): THREE.Vector3;
   flightInput(dt?: number): FlightInput & { nitro: boolean };
+  /** Shooting from what you're in: the view stays where you've turned it, not back behind. */
+  keepLook(): void;
   /** Get behind the wheel of your car, if it's within reach (as E does). */
   enterCar(): void;
   /** Bring the car to you, as V does. */
@@ -184,6 +191,7 @@ export function attachControls(
   let summonGuard: () => boolean = () => false;
   const flyVelocity = new THREE.Vector3();
   let swimAt: ((x: number, z: number) => { floor: number; swimming: boolean }) | undefined;
+  let bridgeAt: ((x: number, z: number) => boolean) | undefined;
   let swimNow = false; // the free camera eases up to speed and drifts to a stop
   let pad = { x: 0, y: 0, throttle: 0, brake: 0 };
   let sensitivity = 1;
@@ -239,7 +247,7 @@ export function attachControls(
       // in a car (perhaps a wreck): out you get, and the car is brought to you
       const door = beside(car.x, car.z, car.heading, -2);
       yaw = car.heading;
-      startWalking(door.x, floorAt(door.x, door.z), door.z);
+      startWalking(door.x, floorAt(door.x, door.z, car.y), door.z);
       fresh = true;
     }
     const at = mode === "walk" ? walker.pos : camera.position;
@@ -360,7 +368,7 @@ export function attachControls(
         }
     x = out.x;
     z = out.z;
-    walker.pos.set(x, Math.max(floorAt(x, z), y), z);
+    walker.pos.set(x, Math.max(floorAt(x, z, y), y), z);
     walker.vy = 0;
     walker.grounded = false;
     onFoot.reset();
@@ -411,18 +419,20 @@ export function attachControls(
       startView = false;
     }
     if (e.code === "KeyV" && !e.repeat && !summonGuard()) bringCar();
-    if (e.code === "KeyE" && !e.repeat && use()) {
+    // (in a tank the keyboard's Q and E swing its turret, so X is the way out; a controller's Y is still Y)
+    const tank = mode === "drive" && !!car?.tracked && e.key !== PAD_KEY, enter = e.code === (tank ? "KeyX" : "KeyE");
+    if (enter && !e.repeat && use()) {
       // a door took it
-    } else if (e.code === "KeyE" && !e.repeat) {
-      if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH) {
+    } else if (enter && !e.repeat) {
+      if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= reachOf(car)) {
         mode = "drive";
         driveView.reset();
-        pitch = -0.15;
+        pitch = car.tracked ? TANK_PITCH : -0.15;
       } else if (mode === "drive" && car) {
         const door = beside(car.x, car.z, car.heading, -2);
         yaw = car.heading;
         const v = car.speed;
-        if (Math.abs(v) <= STEP_OUT) startWalking(door.x, floorAt(door.x, door.z), door.z);
+        if (Math.abs(v) <= STEP_OUT) startWalking(door.x, floorAt(door.x, door.z, car.y), door.z);
         else {
           // out of it as it goes: thrown clear of the door, at its speed (it rolls on without you)
           const out = solidAt(door.x, door.z, WALKER_RADIUS, true);
@@ -476,6 +486,9 @@ export function attachControls(
     setSwim: (fn) => {
       swimAt = fn;
     },
+    setBridges: (fn) => {
+      bridgeAt = fn;
+    },
     swimming: () => mode === "walk" && swimNow,
     setUse: (fn: () => boolean) => {
       use = fn;
@@ -523,7 +536,7 @@ export function attachControls(
       if (mode === "drive" && car) {
         const door = beside(car.x, car.z, car.heading, -2);
         yaw = car.heading;
-        startWalking(door.x, floorAt(door.x, door.z), door.z);
+        startWalking(door.x, floorAt(door.x, door.z, car.y), door.z);
       }
       placeCar(x, z, heading);
     },
@@ -581,10 +594,10 @@ export function attachControls(
     },
     mph: () => (car ? Math.abs(car.speed) * MPH : 0),
     enterCar: () => {
-      if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH + 2) {
+      if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= reachOf(car) + 2) {
         mode = "drive";
         driveView.reset();
-        pitch = -0.15;
+        pitch = car.tracked ? TANK_PITCH : -0.15;
         figure.visible = false;
       }
     },
@@ -603,6 +616,7 @@ export function attachControls(
       }
     },
     tight: () => tight,
+    keepLook: () => (mode === "drive" ? driveView.look(0) : mode === "pilot" ? flightView.look(0, 0) : undefined),
     flightLook: (nose, roof, dt, still) => flightView.step(nose, roof, dt, still),
     flightInput: (dt = 1 / 60) => ({
       throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake),
@@ -611,6 +625,7 @@ export function attachControls(
       tilt: keyAxis("ArrowDown", "ArrowUp"),
       roll: impairment.steer(clamp1(keyAxis("KeyD", "KeyA") + pad.x), dt),
       yaw: keyAxis("KeyZ", "KeyX"),
+      rise: keyAxis("Space", "KeyC"), // (a helibike's: straight up and down)
       nitro: shift(), // (Shift held, or L3: nitrous)
     }),
     car: () => car,
@@ -627,17 +642,19 @@ export function attachControls(
         const c = car;
         const carFloor = (x: number, z: number) => floorAt(x, z, c.y);
         if (mode === "drive") {
+          driving.throttle = clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake);
+          const steer = impairment.steer(axis("KeyD", "KeyA"), dt);
           driveStep(
             car,
-            { throttle: (driving.throttle = clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake)), steer: impairment.steer(axis("KeyD", "KeyA"), dt), handbrake: (driving.handbrake = held.has("Space")), nitro: shift() },
+            { ...(car.tracked ? tankDrive(car, yaw, driving.throttle, steer) : { throttle: driving.throttle, steer }), handbrake: (driving.handbrake = held.has("Space")), nitro: shift(), hop: fromPad.has("KeyU"), tilt: -pad.y },
             dt,
             carFloor,
             solidAt,
-            CAR_RADIUS,
+            car.radius ?? CAR_RADIUS,
             surfaceAt,
           );
         } else {
-          coast(car, dt, carFloor, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
+          coast(car, dt, carFloor, solidAt, car.radius ?? CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
         }
         carMesh.position.set(car.x, car.y, car.z);
         carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean)); // the body on its springs
@@ -656,8 +673,11 @@ export function attachControls(
           driveView.look(-turnX * KEY_ORBIT * dt);
           pitch += tiltY * KEY_ORBIT_TILT * dt;
         }
+        // a tank's turret by Q and E, and the camera with it (combat/mounted.ts: the gun follows where you look)
+        const keyed = (code: string) => (held.has(code) && !fromPad.has(code) ? 1 : 0);
+        if (car.tracked && keyed("KeyQ") !== keyed("KeyE")) driveView.look((keyed("KeyQ") - keyed("KeyE")) * CANNON.turn * dt);
         // the camera swings after the car as it turns, and settles behind it when you leave it alone (followView.ts)
-        const view = driveView.step({ heading: car.heading, speed: car.speed, slope: car.pitch }, inside ? pitch : driveTilt(pitch), dt, inside);
+        const view = driveView.step({ heading: car.heading, speed: car.speed, slope: car.pitch }, inside ? pitch : driveTilt(pitch), dt, inside, car.tracked);
         pitch = view.pitch;
         yaw = view.yaw;
         tilt = view.tilt;
@@ -669,8 +689,8 @@ export function attachControls(
           carMesh.updateMatrixWorld();
           p.copy(carMesh.localToWorld(seatEye!.clone()));
         } else {
-          p.copy(chaseCamera(behind, yaw, pitch + tilt, CHASE_DISTANCE * zoomed * view.back, CHASE_LIFT));
-          keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
+          p.copy(chaseCamera(behind, yaw, pitch + tilt, CHASE_DISTANCE * zoomed * view.back * (car.back ?? 1), CHASE_LIFT + (car.tracked ? TANK_LIFT : 0)));
+          keepAboveGround(p, floorAt(p.x, p.z, car.y), CAMERA_CLEARANCE);
           clearOut({ x: car.x, y: behind.y + 1.2, z: car.z }, p, dt); // (not through a wall, a bank or a bus behind)
         }
       } else if (mode === "fly") {
@@ -688,7 +708,7 @@ export function attachControls(
           dt,
           flyVelocity,
         );
-        keepAboveGround(p, floorAt(p.x, p.z), EYE_CLEARANCE);
+        keepAboveGround(p, floorAt(p.x, p.z, p.y), EYE_CLEARANCE);
       } else {
         // on foot, the arrow keys turn and tilt the view too (for when the mouse can't: a mouse shared
         // from another computer stops at the screen's edge)
@@ -710,7 +730,7 @@ export function attachControls(
         const chute = onFoot.chute();
         onFoot.step(
           walker,
-          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, superJump, moonGravity, indoors: !!indoors, pace: pace * (swimNow ? SWIM_PACE : 1) },
+          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, superJump, moonGravity, climbs: bridgeAt, indoors: !!indoors, pace: pace * (swimNow ? SWIM_PACE : 1) },
           yaw,
           dt,
           // (up on a wall: the castle's wall-walk; in the water, wading or swimming)
@@ -719,7 +739,7 @@ export function attachControls(
         );
         if (chute === "packed" && canopyUp()) tell("Parachute open");
         // (in the air from a jump, over a fence: fences aren't in your way)
-        const hopping = !walker.grounded && walker.pos.y - floorAt(walker.pos.x, walker.pos.z) > HOP_CLEAR;
+        const hopping = !walker.grounded && walker.pos.y - floorAt(walker.pos.x, walker.pos.z, walker.pos.y) > HOP_CLEAR;
         const clear = solidAt(walker.pos.x, walker.pos.z, WALKER_RADIUS, hopping ? "hop" : undefined, walker.pos.y);
         walker.pos.x = clear.x;
         walker.pos.z = clear.z;
@@ -737,7 +757,7 @@ export function attachControls(
           const held = keepInRoom(p.x, p.z, 0.15, indoors, innerWalls);
           p.x = held.x;
           p.z = held.z;
-          p.y = Math.min(p.y, walker.pos.y + INDOOR_HEIGHT);
+          p.y = Math.max(walker.pos.y + CAMERA_CLEARANCE, Math.min(p.y, walker.pos.y + INDOOR_HEIGHT));
         } else {
           // (riding a bus or coach: behind and over it, as the chase camera; on foot over your shoulder)
           p.copy(rideView ? chaseCamera(walker.pos, yaw, pitch, RIDE_DISTANCE * busZoom.step(dt), RIDE_LIFT) : followCamera(follow, yaw, pitch, FOLLOW_DISTANCE * walkScale, shoulder));
@@ -745,10 +765,10 @@ export function attachControls(
           // out from your head as far as the first of them, 0.3 m short; in at once, eased back out; not under a
           // parachute (whatever's far below isn't behind you)
           const head = { x: walker.pos.x, y: walker.pos.y + 1.6, z: walker.pos.z };
-          keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE); // (where it wants to be: never under the ground)
+          keepAboveGround(p, floorAt(p.x, p.z, walker.pos.y), CAMERA_CLEARANCE); // (where it wants to be: never under the ground)
           if (!canopyUp()) clearOut(head, p, dt);
           else camReach = 1;
-          keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
+          keepAboveGround(p, floorAt(p.x, p.z, walker.pos.y), CAMERA_CLEARANCE);
         }
       }
       camera.rotation.set(pitch + tilt, yaw, 0);

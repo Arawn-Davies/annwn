@@ -1,5 +1,6 @@
 #include <algorithm>
 #include "script.h"
+#include "skirt.h"
 #include "files.h"
 
 #include "json.hpp"
@@ -65,6 +66,14 @@ JSValue floorAtJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     JS_ToFloat64(ctx, &z, argv[1]);
   }
   return JS_NewFloat64(ctx, self->floorAt(float(x), float(z)));
+}
+
+// drawnTop(x, z, low, high): the top of what's drawn there
+JSValue drawnTopJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto* self = static_cast<Script*>(JS_GetContextOpaque(ctx));
+  double v[4] = {0, 0, 0, 0};
+  for (int k = 0; k < std::min(argc, 4); k++) JS_ToFloat64(ctx, &v[k], argv[k]);
+  return JS_NewFloat64(ctx, self->drawnTop ? self->drawnTop(float(v[0]), float(v[1]), float(v[2]), float(v[3])) : std::nan(""));
 }
 
 template <typename T>
@@ -195,6 +204,64 @@ JSValue storageRemove(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv
   return JS_UNDEFINED;
 }
 
+// bytes handed to the script, not copied: freed (or resized) here when it says so
+void* handedOver(JSRuntime*, void* kept, void*, size_t size) {
+  auto* bytes = static_cast<std::vector<uint8_t>*>(kept);
+  if (!size) {
+    delete bytes;
+    return nullptr;
+  }
+  try {
+    bytes->resize(size);
+  } catch (const std::bad_alloc&) {
+    return nullptr;
+  }
+  return bytes->data();
+}
+// tailored(id) for the JS side: a person's clothes from the tailor (src/npc/tailor.ts), null while it's making them
+JSValue tailoredJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto* self = static_cast<Script*>(JS_GetContextOpaque(ctx));
+  int32_t id = -1;
+  if (argc >= 1) JS_ToInt32(ctx, &id, argv[0]);
+  Tailor::Clothes clothes;
+  const auto answer = self->tailor ? self->tailor->take(id, clothes) : Tailor::Answer::Never;
+  if (answer != Tailor::Answer::Ready) return answer == Tailor::Answer::NotYet ? JS_NULL : JS_FALSE;
+  JSValue sent = JS_NewObject(ctx), arrays = JS_NewArray(ctx);
+  for (size_t k = 0; k < clothes.arrays.size(); k++) {
+    auto* bytes = new std::vector<uint8_t>(std::move(clothes.arrays[k]));
+    JS_SetPropertyUint32(ctx, arrays, uint32_t(k), JS_NewArrayBuffer(ctx, bytes->data(), bytes->size(), 0, handedOver, bytes, false));
+  }
+  JS_SetPropertyStr(ctx, sent, "plan", JS_NewStringLen(ctx, clothes.plan.data(), clothes.plan.size()));
+  JS_SetPropertyStr(ctx, sent, "arrays", arrays);
+  return sent;
+}
+
+/** A Float32Array's own numbers, to read or to write (only while the script has it: no copy). */
+float* floatsOf(JSContext* ctx, JSValueConst v, size_t& count) {
+  size_t offset = 0, length = 0, per = 0, size = 0;
+  count = 0;
+  if (!JS_IsObject(v)) return nullptr;
+  JSValue buf = JS_GetTypedArrayBuffer(ctx, v, &offset, &length, &per);
+  if (JS_IsException(buf)) {
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    return nullptr;
+  }
+  uint8_t* data = JS_GetArrayBuffer(ctx, &size, buf);
+  JS_FreeValue(ctx, buf);
+  if (!data || per != sizeof(float)) return nullptr;
+  count = length / sizeof(float);
+  return reinterpret_cast<float*>(data + offset);
+}
+// drapeSkirt(cut, pose, position, normal) for the JS side (src/npc/skirt.ts): the last two filled in; whether they were
+JSValue drapeSkirtJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 4) return JS_FALSE;
+  size_t n[4];
+  float* a[4];
+  for (int k = 0; k < 4; k++)
+    if (!(a[k] = floatsOf(ctx, argv[k], n[k]))) return JS_FALSE;
+  return JS_NewBool(ctx, n[1] == SKIRT_POSE && n[2] == n[3] && drapeSkirt(a[0], n[0], a[1], a[2], a[3], n[2]));
+}
+
 }  // namespace
 
 Script::Script(const std::string& source, std::function<float(float, float)> floor, const std::string& storage, const std::string& region) : floorAt(std::move(floor)), impl_(new Impl) {
@@ -207,6 +274,8 @@ Script::Script(const std::string& source, std::function<float(float, float)> flo
     JSValue console = JS_NewObject(impl_->ctx);
     for (const char* name : {"log", "info", "warn", "error"}) JS_SetPropertyStr(impl_->ctx, console, name, JS_NewCFunction(impl_->ctx, consoleLog, name, 1));
     JS_SetPropertyStr(impl_->ctx, global, "console", console);
+    JS_SetPropertyStr(impl_->ctx, global, "tailored", JS_NewCFunction(impl_->ctx, tailoredJs, "tailored", 1));
+    JS_SetPropertyStr(impl_->ctx, global, "drapeSkirt", JS_NewCFunction(impl_->ctx, drapeSkirtJs, "drapeSkirt", 4));
     JSValue ls = JS_NewObject(impl_->ctx);
     JS_SetPropertyStr(impl_->ctx, ls, "getItem", JS_NewCFunction(impl_->ctx, storageGet, "getItem", 1));
     JS_SetPropertyStr(impl_->ctx, ls, "setItem", JS_NewCFunction(impl_->ctx, storageSet, "setItem", 2));
@@ -249,9 +318,9 @@ void Script::createPlayer(float x, float z, const std::string& placesJson, const
   JSValue places = JS_ParseJSON(ctx, placesJson.c_str(), placesJson.size(), "places.json");
   check(ctx, places, "places.json");
   JSValue fn = JS_GetPropertyStr(ctx, impl_->game, "createPlayer");
-  JSValue args[5] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z), JS_NewCFunction(ctx, floorAtJs, "floorAt", 2), places,
-                     JS_NewString(ctx, lang.c_str())};
-  JSValue p = JS_Call(ctx, fn, impl_->game, 5, args);
+  JSValue args[6] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z), JS_NewCFunction(ctx, floorAtJs, "floorAt", 2), places,
+                     JS_NewString(ctx, lang.c_str()), JS_NewCFunction(ctx, drawnTopJs, "drawnTop", 4)};
+  JSValue p = JS_Call(ctx, fn, impl_->game, 6, args);
   for (JSValue& a : args) JS_FreeValue(ctx, a);
   JS_FreeValue(ctx, fn);
   check(ctx, p, "createPlayer");
@@ -326,6 +395,9 @@ View Script::step(const PadInput& pad, float dt) {
   const auto modeName = str(ctx, r, "mode");
   v.treeFalls = typedArray<float>(ctx, r, "treeFalls");
   v.paneHits = typedArray<float>(ctx, r, "paneHits");
+  v.fallen = typedArray<float>(ctx, r, "fallen");
+  v.waste = typedArray<float>(ctx, r, "waste");
+  v.sight = typedArray<float>(ctx, r, "sight");
   v.driving = modeName == "drive";
   if (v.driving) {
     v.beamYaw = float(num(ctx, r, "beamYaw"));
@@ -464,7 +536,7 @@ static float surfaceValue(JSContext* ctx, JSValueConst m, const char* name, floa
 // silently turn every patterned surface into cloth.
 static float detailKind(JSContext* ctx, JSValueConst m) {
   const double v = num(ctx, m, "detailKind");
-  return v >= 1 && v <= 11 && v == std::floor(v) ? float(v) : 0.f;  // (the last: LAMPLIGHT's, world/lampPools.ts)
+  return v >= 1 && v <= 14 && v == std::floor(v) ? float(v) : 0.f;  // (the last: LAMPLIGHT's, world/lampPools.ts, and flames' and smoke's, world/fire.ts)
 }
 
 void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed, std::vector<MoverSkin>* skins) {
@@ -474,7 +546,7 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
   JSValue a = JS_GetPropertyStr(ctx, r, "added");
   for (int k = 0, n = int(num(ctx, a, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, a, uint32_t(k));
-    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5}, str(ctx, m, "look"), typedArray<uint8_t>(ctx, m, "bone"), typedArray<float>(ctx, m, "share")});
+    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5}, str(ctx, m, "look"), str(ctx, m, "name"), typedArray<uint8_t>(ctx, m, "bone"), typedArray<float>(ctx, m, "share")});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, a);
@@ -531,7 +603,7 @@ int Script::setSectors(const std::string& json, float radius) {
   return n;
 }
 
-void Script::nativeVideo(bool& eryri, int& textures, float& distance) {
+void Script::nativeVideo(bool& eryri, int& textures, float& distance, FarReach& reach) {
   JSContext* ctx = impl_->ctx;
   JSValue r = callMethod(ctx, impl_->game, "nativeVideo", 0, nullptr);
   const char* s = JS_ToCString(ctx, r);
@@ -541,6 +613,8 @@ void Script::nativeVideo(bool& eryri, int& textures, float& distance) {
   eryri = j.is_object() && j.value("engine", std::string()) == "eryri";
   distance = j.is_object() ? j.value("distance", 1.f) : 1.f;
   textures = j.is_object() ? j.value("textures", 1) : 1;
+  reach = {};
+  if (j.is_object()) reach = {j.value("everything", false), std::clamp(j.value("wide", 1.f), 1.f, 8.f), std::clamp(j.value("blocks", 1.f), 1.f, 8.f)};
 }
 
 void Script::nativeEryriFailed(const std::string& reason) {
@@ -703,6 +777,18 @@ int Script::createTrains(const std::string& railJson) {
   return n;
 }
 
+int Script::joinRailway(const std::string& railJson, float x, float z) {
+  JSContext* ctx = impl_->ctx;
+  JSValue rail = JS_ParseJSON(ctx, railJson.c_str(), railJson.size(), "railway-built.json");
+  check(ctx, rail, "railway-built.json");
+  JSValue args[4] = {rail, JS_NewCFunction(ctx, floorAtJs, "floorAt", 2), JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z)};
+  JSValue r = callMethod(ctx, impl_->game, "joinRailway", 4, args);
+  int32_t n = 0;
+  JS_ToInt32(ctx, &n, r);
+  JS_FreeValue(ctx, r);
+  return n;
+}
+
 void Script::setDecks(const std::string& decksJson) {
   JSContext* ctx = impl_->ctx;
   JSValue decks = JS_ParseJSON(ctx, decksJson.c_str(), decksJson.size(), "decks.json");
@@ -723,6 +809,36 @@ void Script::createTown(const std::string& roadsJson) {
   JSValue args[3] = {roads, JS_NewCFunction(ctx, floorAtJs, "floorAt", 2), JS_NewCFunction(ctx, wooded, "wooded", 2)};
   JS_FreeValue(ctx, impl_->town);
   impl_->town = callMethod(ctx, impl_->game, "createTown", 3, args);
+}
+
+Script::Foliage Script::foliage() {
+  JSContext* ctx = impl_->ctx;
+  Foliage out;
+  JSValue r = callMethod(ctx, impl_->game, "plantShapes", 0, nullptr);
+  const int n = int(num(ctx, r, "length"));
+  for (int k = 0; k < n; k++) {
+    JSValue m = JS_GetPropertyUint32(ctx, r, uint32_t(k));
+    out.shapes.push_back(readArrays(ctx, m));
+    JS_FreeValue(ctx, m);
+  }
+  JS_FreeValue(ctx, r);
+  JSValue greens = callMethod(ctx, impl_->game, "plantGreens", 0, nullptr);
+  out.greens = typedArrayOf<uint32_t>(ctx, greens);
+  JS_FreeValue(ctx, greens);
+  JSValue leaves = callMethod(ctx, impl_->game, "leafAtlas", 0, nullptr);
+  out.leaves = typedArrayOf<uint8_t>(ctx, leaves);
+  JS_FreeValue(ctx, leaves);
+  out.size = int(num(ctx, impl_->game, "LEAF_ATLAS"));
+  JSValue reach = JS_GetPropertyStr(ctx, impl_->game, "PLANT_REACH");
+  for (uint32_t k = 0; k < 3; k++) {
+    JSValue v = JS_GetPropertyUint32(ctx, reach, k);
+    double d = 0;
+    JS_ToFloat64(ctx, &d, v);
+    JS_FreeValue(ctx, v);
+    out.reach.push_back(float(d));
+  }
+  JS_FreeValue(ctx, reach);
+  return out;
 }
 
 std::vector<Script::Shape> Script::townShapes() {
@@ -766,16 +882,51 @@ std::string Script::loadingLine(float seconds, int start, const std::string& lan
   return out;
 }
 
-std::vector<Script::Mark> Script::mapMarks() {
-  JSValue r = callMethod(impl_->ctx, impl_->game, "mapMarks", 0, nullptr);
-  const char* s = JS_ToCString(impl_->ctx, r);
-  const nlohmann::json j = nlohmann::json::parse(s ? s : "[]");
-  JS_FreeCString(impl_->ctx, s);
-  JS_FreeValue(impl_->ctx, r);
-  std::vector<Mark> out;
+namespace {
+nlohmann::json jsonFrom(JSContext* ctx, JSValue r, const char* none) {
+  const char* s = JS_ToCString(ctx, r);
+  nlohmann::json j = nlohmann::json::parse(s ? s : none, nullptr, false);
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, r);
+  return j.is_discarded() ? nlohmann::json::parse(none) : j;
+}
+
+std::vector<Script::Mark> marksFrom(const nlohmann::json& j) {
+  std::vector<Script::Mark> out;
   out.reserve(j.size());
   for (const auto& m : j) out.push_back({m[0].get<float>(), m[1].get<float>(), m[3].get<float>(), m[2].get<uint32_t>(), m[4].get<std::string>(), m[5].get<std::string>()});
   return out;
+}
+}  // namespace
+
+std::vector<Script::Mark> Script::mapMarks() { return marksFrom(jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "mapMarks", 0, nullptr), "[]")); }
+
+std::vector<Script::Mark> Script::shopMarks() { return marksFrom(jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "shopMarks", 0, nullptr), "[]")); }
+
+Script::MapKey Script::mapKey() {
+  const nlohmann::json j = jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "mapKey", 0, nullptr), "{}");
+  MapKey k;
+  k.open = j.value("open", false);
+  k.at = j.value("at", -1);
+  k.title = j.value("title", std::string());
+  k.found = j.value("found", std::string());
+  if (j.contains("rows"))
+    for (const auto& r : j["rows"]) k.rows.push_back({r[0].get<std::string>(), r[2].get<std::string>(), r[1].get<uint32_t>(), r[3].get<bool>()});
+  return k;
+}
+
+void Script::mapKeyDo(const std::string& command, int row) {
+  JSValue args[2] = {JS_NewString(impl_->ctx, command.c_str()), JS_NewInt32(impl_->ctx, row)};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "mapKeyDo", 2, args));
+}
+
+bool Script::mapKeyNext(int dir, float& x, float& z) {
+  JSValue args[3] = {JS_NewInt32(impl_->ctx, dir), JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};
+  const nlohmann::json j = jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "mapKeyNext", 3, args), "[]");
+  if (j.size() != 2) return false;
+  x = j[0].get<float>();
+  z = j[1].get<float>();
+  return true;
 }
 
 Script::Crossing Script::crossingFrame(float t, float width) {
@@ -877,9 +1028,31 @@ bool Script::wantsConsole() {
   return b;
 }
 
-std::string Script::command(const std::string& line, bool complete) {
+std::string Script::chatTab(const std::string& line, bool back) {
+  JSValue args[2] = {JS_NewStringLen(impl_->ctx, line.data(), line.size()), JS_NewBool(impl_->ctx, back)};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "chatTab", 2, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const std::string out = s ? s : line;
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  return out;
+}
+
+std::string Script::chatOffers(const std::string& line) {
   JSValue args[1] = {JS_NewStringLen(impl_->ctx, line.data(), line.size())};
-  JSValue r = callMethod(impl_->ctx, impl_->game, complete ? "completeCommand" : "command", 1, args);
+  JSValue r = callMethod(impl_->ctx, impl_->game, "chatOffers", 1, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const std::string out = s ? s : "";
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  return out;
+}
+
+void Script::chatTyping() { JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "chatTyping", 0, nullptr)); }
+
+std::string Script::command(const std::string& line) {
+  JSValue args[1] = {JS_NewStringLen(impl_->ctx, line.data(), line.size())};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "command", 1, args);
   const char* s = JS_ToCString(impl_->ctx, r);
   const std::string out = s ? s : "";
   JS_FreeCString(impl_->ctx, s);
@@ -914,6 +1087,19 @@ std::vector<Script::Board> Script::boards(float x, float z) {
   return out;
 }
 
+std::vector<Script::ShopSign> Script::shopSigns(float x, float z) {
+  JSValue args[2] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "shopSigns", 2, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "[]");
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  std::vector<ShopSign> out;
+  for (const auto& b : j)
+    out.push_back({b[0].get<float>(), b[1].get<float>(), b[2].get<float>(), b[3].get<float>(), b[4].get<std::string>(), b[5].get<uint32_t>(), b[6].get<uint32_t>(), b[7].get<uint32_t>(), b[8].get<float>()});
+  return out;
+}
+
 void Script::face(float heading) {
   JSValue args[1] = {JS_NewFloat64(impl_->ctx, heading)};
   JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "face", 1, args));
@@ -941,6 +1127,7 @@ HudView Script::hud() {
     h.heading = f.value("heading","");
     h.climb = f.value("climb","");
     h.flightGear = f.value("gear","");
+    h.flightMode = f.value("mode","");
     h.flightStatus = f.value("status","");
     h.flightAlert = f.value("alert",false);
   }
@@ -948,6 +1135,7 @@ HudView Script::hud() {
   h.sanity = j.value("sanity", 100.0f);
   h.wanted = j.value("wanted", 0);
   h.maxWanted = j.value("maxWanted", 5);
+  h.violent = j.value("violent", false);
   h.cash = j.value("cash", 0.0);
   h.weapon = j.value("weapon", "");
   h.word = j.value("word", "");
@@ -986,6 +1174,8 @@ MenuView Script::menuView() {
   MenuView v;
   v.open = j.value("open", false);
   v.quit = j.value("quit", false);
+  v.atTitle = j.value("atTitle", false);
+  v.logo = j.value("logo", false);
   v.restart = j.value("restart", "");
   v.portrait = j.value("portrait", 0);
   v.portraitZoom = j.value("zoom", 0.f);
@@ -996,6 +1186,9 @@ MenuView Script::menuView() {
     MenuView::Item it;
     it.kind = i.value("kind", "");
     it.text = i.value("text", "");
+    it.keys = i.value("keys", "");
+    it.pad = i.value("pad", "");
+    it.disabled = i.value("disabled", false);
     it.wide = i.value("wide", false);
     it.done = i.value("done", false);
     it.focused = i.value("focused", false);
@@ -1013,10 +1206,8 @@ void Script::createSky() {
 
 
 
-Sky Script::tickSky(float dt) {
-  JSContext* ctx = impl_->ctx;
-  JSValue args[1] = {JS_NewFloat64(ctx, dt)};
-  JSValue r = callMethod(ctx, impl_->sky, "tick", 1, args);
+namespace {
+Sky skyFrom(JSContext* ctx, JSValue r) {
   Sky s;
   s.minutes = float(num(ctx, r, "minutes"));
   s.sunStrength = float(num(ctx, r, "sunStrength"));
@@ -1030,6 +1221,8 @@ Sky Script::tickSky(float dt) {
   s.fogBeta = float(num(ctx, r, "fogBeta"));
   s.fogHeight = float(num(ctx, r, "fogHeight"));
   s.quake = float(num(ctx, r, "quake"));
+  s.groundQuake = float(num(ctx, r, "groundQuake"));
+  s.whiteout = float(num(ctx, r, "whiteout"));
   {
     JSValue l = JS_GetPropertyStr(ctx, r, "lightning");
     s.lightning = JS_ToBool(ctx, l);
@@ -1049,6 +1242,28 @@ Sky Script::tickSky(float dt) {
   s.moon = str(ctx, r, "moon");
   JS_FreeValue(ctx, r);
   return s;
+}
+}  // namespace
+
+Sky Script::tickSky(float dt) {
+  JSValue args[1] = {JS_NewFloat64(impl_->ctx, dt)};
+  return skyFrom(impl_->ctx, callMethod(impl_->ctx, impl_->sky, "tick", 1, args));
+}
+
+Sky Script::titleSky() { return skyFrom(impl_->ctx, callMethod(impl_->ctx, impl_->sky, "title", 0, nullptr)); }
+
+void Script::titleView(float t, float eye[3], float look[3]) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[1] = {JS_NewFloat64(ctx, t)};
+  JSValue r = callMethod(ctx, impl_->game, "titleView", 1, args);
+  for (uint32_t k = 0; k < 6; k++) {
+    JSValue v = JS_GetPropertyUint32(ctx, r, k);
+    double n = 0;
+    JS_ToFloat64(ctx, &n, v);
+    JS_FreeValue(ctx, v);
+    (k < 3 ? eye[k] : look[k - 3]) = float(n);
+  }
+  JS_FreeValue(ctx, r);
 }
 
 void Script::setTime(float minutes) {

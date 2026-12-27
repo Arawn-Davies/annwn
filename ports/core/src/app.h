@@ -4,6 +4,7 @@
 // A port's shell (ports/sdl/) gives it a GL context, the controller and the time, and calls frame().
 #pragma once
 
+#include <map>
 #include <set>
 #include <chrono>
 #include <functional>
@@ -20,16 +21,20 @@
 #include "geometry.h"
 #include "map.h"
 #include "pack.h"
+#include "plants.h"
 #include "postfx.h"
 #include "render.h"
 #include "body.h"
 #include "script.h"
+#include "underfoot.h"
 #include "text.h"
 
 struct AppConfig {
   std::string worldDir;     // the baked world (pack.json, pack.bin, floor.bin) and places.json, ending in '/'
   std::string logicSource;  // the logic bundle's text
   std::string installedWorlds;
+  /** Make the clothes of the people you pass on a thread of their own (tailor.h). */
+  bool tailor = false;
   Script::Crossing flight;  // arriving out of the flight between regions, as the host last drew it (scene 0: not)
   std::string region;       // the region played (its pack's id: the logic's ?region=); empty: the default
   std::string fontFile;     // a TrueType font for the HUD
@@ -37,6 +42,7 @@ struct AppConfig {
   float startX = NAN, startZ = NAN;  // where a new game starts (not given: the region's)
   float startYaw = NAN;              // facing (radians), if given
   float startMinutes = -1;           // the time of day to start at (-1: mid-morning)
+  bool straightIn = false;           // into the game at once, not to the title (pictures, the bench, --at)
   /** Where the game, the settings and God Mode are kept, ending in '/' (empty: nothing kept, as in shots). */
   std::string saveDir;
   bool langGiven = false;
@@ -59,8 +65,17 @@ class App {
   void setRefresh(int hz) { frameBudget_ = 1.f / float(std::clamp(hz, 30, 60)); }
   /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
   void submitLine(const std::string& line);
-  std::string completeLine(const std::string& line);
-  std::string chatDraft;
+  /** The chat, open: the line being typed and where in it the caret is (bytes), and how many lines it's scrolled back. */
+  struct Chat {
+    bool open = false;
+    std::string line;
+    size_t caret = 0;
+    int scroll = 0;
+  } chat;
+  /** Tab in the chat (`back`: with Shift): its line finished, the next that fits each time. */
+  void chatTab(bool back);
+  /** The chat's line changed some other way: what fits it is worked out again. */
+  void chatTyped();
   bool menuOpen() const { return menu_.open; }
   /** The large map's up: the mouse is free on it (its pointer drags it round, its wheel zooms). */
   bool searchingMap() const { return bigOpen_ && searchActive_; }
@@ -91,6 +106,7 @@ class App {
     Instanced instanced;
     Mesh farMesh;          // trees: a cheap shape for far off
     Instanced farInstanced;
+    std::unique_ptr<Grove> grove;  // ERYRI: its trees or its bushes, in leaf near you (plants.h)
   };
   struct Unit {
     enum State { Out, Loading, In } state = Out;
@@ -101,6 +117,12 @@ class App {
   void stream(float x, float z);
   std::vector<glm::vec3> railProfile_;
   float cutBed(float x, float z, float terrain) const;
+  /** The tiles with ground under a bridge: their roads laid on it as they come in (underfoot.h layUnderBridges). */
+  std::set<std::pair<int, int>> bridged_;
+  /** Where the ground is grassy, by the colours it's drawn in: a square of 2 m to a bit, a tile to an entry. */
+  std::map<std::pair<int, int>, std::vector<bool>> grassy_;
+  bool grassy(float x, float z) const;
+  std::set<std::pair<int, int>> piersInRoads_;  // (by half metre)
   float floorAt(float x, float z) const;
   /** A world in sectors: hold those round (x, z) (read the new ones, let the far ones go, and the script merges them). */
   void holdSectors(float x, float z, bool now);
@@ -110,6 +132,8 @@ class App {
     std::vector<uint8_t> solids;
     std::string decks, roads, buildings;
     Pack::Place at;
+    std::vector<std::pair<int, int>> bridged;  // its tiles with ground under a bridge (under.bin)
+    std::vector<glm::vec2> piers;                // the bridges' piers that stand in a road, to be left out
   };
   static SectorData readSector(std::string dir, Pack::Place at);
   /** The worlds the map's made of (the folder's own, then joined.json's), and which each sector is from. */
@@ -138,7 +162,7 @@ class App {
   void hud(int width, int height);
   void drawMenu(int width, int height);
   void drawMark(const std::string& shape, float x, float y, float r, glm::vec3 colour);
-  void drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels);
+  void drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels, bool sought = false);
   /** The places named on the large map, as the web game's: the towns and villages always, the rest closer in,
    * none over another, outlined to read over anything. */
   void drawPlaceNames(float cx, float cz, float range, float x0, float y0, float w, float h);
@@ -167,6 +191,7 @@ class App {
   void drawPerf(int width, int height);
 
   std::unique_ptr<Pack> pack_;
+  Underfoot underfoot_;  // the roads and pavements being drawn, to stand on
   std::unique_ptr<Script> script_;
   std::unique_ptr<Renderer> renderer_;
   std::unique_ptr<Skins> skins_, eryriSkins_;  // the buildings' scans, at 512 and (ERYRI, full textures) 1024
@@ -174,6 +199,8 @@ class App {
   // ERYRI (docs/eryri.md): its looks (the scans, at the texture quality chosen) while it's the renderer
   std::unique_ptr<Looks> eryriLooks_;
   bool eryriOn_ = false;
+  Plants plants_;
+  float leafScale_ = 1;  // how far the leaves are drawn, times the usual: less when frames run long
   int eryriTextures_ = 0;
   /** The renderer as the menu has it now (Script::nativeVideo): ERYRI's scans and shaders, or Classic's; ERYRI
    * that can't start (a scan that won't load, a shader that won't compile) back to Classic, and the menu told. */
@@ -182,6 +209,9 @@ class App {
   std::unique_ptr<Text> text_;
   std::unique_ptr<MapView> map_;
   PostFX post_;
+  float titleAge_ = -1;  // how long the title's been up (-1: it isn't), and its sky
+  Sky titleSky_;
+  void drawTitle(int width, int height);
   std::vector<Unit> units_;
   // the world held by sector (sectors.json): its folder, each held sector's tiles (its floor), and when last looked
   std::string worldDir_;
@@ -200,7 +230,11 @@ class App {
   float flightLod_ = 0, streamedLod_ = 0;
   // In pack order. Recompute the candidate list after moving through its
   // margin. A far terrain range must not force a county-wide sort per frame.
-  struct Reach { float x, z, range; int id; };
+  struct Reach { float x, z, range; int id; enum Kind : int { Near, Wide, Blocks, Ground } kind; };
+  Script::FarReach farReach_;  // (Options, "Draw everything in view": src/ui/nativeVideo.ts)
+  float reachOf(const Reach& r) const {
+    return r.range * renderDistance_ * (r.kind == Reach::Wide ? farReach_.wide : r.kind == Reach::Blocks ? farReach_.blocks : 1.f);
+  }
   float renderDistance_ = 1.f;
   std::vector<Reach> distances_, candidates_;
   float candidatesX_ = 0, candidatesZ_ = 0, streamedX_ = 0, streamedZ_ = 0;
@@ -220,6 +254,8 @@ class App {
   std::set<std::pair<int, int>> castlesSeen_;  // whose floodlights are placed (by their corner)
   bool groundFilled_ = false;  // the water's ground window, and where it was filled round
   glm::vec2 groundAt_{0};
+  bool wasteFilled_ = false;  // and the finer one's, for the rubble
+  glm::vec2 wasteAt_{0};
   View view_;
   Sky sky_;
   MenuView menu_;
@@ -230,9 +266,17 @@ class App {
   bool revealFocus_ = true;
   std::string scrollPage_;
   int focusAbove_ = -1, focusBelow_ = -1, menuColumn_ = 0;
+  // the large map's key (K, or D-pad down on it), where it's drawn, and the whole map's shops
+  bool mapKeyInput(const PadInput& pad);
+  void keyChanged();
+  void drawMapKey(float x0, float y0, float h, float s);
+  Script::MapKey mapKey_;
+  std::vector<Script::Mark> shopMarks_;
+  float shopsAge_ = 0, keyX_ = 0, keyY_ = 0, keyW_ = 0, keyRow_ = 1;
   std::vector<Script::Mark> marks_;  // the maps' markers, refreshed a few times a second
   Script::Way way_;                  // the waypoint and the way there (src/ui/waypoint.ts), with the markers
   float marksAge_ = 1;
+  std::vector<Script::ShopSign> shopSigns_;  // the shops' names over their doors, those near you, with them
   std::vector<Script::Board> boards_;  // the departure boards near you, refreshed each second
   float boardsAge_ = 1;
   glm::mat4 viewProj_{1};
@@ -254,12 +298,26 @@ class App {
   size_t cleanUpDueAt_ = 0;  // (the script's heap clean-up, seen to have happened when this moves)
   double moversScriptMs_ = 0;  // the game's movers this frame, read from the script
   int moversAdded_ = 0;        // and how many shapes were new
+  double moversFormMs_ = 0;    // making those
+  int moversListed_ = 0, moversDrawn_ = 0, moversSent_ = 0;  // how many shapes there were to draw, were in view, and had moved
+  int moversBent_ = 0;         // the bodies that moved
+  double moversBendMs_ = 0;    // bending them
   float perfAge_ = 0;  // seconds of lightning's flash left
   std::function<std::string(const std::string&)> askText_;
   std::function<void(const float*, size_t)> playVoices_;
   std::vector<std::string> pendingCommands_;
-  std::string consoleOut_;  // what the last console line said back, shown a while
-  float consoleFor_ = 0;
+  /** Everything said in the chat and by its commands, oldest first: `age`, seconds since; and it wrapped to `wrapped_` px. */
+  struct ChatLine {
+    std::string text;
+    glm::vec3 colour;
+    float age = 0;
+    std::vector<std::string> rows;
+  };
+  std::vector<ChatLine> chatLog_;
+  float chatWidth_ = 0, caretBlink_ = 0;
+  std::vector<std::string> chatOffers_;  // (Script::chatOffers, a line each)
+  void say(const std::string& text, const glm::vec3& colour);
+  void drawChat(int width, int height, float s);
   void runConsole(const std::string& line);  // the game is saved every two seconds, as the web game's
   float uiScale_ = 1.0f;
   int screenH_ = 720;

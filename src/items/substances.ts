@@ -50,6 +50,7 @@ function judge(h: Habit): void {
   if (load >= OD_LIMIT) {
     h.harm += OVERDOSE_HARM;
     h.active = []; // (you come round clean, not into a come-down)
+    h.craving = 0;
   } else if (load >= OD_WARN) h.warning = "Careful: any more is an overdose";
 }
 
@@ -57,9 +58,10 @@ function judge(h: Habit): void {
 const SANITY_LIFT: Record<Kind, number> = {
   cannabis: 10, stimulant: 20, empathogen: 20, dissociative: 20, opioid: 25, psychedelic: 25,
 };
-/** Seconds after the last dose wears off before sanity starts to run down. */
-export const SANITY_GRACE = 120;
-const CRAVING = 0.15; // per second lost once it is running down
+const CRAVES = 10, CRAVES_MOST = 900; // seconds you crave more for, for each point a dose lifts you (half as much again goes), and at the most
+const CRAVING = 0.15; // per second lost while you do
+const CLEAN = 0.1; // per second it comes back once you don't
+const COMES_ROUND = 40; // what you've of it after blacking out
 const COMEDOWN_KNOCK = 5; // lost when a dose wears off into a come-down
 const COMEDOWN_DRAIN = 0.2; // per second lost while coming down
 const SHAKY = 40; // below this, sanity starts to show
@@ -72,8 +74,8 @@ export type Habit = {
   stash: Record<SubstanceId, number>;
   /** 0 to 100. */
   sanity: number;
-  /** Seconds since anything you took was last working. */
-  sober: number;
+  /** Seconds of craving more still to come, once nothing's working. */
+  craving: number;
   /** Set when sanity has run out, for the game to act on and then clear. */
   breakdown: boolean;
   active: { id: SubstanceId; left: number; down: boolean; doses?: number }[];
@@ -87,7 +89,7 @@ export type Habit = {
 
 export function newHabit(): Habit {
   const stash = Object.fromEntries(SUBSTANCE_IDS.map((id) => [id, 0])) as Record<SubstanceId, number>;
-  return { stash, active: [], harm: 0, clock: 0, sanity: 100, sober: 0, breakdown: false };
+  return { stash, active: [], harm: 0, clock: 0, sanity: 100, craving: 0, breakdown: false };
 }
 
 export const substance = (id: SubstanceId) => SUBSTANCES.find((s) => s.id === id)!;
@@ -99,7 +101,7 @@ export function take(h: Habit, id: SubstanceId): boolean {
   const s = substance(id);
   const same = h.active.find((a) => a.id === id && !a.down);
   h.sanity = Math.min(100, h.sanity + SANITY_LIFT[s.kind]);
-  h.sober = 0;
+  h.craving = Math.min(CRAVES_MOST, h.craving + CRAVES * SANITY_LIFT[s.kind]);
   if (same) {
     same.left += s.lasts * 0.6;
     same.doses = (same.doses ?? 1) + 1;
@@ -114,8 +116,9 @@ export function take(h: Habit, id: SubstanceId): boolean {
   return true;
 }
 
-/** Let `dt` seconds pass: effects wear off into their come-down, then end. */
-export function step(h: Habit, dt: number): void {
+/** Let `dt` seconds pass: effects wear off into their come-down, then end. `flying`: at an aircraft's controls your sanity
+ * doesn't run down, and never runs out (nothing can be taken there to lift it, and nobody'd be left flying). */
+export function step(h: Habit, dt: number, flying = false): void {
   h.clock += dt;
   const before = h.sanity;
   let highFor = 0; // seconds of this step anything was working
@@ -135,16 +138,15 @@ export function step(h: Habit, dt: number): void {
     }
   }
   h.active = next;
-  if (h.active.some((a) => !a.down)) {
-    h.sober = 0;
-  } else {
-    const soberFor = dt - highFor;
-    const was = highFor > 0 ? 0 : h.sober;
-    h.sober = was + soberFor;
-    if (downFor > 0) h.sanity -= COMEDOWN_DRAIN * downFor;
-    else h.sanity -= CRAVING * Math.max(0, Math.min(soberFor, h.sober - SANITY_GRACE));
+  if (!h.active.some((a) => !a.down)) {
+    h.sanity -= COMEDOWN_DRAIN * downFor;
+    // (the craving after it, and then it comes back: but not from nothing, which is a blackout)
+    const clean = Math.max(0, dt - highFor - downFor), craved = flying ? 0 : Math.min(clean, h.craving);
+    h.craving -= craved;
+    h.sanity -= CRAVING * craved;
+    if (h.sanity > 0 && h.craving <= 0) h.sanity += CLEAN * (clean - craved);
   }
-  h.sanity = Math.min(100, Math.max(0, h.sanity));
+  h.sanity = Math.min(100, flying ? Math.max(1, before, h.sanity) : Math.max(0, h.sanity));
   if (h.sanity === 0 && before > 0) h.breakdown = true;
 }
 
@@ -245,4 +247,9 @@ export function findSubstance(query: string): SubstanceId | undefined {
   const exact = SUBSTANCES.find((s) => s.id === q || s.name.toLowerCase() === q);
   if (exact) return exact.id;
   return SUBSTANCES.find((s) => s.id.startsWith(q) || s.name.toLowerCase().startsWith(q))?.id;
+}
+
+/** You black out, and come round clean and shaken. */
+export function blackOut(h: Habit): void {
+  Object.assign(h, { breakdown: false, active: [], craving: 0, sanity: COMES_ROUND });
 }

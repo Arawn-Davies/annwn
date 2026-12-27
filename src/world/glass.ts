@@ -19,6 +19,7 @@ export const damagedPanes = new Float32Array(MAX_PANES*8);
 /** GLSL ES 3, both games'. `p`: the glass's place; `N`: its way out; `eye`: from the eye to it. */
 export const GLASS_GLSL = `
 uniform vec4 uPaneHits[${MAX_PANES*2}];
+bool paneGone = false; // (set by fracture: its glass is out here, and what's left is the room behind)
 float paneHash(float n) { return fract(sin(n) * 43758.5453); }
 // A radial fracture with irregular spokes and short connecting cracks.
 // Only damaged windows pay for the fracture pattern.
@@ -36,7 +37,7 @@ float fracture(vec3 world) {
     float angle=atan(p.y,p.x+0.00001);
     if (a.w<0.0) {
       float edge=min(abs(a.w)-abs(along),b.z-abs(d.y));
-      if (edge>0.018+0.075*paneHash(floor(angle*32.0))) discard;
+      if (edge>0.018+0.075*paneHash(floor(angle*32.0))) { paneGone = true; return 0.0; }
     }
     float twist=angle*1.91+0.07*sin(31.0*r+angle*3.0);
     float spoke=abs(fract(twist)-0.5)*r*0.52;
@@ -131,17 +132,18 @@ export function glassMaterial(clear: number, opaque: number, nearOpacity: number
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPane = pane;\nvPanePos = position;\nvPaneNormal = normal;\nvPaneEye = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;");
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\nuniform float furnished[${MOST_FURNISHED}];\nvarying vec4 vPane;\nvarying vec3 vPanePos;\nvarying vec3 vPaneNormal;\nvarying vec3 vPaneEye;\nvec4 room;\n${GLASS_GLSL}`)
-      .replace("#include <color_fragment>", "#include <color_fragment>\nroom = roomBehind(vPanePos, normalize(vPaneNormal), vPaneEye, vPane);\ndiffuseColor.rgb = room.rgb * 0.62 + vec3(0.68,0.79,0.85) * fracture(cameraPosition + vPaneEye);")
+      .replace("#include <color_fragment>", "#include <color_fragment>\nroom = roomBehind(vPanePos, normalize(vPaneNormal), vPaneEye, vPane);\ndiffuseColor.rgb = room.rgb * 0.62 + vec3(0.68,0.79,0.85) * fracture(cameraPosition + vPaneEye);\nif (paneGone && !gl_FrontFacing) discard;")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= room.a * (0.25 + 1.6 * room.rgb);")
       // (two faces of glass, or four: twice the mirror one surface is)
-      .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\nmaterial.specularColor = vec3(0.09);\nmaterial.specularColorBlended = vec3(0.09);")
+      .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\nmaterial.specularColor = vec3(paneGone ? 0.0 : 0.09);\nmaterial.specularColorBlended = material.specularColor;")
       .replace(
         "#include <dithering_fragment>",
         `#include <dithering_fragment>
         float glassDistance = length(vViewPosition);
         float open = 0.0;
         for (int k = 0; k < ${MOST_FURNISHED}; k++) if (abs(furnished[k] - vPane.z) < 0.000004) open = 1.0;
-        gl_FragColor.a = mix(1.0, ${nearOpacity.toFixed(2)}, open * (1.0 - smoothstep(${clear.toFixed(1)}, ${opaque.toFixed(1)}, glassDistance)));`,
+        // (broken: a real room's seen as it is; any other is still the one drawn here, or you'd look right through the house)
+        gl_FragColor.a = mix(1.0, paneGone ? 0.0 : ${nearOpacity.toFixed(2)}, open * (1.0 - smoothstep(${clear.toFixed(1)}, ${opaque.toFixed(1)}, glassDistance)));`,
       );
   };
   return m;

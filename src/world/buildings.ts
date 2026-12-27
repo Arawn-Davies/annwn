@@ -1,7 +1,9 @@
+import { MATTER } from "./matter";
 import { batches, finish, type Job } from "../shared/slices";
 import * as THREE from "three";
 import { type HouseStyle, styleOf } from "./houseStyle";
 import { type SkinName, skinIndex } from "./skins";
+import { trading } from "./businesses";
 import { isWaitingShelter } from "./usage";
 
 export type Building = {
@@ -62,6 +64,7 @@ export function* parseBuildingsJob(json: unknown): Job<Building[]> {
     if (typeof o.region === "string") building.region = o.region;
     const d = o.door;
     if (Array.isArray(d) && d.length === 2 && d.every((v) => Number.isFinite(v))) building.door = [d[0], d[1]];
+    trading(building);
     if (isWaitingShelter(building.name)) {
       building.kind = "roof";
       delete building.door;
@@ -166,11 +169,11 @@ function turned(rect: ReturnType<typeof rectangleOf>): ReturnType<typeof rectang
 /** How a building's roof sits: its footprint rectangle, whether it is gabled, the rise, and the eaves height. */
 /** What OpenStreetMap maps as a roof on posts, with no walls (a filling station's canopy, a carport): driven under. */
 const CANOPIES = new Set(["roof", "carport"]);
-const CANOPY_CLEAR = 2.6; // metres under a canopy above its floor, at least: a car's and a walker's headroom
+const CANOPY_CLEAR = 3.5; // metres under a canopy above its floor, at least: a lorry's headroom, and a walker's on a platform
 const CANOPY_DEPTH = 0.6; // metres from a canopy's underside to its top
 const POST = 0.3; // a canopy's posts: this square, standing just inside each corner
 const POST_INSET = 0.1;
-const SHELTER_TOP = CANOPY_CLEAR + CANOPY_DEPTH; // a tram or bus shelter's top above its floor
+const SHELTER_TOP = 3.2; // a tram or bus shelter's top above its floor
 
 export const isCanopy = (b: { kind?: string }) => !!b.kind && CANOPIES.has(b.kind);
 
@@ -181,7 +184,15 @@ export const isCanopy = (b: { kind?: string }) => !!b.kind && CANOPIES.has(b.kin
 export function canopySolids(b: Building): { points: number[]; bottom: number; top: number }[] {
   if (!isCanopy(b)) return [];
   const floor = b.floor ?? b.base;
-  const top = Math.max(b.top, floor + CANOPY_CLEAR + CANOPY_DEPTH);
+  // (as high as it was measured, but no higher than one that size stands: under a tree or a wire, that was measured)
+  let area = 0, round = 0;
+  for (let i = 0, n = b.points.length; i < n; i += 2) {
+    const [x0, z0, x1, z1] = [b.points[i], b.points[i + 1], b.points[(i + 2) % n], b.points[(i + 3) % n]];
+    area += (x0 * z1 - x1 * z0) / 2;
+    round += Math.hypot(x1 - x0, z1 - z0);
+  }
+  const most = floor + CANOPY_CLEAR + CANOPY_DEPTH + Math.min(2.5, (0.7 * Math.abs(area)) / Math.max(1, round));
+  const top = Math.max(Math.min(b.top, most), floor + CANOPY_CLEAR + CANOPY_DEPTH);
   const under = top - CANOPY_DEPTH;
   const { rect } = roofOf(b);
   const { a0, a1, b0, b1, at } = rect;
@@ -195,6 +206,19 @@ export function canopySolids(b: Building): { points: number[]; bottom: number; t
     return { points, bottom: -Infinity, top: under };
   });
   return [{ points: b.points, bottom: under, top }, ...posts];
+}
+
+/** The canopies among a baked map's blocks, brought to the height they're drawn at now: `at` is which block is a
+ * building's roof, its posts the four after it; tops and undersides by block. */
+export function settleCanopies(list: Building[], at: (b: Building) => number, tops: number[], bottoms: number[]): void {
+  for (const b of list) {
+    const k = isCanopy(b) ? at(b) : -1;
+    if (k < 0 || Math.abs(tops[k] - bottoms[k] - CANOPY_DEPTH) > 0.05) continue;
+    const [slab] = canopySolids(b), was = bottoms[k];
+    tops[k] = slab.top;
+    bottoms[k] = slab.bottom;
+    for (let j = k + 1; j <= k + 4 && j < tops.length; j++) if (Math.abs(tops[j] - was) < 0.05) tops[j] = slab.bottom;
+  }
 }
 
 type Roof = { rect: ReturnType<typeof rectangleOf>; depth: number; gabled: boolean; rise: number; eaves: number; wings: Wing[] };
@@ -327,6 +351,15 @@ function roofAt(wings: Wing[], a: number, c: number): number {
   return h;
 }
 
+/** How high `b`'s roof is at (x, z), as it's drawn below close to (past its walls, as at the nearest of its edge). */
+export function roofHeight(b: Building, x: number, z: number): number {
+  const { rect, gabled, eaves, wings } = roofOf(b), { u, v } = rect;
+  if (!wings.length) return styleOf(b).flat && b.top - eaves < 1e-6 ? eaves - PARAPET : eaves;
+  const a = Math.min(rect.a1, Math.max(rect.a0, x * u[0] + z * u[2])), c = Math.min(rect.b1, Math.max(rect.b0, x * v[0] + z * v[2]));
+  const up = roofAt(wings, a, c);
+  return eaves + (gabled ? up : Math.max(up, -0.02));
+}
+
 /**
  * Merged wall and roof geometry for `buildings`, in world coordinates.
  * Walls run from `footing` metres below each building's base up to the roof over them. A rectangular building's
@@ -395,7 +428,7 @@ export function buildBuildingGeometries(
     if (canopy.length) {
       // a roof on posts: its edge from its underside up, its top and underside, and the posts
       const [{ bottom: under, top }, ...posts] = canopy;
-      const plain: Paint = { skin: 0, colour: colours.wall };
+      const plain: Paint = { skin: 0, colour: new THREE.Color(0xb9bdb6) }, posted: Paint = { skin: MATTER.rust, colour: new THREE.Color(0x4a5a52) };
       for (let i = 0; i < n; i++) {
         const dx = px(i + 1) - px(i), dz = pz(i + 1) - pz(i), len = Math.hypot(dx, dz);
         if (len === 0) continue;
@@ -408,14 +441,14 @@ export function buildBuildingGeometries(
         for (let k = 0; k < 4; k++) {
           const x0 = q[k * 2], z0 = q[k * 2 + 1], x1 = q[((k + 1) % 4) * 2], z1 = q[((k + 1) % 4) * 2 + 1];
           const mx = (x0 + x1) / 2 - cx, mz = (z0 + z1) / 2 - cz, m = Math.hypot(mx, mz) || 1;
-          quad(wallBuf, [x0, lo, z0], [x1, lo, z1], [x1, under, z1], [x0, under, z0], [mx / m, 0, mz / m], plain);
+          quad(wallBuf, [x0, lo, z0], [x1, lo, z1], [x1, under, z1], [x0, under, z0], [mx / m, 0, mz / m], posted);
         }
       }
       const contour = Array.from({ length: n }, (_, i) => new THREE.Vector2(px(i), pz(i)));
       for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, [])) {
         const over = (y: number, m: number): V => [contour[m].x, y, contour[m].y];
-        tri(roofBuf, over(top, i), over(top, j), over(top, k), [0, 1, 0], { skin: 0, colour: colours.roof });
-        tri(roofBuf, over(under, i), over(under, j), over(under, k), [0, -1, 0], { skin: 0, colour: colours.roof });
+        tri(roofBuf, over(top, i), over(top, j), over(top, k), [0, 1, 0], skinned("felt", new THREE.Color(0x6f7271)));
+        tri(roofBuf, over(under, i), over(under, j), over(under, k), [0, -1, 0], skinned("metal", new THREE.Color(0xc9c7bd)));
       }
       continue;
     }

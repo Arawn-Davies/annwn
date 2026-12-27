@@ -5,7 +5,10 @@ import { placeRank, placeReach, placeStyle } from "../world/districts";
 import { labelRoads, localRoads } from "./roadLabels";
 import { distanceText, edgePin } from "./waypoint";
 import { searchPlaces } from "./placeSearch";
+import { LOOKED_FOR, type MapKey } from "./mapKey";
 import { COAST, LAND, SEA, seaCells } from "./seaMap";
+import { devastation } from "../world/devastation";
+import { WASTED_EDGE, burnMap, wasteOver } from "./wastedMap";
 
 /** The way to the waypoint, as GTA draws it: a bright line along the roads. */
 export const ROUTE_COLOUR = "#d04ce8";
@@ -65,7 +68,7 @@ import { resolvedLook } from "../region/look";
  * frame the part round you is copied and the markers drawn on top.
  */
 
-export type Shape = "search" | "dot" | "square" | "diamond" | "pig" | "pint" | "weapon" | "plane" | "bike" | "footprint";
+export type Shape = "search" | "dot" | "square" | "diamond" | "pig" | "pint" | "weapon" | "plane" | "bike" | "footprint" | "till";
 function searchArea(c:CanvasRenderingContext2D,x:number,y:number,r:number,colour:string) {
   c.save();
   c.beginPath();
@@ -78,7 +81,7 @@ function searchArea(c:CanvasRenderingContext2D,x:number,y:number,r:number,colour
   c.stroke();
   c.restore();
 }
-export type MapMarker = { x: number; z: number; colour: string; size: number; shape?: Shape; label?: string };
+export type MapMarker = { x: number; z: number; colour: string; size: number; shape?: Shape; label?: string; /** Which line of the key it's under (mapKey.ts). */ kind?: string };
 export type KeyEntry = { colour: string; shape: Shape; text: string } | { line: string; width: number; text: string } | { area: string; text: string };
 
 /** Draw one map symbol centred at (px, py). */
@@ -143,6 +146,16 @@ export function drawSymbol(c: CanvasRenderingContext2D, shape: Shape, colour: st
     c.stroke();
     c.fillStyle = "#fff8e0";
     c.fillRect(px - w, py - size * 1.5, w * 2, size * 0.55);
+  } else if (shape === "till") {
+    // somewhere with money in it: a coin in its trade's colour, a pound sign on it
+    c.arc(px, py, size * 1.4, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    c.fillStyle = "#111";
+    c.font = `bold ${size * 2.3}px Helvetica, Arial, sans-serif`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText("£", px, py + size * 0.1);
   } else if (shape === "weapon") {
     // a weapon: a red star in a black ring, not to be mistaken for a packet
     c.fillStyle = "#111";
@@ -327,6 +340,8 @@ export function createMinimap(base: {
   /** Llanbedr's runways, taxiways, aprons and hangars. */
   airfield?: Parameters<typeof airfieldMap>[0];
   key: KeyEntry[];
+  /** The kinds of marker, each found or hidden in the key (mapKey.ts). */
+  mapKey: MapKey;
   /** The ground's height (undefined where none is known) and the sea's level: the sea and coast, without a picture. */
   sea?: {
     ground: (x: number, z: number) => number | undefined;
@@ -406,6 +421,7 @@ export function createMinimap(base: {
     }
   };
   paintLayers();
+  let painted = 0; // (how often it's been done again)
   // the sea and the coast, from the ground's heights (seaMap.ts), when there's no picture of the whole region to
   // show them (the bake's map.png, which has them at its own finer scale): a coarser grid, worked out once
   // (the grid, worked out once on first need: here, and under the shapes on the big map close in)
@@ -427,6 +443,7 @@ export function createMinimap(base: {
     if (!grid) return;
     b.drawImage(grid, 0, 0, grid.width * seaCell * BAKE, grid.height * seaCell * BAKE);
     paintLayers();
+    painted++;
   };
 
   // the whole region (the web game holds only the part round you): the bake's picture of it, the same as the
@@ -454,6 +471,7 @@ export function createMinimap(base: {
           if (!k && extent.x0 === x0) seaBelow(b, (extent.z1 - z0) * BAKE, (extent.x1 - x0) * BAKE);
         } else if (img) b.drawImage(img, 0, 0);
       plainEdges(b);
+      painted++;
     });
   } else setTimeout(paintSea, 0);
 
@@ -485,6 +503,13 @@ export function createMinimap(base: {
       return { ...b, ground: g?.picture };
     });
   const shapes = () => ({ roads: base.roads, buildings: base.buildings, water: base.water, held: heldSquares(), airfield: af, lines });
+
+  /** The whole map's own picture, over `size` points: `range` metres of it about `centre`. */
+  const drawPicture = (g: CanvasRenderingContext2D, centre: { x: number; z: number }, range: number, size: number) => {
+    g.fillStyle = "#2f4a2a";
+    g.fillRect(0, 0, size, size);
+    drawCarried(g, baked, (centre.x - range / 2 - x0) * BAKE, (centre.z - range / 2 - z0) * BAKE, range * BAKE, range * BAKE, size, size);
+  };
 
   // Keep an overscanned local layer, redrawn when a streamed snapshot
   // changes or the player reaches the margin. Markers stay live over it.
@@ -527,6 +552,45 @@ export function createMinimap(base: {
     g.drawImage(sheet, (centre.x - range / 2 - (sheetOf!.x - across / 2)) * k, (centre.z - range / 2 - (sheetOf!.z - across / 2)) * k, range * k, range * k, 0, 0, size, size);
   };
 
+  // where a bomb's been (wastedMap.ts): the map as it's drawn above, burnt, on a sheet wider than the view that's kept
+  // till you've gone past it, zoomed, or an edge has moved across it; and the edge itself over it
+  const burner = (wider: number) => {
+    const burnt = document.createElement("canvas"), ink = burnt.getContext("2d", { willReadFrequently: true })!;
+    let of: { x: number; z: number; key: string } | undefined;
+    return (g: CanvasRenderingContext2D, centre: { x: number; z: number }, range: number, size: number, dpr: number, paint: (g: CanvasRenderingContext2D, centre: { x: number; z: number }, range: number, size: number) => void) => {
+      const half = range / 2;
+      if (!wasteOver({ x0: centre.x - half, z0: centre.z - half, x1: centre.x + half, z1: centre.z + half })) return;
+      const across = range * wider, points = size * wider, pixels = Math.round(points * Math.min(dpr, 2));
+      const about = (at: { x: number; z: number }) => ({ x0: at.x - across / 2, z0: at.z - across / 2, x1: at.x + across / 2, z1: at.z + across / 2 });
+      const key = (at: { x: number; z: number }) => [range, pixels, lines.length, painted, ids(base.roads), ids(base.buildings), wasteOver(about(at))].join("|");
+      if (!of || Math.max(Math.abs(centre.x - of.x), Math.abs(centre.z - of.z)) > (across - range) / 2 || of.key !== key(of)) {
+        of = { x: centre.x, z: centre.z, key: key(centre) };
+        if (burnt.width !== pixels) burnt.width = burnt.height = pixels;
+        ink.setTransform(pixels / points, 0, 0, pixels / points, 0, 0);
+        paint(ink, of, across, points);
+        const px = ink.getImageData(0, 0, pixels, pixels);
+        burnMap(px.data, pixels, pixels, about(of));
+        ink.putImageData(px, 0, 0);
+      }
+      const k = pixels / across;
+      g.drawImage(burnt, (centre.x - half - (of.x - across / 2)) * k, (centre.z - half - (of.z - across / 2)) * k, range * k, range * k, 0, 0, size, size);
+      g.save();
+      g.strokeStyle = WASTED_EDGE;
+      g.lineWidth = 2;
+      for (const d of devastation()) {
+        const { px, py } = toMap(d.x, d.z, centre, range, size);
+        g.beginPath();
+        g.arc(px, py, (d.reach * size) / range, 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.restore();
+    };
+  };
+  const seen = new WeakMap<object, number>();
+  let named = 0;
+  const ids = (o: object) => seen.get(o) ?? (seen.set(o, ++named), named); // (the roads and buildings held: a new list as they come and go)
+  const burnCorner = burner(2), burnBig = burner(1.3);
+
   // the large map, with its key alongside
   let big = false;
   const bigEl = document.createElement("div");
@@ -541,13 +605,52 @@ export function createMinimap(base: {
   title.textContent = t("Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter: waypoint)");
   title.style.cssText = "font-weight:bold;margin-bottom:8px;";
   keyEl.appendChild(title);
-  for (const entry of base.key) {
-    const row = document.createElement("div");
-    row.style.cssText = "display:flex;align-items:center;gap:10px;";
+  const iconBox = () => {
     const icon = document.createElement("canvas");
     icon.width = 26;
     icon.height = 22;
     icon.style.cssText = "width:26px;height:22px;flex:none;";
+    return icon;
+  };
+  // the kinds of thing marked: click one for only that, its box to have it on or off
+  const kindsEl = document.createElement("div");
+  kindsEl.style.cssText = "margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,.25);";
+  keyEl.appendChild(kindsEl);
+  const kindRows = base.mapKey.rows().map((r, i) => {
+    const row = document.createElement("div"), box = document.createElement("span"), icon = iconBox(), label = document.createElement("span");
+    row.style.cssText = "display:flex;align-items:center;gap:6px;cursor:pointer;border-radius:4px;padding:0 4px;";
+    box.style.cssText = "width:16px;flex:none;text-align:center;";
+    if (r.shape && r.colour) drawSymbol(icon.getContext("2d")!, r.shape, r.colour, 13, 11, 5);
+    label.textContent = t(r.text);
+    row.append(box, ...(r.shape ? [icon] : []), label);
+    row.addEventListener("click", (e) => base.mapKey.command(e.target === box ? "tick" : "only", i));
+    kindsEl.appendChild(row);
+    return { row, box };
+  });
+  const keyHint = document.createElement("div");
+  keyHint.style.cssText = "margin-top:6px;color:#cfd8cf;font-size:12px;line-height:1.35;";
+  kindsEl.appendChild(keyHint);
+  const foundEl = document.createElement("div");
+  foundEl.style.cssText = "position:absolute;left:50%;transform:translateX(-50%);bottom:48px;white-space:nowrap;padding:2px 10px;border-radius:4px;background:rgba(16,36,33,.9);font:bold 16px ui-monospace,Menlo,monospace;color:#fff;text-shadow:0 0 4px #000,0 0 4px #000;pointer-events:none;";
+  let keyShown = -1;
+  const showKinds = () => {
+    if (keyShown === base.mapKey.version()) return;
+    keyShown = base.mapKey.version();
+    const at = base.mapKey.at();
+    base.mapKey.rows().forEach((r, i) => {
+      kindRows[i].box.textContent = r.on ? "☑" : "☐";
+      kindRows[i].row.style.opacity = r.on ? "1" : ".6";
+      kindRows[i].row.style.background = i === at ? "#356a58" : "";
+      if (i === at) kindRows[i].row.scrollIntoView({ block: "nearest" });
+    });
+    keyHint.textContent = t(at >= 0 ? "↑ ↓ pick · Space: only these · ← → next one · U: on or off · K: close" : "K: find a kind of place");
+    foundEl.textContent = t(base.mapKey.found());
+    foundEl.style.display = foundEl.textContent ? "" : "none";
+  };
+  for (const entry of base.key) {
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;align-items:center;gap:10px;";
+    const icon = iconBox();
     const ic = icon.getContext("2d")!;
     if ("shape" in entry) drawSymbol(ic, entry.shape, entry.colour, 13, 11, 5);
     else if ("line" in entry) {
@@ -579,7 +682,7 @@ export function createMinimap(base: {
   recentre.addEventListener("click", () => (panned = undefined));
   const mapBox = document.createElement("div");
   mapBox.style.cssText = "position:relative;flex:none;";
-  mapBox.append(bigCanvas, recentre);
+  mapBox.append(bigCanvas, recentre, foundEl);
   let dragging: { x: number; y: number } | undefined;
   bigCanvas.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
@@ -755,12 +858,12 @@ export function createMinimap(base: {
     draw(centre: { x: number; z: number }, heading: number, markers: MapMarker[]) {
       if (!shown || big) return;
       c.save();
-      c.fillStyle = "#2f4a2a";
-      c.fillRect(0, 0, SIZE, SIZE);
-      const sx = (centre.x - RANGE / 2 - x0) * BAKE;
-      const sy = (centre.z - RANGE / 2 - z0) * BAKE;
-      drawCarried(c, baked, sx, sy, RANGE * BAKE, RANGE * BAKE, SIZE, SIZE);
+      drawPicture(c, centre, RANGE, SIZE);
       if (BAKE < SIZE / RANGE) drawCorner(centre.x, centre.z);
+      burnCorner(c, centre, RANGE, SIZE, 1, (g, at, range, size) => {
+        drawPicture(g, at, range, size);
+        if (BAKE < SIZE / RANGE) paintShapes(g, shapes(), { centre: at, range, size });
+      });
       if (waypoint) {
         drawRoute(c, route, (x, z) => toMap(x, z, centre, RANGE, SIZE), 3);
         const at = toMap(waypoint.x, waypoint.z, centre, RANGE, SIZE);
@@ -839,6 +942,10 @@ export function createMinimap(base: {
     focusSearch() {
       if (big) searchInput.focus();
     },
+    /** Look at (x, z): one of a kind gone to from the key. */
+    lookAt(p: { x: number; z: number }) {
+      panned = clampView({ x: p.x, z: p.z });
+    },
     /** Back to following you. */
     recentreBig() {
       panned = undefined;
@@ -853,11 +960,13 @@ export function createMinimap(base: {
       // the key beside it on a wide screen; on a narrow one (a phone upright) the map has the width to itself
       const zoom = Number(document.documentElement.style.getPropertyValue("--hud-scale")) || 1;
       const narrow = window.innerWidth / zoom < 700;
-      keyEl.style.display = narrow ? "none" : "";
+      const keyed = !narrow && base.mapKey.open();
+      keyEl.style.display = keyed ? "" : "none";
+      showKinds();
       // on a touch screen, the key says how it's done there
       const keyTitle = t(document.body.classList.contains("touch") ? "Map key   (Map to close · drag to move · pinch to zoom · double-tap to go there)" : "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter: waypoint)");
       if (title.textContent !== keyTitle) title.textContent = keyTitle;
-      const size = Math.floor(Math.max(160, Math.min(window.innerWidth / zoom - (narrow ? 32 : 340), window.innerHeight / zoom - 60, 1100)));
+      const size = Math.floor(Math.max(160, Math.min(window.innerWidth / zoom - (keyed ? 340 : 32), window.innerHeight / zoom - 60, 1100)));
       // drawn at the screen's own resolution (a phone's 3 pixels to the point: soft at 1), in points
       const dpr = Math.min(3, window.devicePixelRatio || 1);
       if (bigCanvas.width !== Math.round(size * dpr)) {
@@ -868,14 +977,15 @@ export function createMinimap(base: {
       }
       const g = bigCanvas.getContext("2d")!;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.fillStyle = "#2f4a2a";
-      g.fillRect(0, 0, size, size);
       const range = bigRange;
       const scale = size / range;
-      const view = { x0: centre.x - range / 2, z0: centre.z - range / 2, x1: centre.x + range / 2, z1: centre.z + range / 2 };
       // the map drawn once, scaled; and over it, closer in, the shapes themselves where they're loaded
-      drawCarried(g, baked, (view.x0 - x0) * BAKE, (view.z0 - z0) * BAKE, range * BAKE, range * BAKE, size, size);
+      drawPicture(g, centre, range, size);
       if (range < SHAPES_BELOW) drawSheet(g, centre, range, size, dpr);
+      burnBig(g, centre, range, size, dpr, (g, at, across, points) => {
+        drawPicture(g, at, across, points);
+        if (range < SHAPES_BELOW) paintShapes(g, shapes(), { centre: at, range: across, size: points });
+      });
       const k = Math.max(1, size / 500);
       // labels never overprint one another: each takes its space, and one that would land on another is left off
       const taken: [number, number, number, number][] = [];
@@ -965,6 +1075,7 @@ export function createMinimap(base: {
         drawWaypoint(g, at.px, at.py, k);
       }
       g.font = `bold ${Math.round(11 * k)}px ui-monospace, Menlo, monospace`;
+      const sought: (() => void)[] = [];
       for (const m of markers) {
         // zoomed right out, small things would bury the towns: keep only the big symbols, without names
         const far = range > 3000;
@@ -972,7 +1083,9 @@ export function createMinimap(base: {
         const { px, py } = toMap(m.x, m.z, centre, range, size);
         if (px < -10 || py < -10 || px > size + 10 || py > size + 10) continue;
         if (m.shape==="search") { searchArea(g,px,py,m.size*size/range,m.colour); continue; }
-        drawSymbol(g, m.shape ?? "dot", m.colour, px, py, m.size * k);
+        const symbol = () => drawSymbol(g, m.shape ?? "dot", m.colour, px, py, m.size * k);
+        if (m.size >= LOOKED_FOR) sought.push(symbol);
+        else symbol();
         const label = m.label ? t(m.label) : "";
         if (label && !far && room(px + 8 * k, py - 8 * k, px + 8 * k + g.measureText(label).width, py + 5 * k)) {
           const font = g.font;
@@ -987,6 +1100,7 @@ export function createMinimap(base: {
         }
       }
       for (const t of texts) t(); // the names, over everything else
+      for (const s of sought) s(); // (but what's looked for in the key)
       g.font = `bold ${Math.round(11 * k)}px ui-monospace, Menlo, monospace`;
       {
         // you, wherever you are on it (just off the edge: an arrow pinned to the edge, pointing your way)

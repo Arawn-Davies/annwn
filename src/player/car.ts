@@ -1,4 +1,5 @@
 import { powered } from "../game/fuel";
+import type { Bmx } from "../items/bmx";
 /**
  * A small car driven over the terrain.
  *
@@ -45,13 +46,32 @@ export type Car = {
   /** The hardest it hit something solid since the game last looked, m/s; the game reads it and sets it back to 0. */
   crash: number;
   contact?: {x:number; y:number; z:number};
+  /** That hit: the way it pushed in (over the ground, a unit vector) and how fast; the game dents it there and clears it. */
+  struck?: { x: number; z: number; speed: number };
+  /** Its flat tyres, a bit each: left front 1, right front 2, left rear 4, right rear 8 (battered.ts). */
+  flats?: number;
+  /** Turning from a knock, radians a second (positive left), till its tyres stop it. */
+  spin?: number;
   /** Engine power, times stock (God mode); top speed rises with it. */
   tune?: number;
   /** A hard limit on speed (a bicycle's legs), metres a second. */
   topSpeed?: number;
+  /** How a vehicle that isn't a car handles (carKinds.ts fitCar): its wheels' spacing along and across, metres; how wide
+   * it is among solid things, and how far before and behind its middle its ends are, as wide (car.ts CAR_RADIUS, one
+   * circle, unset); on tracks, so it turns on the spot; the share of a knock's damage it takes; and how much
+   * further back than a car's the camera rides. */
+  wheelbase?: number;
+  track?: number;
+  radius?: number;
+  ends?: number;
+  tracked?: boolean;
+  armour?: number;
+  back?: number;
   /** The nitrous tank, 0 (empty) to 1 (full; unset is full). */
   fuel?: number;
   pedal?: boolean;
+  /** A BMX's hops and tricks (items/bmx.ts): Space hops it, and isn't its brake. */
+  bmx?: Bmx;
   unlimitedFuel?: boolean;
   nitrous?: number;
   /** Burning nitrous this step (for the flame at the exhaust and the gauge). */
@@ -73,7 +93,8 @@ export function enginePower(damage: number): number {
   return 1 - Math.max(0, damage - 50) / 80;
 }
 /** `nitro`: Shift held (L3 on a controller), burning nitrous for more power while there's any in the tank. */
-export type CarInput = { throttle: number; steer: number; handbrake: boolean; nitro?: boolean };
+/** (`hop`, a shoulder button, and `tilt`, the left stick back (positive) or forward: a BMX's only.) */
+export type CarInput = { throttle: number; steer: number; handbrake: boolean; nitro?: boolean; hop?: boolean; tilt?: number };
 
 /**
  * Nitrous, from a tank (`v.nitrous`, 0 to 1, unset full) the same in every vehicle: burnt while `want`ed (Shift
@@ -125,6 +146,7 @@ const DRAG = 0.00086; // air drag per (m/s) squared: with POWER, top speed is ab
 const GRAVITY = 9.81;
 const MAX_STEER = 0.6; // radians at a standstill
 const STEER_FADE = 14; // metres per second at which the lock has halved
+const TRACK_TURN = 0.75; // radians per second a tracked vehicle turns at a standstill
 const STEER_RATE = 5; // radians per second the wheels can turn
 const TYRES = 1.35; // the tyres hold this much better sideways than the ground alone would: it turns in when asked
 const STILL = 1e-3;
@@ -137,6 +159,22 @@ const SCRUB = 0.35; // per second: speed a sliding car loses to its tyres scrubb
 const LEAN_PER_G = 0.05; // radians the body leans per g of cornering
 const DIVE_PER_G = 0.035; // radians the nose dips per g of braking
 const SPRING = 8; // per second: how quickly the body settles to its lean
+const FLAT_DRAG = 1.1; // m/s² each flat tyre drags at, on its rim
+const FLAT_GRIP = 0.13, FLAT_POWER = 0.14; // the shares of its grip and its engine each costs
+const FLAT_PULL = 0.075; // radians a flat front tyre pulls the wheel round to its own side
+/** Metres a flat tyre lets its corner down: near enough onto the rim. */
+export const FLAT_DROP = 0.085;
+const UNSPIN = 2.2; // per second: a spin from a knock dying away
+
+/** How many of its tyres are flat. */
+const flatsOf = (car: Car): number => [1, 2, 4, 8].reduce((n, b) => n + ((car.flats ?? 0) & b ? 1 : 0), 0);
+/** Turned by whatever knocked it. */
+function spun(car: Car, dt: number): void {
+  if (!car.spin) return;
+  car.heading += car.spin * dt;
+  car.spin *= Math.exp(-UNSPIN * dt);
+  if (Math.abs(car.spin) < 0.03) car.spin = 0;
+}
 
 export function newCar(x: number, z: number, heading: number): Car {
   return { x, z, y: 0, heading, speed: 0, steerAngle: 0, pitch: 0, roll: 0, vy: 0, airborne: false, impact: 0, slip: 0, lean: 0, dive: 0, damage: 0, crash: 0 };
@@ -148,8 +186,8 @@ function groundUnder(car: Car, ground: (x: number, z: number) => number): number
   const fz = -Math.cos(car.heading);
   const rx = Math.cos(car.heading);
   const rz = -Math.sin(car.heading);
-  const hw = WHEELBASE / 2;
-  const ht = TRACK / 2;
+  const hw = (car.wheelbase ?? WHEELBASE) / 2;
+  const ht = (car.track ?? TRACK) / 2;
   let sum = 0;
   for (const [a, b] of [[hw, -ht], [hw, ht], [-hw, -ht], [-hw, ht]]) sum += ground(car.x + fx * a + rx * b, car.z + fz * a + rz * b);
   return sum / 4;
@@ -160,16 +198,17 @@ function settle(car: Car, ground: (x: number, z: number) => number): void {
   const fz = -Math.cos(car.heading);
   const rx = Math.cos(car.heading);
   const rz = -Math.sin(car.heading);
-  const hw = WHEELBASE / 2;
-  const ht = TRACK / 2;
+  const hw = (car.wheelbase ?? WHEELBASE) / 2;
+  const ht = (car.track ?? TRACK) / 2;
   const at = (a: number, b: number) => ground(car.x + fx * a + rx * b, car.z + fz * a + rz * b);
-  const fl = at(hw, -ht);
-  const fr = at(hw, ht);
-  const rl = at(-hw, -ht);
-  const rr = at(-hw, ht);
+  const low = (b: number) => ((car.flats ?? 0) & b ? FLAT_DROP : 0);
+  const fl = at(hw, -ht) - low(1);
+  const fr = at(hw, ht) - low(2);
+  const rl = at(-hw, -ht) - low(4);
+  const rr = at(-hw, ht) - low(8);
   car.y = (fl + fr + rl + rr) / 4;
-  car.pitch = Math.atan2((fl + fr - rl - rr) / 2, WHEELBASE);
-  car.roll = Math.atan2((fl + rl - fr - rr) / 2, TRACK);
+  car.pitch = Math.atan2((fl + fr - rl - rr) / 2, hw * 2);
+  car.roll = Math.atan2((fl + rl - fr - rr) / 2, ht * 2);
 }
 
 export function stepCar(
@@ -188,11 +227,12 @@ export function stepCar(
   const yBefore = car.y;
   settle(car, ground);
   if (Math.abs(car.y - yBefore) > 0.5) (car.vy = 0), (car.lift = undefined); // put down somewhere new, not driven there
-  const surface = surfaceAt(car.x, car.z);
+  const flats = flatsOf(car), on = surfaceAt(car.x, car.z);
+  const surface = flats ? { grip: on.grip * (1 - FLAT_GRIP * flats), rolling: on.rolling + FLAT_DRAG * flats } : on;
   // nitrous: burnt with your foot down and Shift held (burnNitrous)
   // (not rolling backwards with your foot on the gas: that's the brake)
   const driving = input.throttle * car.speed >= 0 || Math.abs(car.speed) < STILL;
-  const power = powered(car, driving && !input.handbrake ? Math.abs(input.throttle) * (input.nitro ? 1.3 : 1) : 0, dt, 20);
+  const power = powered(car, driving && !input.handbrake ? Math.abs(input.throttle) : 0, dt, 20);
   const nitro = burnNitrous(car, power && !!input.nitro && input.throttle > 0 && !input.handbrake && car.speed >= -STILL, dt);
   // The tyres can push, brake or hold with no more than their grip on this slope.
   const traction = surface.grip * GRAVITY * Math.cos(car.pitch);
@@ -206,7 +246,7 @@ export function stepCar(
         braking += BRAKE * input.throttle; // rolling backwards: W is the brake first
       } else {
         const tune = power ? (car.tune ?? 1) * nitro : 0;
-        const pull = Math.min(ENGINE * tune, (POWER * tune) / Math.max(Math.abs(car.speed), 1e-6)) * enginePower(car.damage);
+        const pull = Math.min(ENGINE * tune, (POWER * tune) / Math.max(Math.abs(car.speed), 1e-6)) * enginePower(car.damage) * (1 - FLAT_POWER * flats);
         drive = Math.min(pull * input.throttle, traction);
       }
     } else if (input.throttle < 0) {
@@ -229,7 +269,8 @@ export function stepCar(
   }
 
   const lock = MAX_STEER / (1 + Math.abs(car.speed) / STEER_FADE);
-  const target = -input.steer * lock;
+  const pull = car.flats ? (((car.flats & 1 ? 1 : 0) - (car.flats & 2 ? 1 : 0)) * FLAT_PULL * Math.min(1, Math.abs(car.speed) / 6)) : 0;
+  const target = Math.max(-lock, Math.min(lock, -input.steer * lock + pull));
   const turn = STEER_RATE * dt;
   car.steerAngle += Math.min(turn, Math.max(-turn, target - car.steerAngle));
   car.steerAngle = Math.min(lock, Math.max(-lock, car.steerAngle));
@@ -245,7 +286,9 @@ export function stepCar(
   // the car rotates more freely (oversteer).
   const u = car.speed;
   const lateralGrip = surface.grip * GRAVITY * TYRES;
-  let yawRate = (u / WHEELBASE) * Math.tan(car.steerAngle);
+  let yawRate = (u / (car.wheelbase ?? WHEELBASE)) * Math.tan(car.steerAngle);
+  // on tracks: one driven against the other, standing still too, and the same way round in reverse
+  if (car.tracked) yawRate = (car.steerAngle / MAX_STEER) * TRACK_TURN * (car.fuel === 0 && !car.unlimitedFuel ? 0 : enginePower(car.damage));
   const frontLimit = lateralGrip / Math.max(Math.abs(u), 1);
   const limit = input.handbrake ? frontLimit * 2.6 : frontLimit;
   yawRate = Math.max(-limit, Math.min(limit, yawRate));
@@ -256,6 +299,7 @@ export function stepCar(
   const vx = fx0 * u + Math.cos(car.heading) * car.slip;
   const vz = fz0 * u - Math.sin(car.heading) * car.slip;
   car.heading += yawRate * dt;
+  spun(car, dt);
   const fx = -Math.sin(car.heading);
   const fz = -Math.cos(car.heading);
   const rx = Math.cos(car.heading);
@@ -318,6 +362,7 @@ export function stepCar(
 /** In the air: no grip, so no engine, brakes or steering; gravity and a little air drag. */
 function fly(car: Car, dt: number, ground: (x: number, z: number) => number): void {
   car.speed -= Math.sign(car.speed) * DRAG * car.speed * car.speed * dt;
+  car.heading += (car.spin ?? 0) * dt;
   car.vy -= GRAVITY * dt;
   car.x += (-Math.sin(car.heading) * car.speed + Math.cos(car.heading) * car.slip) * dt;
   car.z += (-Math.cos(car.heading) * car.speed - Math.sin(car.heading) * car.slip) * dt;
@@ -328,7 +373,7 @@ function fly(car: Car, dt: number, ground: (x: number, z: number) => number): vo
   if (car.y > groundUnder(car, ground)) return;
   // down: the bump takes some speed off, more the harder it lands, and bends things
   car.impact = Math.max(car.impact, -car.vy);
-  car.damage = Math.min(WRECKED, car.damage + crashDamage(-car.vy * 0.7));
+  car.damage = Math.min(WRECKED, car.damage + crashDamage(-car.vy * 0.7) * (car.armour ?? 1));
   car.airborne = false;
   car.vy = 0;
   car.lift = undefined;

@@ -1,4 +1,5 @@
 #include "pack.h"
+#include "dress.h"
 #include "files.h"
 
 #include <cmath>
@@ -286,7 +287,12 @@ float Pack::floorAt(float x, float z) const {
   const float u = fx - i, v = fz - j;
   const uint16_t* g = &floor_[size_t(k) * n * n];
   auto h = [&](int a, int b) { return g[b * n + a] * hScale_ + hOffset_; };
-  return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
+  // the two triangles each square's drawn as (src/world/heightmap.ts sampleSurface), not a curve between its corners:
+  // on a hillside your feet were a few centimetres into the one or over the other
+  const float a = h(i, j), b = h(i, j + 1), c = h(i + 1, j);
+  if (u + v <= 1) return a + u * (c - a) + v * (b - a);
+  const float d = h(i + 1, j + 1);
+  return d + (1 - u) * (b - d) + (1 - v) * (c - d);
 }
 
 std::vector<uint8_t> Pack::inflate(const PackBlock& b, int source) {
@@ -449,6 +455,7 @@ LoadedUnit Pack::load(int unit) {
         for (uint32_t i = 0; i < m.indices; i++) a.index[i] = reinterpret_cast<const uint16_t*>(ix.data())[i];
     }
     out.geometry.push_back(fromArrays(a, m.hex, m.glow));
+    dress(out.geometry.back(), m.name, m.hex);  // (dress.h)
     if (m.name.rfind("barriers:barbed:", 0) == 0) addFenceWire(out.geometry.back());
     // terrain grids (the tiles, the backdrop): their coarser versions for far away, made here off the main thread
     if (!m.instance.present() && (m.name.rfind("tile", 0) == 0 || units_[size_t(unit)].kind == PackUnit::Always)) addGridLods(out.geometry.back());
@@ -470,6 +477,17 @@ LoadedUnit Pack::load(int unit) {
     out.far.push_back(!inst.empty() && m.name.rfind("vegetation:trees", 0) == 0 ? farShape(out.geometry.back()) : Geometry{});
     out.instances.push_back(std::move(inst));
     out.tints.push_back(std::move(tint));
+  }
+  // (a tile's walls and its roofs, and the same two seen from far off, both by the one name)
+  for (size_t k = 0; k < out.meshes.size(); k++) {
+    const std::string& name = out.meshes[k].name;
+    const bool near = name.rfind("buildings:walls:", 0) == 0, far = name.rfind("buildings:far:", 0) == 0;
+    if ((!near && !far) || out.meshes[k].look != "wall") continue;
+    const std::string wanted = near ? "buildings:roofs:" + name.substr(16) : name;
+    Geometry* roofs = nullptr;
+    for (size_t j = 0; j < out.meshes.size(); j++)
+      if (j != k && out.meshes[j].name == wanted) roofs = &out.geometry[j];
+    dressCanopies(out.geometry[k], roofs);
   }
   return out;
 }

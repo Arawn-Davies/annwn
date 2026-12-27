@@ -59,7 +59,7 @@ jobs:
   desktop:
     # the native desktop game, built on each platform with its own compiler (ports/desktop/native.sh); the
     # programs only: the world is added on the machine that packages it (ports/desktop/package.sh).
-    # Windows joins the matrix when its build lands.
+    # Windows is built on Linux instead, and tried on Windows: the two jobs below.
     name: Desktop (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -107,3 +107,37 @@ jobs:
           path: ${{ matrix.artifact }}-gles.zip
           retention-days: 7
           if-no-files-found: error
+
+  windows:
+    # the Windows game (x64), built in Docker with LLVM-MinGW: the same build as anyone's
+    name: Windows (build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ports/desktop/windows/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: annwn-windows
+          path: ports/desktop/out/package-windows
+          retention-days: 7
+          if-no-files-found: error
+
+  windows-runs:
+    name: Windows (it starts)
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: annwn-windows
+      - name: It runs, and says plainly when there's no world
+        shell: bash
+        env:
+          ARDUDWY_NO_DIALOG: "1"  # (said on the console only: no box to wait on a build machine)
+        run: |
+          Annwn/Annwn.exe --version
+          set +e
+          Annwn/Annwn.exe --world 'C:\nonexistent\' > start.txt 2>&1
+          code=$?
+          cat start.txt
+          test $code -eq 1 && grep -q "can't find its world" start.txt

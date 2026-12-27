@@ -1,5 +1,6 @@
 import { batches, finish, type Job } from "../shared/slices";
 import { type Ragdoll, newRagdoll, stepRagdoll } from "./ragdoll";
+import { stepSevered } from "./severed";
 import type { Road } from "../world/roads";
 
 /** Kinds of way people walk along. Main roads are left out. */
@@ -133,6 +134,9 @@ export type Pedestrian = {
   shown?: { x: number; z: number };
   /** Drawn this many times ordinary size (Dewi is 2). */
   scale?: number;
+  /** The gun they carry (combat/weapons.ts), and whether it's raised. */
+  gun?: "pistol" | "carbine" | "assault_rifle";
+  aims?: boolean;
   /** Where they keep to: out past `r` metres of it, they mostly take the way back at each junction. */
   home?: { x: number; z: number; r: number };
 };
@@ -245,6 +249,7 @@ export function stepPedestrians(
     if (!p.down && !p.free && p.from >= graph.count) continue; // (no way yet: stranded till the paths come, rehomeStranded)
     if (p.down) {
       const rag = p.down.rag;
+      if (rag?.off) stepSevered(rag, dt, ground, clear);
       if (rag && !rag.settled) {
         // thrown: flying, tumbling and sliding, stopped by walls. A body's made at height 0 (above the
         // ground where it was hit, here): off the ground at Harlech's height, not under it and sliding at once

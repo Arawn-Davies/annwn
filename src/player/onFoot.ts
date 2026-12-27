@@ -18,7 +18,8 @@ const TERMINAL = 58; // m/s: as fast as you fall
 const SLIDE = 7.5; // m/s² you slow by, tumbling along the ground
 const ROLL_OUT = 10; // m/s: landing on your feet harder than this, you roll out of it
 const TRIP = 4.5; // m/s along the ground: landing any faster, you go over
-const ROLL_SIZE = 0.45; // metres: how small you roll up (so how fast you turn)
+const ROLL_RATE = 7.2; // radians a second: over once in under a second, however fast you're going
+const GOD_LANDING = 0.4; // seconds God Mode takes to be up again: down on its haunches, no roll
 
 /** The harm (0 to 100) of hitting the ground at `speed` m/s along it. */
 export const skidDamage = (speed: number): number => (speed <= 7 ? 0 : Math.min(100, ((speed - 7) / 40) * 100));
@@ -78,8 +79,9 @@ export function createOnFoot() {
     if (state !== "tumble") turned = Math.max(0, -held[POSE.lean]);
     state = "tumble";
     clock = 0;
-    finish = undefined;
     const v = Math.hypot(vx, vz);
+    // over the once: up onto your feet if that's the end of it, else flat on your front, to slide till you stop
+    finish = 2 * Math.PI + (v > TRIP + 0.5 || self.limp ? Math.PI / 2 : 0);
     if (v > 0.5) heading = Math.atan2(-vx, -vz);
   };
   /** Carried along by your speed, a little at a time, stopped by what's solid. */
@@ -271,24 +273,15 @@ export function createOnFoot() {
       bent = w.grounded ? Math.max(0, bent - 2.6 * dt) : bent;
 
       if (state === "tumble") {
-        const slow = w.grounded ? Math.min(v, (input.swimming ? 30 : SLIDE) * dt) : 0;
-        if (v > 1e-6) (vx -= (vx / v) * slow), (vz -= (vz / v) * slow);
-        // rolling as fast as the ground goes by, until you're slow enough to end it: a quick roll up onto your feet,
-        // a long one flat on your face
-        // God mode rolls through the landing in 0.4 s. Pick the end early so
-        // crossing one turn just before slowing down doesn't add a second roll.
         const fast = quickRoll && !self.limp;
-        const rate = fast ? (2 * Math.PI) / 0.4 : Math.min(13, Math.max(7, v / ROLL_SIZE)) * (finish !== undefined ? 0.8 : 1);
-        turned += rate * dt;
-        if (finish === undefined && v < (fast ? 4.5 : 2.5)) {
-          const flat = (!fast && clock > 0.9) || self.limp ? Math.PI / 2 : 0;
-          finish = Math.ceil((turned - flat) / (2 * Math.PI)) * 2 * Math.PI + flat;
-        }
-        if (finish !== undefined && turned >= finish) {
-          const flat = Math.sin(finish) > 0.5;
+        const slow = w.grounded ? Math.min(v, (input.swimming ? 30 : fast ? Math.max(SLIDE, v * 9) : SLIDE) * dt) : 0;
+        if (v > 1e-6) (vx -= (vx / v) * slow), (vz -= (vz / v) * slow);
+        if (!fast) turned = Math.min(finish!, turned + ROLL_RATE * dt);
+        if (fast ? clock > GOD_LANDING - 1e-6 : turned >= finish! && v < 2.5) {
+          const flat = !fast && Math.sin(finish!) > 0.5;
           vx = vz = 0;
           state = flat ? "rise" : "feet";
-          held[POSE.lean] = flat ? -Math.PI / 2 : 0;
+          if (!fast) held[POSE.lean] = flat ? -Math.PI / 2 : 0;
           bent = flat ? 0 : 1;
           clock = 0;
         }
@@ -319,9 +312,9 @@ export function createOnFoot() {
       fall = undefined;
       let target: BodyPose | undefined, quick = 9;
       if (state === "tumble") {
-        const v = Math.hypot(vx, vz);
-        target = tuck(turned, Math.min(1, Math.max(0, (v - 6) / 12)), seconds);
-        quick = 16;
+        const flat = turned > 2 * Math.PI + 0.6;
+        target = quickRoll ? crouch(1) : flat ? [-turned, ...LYING.slice(1)] : tuck(turned);
+        quick = quickRoll ? 12 : flat ? 9 : 16;
       } else if (state === "rise") {
         target = clock < 0.55 ? LYING : clock < 1.05 ? KNEELING : clock < 1.4 ? crouch(0.9) : crouch(0.25);
         quick = clock < 0.55 ? 14 : 8;
@@ -343,7 +336,7 @@ export function createOnFoot() {
       shown += (much - shown) * (1 - Math.exp(-14 * dt));
       if (much && shown > 0.985) shown = 1;
       held = between(held, target ?? STANDING, 1 - Math.exp(-quick * dt));
-      if (state === "tumble") held[POSE.lean] = target![POSE.lean]; // (the roll itself isn't eased)
+      if (state === "tumble" && !quickRoll) held[POSE.lean] = target![POSE.lean]; // (the roll itself isn't eased)
       // (on the ground, whatever's lowest of you just touching it)
       if (state !== "feet") held[POSE.hips] = hipsOver(held);
       if (state !== "feet" || thrown) figure.group.rotation.y = heading ?? yaw;

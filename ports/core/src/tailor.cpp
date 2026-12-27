@@ -1,0 +1,143 @@
+#include "tailor.h"
+
+#include <algorithm>
+#include <cstdio>
+
+#include "quickjs.h"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <pthread/qos.h>
+#endif
+
+namespace {
+
+// what logic.js looks for as it loads: nothing said, nothing kept
+const char* const ALONE =
+    "globalThis.console={log(){},info(){},warn(){},error(){}};"
+    "globalThis.localStorage={getItem(){return null},setItem(){},removeItem(){}};";
+
+void quietly() {
+#ifdef _WIN32
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#elif defined(__APPLE__)
+  pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+#endif
+}
+
+void complain(JSContext* ctx, const char* what) {
+  JSValue e = JS_GetException(ctx);
+  const char* s = JS_ToCString(ctx, e);
+  std::printf("tailor: %s: %s\n", what, s ? s : "(unknown)");
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, e);
+}
+
+bool read(JSContext* ctx, JSValueConst sent, Tailor::Clothes& out) {
+  JSValue plan = JS_GetPropertyStr(ctx, sent, "plan"), arrays = JS_GetPropertyStr(ctx, sent, "arrays"), length = JS_GetPropertyStr(ctx, arrays, "length");
+  size_t size = 0;
+  const char* s = JS_ToCStringLen(ctx, &size, plan);
+  uint32_t n = 0;
+  bool good = s && JS_ToUint32(ctx, &n, length) == 0 && n > 0;
+  if (s) out.plan.assign(s, size);
+  for (uint32_t k = 0; good && k < n; k++) {
+    JSValue a = JS_GetPropertyUint32(ctx, arrays, k);
+    const uint8_t* bytes = JS_GetArrayBuffer(ctx, &size, a);
+    if (bytes) out.arrays.emplace_back(bytes, bytes + size);
+    else good = false;
+    JS_FreeValue(ctx, a);
+  }
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, length);
+  JS_FreeValue(ctx, arrays);
+  JS_FreeValue(ctx, plan);
+  return good;
+}
+
+}  // namespace
+
+Tailor::Tailor(std::string logic) : logic_(std::move(logic)) { thread_ = std::thread(&Tailor::run, this); }
+
+Tailor::~Tailor() {
+  {
+    std::lock_guard<std::mutex> hold(lock_);
+    stop_ = true;
+  }
+  asked_.notify_all();
+  thread_.join();
+}
+
+Tailor::Answer Tailor::take(int id, Clothes& out) {
+  std::lock_guard<std::mutex> hold(lock_);
+  if (const auto it = done_.find(id); it != done_.end()) {
+    out = std::move(it->second);
+    done_.erase(it);
+    return Answer::Ready;
+  }
+  if (failed_ || std::find(refused_.begin(), refused_.end(), id) != refused_.end()) return Answer::Never;
+  if (std::find(wanted_.begin(), wanted_.end(), id) == wanted_.end()) {
+    wanted_.push_back(id);
+    asked_.notify_one();
+  }
+  return Answer::NotYet;
+}
+
+void Tailor::run() {
+  quietly();
+  JSRuntime* rt = JS_NewRuntime();
+  JS_SetMaxStackSize(rt, 256 * 1024);  // (a thread's own stack is small: 512 KB on macOS)
+  // the game closing doesn't wait for the clothes being made
+  JS_SetInterruptHandler(rt, [](JSContext*, void* stop) { return static_cast<std::atomic<bool>*>(stop)->load() ? 1 : 0; }, &stop_);
+  JSContext* ctx = JS_NewContext(rt);
+  JSValue ran = JS_Eval(ctx, ALONE, std::char_traits<char>::length(ALONE), "alone.js", JS_EVAL_TYPE_GLOBAL);
+  JS_FreeValue(ctx, ran);
+  ran = JS_Eval(ctx, logic_.c_str(), logic_.size(), "logic.js", JS_EVAL_TYPE_GLOBAL);
+  bool good = !JS_IsException(ran);
+  if (!good && !stop_) complain(ctx, "logic.js");
+  JS_FreeValue(ctx, ran);
+  std::string().swap(logic_);
+  JSValue global = JS_GetGlobalObject(ctx), game = JS_GetPropertyStr(ctx, global, "Game"), make = JS_GetPropertyStr(ctx, game, "tailorFor");
+  if (good && !JS_IsFunction(ctx, make)) {
+    std::printf("tailor: logic.js has no tailorFor\n");
+    good = false;
+  }
+  if (good) {
+    // all of them, before they're near enough to be asked for
+    JSValue looks = JS_GetPropertyStr(ctx, game, "CROWD_LOOKS");
+    int32_t n = 0;
+    JS_ToInt32(ctx, &n, looks);
+    JS_FreeValue(ctx, looks);
+    std::lock_guard<std::mutex> hold(lock_);
+    for (int id = 0; id < n; id++)
+      if (std::find(wanted_.begin(), wanted_.end(), id) == wanted_.end()) wanted_.push_back(id);
+  }
+  while (good) {
+    int id = 0;
+    {
+      std::unique_lock<std::mutex> hold(lock_);
+      asked_.wait(hold, [this] { return stop_ || !wanted_.empty(); });
+      if (stop_) break;
+      id = wanted_.front();
+    }
+    JSValue arg = JS_NewInt32(ctx, id), sent = JS_Call(ctx, make, game, 1, &arg);
+    Clothes clothes;
+    const bool made = !JS_IsException(sent) && read(ctx, sent, clothes);
+    if (!made && !stop_) complain(ctx, "tailorFor");
+    JS_FreeValue(ctx, sent);
+    std::lock_guard<std::mutex> hold(lock_);
+    wanted_.erase(std::remove(wanted_.begin(), wanted_.end(), id), wanted_.end());
+    if (made) done_[id] = std::move(clothes);
+    else refused_.push_back(id);
+  }
+  {
+    std::lock_guard<std::mutex> hold(lock_);
+    failed_ = true;
+  }
+  JS_FreeValue(ctx, make);
+  JS_FreeValue(ctx, game);
+  JS_FreeValue(ctx, global);
+  JS_FreeContext(ctx);
+  JS_FreeRuntime(rt);
+}

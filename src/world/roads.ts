@@ -4,6 +4,7 @@ import { lot } from "./houseStyle";
 import { skinIndex } from "./skins";
 
 export const ROAD_LIFT = 0.15; // render clearance above the terrain, in metres
+export const PATH_UNDER = 0.02; // metres a footpath is drawn under a road it meets
 
 export type Road = {
   id: string;
@@ -84,7 +85,7 @@ export function* parseRoadsJob(json: unknown): Job<Road[]> {
   return out;
 }
 
-const STEP = 2; // metres between cross-sections
+export const STEP = 2; // metres between cross-sections
 
 /** Centre line resampled so no two cross-sections are more than STEP apart. */
 export function waySections(points: number[], edges?: number[]): { x: number; z: number; dx: number; dz: number; l: number; r: number }[] {
@@ -161,7 +162,7 @@ export function buildRoadGeometry(
       const lz = c.z - c.dx * left;
       const rx = c.x - c.dz * right;
       const rz = c.z + c.dx * right;
-      const up = footway ? lift - 0.02 : lift;
+      const up = footway ? lift - PATH_UNDER : lift;
       positions.push(lx, height(lx, lz) + up, lz, rx, height(rx, rz) + up, rz);
       colours.push(tone.r, tone.g, tone.b, tone.r, tone.g, tone.b);
       skins.push(asphalt, 0, asphalt, 0);

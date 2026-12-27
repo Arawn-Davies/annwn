@@ -7,9 +7,12 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#include "tailor.h"
 
 
 struct PadInput {
@@ -42,15 +45,17 @@ struct PadInput {
   bool rightClick = false;   // a right click with the pointer free, this frame (the large map: a waypoint there)
   bool keyboard = false;  // a desktop with no controller connected (the hints name the keys, not the buttons)
   bool cornerMap = false;
+  bool mapKey = false;  // K pressed: the large map's key
 };
 
 /** The HUD: health, sanity, police, cash, what's in your hand; and the screen when you go down. */
 struct HudView {
   float scale = 1, pitch = 0, roll = 0;
-  std::string speed, altitude, heading, climb, flightGear, flightStatus;
+  std::string speed, altitude, heading, climb, flightGear, flightMode, flightStatus;
   bool flightAlert = false;
   float health = 100, sanity = 100;
   int wanted = 0, maxWanted = 5;
+  bool violent = false;  // the stars red, not blue
   double cash = 0;  // pounds and pence (as an int, a £4.20 pint left £95 showing for £95.80)
   std::string weapon, word, cause;
   std::string waypoint;  // "Waypoint 1.2 km" (empty: none set), under the place name
@@ -59,10 +64,13 @@ struct HudView {
 /** The pause menu's page showing, from the shared menu (src/ui/menuModel.ts). */
 struct MenuView {
   struct Item {
-    std::string kind, text;
+    std::string kind, text, keys, pad;  // (keys, pad: a "row"'s other two columns)
+    bool disabled = false;  // greyed out, and passed over
+    bool plain() const { return kind == "note" || kind == "row"; }  // only read
     bool wide = false, done = false, focused = false;
     float at = -1;  // a slider's place, 0 to 1 (-1: not a slider)
   };
+  bool atTitle = false, logo = false;  // no game entered yet; and the title page itself (src/ui/titleMenu.ts)
   bool open = false, quit = false, h1 = false, grid = false;
   int portrait = 0;
   float portraitZoom = 0;
@@ -82,7 +90,9 @@ struct Sky {
   float minutes = 0, sunX = 0, sunY = 1, sunZ = 0, sunStrength = 1, ambient = 0.6f, fog = 0, rain = 0, night = 0;
   bool lampsOn = false;
   float floodRise = 0, quake = 0;
+  float groundQuake = 0;  // you're in the air: the ground's shake instead of the camera's
   float fogBeta = 0, fogHeight = 1000;  // the fog (world/fog.ts)  // a storm surge's rise (m); an earthquake's shake
+  float whiteout = 0;              // a bomb's flash, 0 to 1
   bool lightning = false;          // lightning struck this tick
   std::string time, date, weather, moon;
 };
@@ -93,7 +103,8 @@ struct View {
   std::string place;
   bool driving = false, flying = false;
   float mph = 0;
-  std::vector<float> treeFalls, paneHits;
+  std::vector<float> treeFalls, paneHits, fallen, waste;
+  std::vector<float> sight;  // the crosshair's strokes (src/ui/sights.ts), nine numbers each
   bool headlights = false;
   float beamYaw = 0, beamPitch = 0;
   float nitroTank = -1;  // in a vehicle, its nitrous (0 to 1; -1 on foot)
@@ -143,7 +154,12 @@ class Script {
    * the menu up; `away`: another window's in front. */
   std::vector<float> soundFrame(float dt, bool paused, bool away);
   /** Run a console line: what it says back (lines split by '\n'). */
-  std::string command(const std::string& line, bool complete = false);
+  std::string command(const std::string& line);
+  /** The chat's Tab (`back`: with Shift): the line with its last word finished, the next that fits each time. */
+  std::string chatTab(const std::string& line, bool back);
+  /** What fits the line as it's typed: which is in it (or -1), a note, and the words, a line each (port.ts chatOffers). */
+  std::string chatOffers(const std::string& line);
+  void chatTyping();
   ~Script();
   Script(const Script&) = delete;
   Script& operator=(const Script&) = delete;
@@ -154,6 +170,10 @@ class Script {
 
   void createSky();
   Sky tickSky(float dt);
+  /** The sky behind the title (a fine evening), and the camera there `t` seconds in (0: from the start, round
+   * where you are now): where it is and what it looks at (src/ui/titleFlight.ts). */
+  Sky titleSky();
+  void titleView(float t, float eye[3], float look[3]);
   void setTime(float minutes);
 
   /** Everything solid (solids.bin's bytes), for walking round; returns how many footprints. */
@@ -180,7 +200,11 @@ class Script {
   /** Going to another region (flown past this one's edge): what you carry (its "to" the region), once; else "". */
   std::string travelPending();
   /** The renderer chosen in the menu (port.ts nativeVideo): ERYRI or not, and its texture quality (1, 2 or 4). */
-  void nativeVideo(bool& eryri, int& textures, float& distance);
+  struct FarReach {
+    bool everything = false;  // nothing cut back for the frame rate, or in the air
+    float wide = 1, blocks = 1;  // times the usual range: trees and roads; the buildings' plain blocks
+  };
+  void nativeVideo(bool& eryri, int& textures, float& distance, FarReach& reach);
   /** ERYRI couldn't start (`reason`): the menu's back on Classic, kept, and the player told. */
   void nativeEryriFailed(const std::string& reason);
   /** Arriving from another region: what was carried taken up, you on approach; false if it wasn't for here. */
@@ -204,6 +228,8 @@ class Script {
 
   /** The trains (railway-built.json's text), on the floor; returns how many stations. */
   int createTrains(const std::string& railJson);
+  /** Another region's railway, moved to where it stands on the map. */
+  int joinRailway(const std::string& railJson, float x, float z);
 
   /** The people and the traffic (roads-public.json's text): their shapes once, then each frame each shape's instances. */
   void createTown(const std::string& roadsJson);
@@ -217,6 +243,15 @@ class Script {
     bool twoSided = false;  // seen from either face (three.js's DoubleSide): not culled
   };
   std::vector<Shape> townShapes();
+  /** The trees and bushes (src/world/foliage.ts): each kind's shapes, near to far, and their leaves' picture. */
+  struct Foliage {
+    std::vector<Arrays> shapes;
+    std::vector<uint8_t> leaves;
+    int size = 0;
+    std::vector<float> reach;
+    std::vector<uint32_t> greens;
+  };
+  Foliage foliage();
   struct Instances {
     std::vector<float> matrices, colours;
   };
@@ -226,7 +261,7 @@ class Script {
   struct MoverShape {
     int id;
     Shape shape;
-    std::string look;
+    std::string look, name;
     std::vector<uint8_t> bone;  // a body's (body.h): the bones its points go with
     std::vector<float> share;
   };
@@ -253,6 +288,24 @@ class Script {
     std::string shape, label;
   };
   std::vector<Mark> mapMarks();
+  /** The whole map's shops, for the large map (src/world/shopList.ts). */
+  std::vector<Mark> shopMarks();
+  /** The large map's key (src/ui/mapKey.ts): the row picked out, the one last gone to, and its rows. */
+  struct MapKey {
+    struct Row {
+      std::string text, shape;
+      uint32_t colour;
+      bool on;
+    };
+    bool open = false;
+    int at = -1;
+    std::string title, found;
+    std::vector<Row> rows;
+  };
+  MapKey mapKey();
+  void mapKeyDo(const std::string& command, int row = -1);
+  /** The next (1) or last (-1) of the kind picked out, from (x, z): moved there, if there is one. */
+  bool mapKeyNext(int dir, float& x, float& z);
   /** The waypoint (src/ui/waypoint.ts): set at (x, z), or cleared if one's within `near` metres of it. */
   void waypointAt(float x, float z, float near);
   /** A castle's walls, first drawn, within this box: its floodlights go round them. */
@@ -294,6 +347,14 @@ class Script {
     std::vector<Row> rows;
   };
   std::vector<Board> boards(float x, float z);
+  /** The shops' signs near (x, z) (src/world/shopFronts.ts): its foot's middle, the way it faces, its colours. */
+  struct ShopSign {
+    float x, y, z, facing;
+    std::string name;
+    uint32_t board, ink, stripe;
+    float width;  // metres
+  };
+  std::vector<ShopSign> shopSigns(float x, float z);
   /** The desktops' keyboard and mouse map from the rules (src/input/keymap.ts), as JSON. */
   std::string keymap();
   /** You, at (x, z) (the large map's "go there"). */
@@ -318,6 +379,10 @@ class Script {
   std::unordered_map<std::string, uint32_t> coverColours();
 
   std::function<float(float, float)> floorAt;
+  /** The highest road, path or pavement being drawn at a place, between two heights (NaN: none there). */
+  std::function<float(float, float, float, float)> drawnTop;
+  /** Makes the clothes of the people you pass, if the host has a thread for it (the script makes them itself otherwise). */
+  std::unique_ptr<Tailor> tailor;
   std::function<bool(float, float, bool)> wooded;
 
  private:

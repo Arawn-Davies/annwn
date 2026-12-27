@@ -45,7 +45,7 @@ test("when he attacks he's angry and off the path, coming for you", () => {
 
 test("he's on the maps as a big labelled footprint", () => {
   const m = mapMarkers({ named: [{ at: { x: 10, z: 20 }, name: DEWI.name, colour: DEWI.map.colour }] });
-  expect(m).toEqual([{ x: 10, z: 20, colour: "#8a5228", size: 6, shape: "footprint", label: "Dewi" }]);
+  expect(m).toEqual([{ kind: "named:Dewi", x: 10, z: 20, colour: "#8a5228", size: 6, shape: "footprint", label: "Dewi" }]);
 });
 
 test("talking to Dewi in the street: a gift goes in your stash, or he comes for you (no conversation either way)", async () => {
@@ -59,7 +59,7 @@ test("talking to Dewi in the street: a gift goes in your stash, or he comes for 
     const habit = newHabit();
     const d = {
       people: [dewi], graph: g, dealers: new Set<number>(), corners: new Map(), wallet: { cash: 0 }, habit,
-      combat: { offend() {}, view: () => ({ wanted: 0 }) }, say: (t: string) => said.push(t),
+      combat: { offend() {}, view: () => ({ wanted: 0 }), letOff() {}, arrest() {} }, say: (t: string) => said.push(t),
       mind: () => ({ drunk: 0, on: [] }), now: () => 0, books: new Map(), named: new Map([[0, DEWI]]), rand: () => roll,
     };
     return { out: startStreetTalk(d, 0, 0), dewi, said, habit };

@@ -1,6 +1,6 @@
 import { SUBSTANCES, SUBSTANCE_IDS, type Habit } from "../items/substances";
 import type { MenuModel } from "../ui/menuModel";
-import { CAR_KINDS, type CarKind } from "./carKinds";
+import { CAR_KINDS, type CarKind, ROAD_KINDS } from "./carKinds";
 
 const kinds = Object.keys(CAR_KINDS) as CarKind[];
 export type Garage = { kind: CarKind; boots: Record<CarKind, Record<string, number>> };
@@ -31,7 +31,7 @@ export function garageMenu(model: MenuModel, garage: Garage, habit: Habit,
   const count = () => Object.values(bag()).reduce((n,v)=>n+v,0);
   const capacity = () => CAR_KINDS[garage.kind].slots;
   ui.note(()=>parked() ? "Each vehicle model keeps its own boot." : "Stop in your car or stand beside it to use the garage.");
-  ui.cycle("Vehicle",kinds,k=>CAR_KINDS[k].name,()=>garage.kind,k=>{
+  ui.cycle("Vehicle",ROAD_KINDS,k=>CAR_KINDS[k].name,()=>garage.kind,k=>{
     if (parked()) { garage.kind=k; select(k); }
   });
   ui.note(()=>`Boot ${count()} / ${capacity()}   ·   Carrying ${habit.stash[id]}   ·   Stored ${bag()[id]??0}`);

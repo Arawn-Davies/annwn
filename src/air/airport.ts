@@ -1,9 +1,13 @@
+import type { Fire } from "../world/explosions";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
 import { releaseWreck, setWrecked } from "../world/wreck";
 import { inPoly } from "../world/publicLand";
+import { devastated } from "../world/devastation";
 import type { Airfield } from "../world/world";
 import { homeField } from "./homeField";
+import { type Body, type Contact, type Flown, flown, planeSolid } from "./contact";
+import { poseHoverbike } from "./hoverbikeMesh";
 import { type Aircraft, meetObstacles, newAircraft, nozzlesDown, stepAircraft } from "./flight";
 import { PLANE_THROWN_OFF, buildPlaneMesh, showGear, spinPropeller, swivelNozzles } from "./planeMesh";
 import { showNitro } from "../player/nitroFx";
@@ -19,7 +23,7 @@ export const RESTOCK_EVERY = 20;
 
 export type Parked = { craft: Aircraft; mesh: THREE.Group; wreckedAt?: number };
 /** A wreck's middle, lying on its belly. */
-const WRECK_LIFT: Record<AircraftKind, number> = { light: -0.3, twinjet: 1.2, trijet: 2, fighter: 0, jumpjet: 0 };
+const WRECK_LIFT: Record<AircraftKind, number> = { light: -0.3, twinjet: 1.2, trijet: 2, fighter: 0, jumpjet: 0, helicopter: -0.2, helibike: 0.35 };
 
 const lineLength = (p: number[]) => {
   let l = 0;
@@ -91,7 +95,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
       // the biggest first, wherever its wings clear the apron's edges and the others already placed:
       // a wide-body, a twin-jet, then light aircraft
       const c = centroidOf(mainApron);
-      const want: AircraftKind[] = ["trijet", "twinjet", "fighter", "jumpjet", "light", "light", "light"];
+      const want: AircraftKind[] = ["trijet", "twinjet", "fighter", "jumpjet", "helicopter", "light", "light", "light"];
       const placed: { x: number; z: number; r: number }[] = [];
       for (const kind of want) {
         const r = AIRCRAFT[kind].span / 2 + 2;
@@ -132,7 +136,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
   for (const spot of parkingSlots) wheelOut(spot);
   // wrecks: burnt black and broken up where they came down, cleared after two minutes; and their fires
   const debris: { mesh: THREE.Group; until: number }[] = [];
-  const fires: { x: number; y: number; z: number; until: number }[] = [];
+  const fires: Fire[] = [];
   /** A plane mesh, wrecked, flat on the ground at (x, z). */
   const groundWreck = (mesh: THREE.Object3D, x: number, z: number, heading: number, seed: number, kind: AircraftKind = "light") => {
     setWrecked(mesh, true, { seed, crumple: kind === "light" ? 0.35 : 1.2, throwOff: PLANE_THROWN_OFF });
@@ -179,7 +183,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
       const ready = fleet.filter((f) => f.craft !== flying && !f.craft.wrecked && f.craft.grounded && atSpot(f)).length;
       if (ready < KEEP_READY && secs - lastRestock > RESTOCK_EVERY) {
         const free = parkingSlots.find((sp) => !fleet.some((f) => Math.hypot(f.craft.x - sp.x, f.craft.z - sp.z) < 12));
-        if (free) {
+        if (free && !devastated(free.x, free.z)) {
           lastRestock = secs;
           if (fleet.length >= FLEET_MAX) {
             const k = fleet.findIndex((f) => f.craft !== flying && Math.hypot(f.craft.x - me.x, f.craft.z - me.z) > 300);
@@ -208,12 +212,19 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
         swivelNozzles(f.mesh, nozzlesDown(a));
         showGear(f.mesh, !a.gearUp);
         showNitro(f.mesh, !!a.boosting, secs);
+        poseHoverbike(f.mesh, a, dt, secs);
       }
     },
     /** The flights: on with their runs, a wreck where one comes down (`onCrash` for the rest), the next sent out. */
     stepFlights(dt: number, secs: number, me: { x: number; y: number; z: number }, onCrash: (x: number, y: number, z: number) => void) {
       for (const f of flights) {
         if (secs < f.waitUntil) continue;
+        if (devastated(f.plane.x, f.plane.z)) {
+          // (a bomb's been over: down if it was up, and none after it)
+          if (f.mesh.visible) leaveWreck(f.plane.x, f.plane.z, f.plane.heading, secs, f.plane.kind);
+          f.mesh.visible = false;
+          continue;
+        }
         const ev = stepPlane(f.plane, dt, me, airGround);
         f.mesh.visible = f.plane.phase !== "wreck" && f.plane.phase !== "landed";
         f.mesh.position.set(f.plane.x, f.plane.y + AIRCRAFT[f.plane.kind].gear, f.plane.z);
@@ -231,6 +242,24 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
         }
       }
     },
+    /** Those a shell or a rocket can bring down, at `secs`: the fleet standing about (not `flying`, yours), and the flights. */
+    targets(flying: Aircraft | undefined, secs: number): { x: number; y: number; z: number; r: number; wreck: () => void }[] {
+      const size = (kind: AircraftKind) => Math.max(3, AIRCRAFT[kind].length * 0.3);
+      return [
+        ...fleet.filter((f) => f.craft !== flying && !f.craft.wrecked).map(({ craft: c }) => ({ x: c.x, y: c.y, z: c.z, r: size(c.kind), wreck: () => void (c.wrecked = true) })),
+        ...flights.filter((f) => f.mesh.visible).map(({ plane: p }) => ({
+          x: p.x, y: p.y + AIRCRAFT[p.kind].gear, z: p.z, r: size(p.kind),
+          wreck: () => {
+            if (p.phase === "wreck") return;
+            leaveWreck(p.x, p.z, p.heading, secs, p.kind);
+            p.phase = "wreck";
+          },
+        })),
+      ];
+    },
+    /** The aircraft stood near (x, z) as solid things, but for `me` (the one you're in, or asking for). */
+    solids: (x: number, z: number, me?: Aircraft): Body[] =>
+      fleet.filter(({ craft: c }) => c !== me && c.grounded && !c.wrecked && Math.hypot(c.x - x, c.z - z) < 80).map(({ craft }) => planeSolid(craft)),
     /** Clear wrecks two minutes old, and fires that have burnt out. */
     stepWrecks(secs: number) {
       for (let i = debris.length - 1; i >= 0; i--) {
@@ -252,7 +281,7 @@ export function planeInReach(fleet: Parked[], x: number, y: number, z: number): 
     const type = AIRCRAFT[a.kind];
     if (a.wrecked || !a.grounded || Math.abs(y - (a.y - type.gear)) > 3) continue;
     const d = Math.hypot(x - a.x, z - a.z);
-    if (d < Math.max(7, type.length * 0.45) && d < bestD) {
+    if (d < (a.kind === "helibike" ? 3.2 : Math.max(7, type.length * 0.45)) && d < bestD) {
       bestD = d;
       best = f;
     }
@@ -262,6 +291,7 @@ export function planeInReach(fleet: Parked[], x: number, y: number, z: number): 
 
 /** Where you climb out of `a`: clear of the fuselage, ahead of the wing on the big ones. */
 export function besidePlane(a: Aircraft): { x: number; z: number } {
+  if (a.kind === "helibike") return { x: a.x - Math.cos(a.heading) * 1.4, z: a.z + Math.sin(a.heading) * 1.4 }; // (off its left side)
   const out = a.kind === "light" ? 4 : AIRCRAFT[a.kind].length * 0.08 + 4;
   const fwd = a.kind === "light" ? 0 : AIRCRAFT[a.kind].length * 0.3;
   return { x: a.x + Math.cos(a.heading) * out - Math.sin(a.heading) * fwd, z: a.z - Math.sin(a.heading) * out - Math.cos(a.heading) * fwd };
@@ -276,15 +306,15 @@ const ROLLING = { throttle: -0.5, pitch: 0, roll: 0, yaw: 0 }; // (left on the g
  * it rolls on till it stops ("stopped", as good as parked) or runs into something. `into`: what it has met, if anything
  * (flight.ts meetObstacles), `wet` whether it's over water.
  */
-export function stepUnpiloted(a: Aircraft, dt: number, ground: (x: number, z: number) => number, into: () => { x: number; z: number } | undefined, wet: () => boolean,
+export function stepUnpiloted(a: Aircraft, dt: number, ground: (x: number, z: number) => number, into: (was: Flown) => Contact | undefined, wet: () => boolean,
   trees?: (from: {x:number;y:number;z:number}) => void): "crash" | "stopped" | undefined {
   if (a.caught) return "stopped";
   const rolling = a.grounded;
-  const from = {x:a.x, y:a.y, z:a.z};
+  const from = flown(a);
   let ev = stepAircraft(a, rolling ? ROLLING : UNPILOTED, dt, ground);
   trees?.(from);
   if (a.caught) return "stopped";
-  ev = meetObstacles(a, ev, into(), wet());
+  ev = meetObstacles(a, ev, into(from), wet());
   if (ev === "crash" || a.wrecked || (!rolling && a.grounded)) {
     a.wrecked = true;
     return "crash";
@@ -355,11 +385,12 @@ export function buildCanopy(): THREE.Group {
 }
 
 /** God Mode's (and the console's) aircraft, by what you ask for. */
-export const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet", fighter: "fighter", jumpjet: "jumpjet", vtol: "jumpjet" };
+export const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet", fighter: "fighter", jumpjet: "jumpjet", vtol: "jumpjet", helicopter: "helicopter", helibike: "helibike" };
 
 /**
- * An aircraft wheeled out ahead of you (at x, z, facing `heading`), far enough off for its size: what to
- * say, or undefined if `what` isn't an aircraft. Shared by the web game and the native ports.
+ * An aircraft wheeled out ahead of you (at x, z, facing `heading`), far enough off for its size, at the nearest place
+ * there it `fits` (else straight ahead whatever's there): what to say, or undefined if `what` isn't an aircraft. Shared
+ * by the web game and the native ports.
  */
 export function spawnPlane(
   wheelOut: (spot: { x: number; z: number; heading: number; kind?: AircraftKind }) => void,
@@ -367,11 +398,20 @@ export function spawnPlane(
   z: number,
   heading: number,
   what: string,
+  fits: (spot: { x: number; z: number; heading: number; kind: AircraftKind }) => boolean = () => true,
 ): string | undefined {
   const kind = PLANE_SPAWNS[what];
   if (!kind) return undefined;
   const type = AIRCRAFT[kind];
-  const d = Math.round(10 + Math.max(type.length, type.span) / 2);
-  wheelOut({ x: x - Math.sin(heading) * d, z: z - Math.cos(heading) * d, heading, kind });
+  const nearest = Math.round((kind === "helibike" ? 3.4 : 10) + Math.max(type.length, type.span) / 2);
+  const at = (d: number, off: number) => ({ x: x - Math.sin(heading + off) * d, z: z - Math.cos(heading + off) * d, heading, kind });
+  let d = nearest, spot = at(d, 0);
+  search: for (let far = nearest; far <= nearest + 120; far += 4)
+    for (const off of [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8])
+      if (fits(at(far, off))) {
+        (d = far), (spot = at(far, off));
+        break search;
+      }
+  wheelOut(spot);
   return `${type.name[0].toUpperCase()}${type.name.slice(1)} · ${d} m ahead`;
 }

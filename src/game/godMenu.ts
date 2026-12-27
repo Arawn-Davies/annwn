@@ -4,6 +4,8 @@ import { SUBSTANCES, type SubstanceId, substance } from "../items/substances";
 import type { UI } from "../ui/menuModel";
 import { type GodState, type GodWeather, LIMITS, WEATHERS } from "./god";
 
+export const REBUILT = "Everything's being put back as it was.";
+
 /**
  * What God Mode works on. The web game passes everything; a port passes what it has (an action whose
  * system isn't given isn't offered).
@@ -13,7 +15,7 @@ export type GodDeps = {
   set: <K extends keyof GodState>(k: K) => (v: GodState[K]) => void;
   clock: { minutes: number };
   combat: { view(): { health: number }; setHealth(h: number): void; give(id: string): boolean };
-  habit: { sanity: number; stash: Record<SubstanceId, number>; active: unknown[] };
+  habit: { sanity: number; craving?: number; stash: Record<SubstanceId, number>; active: unknown[] };
   wallet: { cash: number };
   say: (text: string) => void;
   close: () => void;
@@ -21,6 +23,8 @@ export type GodDeps = {
   spawn?: (kind: SpawnKind) => string;
   disaster?: () => void;
   repairCar?: () => void;
+  /** Put back what a nuclear bomb's laid waste: false if nothing has been. */
+  rebuild?: () => boolean;
   teleport?: { targets: () => { name: string; x: number; z: number }[]; go: (t: { name: string; x: number; z: number }) => void };
 };
 
@@ -45,7 +49,10 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
     ui.action("Spawn a tri-jet wide-body in front of you", () => (d.close(), d.say(spawn("widebody"))));
     ui.action("Spawn a fighter jet in front of you", () => (d.close(), d.say(spawn("fighter"))));
     ui.action("Spawn a VTOL jump jet in front of you", () => (d.close(), d.say(spawn("vtol"))));
+    ui.action("Spawn a military helicopter in front of you", () => (d.close(), d.say(spawn("helicopter"))));
+    ui.action("Spawn a helibike in front of you", () => (d.close(), d.say(spawn("helibike"))));
     ui.action("Spawn a bicycle beside you", () => (d.close(), d.say(spawn("bike"))));
+    ui.action("Spawn a BMX beside you", () => (d.close(), d.say(spawn("bmx"))));
     ui.action("Jetpack on or off", () => (d.close(), d.say(spawn("jetpack"))));
   }
   ui.action("Give every weapon (and its ammo)", () => {
@@ -66,10 +73,13 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
   });
   ui.action("Sober up", () => {
     d.habit.active = [];
+    d.habit.craving = 0;
     if (drunk) drunk.units = 0;
     d.say("Sober");
   });
   if (repair) ui.action("Repair the car", repair);
+  const rebuild = d.rebuild;
+  if (rebuild) ui.action("Undo the nuke: put everything back", () => (d.say(rebuild() ? REBUILT : "Nothing here's been laid waste."), d.close()));
   if (disaster) ui.action("Start a natural disaster", () => (disaster(), d.close()));
   // then the switches and sliders
   ui.note("Nothing below applies until God mode is on. Kept between visits.");

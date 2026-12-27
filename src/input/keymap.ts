@@ -13,8 +13,9 @@ export type DesktopAction =
   | "forward" | "back" | "left" | "right"
   | "lookUp" | "lookDown" | "lookLeft" | "lookRight"
   | "fire" | "aim"
-  | "reload" | "timetable" | "cornerMap" | "jetpack" | "horn"
+  | "reload" | "timetable" | "cornerMap" | "mapKey" | "jetpack" | "horn"
   | "rudderLeft" | "rudderRight"
+  | "turretLeft" | "turretRight"
   | "digit1" | "digit2" | "digit3" | "digit4" | "digit5" | "digit6" | "digit7" | "digit8" | "digit9" | "digit0"
   | "zoomIn" | "zoomOut" | "wheelUp" | "wheelDown" | "console";
 
@@ -24,12 +25,13 @@ export type KeyBinding = { code: string; button: number } | { code: string; does
 const OWN: [string, DesktopAction][] = [
   ["KeyW", "forward"], ["KeyS", "back"], ["KeyA", "left"], ["KeyD", "right"],
   ["ArrowUp", "lookUp"], ["ArrowDown", "lookDown"], ["ArrowLeft", "lookLeft"], ["ArrowRight", "lookRight"],
-  ["KeyR", "reload"], ["KeyJ", "timetable"], ["KeyN", "cornerMap"], ["KeyB", "jetpack"], ["KeyH", "horn"],
+  ["KeyR", "reload"], ["KeyJ", "timetable"], ["KeyN", "cornerMap"], ["KeyK", "mapKey"], ["KeyB", "jetpack"], ["KeyH", "horn"],
   ["KeyZ", "rudderLeft"], ["KeyX", "rudderRight"],
+  ["KeyQ", "turretLeft"], ["KeyE", "turretRight"], // (in a tank; else these are LB's and Y's keys, above)
   ["Digit1", "digit1"], ["Digit2", "digit2"], ["Digit3", "digit3"], ["Digit4", "digit4"], ["Digit5", "digit5"],
   ["Digit6", "digit6"], ["Digit7", "digit7"], ["Digit8", "digit8"], ["Digit9", "digit9"], ["Digit0", "digit0"],
   ["Equal", "zoomIn"], ["Minus", "zoomOut"],
-  ["Backquote", "console"], ["Slash", "console"],
+  ["KeyT", "console"], ["Backquote", "console"], ["Slash", "console"],
 ];
 
 export const KEYMAP: KeyBinding[] = [
@@ -40,7 +42,7 @@ export const KEYMAP: KeyBinding[] = [
   ...OWN.map(([code, does]) => ({ code, does })),
 ];
 
-/** The mouse's buttons, as desktop actions: the left fires, the right aims (on foot). */
+/** The mouse's buttons, as desktop actions: the left fires, the right aims. */
 export const MOUSE: Record<"left" | "right", DesktopAction> = { left: "fire", right: "aim" };
 
 /** The keymap as JSON, for the native shell (it maps its keys' names to these codes). */
@@ -50,9 +52,10 @@ const clamp = (v: number) => Math.max(-1, Math.min(1, v));
 
 /**
  * The controller's input with the desktop's keys added, for what you're doing (`mode`): `held` the actions
- * held down now, `pressed` those that went down this frame.
+ * held down now, `pressed` those that went down this frame. `tank`: at the wheel of one, Q and E swing its turret, so
+ * X is the way out.
  */
-export function applyKeys(pad: PadInput, held: Set<string>, pressed: Set<string>, mode: "walk" | "fly" | "drive" | "pilot"): PadInput {
+export function applyKeys(pad: PadInput, held: Set<string>, pressed: Set<string>, mode: "walk" | "fly" | "drive" | "pilot", tank = false): PadInput {
   const on = (a: DesktopAction) => (held.has(a) ? 1 : 0);
   const out: PadInput = { ...pad };
   const ahead = on("forward") - on("back"), side = on("right") - on("left");
@@ -79,6 +82,16 @@ export function applyKeys(pad: PadInput, held: Set<string>, pressed: Set<string>
       out.throttle = Math.max(pad.throttle ?? 0, on("fire"));
       out.brake = Math.max(pad.brake ?? 0, on("aim"));
     }
+  }
+  if (mode === "drive" || mode === "pilot") {
+    // (the triggers are the pedals here, so B fires on a controller)
+    out.fire = !!pad.fire || (!!pad.sink && !pad.keyboard) || held.has("fire"); // (C, B's key, takes a helibike down)
+    out.aim = held.has("aim");
+  }
+  if (mode === "drive" && tank) {
+    out.turret = on("turretRight") - on("turretLeft");
+    if (pressed.has("turretRight")) out.use = false;
+    if (pressed.has("rudderRight")) out.use = true;
   }
   // flying free on the keyboard: Space up, Shift down, C faster (Shift is L3's key, C is B's; on a controller
   // B sinks and L3 is faster, as they were)

@@ -10,7 +10,7 @@ export const FATAL_LANDING = 24;
 /** The harm (0 to 100) of landing at `speed` m/s. */
 export const fallDamage = (speed: number): number => (speed <= SAFE_LANDING ? 0 : Math.min(100, ((speed - SAFE_LANDING) / (FATAL_LANDING - SAFE_LANDING)) * 100));
 /** `swimming`: out of your depth (swimFloor): no jumping, and coming down into the water doesn't hurt. */
-export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number; superJump?: boolean; moonGravity?: boolean; swimming?: boolean; parachute?: boolean };
+export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number; superJump?: boolean; moonGravity?: boolean; climbs?: (x: number, z: number) => boolean; swimming?: boolean; parachute?: boolean };
 
 /**
  * Swimming, your feet this far under the water's surface: your head and shoulders out. (The people are life-size,
@@ -44,6 +44,7 @@ const JUMP_SPEED = 6; // about 0.9 m high
 const STEP_DOWN = 0.6; // metres the walker will step down without falling
 const MAX_CLIMB = 1.1; // rise over run (about 48 degrees): steeper than this is a cliff you can't walk up
 const LOOK_AHEAD = 0.6; // metres ahead the slope is judged over, so a kerb or a stair isn't taken for a cliff
+const VAULT = 1.6; // metres: the highest step climbed where `climbs` says you can
 const HEAD_HEIGHT = 1.6; // where the follow camera looks from, about the figure's eyes
 
 /**
@@ -101,6 +102,13 @@ export function stepWalker(
     // (swimming, a bank no higher than the water's surface and a step: you haul yourself out onto it)
     const haul = input.swimming && ahead - here <= SWIM_SINK + 0.5;
     if (next > here + 0.02 && (ahead - here) / LOOK_AHEAD > MAX_CLIMB && !haul) {
+      // (the step at a bridge's end, its deck above the bank or the bank above its deck: up onto it)
+      const point = [w.pos.x + (mx / m) * LOOK_AHEAD, w.pos.z + (mz / m) * LOOK_AHEAD] as const;
+      if (ahead - here <= VAULT && (input.climbs?.(w.pos.x, w.pos.z) || input.climbs?.(...point))) {
+        w.vy = Math.sqrt(2 * GRAVITY * (ahead - here + 0.15));
+        w.grounded = false;
+        return;
+      }
       // too steep: stay put (a jump can still get you up a low ledge)
       if (input.jump && !input.swimming) {
         w.vy = input.superJump ? 18 : JUMP_SPEED;

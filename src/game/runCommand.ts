@@ -1,3 +1,5 @@
+import { REBUILT } from "./godMenu";
+import { SPAWNS, spawnNamed } from "./spawnKinds";
 import { debugCommand, type DebugControls } from "./debugCommand";
 import { destinations } from "../region/active";
 import { WEAPONS } from "../combat/weapons";
@@ -6,7 +8,8 @@ import { clockText } from "../world/sky";
 import { COMMANDS, parseCommand } from "./commands";
 
 /** What `spawn` (and God Mode) puts beside you, or, the jetpack, on you. */
-export type SpawnKind = "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "vtol" | "bike" | "motorbike" | "jetpack";
+/** One of SPAWNS (spawnKinds.ts). */
+export type SpawnKind = string;
 export type DisasterKind = "surge" | "earthquake" | "gale";
 type Spot = { name: string; x: number; z: number };
 
@@ -29,13 +32,15 @@ export type CommandDeps = {
     setWanted(level: number): void;
     view(): { health: number; wanted: number };
   };
-  habit: { sanity: number; stash: Record<SubstanceId, number>; active: unknown[] };
+  habit: { sanity: number; craving?: number; stash: Record<SubstanceId, number>; active: unknown[] };
   wallet: { cash: number };
   clock: { minutes: number };
   weather?: { kind: string; next: string; blend: number };
   /** Start one: false if refused (one's already on, and it said so). */
   debug?: DebugControls & { drunk: { units: number }; repairCar: () => boolean | void };
   disaster?: (kind: DisasterKind, magnitude?: number) => boolean | void;
+  /** Put back what a bomb's laid waste: false if nothing has been. */
+  rebuild?: () => boolean;
   god: { on: () => boolean; set: (on: boolean) => void };
   /** Into the free camera. */
   refuel?: () => string;
@@ -53,7 +58,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
   if ("error" in c) return [`! ${c.error}`];
   const [a0, a1] = c.args;
   const n = (v: string | undefined) => (v === undefined ? NaN : Number(v));
-  const keys = d.keys ?? { take: "T to choose it, G to take it", walk: "F to walk again" };
+  const keys = d.keys ?? { take: "U to choose it, G to take it", walk: "F to walk again" };
   switch (c.name) {
     case "debug":
     case "superjump":
@@ -61,11 +66,14 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       return d.debug ? debugCommand(c.name === "debug" ? c.args : [c.name, ...c.args], d.debug) : ["! Debug unavailable."];
     case "repair":
       return !d.debug || d.debug.repairCar() === false ? ["! No car."] : ["Repaired"];
+    case "rebuild":
+      return d.rebuild?.() ? [REBUILT] : ["! Nothing here's been laid waste."];
     case "bonus":
       d.wallet.cash += 1000;
       return ["+£1,000"];
     case "sober":
       d.habit.active = [];
+      d.habit.craving = 0;
       if (d.debug) d.debug.drunk.units = 0;
       return ["Sober"];
     case "drink":
@@ -73,7 +81,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       d.debug.drunk.units = n(a0);
       return [a0 + " units"];
     case "help":
-      return COMMANDS.map((x) => `/${x.usage.replace(" | tp ", " | /tp ").padEnd(34)} ${x.help}`);
+      return COMMANDS.map((x) => `/${x.name === "spawn" ? "spawn <vehicle>" : x.usage.replace(" | tp ", " | /tp ")}: ${x.help}`);
     case "clear":
       d.clear?.();
       return [];
@@ -100,7 +108,10 @@ export function runCommand(line: string, d: CommandDeps): string[] {
     }
     case "spawn":
       if (!d.spawn) return ["! Nothing to spawn here."];
-      return a0 === "car" || a0 === "plane" || a0 === "jet" || a0 === "widebody" || a0 === "fighter" || a0 === "jumpjet" || a0 === "vtol" || a0 === "bike" || a0 === "motorbike" || a0 === "jetpack" ? [d.spawn(a0)] : ["! /spawn car|plane|jet|widebody|fighter|vtol|jumpjet|bike|motorbike|jetpack"];
+      {
+        const what = spawnNamed(c.args);
+        return what ? [d.spawn(what)] : [`! /spawn <vehicle>: ${SPAWNS.join(", ")}`];
+      }
     case "give": {
       if (!a0) return ["! /give <weapon>|all|ammo|<drug> [n]|drugs"]; // (an empty name matches every weapon)
       // substances: give drugs (five of each), or give <substance> [how many]
@@ -141,6 +152,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       d.combat.setHealth(100);
       d.habit.sanity = 100;
       d.habit.active = [];
+      d.habit.craving = 0;
       return ["Right as rain."];
     case "sanity":
       if (!Number.isFinite(n(a0))) return ["! /sanity <0-100>"];

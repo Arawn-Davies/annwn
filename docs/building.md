@@ -202,7 +202,26 @@ PowerShell from the cloned folder; `docker compose run` mounts the folder
 into the container. It works, but the pipeline runs slower across the
 Windows and Linux file systems.
 
-Snags:
+### The native game on Windows
+
+`Annwn.exe` is built in Docker on Linux, a Mac or WSL, with LLVM-MinGW; nothing is installed on the machine, and the game
+needs no DLLs beside it:
+
+```sh
+ports/desktop/windows/build.sh      # ports/desktop/out/package-windows/Annwn/  (Annwn.exe and its data)
+```
+
+The world isn't in it. Bake one (`ports/bake.sh`, see [ports/README.md](../ports/README.md)) and put it in `Annwn/world/`,
+or say where it is. A folder on a network share works:
+
+```
+Annwn.exe --world D:\maps\world\
+Annwn.exe --region test-dolgellau --world D:\maps\world-test-dolgellau\
+```
+
+Every pull request builds it and starts it on Windows, and the build is kept a week with the CI run (`annwn-windows`).
+
+### Snags
 
 - **Line endings.** Git for Windows may turn line endings into CRLF on
   checkout. The pipeline's Python and the snapshots don't mind, but to keep

@@ -25,12 +25,13 @@ The measure of success is that someone who knows Harlech recognises it.
 | **The player** | One continuous MakeHuman body, five builds, both sexes, all clothes cut from it. The crowd still has the older figure |
 | **macOS app** | The best version: the joined map, about 60 fps at 1280 × 720 in Harlech and Welshpool on an M1 Pro |
 | **Switch** | Builds in CI. Not tried on a console since the counties, the new buildings and the new body went in |
-| **Windows, Linux** | Linux builds in Docker (`ports/desktop/build.sh`). Windows has the build script but isn't in CI or checked. Nothing packaged |
+| **Windows** | Builds in Docker (`ports/desktop/windows/build.sh`), and CI starts it on Windows. Plays the joined map on a laptop with Intel graphics. Nothing packaged |
+| **Linux** | Builds in Docker (`ports/desktop/build.sh`). Nothing packaged |
 | **Xbox** | The browser version runs in Edge; a native build is only a plan (`ports/xbox/README.md`) |
 
 `main` is protected by a ruleset: changes go through pull requests, and CI runs on each (the web game's types, tests
-and build; the pipeline's tests; the Switch `.nro`; the macOS app). Changes to docs alone don't run it. There are about
-1,560 web tests and 360 pipeline and bake tests.
+and build; the pipeline's tests; the Switch `.nro`; the macOS app; the Windows game, built and started). Changes to docs alone don't run it. There are about
+1,730 web tests and 360 pipeline and bake tests.
 
 ## How it is put together
 

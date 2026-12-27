@@ -38,6 +38,7 @@ test("the ports hear what the web game does: your feet, your car, its horn, its 
 test("paused, only the menu's own sounds; with another window in front, nothing, unless it's asked for", () => {
   const p = createPlayer(0, 0, flat, places);
   const menu = createMenu("");
+  menu.command("skipTitle");
   for (let k = 0; k < 200; k++) (p.step({ ...still, moveY: -1 }, 1 / 60), heard());
   expect(names(true)).toEqual([]);
   menu.command("toggle");

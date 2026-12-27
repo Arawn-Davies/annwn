@@ -56,6 +56,28 @@ test("some people fight back: they come at you and hit you", () => {
   expect(events).toContain("punch");
 });
 
+test("once you're wanted only the police fight you: anyone coming at you runs instead", () => {
+  const p = person();
+  const player = newPlayer(0, -30);
+  alarm([p], g, 0, -30, 30, () => 0.01); // the fighting sort
+  player.wantedLevel = 1;
+  const events = run([p], player, 10);
+  expect(p.mood).not.toBe("fight");
+  expect(player.health).toBe(100);
+  expect(events).toEqual([]);
+});
+
+test("soldiers on guard stand their watch and leave you to the police, till you're wanted enough for the army", () => {
+  const player = newPlayer(0, -30);
+  player.wantedLevel = 4;
+  const guard: Actor = { ...person(), police: true, service: "army", post: { x: 0, z: -25 }, free: { x: 0, z: -25, heading: 0 } };
+  expect(run([guard], player, 20)).toEqual([]);
+  expect(player.health).toBe(100);
+  expect(Math.hypot(guard.free!.x, guard.free!.z + 25)).toBeLessThan(6);
+  player.wantedLevel = 5;
+  expect(run([guard], player, 20)).toContain("shot");
+});
+
 test("people out of earshot are not alarmed", () => {
   const p = person();
   alarm([p], g, 500, 500, 30, () => 0.01);
@@ -71,9 +93,9 @@ test("frightened people calm down after a while and go back to walking", () => {
   expect(p.free).toBeUndefined();
 });
 
-test("police come for you and, from two stars, shoot", () => {
+test("police come for you and, from three stars, shoot", () => {
   const player = newPlayer(0, -50);
-  player.wantedLevel = 2;
+  player.wantedLevel = 3;
   const police = spawnPolice(g, 0, -50, 2, 5);
   expect(police).toHaveLength(2);
   for (const c of police) {
@@ -148,4 +170,21 @@ test("police still spawn near the closest connected paths after ejecting far off
     expect(officer.from).toBeGreaterThanOrEqual(1);
     expect(officer.from).toBeLessThanOrEqual(21);
   }
+});
+
+test("who's armed, and when it's raised: police draw at three stars, armed police and soldiers have theirs always", () => {
+  const at = (police: Partial<Actor>, wantedLevel: number, canSee = true) => {
+    const p: Actor = { ...person(), police: true, free: { x: 0, z: -40, heading: 0 }, ...police }, player = newPlayer(0, -20);
+    player.wantedLevel = wantedLevel;
+    stepBehaviour([p], g, player, 0.05, 1, (x, z) => ({ x, z }), () => canSee, () => {});
+    return [p.gun, !!p.aims];
+  };
+  expect(at({}, 1)).toEqual([undefined, false]);
+  expect(at({}, 2)).toEqual([undefined, false]);
+  expect(at({}, 3)).toEqual(["pistol", true]);
+  expect(at({}, 3, false)).toEqual(["pistol", false]);
+  expect(at({ service: "swat" }, 2)).toEqual(["carbine", false]);
+  expect(at({ service: "swat" }, 4)).toEqual(["carbine", true]);
+  expect(at({ service: "army", post: { x: 0, z: -40 } }, 0)).toEqual(["assault_rifle", false]);
+  expect(at({ service: "army" }, 5)).toEqual(["assault_rifle", true]);
 });

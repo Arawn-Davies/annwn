@@ -4,10 +4,12 @@
 //
 //   ardudwy [--world DIR/] [--logic FILE] [--lang en|cy] [--at X Z] [--time HH:MM] [--shot OUT.ppm [--frames N]] [--size WxH]
 //           [--press plus,down,a,...]   (buttons pressed one by one, for checking the menu in a shot)
+//           [--title]   (start at the title even so: --at, --shot, --bench and --command go straight into the game)
 #include <SDL.h>
 
 #include "audio.h"
 #include "files.h"
+#include "fullspeed.h"
 
 #include <cmath>
 #include <cstdio>
@@ -17,6 +19,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <set>
 #include <string>
 #include <algorithm>
 #include <memory>
@@ -298,6 +301,9 @@ int main(int argc, char** argv) {
   AppConfig cfg;
   cfg.worldDir = WORLD_DIR;
   cfg.fontFile = FONT_FILE;
+#ifndef __SWITCH__
+  cfg.tailor = true;
+#endif
 #ifdef __SWITCH__
   mkdir("sdmc:/switch/ardudwy/save", 0777);
   cfg.saveDir = "sdmc:/switch/ardudwy/save/";  // kept on the card, beside the world
@@ -317,6 +323,7 @@ int main(int argc, char** argv) {
   std::string logic = LOGIC_FILE, shot, splashShot, presses, bench, benchOut = "bench.csv";
   bool retina = false;  // (the bench at the screen's full sharpness, not the size asked for)
   bool sizeGiven = false;
+  bool title = false;
   int frames = 120, width = 1280, height = 720;
   for (int k = 1; k < argc; k++) {
     const std::string a = argv[k];
@@ -356,7 +363,9 @@ int main(int argc, char** argv) {
       if (!sizeGiven) width = 1920, height = 1080;  // (the web game's render cap, unless --size)
     } else if (a == "--out" && k + 1 < argc) benchOut = argv[++k];
     else if (a == "--retina") retina = true;
+    else if (a == "--title") title = true;  // (a picture of the title itself: the others go straight into the game)
   }
+  cfg.straightIn = !title && (!shot.empty() || !splashShot.empty() || !bench.empty() || !cfg.commands.empty() || !std::isnan(cfg.startX));
   cfg.logicSource = readText(logic);
   if (cfg.logicSource.empty()) {
     std::fprintf(stderr, "can't read %s\n", logic.c_str());
@@ -433,11 +442,15 @@ int main(int argc, char** argv) {
     }
   }
 #endif
+  fullSpeed();
   // Windows: sharp on a scaled screen (not stretched), and mouse look at the pointer speed set there, as a
   // browser's is (no effect elsewhere)
   SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
 #ifdef _WIN32
   SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE, "1");
+  // (with that on, SDL 2.30 logs a line every time the mouse moves, hundreds a second. With the error output sent to a
+  // file that took 7.7 ms a line on one PC, and the game fell a second and more behind. Warnings are still logged)
+  SDL_LogSetPriority(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_WARN);
 #endif
   // a hidden check run (below) on a Mac: a background app, never brought to the front, nor in the Dock
   if (!shot.empty() || (!bench.empty() && std::getenv("ARDUDWY_HIDDEN") != nullptr)) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
@@ -505,14 +518,15 @@ int main(int argc, char** argv) {
   }
   SDL_GL_SetSwapInterval(1);
 #ifndef __SWITCH__
-  bool chatting = false, slashPressed = false;
-  std::string draft, unsent;
+  bool slashPressed = false;
+  std::string unsent;
+  App* talker = nullptr;  // (the game, once it's made: whose chat it is)
   std::vector<std::string> history;
   size_t historyAt = 0;
   cfg.askText = [&](const std::string&) -> std::string {
     if (const char* given = std::getenv("ARDUDWY_CONSOLE_LINE")) return given;
-    chatting = true;
-    draft = slashPressed ? "/" : "";
+    talker->chat = {true, slashPressed ? "/" : "", slashPressed ? 1u : 0u, 0};
+    talker->chatTyped();
     historyAt = history.size();
     SDL_StartTextInput();
     return {};
@@ -585,6 +599,9 @@ int main(int argc, char** argv) {
     }
     App& app = *made;
 #ifndef __SWITCH__
+    talker = made.get();
+#endif
+#ifndef __SWITCH__
     if (!bench.empty()) return runBench(app, win, bench, benchOut);
 #endif
     SDL_GameController* pad = nullptr;
@@ -608,6 +625,7 @@ int main(int argc, char** argv) {
         else if (b.does == "zoomIn") in.zoom++;
         else if (b.does == "zoomOut") in.zoom--;
         else if (b.does == "cornerMap") in.cornerMap = true;
+        else if (b.does == "mapKey") in.mapKey = true;
         else in.keysPressed.push_back(b.does);
       }
       if (key == SDL_SCANCODE_ESCAPE) in.keysPressed.push_back("escape");  // (the app's: back a page, or away)
@@ -644,6 +662,7 @@ int main(int argc, char** argv) {
     int shotFrames = 0;
     bool gas = false;  // (scripted: the accelerator held from "gas" on)
     bool rise = false; // (scripted: A held from "rise" on, the free camera climbing, fast)
+    std::set<std::string> scriptedMouse;
     std::vector<SDL_Scancode> scriptedHeld;  // (scripted: keys held from "hold:<code>" on)
     std::pair<int, int> scriptedPoint{0, 0};  // (scripted: where "point:x,y" last put the pointer)
     for (int frame = 0; running; frame++) {
@@ -652,7 +671,7 @@ int main(int argc, char** argv) {
       bool screenshot = false;
 #ifndef __SWITCH__
       slashPressed = false;
-      bool typing = chatting;
+      bool typing = app.chat.open;
 #endif
       const bool editingMap = app.searchingMap();
       while (SDL_PollEvent(&e)) {
@@ -693,7 +712,7 @@ int main(int argc, char** argv) {
           if (toggle) {
             const bool full = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN;
             if (SDL_SetWindowFullscreen(win, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0)
-              SDL_Log("Fullscreen failed: %s", SDL_GetError());
+              SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Fullscreen failed: %s", SDL_GetError());
             continue;
           }
         }
@@ -703,32 +722,62 @@ int main(int argc, char** argv) {
           continue;
         }
 #ifndef __SWITCH__
-        if (chatting) {
-          if (e.type == SDL_TEXTINPUT && draft.size() < 256) draft += e.text.text;
+        if (app.chat.open) {
+          auto& c = app.chat;
+          // (from one letter to the next, whichever way: a letter can be several bytes)
+          auto step = [&](size_t at, int way) {
+            if (way < 0 ? at == 0 : at >= c.line.size()) return at;
+            do at += size_t(way);
+            while (at > 0 && at < c.line.size() && (static_cast<unsigned char>(c.line[at]) & 0xc0) == 0x80);
+            return at;
+          };
+          auto put = [&](const std::string& text) {
+            for (const char ch : text)
+              if (static_cast<unsigned char>(ch) >= 32 && c.line.size() < 256) c.line.insert(c.caret++, 1, ch);
+            app.chatTyped();
+          };
+          if (e.type == SDL_TEXTINPUT) put(e.text.text);
+          if (e.type == SDL_MOUSEWHEEL) c.scroll += e.wheel.y * 3;
           if (e.type == SDL_KEYDOWN) {
             const auto key = e.key.keysym.scancode;
-            if (key == SDL_SCANCODE_TAB) draft = app.completeLine(draft);
+            const bool shortcut = e.key.keysym.mod & (KMOD_CTRL | KMOD_GUI);
+            if (key == SDL_SCANCODE_TAB) app.chatTab(e.key.keysym.mod & KMOD_SHIFT);
+            if (key == SDL_SCANCODE_V && shortcut)
+              if (char* text = SDL_GetClipboardText()) {
+                put(text);
+                SDL_free(text);
+              }
+            const size_t was = historyAt;
             if (key == SDL_SCANCODE_UP && historyAt > 0) {
-              if (historyAt == history.size()) unsent = draft;
-              draft = history[--historyAt];
+              if (historyAt == history.size()) unsent = c.line;
+              --historyAt;
             }
-            if (key == SDL_SCANCODE_DOWN && historyAt < history.size()) {
-              ++historyAt;
-              draft = historyAt == history.size() ? unsent : history[historyAt];
+            if (key == SDL_SCANCODE_DOWN && historyAt < history.size()) ++historyAt;
+            if (historyAt != was) {
+              c.line = historyAt == history.size() ? unsent : history[historyAt];
+              c.caret = c.line.size();
+              app.chatTyped();
             }
-            if (key == SDL_SCANCODE_BACKSPACE && !draft.empty()) {
-              size_t i = draft.size()-1;
-              while (i && (static_cast<unsigned char>(draft[i]) & 0xc0) == 0x80) --i;
-              draft.resize(i);
+            if (key == SDL_SCANCODE_PAGEUP) c.scroll += 10;
+            if (key == SDL_SCANCODE_PAGEDOWN) c.scroll -= 10;
+            if (key == SDL_SCANCODE_LEFT) c.caret = step(c.caret, -1);
+            if (key == SDL_SCANCODE_RIGHT) c.caret = step(c.caret, 1);
+            if (key == SDL_SCANCODE_HOME) c.caret = 0;
+            if (key == SDL_SCANCODE_END) c.caret = c.line.size();
+            if ((key == SDL_SCANCODE_BACKSPACE && c.caret > 0) || (key == SDL_SCANCODE_DELETE && c.caret < c.line.size())) {
+              const size_t to = step(c.caret, key == SDL_SCANCODE_DELETE ? 1 : -1), from = std::min(to, c.caret);
+              c.line.erase(from, std::max(to, c.caret) - from);
+              c.caret = from;
+              app.chatTyped();
             }
             const bool send = key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER;
-            if (send || key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_GRAVE) {
-              if (send && !draft.empty()) {
-                app.submitLine(draft);
-                history.push_back(draft);
+            if (send || key == SDL_SCANCODE_ESCAPE || (key == SDL_SCANCODE_GRAVE && c.line.empty())) {
+              if (send && !c.line.empty()) {
+                app.submitLine(c.line);
+                if (history.empty() || history.back() != c.line) history.push_back(c.line);
                 if (history.size() > 100) history.erase(history.begin());
               }
-              chatting = false;
+              c = {};
               SDL_StopTextInput();
             }
           }
@@ -851,12 +900,28 @@ int main(int argc, char** argv) {
           const SDL_Scancode k = scancodeOf(p.substr(3));
           scriptedHeld.erase(std::remove(scriptedHeld.begin(), scriptedHeld.end(), k), scriptedHeld.end());
         }
+        for (const char* b : {"fire", "aim"}) {  // the mouse's buttons, held from "hold:fire" to "up:fire"
+          if (p == std::string("hold:") + b) scriptedMouse.insert(b);
+          if (p == std::string("up:") + b) scriptedMouse.erase(b);
+        }
         if (p.rfind("point:", 0) == 0) {  // the pointer moved to x by y (window points), as a real move: point:640x338
           SDL_Event m{};
           m.type = SDL_MOUSEMOTION;
           std::sscanf(p.c_str() + 6, "%dx%d", &m.motion.x, &m.motion.y);
           scriptedPoint = {m.motion.x, m.motion.y};
           SDL_PushEvent(&m);
+        }
+        if (p.rfind("type:", 0) == 0) {  // letters typed, as from a real keyboard: type:/spawn
+          SDL_Event t{};
+          t.type = SDL_TEXTINPUT;
+          std::snprintf(t.text.text, sizeof t.text.text, "%s", p.c_str() + 5);
+          SDL_PushEvent(&t);
+        }
+        if (p.rfind("tap:", 0) == 0) {  // a key gone down, through the same events as a real one: tap:Tab
+          SDL_Event k{};
+          k.type = SDL_KEYDOWN;
+          k.key.keysym.scancode = scancodeOf(p.substr(4));
+          SDL_PushEvent(&k);
         }
         if (p == "click" || p == "dblclick" || p == "release") {  // the left mouse button, through the same events as a real one
           SDL_Event m{};
@@ -888,8 +953,9 @@ int main(int argc, char** argv) {
         if (editingMap) break;
         if (!keys[b.key] && std::find(scriptedHeld.begin(), scriptedHeld.end(), b.key) == scriptedHeld.end()) continue;
         if (b.button >= 0) holdButton(in, b.button);
-        else if (b.does != "zoomIn" && b.does != "zoomOut" && b.does != "cornerMap") in.keysHeld.push_back(b.does);
+        else if (b.does != "zoomIn" && b.does != "zoomOut" && b.does != "cornerMap" && b.does != "mapKey") in.keysHeld.push_back(b.does);
       }
+      for (const auto& b : scriptedMouse) in.keysHeld.push_back(b);
       if (mouseHeld && !captureClick) {
         if (fireDown) in.keysHeld.push_back("fire");
         if (aimDown) in.keysHeld.push_back("aim");
@@ -934,7 +1000,6 @@ int main(int argc, char** argv) {
         in.keyboard = true;
         fireDown = aimDown = captureClick = false;
       }
-      app.chatDraft = chatting ? "> " + draft + "_" : "";
 #endif
       app.frame(in, dt, w, h);
       if (screenshot) {

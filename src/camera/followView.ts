@@ -19,9 +19,12 @@ const FAST = 32; // m/s: as far back and as wide as it goes
 const BACK = 0.14, WIDE = 0.09; // that much further, and wider
 const TILT = 0.55; // of the car's own pitch, on a hill
 
-/** Driving: how far down on the car you can look (nearly overhead) and how far up (from low behind it), radians. */
-const LOOK_DOWN = -1.35, LOOK_UP = 0.55;
+/** Driving: how far down on the car you can look (nearly overhead) and how far up (from low behind it), radians: far
+ * enough to aim at a helicopter over you. */
+const LOOK_DOWN = -1.35, LOOK_UP = 1.2;
 export const driveTilt = (pitch: number) => Math.min(LOOK_UP, Math.max(LOOK_DOWN, pitch));
+/** On foot: nearly straight down, and nearly straight up. */
+export const walkTilt = (pitch: number) => Math.min(1.4, Math.max(-1.4, pitch));
 
 const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 const ease = (rate: number, dt: number) => -Math.expm1(-rate * dt);
@@ -44,23 +47,25 @@ export function createDriveView() {
     },
     /**
      * This frame: where to look along (`yaw`; `pitch`, yours, settling; `tilt`, the hill's, to add to it), and how
-     * many times as far `back` and as `wide` as usual. `rigid`: from your seat, turning with the car.
+     * many times as far `back` and as `wide` as usual. `rigid`: from your seat, turning with the car. `free`: a tank's,
+     * on where the turret's aimed: the hull turns under it, and nothing brings it back.
      */
-    step(car: { heading: number; speed: number; slope: number }, pitch: number, dt: number, rigid = false) {
+    step(car: { heading: number; speed: number; slope: number }, pitch: number, dt: number, rigid = false, free = false) {
       const { heading } = car, speed = Math.abs(car.speed);
       // (the lag eased as the car turns: the same swing whatever the frame rate, and the short way round)
       const turned = was === undefined ? 0 : turnTo(was, heading);
       was = heading;
+      if (free) round = turnTo(0, round - turned);
       const k = ease(SWING, dt);
       const drift = dt > 0 ? (turned * k) / (SWING * dt) : turned;
-      lag = rigid ? 0 : Math.max(-LAG_MOST, Math.min(LAG_MOST, lag * (1 - k) + drift));
-      if (idle >= HOLD && speed > MOVING) {
+      lag = rigid || free ? 0 : Math.max(-LAG_MOST, Math.min(LAG_MOST, lag * (1 - k) + drift));
+      if (!free && idle >= HOLD && speed > MOVING) {
         const s = ease(SETTLE, dt);
         round -= round * s;
         if (!rigid) pitch += (DRIVE_PITCH - pitch) * s;
       }
       idle += dt;
-      tilt += ((rigid ? 0 : car.slope * TILT) - tilt) * ease(3, dt);
+      tilt += ((rigid || free ? 0 : car.slope * TILT) - tilt) * ease(3, dt);
       fast += (Math.min(1, speed / FAST) - fast) * ease(1.8, dt);
       return { yaw: heading - lag + round, pitch, tilt, back: 1 + BACK * fast, wide: 1 + WIDE * fast };
     },

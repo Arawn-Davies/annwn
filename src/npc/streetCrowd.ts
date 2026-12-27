@@ -1,5 +1,6 @@
 import { pedestrianPoseInto, type PedestrianPose, type WalkGraph } from "./pedestrians";
 import type { Actor } from "./behaviour";
+import { devastated } from "../world/devastation";
 
 /** Bring idle walkers from distant streets into busy neighbourhoods. Keep the
  * population and figure budgets fixed, and never relocate an active encounter. */
@@ -16,7 +17,7 @@ export function streetCrowd(
     if (dt <= 0 || delay > 0) return;
     delay = 0.85;
     const nodes = network.townNodes(x, z);
-    if (nodes.length < 10) return;
+    if (nodes.length < 10 || devastated(x, z)) return; // (nobody comes to a town that's gone)
     const graph = network.graph;
     const target = Math.min(40, 6 + Math.floor(nodes.length * 0.35));
     let nearby = 0;

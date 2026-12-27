@@ -5,7 +5,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { FIGURE_SCALE } from "../npc/human";
 import { MOTORBIKE_BARS, PEG } from "./motorbikes";
 import { buildNitroFlames } from "../player/nitroFx";
-import { type Parts, painted, tube } from "./parts";
+import { type Parts, painted, rounded, tube } from "./parts";
 
 const WHEEL = 0.32;
 const REAR = new THREE.Vector3(0, WHEEL, 0.62);
@@ -25,11 +25,20 @@ function wheelParts(parts: Parts) {
 function bodyParts(parts: Parts, colour: number) {
   painted(parts, new THREE.BoxGeometry(0.3, 0.3, 0.46).translate(0, 0.42, -0.04), 0x3a3d42); // the engine
   for (const k of [-1, 0, 1]) painted(parts, new THREE.BoxGeometry(0.34, 0.025, 0.4).translate(0, 0.5 + k * 0.06, -0.04), 0x55595f); // its fins
-  painted(parts, new THREE.BoxGeometry(0.34, 0.22, 0.5).translate(0, 0.82, -0.14), colour); // the tank
-  painted(parts, new THREE.BoxGeometry(0.28, 0.08, 0.56).translate(0, 0.86, 0.3), BLACK); // the seat
-  painted(parts, new THREE.BoxGeometry(0.22, 0.14, 0.34).translate(0, 0.84, 0.62), colour); // the tail
+  const tank = rounded(0.33, 0.27, 0.56, 0.7, 16), at = tank.getAttribute("position"); // the tank: a teardrop, high in front, narrowing to your knees
+  for (let k = 0; k < at.count; k++) {
+    const back = THREE.MathUtils.clamp((at.getZ(k) + 0.28) / 0.56, 0, 1);
+    at.setXYZ(k, at.getX(k) * (1 - 0.42 * back ** 1.5), at.getY(k) * (1 - 0.3 * back) + 0.02 * (1 - back), at.getZ(k));
+  }
+  tank.computeVertexNormals();
+  painted(parts, tank.translate(0, 0.83, -0.14), colour);
+  painted(parts, new THREE.CylinderGeometry(0.035, 0.035, 0.03, 12).translate(0, 0.98, -0.22), CHROME); // (its cap)
+  painted(parts, rounded(0.27, 0.1, 0.6, 0.5).translate(0, 0.86, 0.32), BLACK); // the seat
+  painted(parts, rounded(0.2, 0.15, 0.4, 0.6).translate(0, 0.85, 0.62), colour); // the tail
+  for (const s of [-1, 1]) painted(parts, rounded(0.05, 0.17, 0.24, 0.6, 10).translate(s * 0.095, 0.71, 0.2), colour); // the side panels
   painted(parts, new THREE.BoxGeometry(0.12, 0.05, 0.03).translate(0, 0.86, 0.79), 0xc81414); // the tail light
-  painted(parts, new THREE.BoxGeometry(0.3, 0.05, 0.16).translate(0, 0.66, -0.74), colour); // the front mudguard
+  painted(parts, new THREE.CylinderGeometry(WHEEL + 0.045, WHEEL + 0.045, 0.15, 14, 1, true, -0.95, 1.9).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2 + 0.25).translate(0, WHEEL, FRONT.z), colour); // the front mudguard, round the wheel
+  painted(parts, new THREE.CylinderGeometry(WHEEL + 0.043, WHEEL + 0.043, 0.15, 14, 1, true, -0.95, 1.9).scale(-1, 1, 1).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2 + 0.25).translate(0, WHEEL, FRONT.z), 0x1a1b1d); // (its underside)
   for (const s of [-1, 1]) {
     const mirror = new THREE.Vector3(s * 0.34, 1.16, -0.43);
     tube(parts, new THREE.Vector3(s * 0.2, 1.0, -0.36), mirror, 0.009, BLACK);

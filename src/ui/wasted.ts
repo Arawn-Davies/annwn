@@ -17,6 +17,9 @@ export const wastedWord = (r: number, lang: "en" | "cy" = "en") => {
   return words[Math.min(words.length - 1, Math.floor(r * words.length))];
 };
 
+/** The word for being arrested. */
+export const bustedWord = (lang: "en" | "cy" = "en") => (lang === "cy" ? "WEDI'CH ARESTIO" : "BUSTED");
+
 const SLOW = 2.8; // seconds slowed and grey, the word up
 const DARK = 0.8; // fading to black
 const BACK = 0.9; // fading back in, come round

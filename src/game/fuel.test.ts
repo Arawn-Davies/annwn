@@ -66,3 +66,16 @@ test("no aircraft thrust or motorboat propulsion on empty, oars still work", () 
     expect(b.speed > 0).toBe(kind === "rowing");
   }
 });
+
+test("nitrous drinks fuel: a tank of it takes a twentieth of the fuel, ten times what the engine does flat out", () => {
+  const used = (nitro: boolean) => {
+    const c = newCar(0, 0, 0);
+    for (let k = 0; k < 360; k++) stepCar(c, { ...drive, nitro }, 1 / 60, flat); // (6 s: the nitrous burnt right through)
+    return 1 - c.fuel!;
+  };
+  expect(used(true)).toBeGreaterThan(9 * used(false));
+  expect(used(true)).toBeCloseTo(0.05, 2);
+  const a = newAircraft(0, 0, 0, flat), b = newAircraft(0, 0, 0, flat);
+  for (let k = 0; k < 300; k++) for (const [v, nitro] of [[a, true], [b, false]] as const) stepAircraft(v, { throttle: 1, pitch: 0, roll: 0, yaw: 0, nitro }, 1 / 60, flat);
+  expect(1 - a.fuel!).toBeGreaterThan(5 * (1 - b.fuel!));
+});

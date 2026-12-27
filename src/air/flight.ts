@@ -8,6 +8,8 @@ import { powered } from "../game/fuel";
 import * as THREE from "three";
 import { burnNitrous } from "../player/car";
 import { engineCount } from "./birds";
+import type { Contact } from "./contact";
+import { stepHoverbike } from "./hoverbike";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
 export type Aircraft = {
@@ -63,13 +65,20 @@ export type Aircraft = {
   stalled?: boolean;
   caught?: boolean;
   failed?: number;
+  /** A helibike's minigun turning, 0 to 1: set as it fires, and running down after. */
+  spin?: number;
   /** Leaning into a turn on the arrow keys, or coming level out of one: quicker about it than the stick let go. */
   leaning?: boolean;
 };
 
+/** Whether its wheels (or a helicopter's skids) stay down. */
+export const fixedGear = (a: Aircraft): boolean => (a.kind ?? "light") === "light" || !!AIRCRAFT[a.kind].rotorDrag;
+/** Whether it goes over between hovering and flying as a jet: a jump jet, not a helicopter. */
+export const hoversOrFlies = (a: Aircraft): boolean => !!AIRCRAFT[a.kind ?? "light"].hover && !AIRCRAFT[a.kind].rotorDrag;
+
 /** The gear up or down (G, or X on a controller): what happened, for saying so. */
 export function toggleGear(a: Aircraft): "up" | "down" | "fixed" | "grounded" {
-  if ((a.kind ?? "light") === "light") return "fixed";
+  if (fixedGear(a)) return "fixed";
   if (a.grounded) return "grounded";
   a.gearUp = !a.gearUp;
   return a.gearUp ? "up" : "down";
@@ -89,9 +98,12 @@ export const VTOL_SAID: Record<"hover" | "jet", string> = {
   jet: "Jet mode",
 };
 
-/** A jump jet's mode switched (T, or RB on a controller): the new mode, or undefined for any other aircraft. */
+/** What's kept on the screen in a jump jet: the mode it's in, and the key for the other. Nothing in any other aircraft. */
+export const vtolLine = (a: Aircraft, key: string): string => (!hoversOrFlies(a) ? "" : a.vtol === "jet" ? `Jet mode · ${key}: hover mode` : `Hover mode · ${key}: jet mode`);
+
+/** A jump jet's mode switched (U, or RB on a controller): the new mode, or undefined for any other aircraft. */
 export function toggleVtol(a: Aircraft): "hover" | "jet" | undefined {
-  if (!AIRCRAFT[a.kind ?? "light"].hover) return undefined;
+  if (!hoversOrFlies(a)) return undefined;
   a.vtol = a.vtol === "jet" ? "hover" : "jet";
   // (switched in the hover, or anything short of flying speed: it goes over rather than dropping out of the sky)
   a.converting = a.vtol === "jet" && !a.grounded && a.speed < AIRCRAFT[a.kind ?? "light"].liftOff;
@@ -120,9 +132,9 @@ const HANDS_OFF = 0.03;
 /**
  * `nitro`: Shift held (L3 on a controller), burning nitrous (car.ts burnNitrous) for more thrust. `turn` (right
  * positive) and `tilt` (nose up positive): the arrow keys, turning it as they turn you on foot, at their own rates
- * (types.ts arrowTurn, arrowTilt).
+ * (types.ts arrowTurn, arrowTilt). `rise`: Space and C, straight up and down (the helibike's only).
  */
-export type FlightInput = { throttle: number; pitch: number; roll: number; yaw: number; nitro?: boolean; turn?: number; tilt?: number };
+export type FlightInput = { throttle: number; pitch: number; roll: number; yaw: number; nitro?: boolean; turn?: number; tilt?: number; rise?: number };
 
 // each kind's thrust, drag, take-off and stalling speeds, rates and size: see types.ts
 const G = 9.8;
@@ -169,6 +181,7 @@ export function nozzlesDown(a: Aircraft): number {
 /** Advance `dt` seconds. Returns "takeoff", "landed" or "crash" when one happens. */
 export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground: (x: number, z: number) => number): "takeoff" | "landed" | "crash" | undefined {
   if (a.wrecked || a.caught || dt <= 0) return undefined;
+  if (a.kind === "helibike") return stepHoverbike(a, input, dt, ground);
   const { thrust: THRUST, drag: DRAG, rolling: ROLLING, brake: BRAKE, liftOff: LIFT_OFF, stall: STALL, rollRate: ROLL_RATE, maxRoll: MAX_ROLL, pitchRate: PITCH_RATE, maxPitch: MAX_PITCH, yawRate: YAW_RATE, gear: GEAR, arrowTurn: ARROW_TURN, arrowTilt: ARROW_TILT } =
     AIRCRAFT[a.kind ?? "light"];
   const right = input.turn ?? 0, tilt = input.pitch * PITCH_RATE + (input.tilt ?? 0) * ARROW_TILT;
@@ -181,7 +194,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   if (a.grounded) a.heading -= right * ARROW_STEER * clamp(Math.abs(a.speed) / 4, 0.35, 1) * Math.min(1, 15 / Math.max(1, Math.abs(a.speed))) * dt;
   // on the ground, stopped with the throttle closed, holding it back backs you up (out of a stand, or
   // round to face the runway); let go and it stops
-  if (a.grounded && a.throttle === 0 && (a.speed < 0 || (a.speed < 0.3 && input.throttle < 0))) {
+  if (a.grounded && THRUST > 0 && a.throttle === 0 && (a.speed < 0 || (a.speed < 0.3 && input.throttle < 0))) {
     a.speed = remaining > 0 && fuelled && input.throttle < 0 ? Math.max(-REVERSE, Math.min(0, a.speed) - REVERSE_ACCEL * dt) : Math.min(0, a.speed + 2 * REVERSE_ACCEL * dt);
     a.heading += (input.yaw - (Math.abs(input.roll) > HANDS_OFF ? input.roll : 0) * 0.5) * 0.5 * dt * (a.speed / 10);
     a.roll = 0;
@@ -206,7 +219,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   // on the ground with the throttle closed, holding it back (S) is the brakes
   const braking = a.grounded && a.throttle === 0 && input.throttle < 0 ? BRAKE : 0;
   // (the gear tucked away: cleaner through the air; hovering, the air holds it back as it would a helicopter)
-  const drag = a.speed * a.speed * DRAG * (a.gearUp ? GEAR_UP_DRAG : 1) + (a.grounded ? ROLLING + braking : 0) + (!a.grounded && down > 0 ? HOVER_DRAG * down * a.speed : 0);
+  const drag = a.speed * a.speed * DRAG * (a.gearUp ? GEAR_UP_DRAG : 1) + (a.grounded ? ROLLING + braking : 0) + (!a.grounded && down > 0 ? (AIRCRAFT[a.kind ?? "light"].rotorDrag ?? HOVER_DRAG) * down * a.speed : 0);
   // gravity along the flight path: climbing costs speed, diving gains it
   const slope = a.grounded ? 0 : -G * Math.sin(a.pitch);
   a.speed = Math.max(0, a.speed + (thrust - drag + slope) * dt);
@@ -350,21 +363,29 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
 }
 
 /**
- * What a step met besides the ground, the same in both games: `into` where it's pushed clear to, if it was
- * flown into a building or the castle below its top; `wet` if it's over water. Into a building is a crash,
- * except slowly on the ground (it stops against it); touching down on water, or rolling onto it, is ditching. An indestructible one
- * stops against the wall and floats. Returns the step's event, "crash" if this wrecked it.
+ * What a step met besides the ground, the same in both games: `into` where it's stopped (contact.ts airContact), if it
+ * was flown into a building, the castle or something parked; `wet` if it's over water. Into a building is a crash,
+ * except slowly on the ground (it stops against it); touching down on water, or rolling onto it, is ditching. An
+ * indestructible one stops against the wall, sits on the roof and floats. Returns the step's event, "crash" if this
+ * wrecked it.
  */
-export function meetObstacles(a: Aircraft, ev: ReturnType<typeof stepAircraft>, into: { x: number; z: number } | undefined, wet: boolean): ReturnType<typeof stepAircraft> {
+export function meetObstacles(a: Aircraft, ev: ReturnType<typeof stepAircraft>, into: Contact | undefined, wet: boolean): ReturnType<typeof stepAircraft> {
   if (into && !a.wrecked) {
-    if ((a.grounded && a.speed < 12) || a.unbreakable) {
-      a.x = into.x;
-      a.z = into.z;
-      a.speed = 0;
+    const { kept, flat, ...stopped } = into, gently = (a.grounded || a.kind === "helibike") && Math.abs(a.speed) < 12;
+    Object.assign(a, stopped); // (a wreck too: against the wall, not inside it)
+    if (gently || a.unbreakable) {
+      a.speed *= kept;
+      if (flat) a.climb = a.jetborne = a.fall = 0;
     } else {
       a.wrecked = true;
       return "crash";
     }
+  }
+  // (the helibike's jets hold it off water as they do off the ground)
+  if (a.kind === "helibike" && wet && a.grounded && !a.wrecked) {
+    a.grounded = false;
+    a.y += 0.1;
+    return undefined;
   }
   // (down on water, by landing there or rolling onto it: ditched)
   if ((ev === "landed" || a.grounded) && wet && !a.unbreakable) {
@@ -373,6 +394,18 @@ export function meetObstacles(a: Aircraft, ev: ReturnType<typeof stepAircraft>, 
   }
   return ev;
 }
+
+/** Getting off a helibike hanging low over the ground, as good as stopped: it's set down there. Whether it was. */
+export function stopAt(a: Aircraft, ground: (x: number, z: number) => number): boolean {
+  const y = ground(a.x, a.z) + AIRCRAFT[a.kind ?? "light"].gear;
+  if (a.kind !== "helibike" || a.wrecked || a.y - y > 3 || Math.abs(a.speed) > 4) return false;
+  Object.assign(a, { y, grounded: true, speed: 0, climb: 0, throttle: 0, pitch: 0, roll: 0 });
+  return true;
+}
+
+/** How far the chase camera's behind an aircraft and above it, metres: further for a bigger one, close behind a bike. */
+export const chaseFrom = (kind: AircraftKind): { back: number; up: number } =>
+  kind === "helibike" ? { back: 6.5, up: 2.1 } : { back: Math.max(16, AIRCRAFT[kind].length * 1.4), up: Math.max(4.5, AIRCRAFT[kind].length * 0.25) };
 
 /**
  * The chase camera's up: the sky's (square to the nose), tilted a quarter of the way to the aircraft's roof

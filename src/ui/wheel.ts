@@ -8,7 +8,7 @@ import { t } from "./lang";
  * weapon in it, and let go of Q to take it up.
  */
 
-const LABEL: Record<Slot, string> = { melee: "Melee", pistol: "Pistols", shotgun: "Shotguns", smg: "SMGs", rifle: "Rifles" };
+const LABEL: Record<Slot, string> = { melee: "Melee", pistol: "Pistols", shotgun: "Shotguns", smg: "SMGs", rifle: "Rifles", heavy: "Explosives" };
 const SIZE = 460;
 
 export function createWheel() {

@@ -8,7 +8,7 @@ import type { SubstanceId } from "../items/substances";
 import { region } from "../region/active";
 import type { DialogueSet } from "../region/api";
 
-export type Action = "end" | "beg" | "insult" | "buy" | "wanted" | "round";
+export type Action = "end" | "beg" | "insult" | "buy" | "wanted" | "round" | "fine" | "nicked" | "run";
 export type Choice = { text: string; next?: string; action?: Action };
 export type Node = { say: string; choices: Choice[] };
 export type Tree = Record<string, Node>;
@@ -103,6 +103,23 @@ export function treeFor(
   const remark = pick(kind === "police" ? voice.police : voice.local, seed, 5);
   tree.start = { ...tree.start, say: `${remark} ${tree.start.say}` };
   return tree;
+}
+
+/** An officer stopping you for something petty: pay (if you can), go with him, or make a run for it. */
+export function stopTree(seed: number, canPay: boolean, fine: number): Tree {
+  const money = `£${fine}`;
+  return {
+    start: {
+      say: canPay
+        ? pick([`Stop there. That's a ${money} fine, or you're coming with me.`, `Right, you. ${money} on the spot, or it's the station.`], seed)
+        : pick([`Stop there. That's a ${money} fine. Haven't got it? Then you're nicked.`, `Right, you. ${money}, and you can't pay it. The station it is.`], seed),
+      choices: [
+        ...(canPay ? [{ text: `Pay the fine · ${money}`, action: "fine" as const }] : []),
+        { text: "Go quietly", action: "nicked" },
+        { text: "Make a run for it", action: "run" },
+      ],
+    },
+  };
 }
 
 function soberTree(kind: Speaker, seed: number, ctx: { offer?: string; price?: number }): Tree {

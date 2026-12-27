@@ -1,15 +1,20 @@
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
 import { buildNitroFlames } from "../player/nitroFx";
+import { type Parts, painted, rounded } from "../items/parts";
+import { camouflaged, lettering, onSide } from "../player/vehicleMesh";
+import { buildHoverbikeMesh } from "./hoverbikeMesh";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
 /**
  * A light aircraft's propeller turned on for `dt` seconds at `throttle` (0 to 1): idling over with the engine
- * on, a blur at full throttle; still with it off. Nothing for a jet.
+ * on, a blur at full throttle; still with it off. A helicopter's rotors the same. Nothing for a jet.
  */
 export function spinPropeller(plane: THREE.Object3D, throttle: number, dt: number): void {
   if (!("prop" in plane.userData)) plane.userData.prop = plane.getObjectByName("propeller") ?? false; // (looked for once: a jet has none)
-  const prop = plane.userData.prop as THREE.Object3D | false;
+  if (!("rotor" in plane.userData)) plane.userData.rotor = plane.getObjectByName("mainRotor") ?? false; // (a helicopter's, overhead)
+  const prop = plane.userData.prop as THREE.Object3D | false, rotor = plane.userData.rotor as THREE.Object3D | false;
+  if (rotor && throttle > 0) rotor.rotation.y = (rotor.rotation.y + (9 + 30 * throttle) * dt) % (Math.PI * 2);
   if (!prop || throttle <= 0) return;
   prop.rotation.z = (prop.rotation.z + (12 + 50 * throttle) * dt) % (Math.PI * 2);
 }
@@ -49,15 +54,17 @@ export const PLANE_THROWN_OFF = ["wing", "tailplane", "propeller", "engine"];
 
 /**
  * A tube through elliptical sections along z, each (z, half-width, half-height, centre's y): a fuselage's
- * shape. Its ends closed. `around` points to each section.
+ * shape. Its ends closed. `around` points to each section; under 1, `square` squares
+ * their corners.
  */
-function loft(sections: [number, number, number, number][], around = 16): THREE.BufferGeometry {
+function loft(sections: [number, number, number, number][], around = 16, square = 1): THREE.BufferGeometry {
   const pos: number[] = [];
   const index: number[] = [];
   for (const [z, rx, ry, yc] of sections) {
     for (let k = 0; k < around; k++) {
       const a = (k / around) * Math.PI * 2;
-      pos.push(Math.cos(a) * rx, yc + Math.sin(a) * ry, z);
+      const at = (v: number) => Math.sign(v) * Math.abs(v) ** square;
+      pos.push(at(Math.cos(a)) * rx, yc + at(Math.sin(a)) * ry, z);
     }
   }
   for (let s = 0; s + 1 < sections.length; s++) {
@@ -114,6 +121,8 @@ function plate(pts: [number, number][], thick: number, y: number): THREE.BufferG
 /** A small high-wing light aircraft, about 8 m long with an 11 m span, nose along -Z, its wheels 1.2 m below. */
 export function buildPlaneMesh(kind: AircraftKind = "light"): THREE.Group {
   if (kind === "fighter" || kind === "jumpjet") return buildFastJetMesh(kind);
+  if (kind === "helicopter") return buildHelicopterMesh();
+  if (kind === "helibike") return buildHoverbikeMesh();
   if (kind !== "light") return buildJetMesh(kind);
   const plane = new THREE.Group();
   plane.name = "plane";
@@ -372,6 +381,92 @@ function buildJetMesh(kind: "twinjet" | "trijet"): THREE.Group {
   centreThrown(plane);
   return plane;
 }
+
+/** A military helicopter, the Army's Lynx on its skids, green and black, nose along -Z, its skids `gear` below its middle:
+ * a boxy cabin with a glazed nose and sliding doors, two engines on its roof ahead of a boom swept up to its fin, a pair
+ * of missile launchers, and a rotor with broad-tipped blades. */
+function buildHelicopterMesh(): THREE.Group {
+  const craft = new THREE.Group();
+  craft.name = "plane";
+  craft.rotation.order = "YXZ";
+  const OLIVE = 0x4b5337, DARK = 0x1d2023, STEEL = 0x5b5f60, GLASS = 0x182833, parts: Parts = [], glass: Parts = [];
+  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+  const pipe = (r: number, len: number, x: number, y: number, z: number) => new THREE.CylinderGeometry(r, r, len, 12).rotateX(Math.PI / 2).translate(x, y, z);
+  // the cabin (its corners square, for a helicopter's), and the boom behind it
+  const cabin: [number, number, number, number][] = [[-3.75, 0.2, 0.16, -0.46], [-3.5, 0.55, 0.42, -0.36], [-3.0, 0.84, 0.72, -0.18], [-2.3, 0.98, 0.96, 0.02], [-1.6, 1.02, 1.04, 0.1], [1.2, 1.02, 1.04, 0.1], [1.9, 0.86, 0.86, 0.26], [2.6, 0.52, 0.56, 0.52], [3.2, 0.36, 0.42, 0.66], [7.1, 0.17, 0.24, 0.9], [7.35, 0.08, 0.14, 0.94]];
+  camouflaged(parts, loft(cabin, 20, 0.62), 0.42);
+  camouflaged(parts, loft([[-1.5, 0.3, 0.1, 1.12], [-1.05, 0.74, 0.3, 1.22], [0.9, 0.74, 0.34, 1.26], [1.8, 0.5, 0.24, 1.1], [2.5, 0.2, 0.12, 0.96]], 16, 0.7), 0.42);
+  camouflaged(parts, new THREE.BoxGeometry(0.15, 1.95, 0.8).translate(0, 0.95, 0).rotateX(0.42).translate(0, 0.86, 6.85), 0.42);
+  painted(parts, box(1.35, 0.07, 0.5, 0.7, 2.45, 7.7), OLIVE); // the half tailplane, at the fin's top
+  // the nose glazed over the instruments, a pillar down its middle; the doors' windows, and a line round each door
+  painted(glass, loft([[-3.42, 0.42, 0.2, 0.02], [-3.0, 0.8, 0.46, 0.13], [-2.4, 0.96, 0.62, 0.38], [-1.98, 1.0, 0.62, 0.5]], 18, 0.62), GLASS);
+  painted(parts, tubed([V(0, 0.16, -3.45), V(0, 0.6, -3.02), V(0, 1.0, -2.42), V(0, 1.14, -1.96)], 0.035), DARK);
+  for (const s of [-1, 1]) {
+    painted(parts, tubed([V(s * 0.5, -0.02, -3.4), V(s * 0.78, 0.42, -2.98), V(s * 0.86, 0.86, -2.4), V(s * 0.84, 1.03, -1.97)], 0.028), DARK);
+    painted(glass, box(0.03, 0.62, 0.62, s * 1.012, 0.4, -1.5), GLASS);
+    for (const z of [-0.62, 0.28]) painted(glass, box(0.03, 0.56, 0.62, s * 1.018, 0.42, z), GLASS);
+    for (const z of [-1.92, -1.08, 0.78]) painted(parts, box(0.02, 1.5, 0.025, s * 1.022, 0.05, z), DARK);
+    painted(parts, box(0.025, 0.03, 2.4, s * 1.03, 0.82, 0.2), DARK); // (the sliding door's rail)
+    painted(parts, box(0.03, 0.04, 0.16, s * 1.03, 0, -1.2), DARK);
+    painted(parts, box(0.03, 0.04, 0.16, s * 1.03, 0, -0.9), DARK);
+    painted(parts, lettering("ARMY", 0.24, onSide(s * 0.33, 0.72, 4.1)), 0xc9ccc0);
+    // the engines: an intake at the front, an exhaust turned out at the back
+    painted(parts, pipe(0.2, 0.08, s * 0.4, 1.28, -1.2), DARK);
+    painted(parts, new THREE.CylinderGeometry(0.17, 0.2, 0.6, 12).rotateX(Math.PI / 2).rotateY(s * 0.55).translate(s * 0.72, 1.24, 1.45), STEEL);
+    // four missile tubes a side, on a pylon
+    painted(parts, box(0.55, 0.1, 0.5, s * 1.24, -0.12, 0.1), OLIVE);
+    for (const y of [-0.3, 0.06]) for (const x of [1.52, 1.82]) {
+      painted(parts, pipe(0.14, 1.35, s * x, y, 0.05), OLIVE);
+      painted(parts, pipe(0.115, 0.02, s * x, y, -0.63), DARK);
+    }
+    // the skids, turned up in front, on arched legs
+    painted(parts, tubed([V(s * 1.16, -1.22, -2.35), V(s * 1.16, -1.52, -2.0), V(s * 1.16, -1.6, -1.6), V(s * 1.16, -1.6, 1.5)], 0.06), DARK);
+    for (const z of [-1.15, 0.85]) painted(parts, tubed([V(0, -0.88, z), V(s * 0.62, -0.98, z), V(s * 1.04, -1.3, z), V(s * 1.16, -1.6, z)], 0.045), DARK);
+    painted(parts, box(0.1, 0.09, 0.14, s * 1.06, -0.42, -1.75), s === 1 ? 0x38ed84 : 0xff4535);
+  }
+  // the sight on its roof; the rotor's mast; aerials; a cable cutter
+  painted(parts, rounded(0.44, 0.42, 0.5).translate(-0.42, 1.36, -1.75), OLIVE);
+  painted(glass, box(0.28, 0.18, 0.02, -0.42, 1.38, -2.0), 0x35566e);
+  painted(parts, new THREE.CylinderGeometry(0.13, 0.24, 0.5, 14).translate(0, 1.66, 0), STEEL);
+  painted(parts, box(0.03, 0.34, 0.16, 0, -1.08, 2.0), DARK);
+  painted(parts, box(0.02, 0.4, 0.04, 0, 1.28, 3.4), DARK);
+  painted(parts, tubed([V(0, 1.14, -1.95), V(0, 1.62, -2.35)], 0.02), DARK);
+  const add = (to: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, name = "") => {
+    const mesh = new THREE.Mesh(g, m);
+    mesh.name = name;
+    mesh.castShadow = true;
+    to.add(mesh);
+    return mesh;
+  };
+  const one = (gs: Parts) => {
+    for (const g of gs) g.deleteAttribute("uv");
+    return mergeGeometries(gs)!;
+  };
+  add(craft, one(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), "fuselage");
+  add(craft, one(glass), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.45 }), "windscreen");
+  const blades = new THREE.MeshStandardMaterial({ color: DARK, roughness: 0.8 });
+  const rotor = new THREE.Group();
+  rotor.name = "mainRotor";
+  rotor.position.y = 1.9;
+  const arms: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(0.26, 0.3, 0.16, 14)];
+  for (let k = 0; k < 4; k++) {
+    // (a root, the blade, and its broad swept tip)
+    const turn = (g: THREE.BufferGeometry) => g.rotateY((k * Math.PI) / 2);
+    arms.push(turn(box(1.0, 0.09, 0.14, 0.7, 0, 0)), turn(box(4.5, 0.045, 0.36, 3.4, 0.02, 0)), turn(box(0.62, 0.045, 0.56, 5.94, 0.02, 0.06)));
+  }
+  add(rotor, mergeGeometries(arms)!, blades);
+  craft.add(rotor);
+  const tail = new THREE.Group(); // (turned to face sideways, so it spins as a propeller does)
+  tail.position.set(-0.24, 2.2, 7.45);
+  tail.rotation.y = Math.PI / 2;
+  add(tail, mergeGeometries([box(1.9, 0.17, 0.035, 0, 0, 0), box(0.17, 1.9, 0.035, 0, 0, 0), new THREE.CylinderGeometry(0.1, 0.1, 0.2, 10).rotateX(Math.PI / 2)])!, blades, "propeller");
+  craft.add(tail);
+  return craft;
+}
+
+/** A smooth pipe through `points`. */
+const tubed = (points: THREE.Vector3[], r: number) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), points.length * 3, r, 6);
 
 /**
  * A fast jet, grey, of no particular air force, nose along -Z, its wheels `gear` below its middle:

@@ -28,6 +28,9 @@ bool Mesh::refill(const Geometry& g) {
   if (!ready() || g.v.size() * sizeof(Vertex) + g.i.size() * sizeof(uint32_t) != bytes) return false;
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
   glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(g.v.size() * sizeof(Vertex)), g.v.data());
+  // (its triangles too: a car that's lost its bumper has fewer. Not bound as the elements': that's the vertex array's)
+  glBindBuffer(GL_ARRAY_BUFFER, ibo);
+  glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(g.i.size() * sizeof(uint32_t)), g.i.data());
   glBindBuffer(GL_ARRAY_BUFFER, 0);
   return true;
 }
@@ -62,7 +65,145 @@ void Mesh::upload(const Geometry& g) {
   count = g.lods.empty() ? int(g.i.size()) : g.lods[0].first;  // the full detail (the coarser versions follow it)
 }
 
+GroundPages& groundPages() {
+  static GroundPages pages;
+  return pages;
+}
+
+#ifndef __SWITCH__
+bool GroundPages::add(Mesh& m, const Geometry& g, const glm::vec3& shift, int look) {
+  m.free();
+  if (g.empty()) return false;
+  const int nv = (int(g.v.size()) + 63) / 64 * 64, ni = (int(g.i.size()) + 191) / 192 * 192;
+  int at = -1, spare = -1;
+  for (size_t k = 0; k < pages_.size() && at < 0; k++) {
+    Page& p = pages_[k];
+    if (!p.vao) spare = int(k);
+    else if (p.vertices == nv && p.indices == ni && p.look == look) {
+      for (size_t r = 0; r < p.resting.size();)
+        if (frame_ - p.resting[r].second > REST) {
+          p.open.push_back(p.resting[r].first);
+          p.resting.erase(p.resting.begin() + long(r));
+        } else r++;
+      if (!p.open.empty()) at = int(k);
+    }
+  }
+  if (at < 0) {
+    if (spare < 0) {
+      spare = int(pages_.size());
+      pages_.emplace_back();
+    }
+    Page& p = pages_[size_t(at = spare)];
+    p = Page{};
+    p.vertices = nv, p.indices = ni, p.look = look;
+    for (int s = SLOTS - 1; s >= 0; s--) p.open.push_back(s);
+    glGenVertexArrays(1, &p.vao);
+    glBindVertexArray(p.vao);
+    glGenBuffers(1, &p.vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, p.vbo);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(SLOTS) * nv * GLsizeiptr(sizeof(Vertex)), nullptr, GL_STATIC_DRAW);
+    glGenBuffers(1, &p.ibo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, p.ibo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(SLOTS) * ni * 4, nullptr, GL_STATIC_DRAW);
+    for (int a = 0; a < 4; a++) {
+      glEnableVertexAttribArray(GLuint(a));
+      glVertexAttribPointer(GLuint(a), a < 3 ? 3 : 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(a * 12)));
+    }
+    glBindVertexArray(0);
+    gpuBytes += (long long)(SLOTS) * (nv * (long long)(sizeof(Vertex)) + ni * 4LL);
+  }
+  Page& p = pages_[size_t(at)];
+  const int slot = p.open.back();
+  // (not waiting for the card: nothing it's drawing is in this slot)
+  const GLbitfield how = GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT;
+  glBindVertexArray(0);
+  glBindBuffer(GL_ARRAY_BUFFER, p.vbo);
+  auto* v = static_cast<Vertex*>(glMapBufferRange(GL_ARRAY_BUFFER, GLintptr(slot) * nv * GLintptr(sizeof(Vertex)), GLsizeiptr(g.v.size() * sizeof(Vertex)), how));
+  bool sound = v != nullptr;
+  glm::vec3 lo(1e9f), hi(-1e9f);
+  if (v) {
+    for (size_t k = 0; k < g.v.size(); k++) {
+      Vertex a = g.v[k];
+      a.x += shift.x, a.y += shift.y, a.z += shift.z;
+      v[k] = a;
+      lo = glm::min(lo, glm::vec3(a.x, a.y, a.z));
+      hi = glm::max(hi, glm::vec3(a.x, a.y, a.z));
+    }
+    sound = glUnmapBuffer(GL_ARRAY_BUFFER) == GL_TRUE;
+  }
+  // (bound as an array buffer: which it is makes no odds to the copying, and no vertex array's in the way)
+  glBindBuffer(GL_ARRAY_BUFFER, p.ibo);
+  if (void* i = sound ? glMapBufferRange(GL_ARRAY_BUFFER, GLintptr(slot) * ni * 4, GLsizeiptr(g.i.size() * 4), how) : nullptr) {
+    const uint32_t base = uint32_t(slot) * uint32_t(nv);
+    std::transform(g.i.begin(), g.i.end(), static_cast<uint32_t*>(i), [base](uint32_t k) { return base + k; });
+    sound = glUnmapBuffer(GL_ARRAY_BUFFER) == GL_TRUE;
+  } else sound = false;
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  if (!sound) return false;
+  p.open.pop_back();
+  p.used++;
+  m.page = at, m.slot = slot;
+  m.lo = lo, m.hi = hi;
+  m.lods = g.lods;
+  m.gridStep = g.gridStep;
+  m.count = g.lods.empty() ? int(g.i.size()) : g.lods[0].first;
+  return true;
+}
+
+void GroundPages::remove(Mesh& m) {
+  Page& p = pages_[size_t(m.page)];
+  p.resting.push_back({m.slot, frame_});
+  m.page = -1;
+  if (--p.used) return;
+  glDeleteVertexArrays(1, &p.vao);
+  glDeleteBuffers(1, &p.vbo);
+  glDeleteBuffers(1, &p.ibo);
+  gpuBytes -= (long long)(SLOTS) * (p.vertices * (long long)(sizeof(Vertex)) + p.indices * 4LL);
+  p = Page{};
+}
+
+void GroundPages::queue(const Mesh& m, int lod) {
+  Page& p = pages_[size_t(m.page)];
+  const bool coarse = lod > 0 && lod <= int(m.lods.size());
+  p.counts.push_back(coarse ? m.lods[size_t(lod - 1)].second : m.count);
+  p.starts.push_back(reinterpret_cast<const void*>((uintptr_t(m.slot) * uintptr_t(p.indices) + uintptr_t(coarse ? m.lods[size_t(lod - 1)].first : 0)) * 4));
+}
+
+void Renderer::drawGround() {
+  GroundPages& ground = groundPages();
+  ground.frame_++;
+  for (auto& p : ground.pages_) {
+    if (p.counts.empty()) continue;
+    bind(*plainP_);
+    if (p.look != plainLook_) {
+      instanceLook_ = -2;
+      look(*plainP_, p.look);
+      plainLook_ = p.look;
+    }
+    const glm::mat4 rel = relative(glm::mat4(1));
+    glUniformMatrix4fv(plainP_->model, 1, GL_FALSE, glm::value_ptr(rel));
+    plainModelSet_ = false;
+    glUniform3f(plainP_->origin, 0, 0, 0);  // (only walls and windows go by it)
+    glBindVertexArray(p.vao);
+#ifdef ARDUDWY_DESKTOP_GL
+    glMultiDrawElements(GL_TRIANGLES, p.counts.data(), GL_UNSIGNED_INT, p.starts.data(), GLsizei(p.counts.size()));
+#else
+    for (size_t k = 0; k < p.counts.size(); k++) glDrawElements(GL_TRIANGLES, p.counts[k], GL_UNSIGNED_INT, p.starts[k]);
+#endif
+    draws++;
+    for (int n : p.counts) triangles += n / 3;
+    p.counts.clear(), p.starts.clear();
+  }
+}
+#else
+bool GroundPages::add(Mesh&, const Geometry&, const glm::vec3&, int) { return false; }
+void GroundPages::remove(Mesh&) {}
+void GroundPages::queue(const Mesh&, int) {}
+void Renderer::drawGround() {}
+#endif
+
 void Mesh::free() {
+  if (page >= 0) groundPages().remove(*this);
   if (vao) glDeleteVertexArrays(1, &vao);
   if (vbo) glDeleteBuffers(1, &vbo);
   if (ibo) glDeleteBuffers(1, &ibo);
@@ -93,18 +234,24 @@ uniform mat4 uViewProj;
 uniform mat4 uModel;
 uniform vec3 uEye;
 out vec3 vNormal;
+out vec3 vLeaf;  // a plant (world/foliage.ts): 1 a leafy card (u, v), 2 the leaves behind them, 3 bark; else 0
 #ifdef INSTANCED
 out vec3 vDetailPosition;
+uniform float uTime;
+uniform vec3 uSurface;
 #endif
 out vec3 vColour;
 out vec3 vWorld;
+uniform int uWasteKind;  // what a bomb makes of what's drawn now (world/devastation.ts WASTE), 0 with none gone off
 uniform vec3 uOrigin;  // the mesh's own corner: what its scans are laid from, so they're sharp 80 km out
 out vec3 vLocal;
 out float vGlow;
 void main() {
   vLocal = aPos - uOrigin;
+  vec3 corner = aPos;
 #ifdef INSTANCED
   mat4 m = uModel * mat4(aM0, aM1, aM2, aM3);
+  if (uSurface.z > 11.5 && uSurface.z < 12.5) corner = flameLick(aPos, m[3].xz + uEye.xz, uTime);  // (world/fire.ts)
   for (int i = 0; i < uTreeCount; ++i) {
     vec4 tree = uTreeFalls[i];
     vec2 delta = m[3].xz + uEye.xz - tree.xy;
@@ -123,10 +270,52 @@ void main() {
   mat4 m = uModel;
   vColour = aColour;
 #endif
-  vec4 w = m * vec4(aPos, 1.0);  // (relative to the camera: uModel has the camera taken out, Renderer::relative)
+  vec4 w = m * vec4(corner, 1.0);  // (relative to the camera: uModel has the camera taken out, Renderer::relative)
+#ifndef INSTANCED
+  if (uFallenCount > 0) {
+    vec3 stood = w.xyz + uEye;
+    w.xyz += fallenPlace(stood) - stood;
+  }
+#endif
+  float burnt = 0.0;
+  vec3 whole = w.xyz + uEye;
+  if (uWasteKind > 0) {
+    // (from the camera, as all of it is: moved by as much as it's moved in the world)
+    vec3 foot = m[3].xyz + uEye;
+    burnt = wasteBurnt(uWasteKind == 2 ? foot.xz : whole.xz);
+    if (burnt > 0.0) w.xyz += wastePlace(whole, foot, uWasteKind) - whole;
+  }
   vWorld = w.xyz + uEye;
   vNormal = mat3(m) * aNormal;
   vGlow = aGlow;
+  vLeaf = vec3(0.0);
+#ifndef INSTANCED
+  if (aGlow < -0.5) {
+    // (a hedge's leaves: dress.cpp)
+    vGlow = 0.0;
+    vLeaf = vec3(aColour.xy, 1.0);
+    vColour = vec3(0.055, 0.1, 0.028) * aColour.z;
+  }
+#endif
+#ifdef INSTANCED
+  if (aGlow < -0.5) {
+    vGlow = 0.0;
+    vLeaf = aGlow > -1.5 ? vec3(aColour.xy, 1.0) : vec3(aGlow < -2.2 ? 1.0 : 0.0, 0.0, aGlow > -2.5 ? 2.0 : 3.0);
+    vColour = aGlow > -1.5 ? aTint * aColour.z : aGlow > -2.5 ? aTint * aColour : aColour;
+    // (wider than they're tall, or the other way about: the light falls by the shape as it stands)
+    vNormal = mat3(m[0].xyz / dot(m[0].xyz, m[0].xyz), m[1].xyz / dot(m[1].xyz, m[1].xyz), m[2].xyz / dot(m[2].xyz, m[2].xyz)) * aNormal;
+    vDetailPosition = w.xyz - m[3].xyz;  // (metres from its foot)
+    float gust = sin(dot(m[3].xz + uEye.xz, vec2(0.57, 0.27)) + uTime * 1.6);
+    w.xz += vec2(1.0, 0.45) * aPos.y * aPos.y * length(m[1].xyz) * 0.006 * (gust + 0.5 * sin(uTime * 4.3 + dot(aPos, vec3(17.0, 9.0, 13.0))));
+    vWorld = w.xyz + uEye;
+  }
+#endif
+  if (burnt > 0.0) {
+    // (no glass, no scan and no light in it now: soot)
+    vColour = wasteColour(vColour, whole.xz, uWasteKind, burnt);
+    vGlow = 0.0;
+    if (uWasteKind == 1) vNormal = mix(vNormal, vec3(0.0, 1.0, 0.0), 0.7 * burnt);
+  }
   gl_Position = uViewProj * w;
 }
 )";
@@ -136,6 +325,7 @@ in vec3 vNormal;
 #ifdef INSTANCED
 in vec3 vDetailPosition;
 #endif
+in vec3 vLeaf;
 in vec3 vColour;
 in vec3 vWorld;
 in vec3 vLocal;
@@ -195,9 +385,35 @@ void main() {
   vec3 n = normalize(vNormal);
   if (!gl_FrontFacing) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it)
   vec3 base = vColour;
+  bool leafy = vLeaf.z > 0.5 && vLeaf.z < 2.5;
+  if (vLeaf.z > 0.5) {
+    float off = length(vWorld - uEye);
+    if (vLeaf.z < 1.5) {
+      // (the further, the more of its edge is kept: made smaller, the picture's leaves thin out to nothing)
+      vec4 leaf = texture(uLeaves, vLeaf.xy);
+      if (leaf.a < mix(0.5, 0.2, smoothstep(6.0, 70.0, off))) discard;
+      base *= leaf.rgb * 2.9;
+    }
+#ifdef INSTANCED
+    else if (vLeaf.z < 2.5) {
+      base *= 1.25 * leafMass(uLeaves, vLeaf.x, vDetailPosition, normalize(vNormal), off);
+    } else {
+      base *= 0.8 + 0.7 * stoneGrain(vec2((vDetailPosition.x + vDetailPosition.z) * 34.0, vDetailPosition.y * 5.0));
+    }
+#endif
+    if (leafy) n = normalize(vNormal);
+  }
 #ifdef INSTANCED
   if (uSurface.z > 7.5 && uSurface.z < 8.5) {
     outColour = vec4(pow(vColour,vec3(1.0/2.2)),uMat.x*contactOpacity(vDetailPosition.xz));
+    return;
+  }
+  if (uSurface.z > 11.5) {
+    // flames, and what's soft at its edges: smoke, dust, a fireball (world/fire.ts)
+    float facing = abs(dot(normalize(vNormal), normalize(uEye - vWorld)));
+    vec4 fire = uSurface.z < 12.5 ? flameShade(vColour.r, facing) : uSurface.z < 13.5 ? vec4(vColour, softEdge(facing)) : smokeShade(vColour, facing, uLight.z);
+    float haze = fogAmount(uFog.x, uFog.y, length(vWorld - uEye), uEye.y - uFog.z, vWorld.y - uFog.z);
+    outColour = vec4(pow(mix(fire.rgb, uSky, haze), vec3(1.0 / 2.2)), uMat.x * fire.a);
     return;
   }
   if (uSurface.z > 9.5) {
@@ -219,13 +435,14 @@ void main() {
   if (skinned) {
     emission = 0.0;
     float code = vGlow - 2.0, skin = floor(code / 128.0);
-    if (uSkins == 1) {
+    if (uSkins == 1 || skin > 59.5) {
       laySkin(vLocal, vNormal, skin, (code - skin * 128.0 - 0.5) * SKIN_UP_STEP + SKIN_UP_LOW, dist, base, n, rough);
       if (!gl_FrontFacing) n = -n;
     }
   } else if (window) {
     vec4 room = roomBehind(vLocal, normalize(vNormal), vWorld - uEye, vec4(vColour, (vGlow - 1.0) * 256.0 / 255.0));
     base = room.rgb * 0.62 + vec3(0.68,0.79,0.85) * fracture(vWorld);
+    if (paneGone && !gl_FrontFacing) discard;
     emission = uLight.z * room.a;
     glowing *= 0.25 + 1.6 * room.rgb;
   }
@@ -324,6 +541,7 @@ void main() {
   fill += vec3(0.103, 0.081, 0.060) * uLight.y * (0.5 - 0.5 * n.y);
 #endif
   vec3 lit = base * (direct * sun + fill);
+  if (leafy) lit = leafLight(base, n, normalize(uEye - vWorld), uSun, direct * uLight.x * 0.45, fill);
 #ifdef ERYRI
   // the sun's highlight off the surface, by its roughness (GGX, Schlick's Fresnel on a dielectric's 4%): the wet
   // sheen on slate and tarmac, none on grass
@@ -349,7 +567,7 @@ void main() {
     lit += direct * (a2 / (3.14159 * d * d)) * fresnel * 0.25 * max(dot(n, uSun), 0.0) * uLight.x * 0.45;
   }
 #endif
-  if (window) {
+  if (window && !paneGone) {
     // the sky in the glass, and the street below the horizon
     vec3 v = normalize(uEye - vWorld), ray = reflect(-v, n);
     vec3 env = mix(vec3(0.16, 0.15, 0.135) * uLight.y, uSky * (1.0 - 0.35 * max(ray.y, 0.0)), smoothstep(-0.06, 0.06, ray.y));
@@ -529,10 +747,11 @@ Renderer::~Renderer() {
   if (skyVao_) glDeleteVertexArrays(1, &skyVao_);
   if (cloud_) glDeleteTextures(1, &cloud_);
   if (ground_) glDeleteTextures(1, &ground_);
+  if (wasteGround_) glDeleteTextures(1, &wasteGround_);
   if (lampMap_) glDeleteTextures(1, &lampMap_);
 }
 
-Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) : fs_(fogGlsl + waterGlsl + FS) {
+Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl, const std::string& fallenGlsl) : vs_(fallenGlsl + VS), fs_(fogGlsl + waterGlsl + FS) {
   plain_ = make(false, false);
   instanced_ = make(true, false);
   plainP_ = &plain_;
@@ -543,7 +762,7 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
   {
     Program p;
     p.id = glCreateProgram();
-    glAttachShader(p.id, compile(GL_VERTEX_SHADER, VS, instanced, eryri));
+    glAttachShader(p.id, compile(GL_VERTEX_SHADER, vs_.c_str(), instanced, eryri));
     glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs_.c_str(), instanced, eryri));
     glLinkProgram(p.id);
     int ok = 0;
@@ -570,6 +789,13 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     p.cutB = glGetUniformLocation(p.id, "uCutB");
     p.trees = glGetUniformLocation(p.id, "uTreeFalls[0]");
     p.treeCount = glGetUniformLocation(p.id, "uTreeCount");
+    p.fallen = glGetUniformLocation(p.id, "uFallen[0]");
+    p.fallenCount = glGetUniformLocation(p.id, "uFallenCount");
+    p.waste = glGetUniformLocation(p.id, "uWaste[0]");
+    p.wasteCount = glGetUniformLocation(p.id, "uWasteCount");
+    p.wasteKind = glGetUniformLocation(p.id, "uWasteKind");
+    p.wasteGroundK = glGetUniformLocation(p.id, "uWasteGroundK");
+    p.farGroundK = glGetUniformLocation(p.id, "uFarGroundK");
     p.paneHits = glGetUniformLocation(p.id, "uPaneHits[0]");
     p.beam = glGetUniformLocation(p.id, "uBeam");
     p.forward = glGetUniformLocation(p.id, "uForward");
@@ -582,7 +808,10 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     glUniform1i(glGetUniformLocation(p.id, "uPhotoNormal"), 2);
     glUniform1i(glGetUniformLocation(p.id, "uDetailMap"), 3);
     glUniform1i(glGetUniformLocation(p.id, "uGround"), 4);
+    glUniform1i(glGetUniformLocation(p.id, "uFarGround"), 4);  // (the same one, from the vertex shader)
+    glUniform1i(glGetUniformLocation(p.id, "uWasteGround"), 13);
     glUniform1i(glGetUniformLocation(p.id, "uLamps"), 11);
+    glUniform1i(glGetUniformLocation(p.id, "uLeaves"), 12);
     glUniform1i(p.water, 0);
     // the skins (looks.h): their arrays on units 9 and 10, whether or not there are any
     p.origin = glGetUniformLocation(p.id, "uOrigin");
@@ -721,9 +950,9 @@ void Renderer::look(const Program& p, int k) {
 
 glm::mat4 Renderer::relative(const glm::mat4& model) const {
   glm::dmat4 d(model);
-  d[3][0] -= double(frame_.eye.x);
-  d[3][1] -= double(frame_.eye.y);
-  d[3][2] -= double(frame_.eye.z);
+  d[3][0] -= double(frame_.eye.x) - double(shake_.x);
+  d[3][1] -= double(frame_.eye.y) - double(shake_.y);
+  d[3][2] -= double(frame_.eye.z) - double(shake_.z);
   return glm::mat4(d);
 }
 
@@ -746,6 +975,19 @@ void Renderer::use(const Program& p) {
   glUniform4fv(p.groundK, 1, groundK_);
   // (indoors, what's drawn as copies is the room and who's in it: the street's lamps don't reach in)
   if (p.trees >= 0 && !frame_.treeFalls.empty()) glUniform4fv(p.trees, GLsizei(frame_.treeFalls.size()/4), frame_.treeFalls.data());
+  if (p.fallen >= 0 && !frame_.fallen.empty()) glUniform4fv(p.fallen, GLsizei(frame_.fallen.size() / 4), frame_.fallen.data());
+  if (p.fallenCount >= 0) glUniform1i(p.fallenCount, 0);
+  if (&p == plainP_) fallen_ = 0;
+  glUniform1i(p.wasteKind, 0);
+  wasteKind_ = 0;
+  glUniform1i(p.wasteCount, GLsizei(frame_.waste.size() / 4));
+  if (!frame_.waste.empty()) {
+    glUniform4fv(p.waste, GLsizei(frame_.waste.size() / 4), frame_.waste.data());
+    glUniform4fv(p.wasteGroundK, 1, wasteGroundK_);
+    glUniform4fv(p.farGroundK, 1, groundK_);
+    glActiveTexture(GL_TEXTURE13);
+    glBindTexture(GL_TEXTURE_2D, wasteGround_);
+  }
   if (frame_.paneHits.empty()) glUniform4f(p.paneHits, 0, 0, 0, 0);
   else glUniform4fv(p.paneHits, GLsizei(frame_.paneHits.size()/4), frame_.paneHits.data());
   glUniform4fv(p.beam, 1, glm::value_ptr(frame_.lamps ? frame_.beam : glm::vec4(0)));
@@ -753,6 +995,8 @@ void Renderer::use(const Program& p) {
   glUniform4f(p.lampsK, lampsK_[0], lampsK_[1], lampsK_[2], frame_.lamps && lampMap_ && !(cutOn_ && &p == instancedP_) ? 1.f : 0.f);
   glActiveTexture(GL_TEXTURE11);
   glBindTexture(GL_TEXTURE_2D, lampMap_);
+  glActiveTexture(GL_TEXTURE12);
+  glBindTexture(GL_TEXTURE_2D, leaves_);
   glActiveTexture(GL_TEXTURE4);
   glBindTexture(GL_TEXTURE_2D, ground_);
   const Skins* skins = looks_ ? looks_->skins() : nullptr;
@@ -769,10 +1013,12 @@ void Renderer::use(const Program& p) {
   glActiveTexture(GL_TEXTURE0);
 }
 
-void Renderer::setGround(const std::vector<float>& heights, int size, float x0, float z0, float step) {
-  if (!ground_) glGenTextures(1, &ground_);
-  glActiveTexture(GL_TEXTURE4);
-  glBindTexture(GL_TEXTURE_2D, ground_);
+void Renderer::setGround(const std::vector<float>& heights, int size, float x0, float z0, float step, bool fine) {
+  unsigned& texture = fine ? wasteGround_ : ground_;
+  float* k = fine ? wasteGroundK_ : groundK_;
+  if (!texture) glGenTextures(1, &texture);
+  glActiveTexture(fine ? GL_TEXTURE13 : GL_TEXTURE4);
+  glBindTexture(GL_TEXTURE_2D, texture);
   // (one float a texel, read with texelFetch and blended in the shader: no float filtering needed)
   glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, size, size, 0, GL_RED, GL_FLOAT, heights.data());
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -780,10 +1026,10 @@ void Renderer::setGround(const std::vector<float>& heights, int size, float x0, 
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   glActiveTexture(GL_TEXTURE0);
-  groundK_[0] = x0;
-  groundK_[1] = z0;
-  groundK_[2] = 1.0f / step;
-  groundK_[3] = float(size);
+  k[0] = x0;
+  k[1] = z0;
+  k[2] = 1.0f / step;
+  k[3] = float(size);
 }
 
 /** How far out (metres) a street lamp lights the ground (world/lampPools.ts POOL_RADIUS). */
@@ -886,6 +1132,25 @@ void Renderer::setFlood(float x, float z, float foot, float strength) {
   glUseProgram(bound_->id);
 }
 
+void Renderer::setFallen(bool buildings) {
+  const int want = buildings ? int(frame_.fallen.size() / 8) : 0;
+  if (want == fallen_ || !plainP_->id || plainP_->fallenCount < 0) return;
+  fallen_ = want;
+  bind(*plainP_);
+  glUniform1i(plainP_->fallenCount, want);
+}
+
+void Renderer::setWaste(int kind) {
+  const int want = frame_.waste.empty() ? 0 : kind;
+  if (want == wasteKind_) return;
+  wasteKind_ = want;
+  for (const Program* p : {plainP_, instancedP_}) {
+    if (!p->id || p->wasteKind < 0) continue;
+    bind(*p);
+    glUniform1i(p->wasteKind, want);
+  }
+}
+
 void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod, int lk) {
   if (!m.ready()) return;
   bind(*plainP_);
@@ -976,6 +1241,37 @@ void Instanced::update(const Mesh& s, const std::vector<float>& matrices, const 
   bytes = data.size() * sizeof(float);
 }
 
+void Instanced::place(const Mesh& s, std::vector<float>& matrices, std::vector<float>& colours) {
+  count = int(matrices.size() / 16);
+  if (matrices == placed && colours == tinted) return;  // (most of what's about stands still)
+  placed.swap(matrices);
+  tinted.swap(colours);
+  unsent = true;
+  // the box they're all in: each copy's middle, as far about as its shape goes however it's turned; and some to spare,
+  // for a body bent out of the form it was made in, or a flame
+  const glm::vec3 middle = (s.lo + s.hi) * 0.5f;
+  const float half = glm::length(s.hi - s.lo) * 0.5f;
+  lo = glm::vec3(1e9f);
+  hi = glm::vec3(-1e9f);
+  for (int k = 0; k < count; k++) {
+    const glm::mat4 m = glm::make_mat4(&placed[size_t(k) * 16]);
+    const glm::vec3 at(m * glm::vec4(middle, 1));
+    const float r = half * std::max({glm::length(glm::vec3(m[0])), glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2]))}) * 1.25f + 1.5f;
+    lo = glm::min(lo, at - r);
+    hi = glm::max(hi, at + r);
+  }
+}
+
+bool Instanced::send(const Mesh& s) {
+  if (!unsent) return false;
+  unsent = false;
+  const glm::vec3 a = lo, b = hi;
+  const size_t n = placed.size() / 16;
+  update(s, placed, tinted.size() == n * 3 ? tinted : std::vector<float>(n * 3, 1.0f));
+  lo = a, hi = b;  // (what's drawn is told by these)
+  return true;
+}
+
 void Instanced::free() {
   if (instances) glDeleteBuffers(1, &instances);
   if (vao) glDeleteVertexArrays(1, &vao);
@@ -1008,7 +1304,7 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
   if (see) {
     // see-through (drawn after everything solid): blended, and not hiding what's behind it
     glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, m.shape.surface.z > 9.5f ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);  // (lamplight adds)
+    glBlendFunc(GL_SRC_ALPHA, m.shape.surface.z > 9.5f && m.shape.surface.z < 11.5f ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);  // (lamplight adds)
     glDepthMask(GL_FALSE);
   }
   glBindVertexArray(m.vao);

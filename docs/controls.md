@@ -1,6 +1,7 @@
 # Controls
 
-Everything here is also in the game, under **Controls** in the pause menu (Esc). Controllers work
+Everything here is also in the game, under **Controls** on the title page and in the pause menu (Esc): a page each for walking,
+weapons, driving, stunts, the tank, boats, flying, the helibike, the jetpack, the free camera, maps, menus and cheats. Controllers work
 wired or over Bluetooth: anything the browser sees in the standard layout (Xbox, PlayStation,
 Switch Pro), paired with the computer first. The help in the corner switches to the controller's
 buttons when one is in use.
@@ -20,9 +21,9 @@ On desktop, press **F11** to toggle fullscreen on the current display. On Mac yo
 | Punch or shoot | click | RT |
 | Aim down the sights (with a gun) | hold right button | hold LT |
 | Weapon wheel (time slows; scroll to change the weapon in a slot) | hold Q | hold LB |
-| Weapon slot | 1 to 5 | D-pad left / right |
+| Weapon slot | 1 to 6 | D-pad left / right |
 | Reload | R | X (with a gun in hand) |
-| Choose what to take / take it (on foot or driving) | T / G | RB / X (for five seconds after RB chooses, X takes it even with a gun in hand) |
+| Choose what to take / take it (on foot or driving) | U / G | RB / X (for five seconds after RB chooses, X takes it even with a gun in hand) |
 | Order at the bar | C | B |
 | Timetable for the nearest station or bus stop | J | |
 | On a train or bus: skip to the next stop (£100) | G | X |
@@ -40,11 +41,42 @@ On desktop, press **F11** to toggle fullscreen on the current display. On Mac yo
 | Horn | H | |
 | Look round the car: behind, over, under (it settles back behind after a moment) | mouse, or the arrow keys | right stick |
 | Nitrous (cars, bikes, motorbikes and aircraft) | hold Shift | hold L3 |
+| Shoot out of the window, at the crosshair (with no gun in your hand, you draw one) | click | B |
+| Look closer (with a gun, or in a tank) | hold right button | |
+| Weapon wheel, weapon slot, reload | Q, 1 to 6, R | LB, D-pad left / right |
 | Get in or out, at any speed: moving, you're thrown clear and tumble | E | Y |
+
+### On a BMX
+
+Everything above, but Space (A) hops instead of braking: S (LT) is the brake.
+
+| | Keyboard | Controller |
+|---|---|---|
+| Bunny hop, higher the longer it's held | hold Space, and let go | hold A, and let go |
+| A quick hop | tap Space | RB |
+| Spin, in the air | A / D | left stick left / right |
+| Back flip / front flip, in the air | S / W | left stick down / up, or LT / RT |
+
+What you were already holding as you left the ground turns nothing until you let go of it and press again.
+Let go near enough upright and it comes straight by itself. Land crooked and you come off.
 
 A car you jump out of keeps rolling until it stops, and a bike goes down and slides. The faster
 you're going the more it hurts: nothing at a jog, about half your health at 60 mph. A wrecked car catches fire: get out. V (R3)
 offers the garage's terms for a wrecked one.
+
+### In a tank
+
+| | Keyboard and mouse | Controller |
+|---|---|---|
+| Swing the turret, and the camera with it | Q / E, or the mouse | right stick |
+| Lift or drop the gun | mouse, or ↑ / ↓ | right stick |
+| Fire | click | B |
+| Drive forwards, the hull coming round to where the turret's aimed | W | RT |
+| Turn the hull by hand | A / D | left stick |
+| Get out | X (E is the turret) | Y |
+
+The cross is where you're looking; the ring is where the gun points, catching up as the turret turns. After a shot the
+ring fills, gold, as the next round is loaded.
 
 ## Boats
 
@@ -65,7 +97,12 @@ offers the garage's terms for a wrecked one.
 | Look round the aircraft: behind, over, under | mouse | right stick |
 | Rudder | Z / X | |
 | Landing gear up or down (not the light aircraft's) | G | X |
-| The jump jet: hover mode or jet mode | T | RB |
+| The jump jet: hover mode or jet mode (the panel says which it's in) | U | RB |
+| Fire rockets (the fighter, the jump jet and the military helicopter) | click | B |
+| The helibike: on and back | W and S | ZR and ZL |
+| The helibike: turn | A and D, or ← and → | left stick |
+| The helibike: up and down | Space and C, or ↓ and ↑ | A, or the left stick back and forward |
+| The helibike: its minigun, and its rockets | click, right click | B, RB |
 | Brakes, then back up slowly once stopped (on the ground, throttle closed) | hold S | hold LT |
 | Climb out, or bail out if it's moving, on the ground or in the air | E | Y |
 | Open the parachute (it opens itself in the end, 130 m up) | Space | A |
@@ -101,6 +138,11 @@ was, even in mid-air (and you fall from there).
 |---|---|---|
 | Large map (pauses the game) | M | D-pad up |
 | Corner map on or off | N | D-pad down |
+| Map key, to find one kind of thing: open or away | K | D-pad down on the large map; B |
+| In the key: pick a kind | up / down arrows | D-pad up / down |
+| Only that kind (again: everything) | Space or Enter, or click it | A |
+| The next or last one of it, nearest first | right / left arrows | D-pad right / left |
+| That kind on or off | U, or click its box | RB |
 | Move the large map | drag, or W A S D / arrows | left stick |
 | Zoom | scroll, + / - | D-pad left / right (desktop and Switch) |
 | Back to where you are | Space, C or "Back to you" | A |
@@ -108,24 +150,37 @@ was, even in mid-air (and you fall from there).
 | Set or clear a waypoint | right-click it | move the crosshair there, Y |
 | Search for a place or a street | / | |
 
+## The title page
+
+The game starts here, over a moving view of the country: Continue (if there's a saved game), New Game, Load Game, Options,
+Controls, Multiplayer (greyed out: it isn't made yet), About & Credits, and Exit in the desktop game. Quit to Title in the
+pause menu saves and comes back to it.
+
 ## The pause menu
 
 Esc (Menu on a controller) pauses and opens it: Back to Game, New Game, Save Game, Load Game, Character, Garage & boot,
-Options (controller settings, sound, language and Video Settings), God Mode, Controls, and About & Credits. Esc (B) goes back a page; the D-pad moves
+Options (controller settings, sound, language, blood and gore, and Video Settings), God Mode, Controls, and About & Credits. Esc (B) goes back a page; the D-pad moves
 between buttons, left and right change a slider or step a choice (Weather, Wanted level...), A
 presses.
 
 ## Chat and commands
 
-Press `` ` `` to chat locally or **/** to start a command. The world keeps moving while you type.
-Press Enter to submit or Esc to close. Up and Down recall lines and Tab completes command names.
+Press **T** (or `` ` ``) to open the chat, or **/** to open it with a command begun. It shows everything said and every
+command's answer so far: Page Up and Page Down or the mouse wheel scroll back through it. The world keeps moving while
+you type. Enter says the line, or runs it if it starts with a slash, and closes the chat; the last few lines stay on
+the screen for ten seconds. Esc closes it without.
+
+What a command could be finished with is listed as you type. Tab puts in the first, and pressed again goes on to the next
+(Shift+Tab goes back): commands, vehicles, weapons, substances, weather, times of day, debug settings and place names. Up
+and Down recall lines.
 
 | Command | What it does |
 |---|---|
 | `/help` | the list of commands |
 | `/tp harlech` or `/tp leics` | go to Harlech or Leicester on foot, opening the other map if you're in a browser |
 | `/tp <place>` or `/tp <x> <z>` | go to a town, village or station by name, or to world x, z |
-| `/spawn car\|plane\|jet\|widebody\|fighter\|vtol\|bike\|motorbike\|jetpack` | a vehicle beside you (plane: light aircraft; jet: twin-jet; widebody: tri-jet; vtol or jumpjet: the jump jet), or the jetpack on |
+| `/spawn <vehicle>` | any vehicle, in front of you: `tank`, `police`, `swat` (the armed police's van), `jeep`, `apc` (the army's), `helibike`, `ambulance`, `fireengine`, `bus`, `coach`, `tug`; `car` (the one in your garage), `hatchback`, `suv`, `touring`, `gt`; `bike`, `bmx`, `motorbike`; `plane` (light aircraft), `jet` (twin-jet), `widebody` (tri-jet), `fighter`, `vtol` or `jumpjet` (the jump jet), `helicopter`; `jetpack` (on your back). "police car" and "fire engine" work too, and Tab finishes the name |
+| `/spawn rowing\|dinghy\|motorboat\|yacht\|jetski` | a boat on the nearest water, up to 80 m away |
 | `/give <weapon>\|all\|ammo` | a weapon, every weapon, or full ammunition |
 | `/give <drug> [n]`, `/give drugs` | a substance (n of it, default 5; by name or street name: `/give coke 3`, `/give shrooms`), or five of each |
 | `/refuel` | buy fuel while stopped in a motor vehicle, boat or grounded aircraft. Creative starts with Unlimited fuel enabled in God Mode. |
@@ -136,9 +191,11 @@ Press Enter to submit or Esc to close. Up and Down recall lines and Tab complete
 | `/time <hh:mm>` | use a 24-hour clock or a name such as dawn, morning, noon, afternoon, evening, dusk, night or midnight |
 | `/weather clear\|cloudy\|rain\|fog` | change the weather |
 | `/disaster surge\|earthquake\|gale` | start a natural disaster |
+| `/rebuild` | undo a nuclear bomb: everything it laid waste put back |
+| `/earthquake [1-10]` | an earthquake of that magnitude (6 if you don't say) |
 | `/god on\|off` | God Mode (its settings are in the pause menu) |
 | `/fly` | the free camera |
-| `/clear` | clear the console |
+| `/clear` | clear the chat |
 
 ## Starting somewhere else
 

@@ -21,7 +21,7 @@ function host() {
     game.loadSettings();
     const player = game.createPlayer(0, 0, () => 10, places);
     game.createSky();
-    game.createMenu("", worlds);
+    game.createMenu("", worlds).command("skipTitle");
     game.createTown([], () => 10);
     const at = game.loadGame();
     return { game, player, at, arrived: handoff ? game.arrive(handoff) : false };

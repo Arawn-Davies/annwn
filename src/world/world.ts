@@ -1,3 +1,5 @@
+import { addFallen, fallenShadow } from "./ruins";
+import { wasteMesh } from "./wasteLook";
 import { cutRailBed } from "./railBed";
 import * as THREE from "three";
 import { tileExtent } from "./tileExtent";
@@ -9,8 +11,10 @@ import { type Building, buildBuildingGeometries, canopySolids, isCanopy, parseBu
 import { type Chunk, ChunkList, free, groupByChunk, pointsByChunkJob, splitAtTiles } from "./chunks";
 import { type LayoutStep, runSteps, spreadSteps } from "./layoutRun";
 import { replaceFront } from "./arrays";
+import { landmarkBlocks } from "./landmarks";
+import { setRoof } from "./roofs";
 import { alignSpans } from "./spanGrade";
-import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildBridgesJob, buildSurface, deckAt, upOnDeck } from "./bridges";
+import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildBridgesJob, buildSurface, bridgeAt, bridgeDeck, deckAt } from "./bridges";
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
@@ -20,8 +24,11 @@ import { type CastleGrid, archOver, carveWalks, layStairs, refine } from "./cast
 import { dressCastle } from "./castleDrawing";
 import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWaysJob, doorsOf, buildFacadeGeometries, facadeLayout, wallHoles } from "./facades";
 import { addSkins } from "./skins";
+import { dressBridges, dressHedges, dressTimber, dressWalls, dressedMaterial, dressing, hedgeMaterial, skinScans } from "./dress";
+import { hedgeSprays } from "./leaves";
 import { addToIndex, buildObstacleIndex, insideAny } from "./obstacles";
 import { buildStreets, streetGroundJob } from "./streets";
+import { type DrawnTop, drawnTop } from "./underfoot";
 import { glassMaterial } from "./glass";
 import { buildingOnFloor } from "./storeys";
 import { roadRoom, roadRoomJob } from "./roadRoom";
@@ -109,6 +116,8 @@ export type LoadResult = {
   setRoadWetness: (rain: number) => void;
   /** Height of the drawn ground under a world position: detailed tiles, else the backdrop, else 0. */
   groundHeight: (x: number, z: number) => number;
+  /** The same without the bridges' decks and the platforms: what the roads are laid on. */
+  terrainHeight: (x: number, z: number) => number;
   /**
    * The lowest a viewer may stand: the drawn ground, except that just outside
    * the detailed tiles (where the backdrop is lowered beneath them) it never
@@ -117,6 +126,10 @@ export type LoadResult = {
   /** The floor at (x, z) (decks, platforms, the ground); for someone at height `y`, a bridge's deck over a way
    * passing under it if they're up on it. */
   floorHeight: (x: number, z: number, y?: number) => number;
+  /** What stands by a road at ground level stands on: the ground or a platform, never a bridge over it. */
+  laidHeight: (x: number, z: number) => number;
+  /** Whether there's a bridge at (x, z), over you or under. */
+  bridgeAt: (x: number, z: number) => boolean;
   /** Whether tile (tx, tz)'s detailed heights are in (or failed, or the world has no coarse level). */
   detailed: (tx: number, tz: number) => boolean;
   /** Read any tile's detailed heights there and then, from here on (the native bake's: see loadWorld). */
@@ -132,6 +145,8 @@ export type LoadResult = {
   solidBottoms: number[];
   /** The land cover at (x, z) by the coarse grid (8 m): "field", "grass", "woodland"..., or undefined off the map. */
   coverAt: (x: number, z: number) => string | undefined;
+  /** The top of the road, path or pavement at a place, as it's drawn now. */
+  drawnTop: DrawnTop;
   /** Whether a pavement's been laid there (near you). */
   pavedAt: (x: number, z: number) => boolean;
   /** Every building that was read, with its kind and door. */
@@ -251,6 +266,8 @@ function shade<T extends THREE.Object3D>(root: T): T {
     const name = o.name || root.name;
     o.castShadow = /^(buildings|structure|vegetation:trees|barriers:(wall|hedge|barbed|fence))/.test(name);
     o.receiveShadow = !name.startsWith("backdrop");
+    if (name.startsWith("buildings")) o.customDepthMaterial = fallenShadow();
+    wasteMesh(o as THREE.Mesh, name); // (a bomb's: wasteLook.ts)
   });
   return root;
 }
@@ -1130,23 +1147,16 @@ export async function loadWorld(
       bridgeMesh = undefined;
     }
     if (bridges) {
-      bridgeMesh = new THREE.Mesh(bridgeGeometry(bridges, terrainHeight), bridgeMaterial);
+      bridgeMesh = dressing() ? new THREE.Mesh(dressBridges(bridgeGeometry(bridges, terrainHeight, levelWays)), dressedMaterial()) : new THREE.Mesh(bridgeGeometry(bridges, terrainHeight, levelWays), bridgeMaterial);
       bridgeMesh.name = "bridges";
       bridgeMesh.castShadow = true;
       bridgeMesh.receiveShadow = true;
       group.add(bridgeMesh);
     }
   };
-  const underneath = (x: number, z: number) => !!levelWays && deckAt(levelWays, x, z) !== undefined;
-  /** The deck above (x, z), road or railway; where a way at ground level passes underneath, only for whoever's up
-   * on it (`y`, their height: bridges.ts upOnDeck), else none. */
-  const deck = (x: number, z: number, y?: number) => {
-    const r = roadBridges ? deckAt(roadBridges, x, z) : undefined;
-    const t = railBridges ? deckAt(railBridges, x, z) : undefined;
-    const d = r === undefined ? t : t === undefined ? r : Math.max(r, t);
-    if (d === undefined) return undefined;
-    return underneath(x, z) && !upOnDeck(d, y) ? undefined : d;
-  };
+  /** The deck above (x, z), road or railway, for whoever's up on it at height `y` (bridges.ts bridgeDeck). */
+  const deck = (x: number, z: number, y?: number) =>
+    bridgeDeck({ road: roadBridges, rail: railBridges, level: levelWays }, x, z, y, () => terrainHeight(x, z));
   let platforms: Bridges | undefined;
   let platformLines = new Set<number[]>();
   const groundHeight = (x: number, z: number) => {
@@ -1156,17 +1166,24 @@ export async function loadWorld(
     const pl = platforms ? deckAt(platforms, x, z) : undefined;
     return pl !== undefined && pl > top ? pl : top;
   };
+  /** What's laid or grows on the ground: the ground, or a station's platform on it, and never a bridge over it (a road's
+   * edges, just outside its own width, went up to the deck it passes under). */
+  const laidHeight = (x: number, z: number) => {
+    const g = terrainHeight(x, z);
+    const pl = platforms ? deckAt(platforms, x, z) : undefined;
+    return pl !== undefined && pl > g ? pl : g;
+  };
   /** The ground a road's laid on: past the last tiles, their edge's for a few metres, where it runs on to meet a
    * neighbouring world's (the pipeline's grid.py OVER); on the backdrop there it dropped away at its end. */
   const PAST_EDGE = 9;
   const roadGround = (x: number, z: number) => {
-    if (tileSurface(x, z) !== undefined) return groundHeight(x, z);
+    if (tileSurface(x, z) !== undefined) return laidHeight(x, z);
     const { tx, tz } = tileOf(x, z, tileSize);
     const o = tileOrigin(tx, tz, tileSize);
     // the nearest point of each side of the square it's in, just across it
     const across: [number, number][] = [[o.x - 1e-3, z], [o.x + tileSize + 1e-3, z], [x, o.z - 1e-3], [x, o.z + tileSize + 1e-3]];
-    for (const [ex, ez] of across) if (Math.hypot(ex - x, ez - z) < PAST_EDGE && tileSurface(ex, ez) !== undefined) return groundHeight(ex, ez);
-    return groundHeight(x, z);
+    for (const [ex, ez] of across) if (Math.hypot(ex - x, ez - z) < PAST_EDGE && tileSurface(ex, ez) !== undefined) return laidHeight(ex, ez);
+    return laidHeight(x, z);
   };
   /** The height a road's bridge carries it at: its deck, whatever passes under it (groundHeight there is the way's). */
   const bridgeHeight = (x: number, z: number) => {
@@ -1342,8 +1359,7 @@ export async function loadWorld(
 
   // the groups and materials, made once
   // the scans the buildings and streets are drawn in (skins.ts), pixels a side; 0 on the plain settings
-  const surfaces = typeof document !== "undefined" && detailWanted() ? graphicsWanted().surfaces : "plain";
-  const skinSize = eryri() ? 1024 / graphicsWanted().eryriTextures : photos() ? 512 : surfaces === "detail" ? 256 : 0;
+  const skinSize = skinScans();
   const roadGroup = new THREE.Group();
   roadGroup.name = "roads";
   const roadMaterials = Object.fromEntries((["paved", "track", "path"] as const).map((surface) => {
@@ -1377,6 +1393,7 @@ export async function loadWorld(
   // window glass: clear up close where the rooms behind are furnished, else with a room of its own behind it (glass.ts)
   const windowGlass = glassMaterial(GLASS_CLEAR, GLASS_OPAQUE, GLASS_NEAR_OPACITY);
   const doorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+  for (const m of [wallMaterial, roofMaterial, windowGlass, doorMaterial]) addFallen(m); // (an earthquake's: ruins.ts)
   if (manifest.buildings) group.add(buildingGroup);
   const barrierGroup = new THREE.Group();
   barrierGroup.name = "barriers";
@@ -1385,11 +1402,6 @@ export async function loadWorld(
   // (grove.ts: ERYRI's near trees, within its range: Video Settings, Detailed trees)
   const nearTrees = typeof document !== "undefined" && eryri() ? graphicsWanted().eryriTrees : 0;
   const detailedPlants = nearTrees > 0;
-  if (eryri()) {
-    // ERYRI: the field walls in their stone scan, the hedges in leaves (Classic's are plain colour)
-    applyLook(barrierMaterials.get("wall")!, "wall", photos(), true, graphicsWanted().eryriTextures);
-    applyLook(barrierMaterials.get("hedge")!, "leaves", false);
-  }
   // barbed-wire fences: wooden posts and three strands of wire; ordinary fences: wooden posts and two rails
   const postMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 });
   const wireMaterial = new THREE.LineBasicMaterial({ color: 0x7d8286 });
@@ -1487,7 +1499,7 @@ export async function loadWorld(
             for (const [key, some] of yield* pointsByChunkJob(plants, tileSize)) {
               const list = { length: some.length / 3 };
               const build = () => {
-                const mesh = buildVegetationMesh(some, groundHeight, kind);
+                const mesh = detailedPlants ? grove(some, laidHeight, kind, false) : buildVegetationMesh(some, laidHeight, kind);
                 mesh.name = `vegetation:${name}:${key}`;
                 return shade(mesh);
               };
@@ -1496,7 +1508,7 @@ export async function loadWorld(
               const range = kind === "tree" ? TREE_RANGE : BUSH_RANGE;
               // ERYRI: within 310 m each tree and bush in detail, branches and leaves (grove.ts), the usual beyond
               const near = () => {
-                const group = grove(some, groundHeight, kind, Math.floor(Math.abs(some[0])) % 11);
+                const group = grove(some, laidHeight, kind);
                 group.name = `vegetation:${name}:${key}`;
                 return shade(group);
               };
@@ -1531,6 +1543,7 @@ export async function loadWorld(
           onRoad = (x: number, z: number) => kerb(x, z).room === 0;
           yield;
           const bs: number[][] = [], bTops: number[] = [], bBottoms: number[] = [];
+          const replaced = new Set((region().landmarks ?? []).flatMap((l) => l.replaces ?? [])); // (a landmark drawn instead)
           let stood = 0;
           for (const building of all) {
             if (++stood % 25 === 0) yield;
@@ -1545,6 +1558,7 @@ export async function loadWorld(
               continue;
             }
             bs.push(building.points);
+            if (!replaced.has(building.id)) setRoof(building.points, building); // (stood on as it's drawn: roofs.ts)
             bBottoms.push(-Infinity);
             bTops.push(building.top);
             // the steps up to its door: solid, walked up (each a riser), standing on the ground below (not down to
@@ -1555,14 +1569,18 @@ export async function loadWorld(
               bTops.push(st.top);
             }
           }
+          // (a landmark drawn from its own model: its steps and walls, where the map's block is smaller)
+          for (const l of region().landmarks ?? []) {
+            if (tileSurface(l.x, l.z) === undefined) continue; // (off this map, or its ground isn't in)
+            for (const b of landmarkBlocks(l, Math.max(groundHeight(l.x, l.z), SEA_LEVEL))) bs.push(b.points), bBottoms.push(b.bottom), bTops.push(b.top);
+          }
           replaceFront(solid, buildingSolids, bs);
           replaceFront(solidTops, buildingSolids, bTops);
           replaceFront(solidBottoms, buildingSolids, bBottoms); // (not spread into a call: a county's overflowed the stack)
           buildingSolids = bs.length;
           buildingList = all;
           yield;
-          const replaced = (region().landmarks ?? []).flatMap((l) => l.replaces ?? []);
-          const byChunk = groupByChunk(withoutReplaced(all, replaced), (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
+          const byChunk = groupByChunk(withoutReplaced(all, [...replaced]), (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
           let chunks = 0;
           for (const [key, list] of byChunk) {
             if (++chunks % 60 === 0) yield;
@@ -1649,8 +1667,15 @@ export async function loadWorld(
             const some = all.filter((b) => b.kind === kind);
             for (const [key, list] of yield* byTile(some)) {
               const build = () => {
-                const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
-                mesh.name = `barriers:${kind}:${key}`;
+                const plain = buildBarrierGeometry(list, kind, groundHeight), name = `barriers:${kind}:${key}`;
+                if (dressing() && kind === "hedge") {
+                  const { mass, sprays } = dressHedges(plain), hedge = new THREE.Group();
+                  hedge.name = name;
+                  hedge.add(new THREE.Mesh(mass, hedgeMaterial()), new THREE.Mesh(sprays, hedgeSprays()));
+                  return shade(hedge);
+                }
+                const mesh = dressing() ? new THREE.Mesh(dressWalls(plain), dressedMaterial()) : new THREE.Mesh(plain, material);
+                mesh.name = name;
                 return shade(mesh);
               };
               put("barriers", `${kind}:${key}`, sigOf(list), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
@@ -1661,14 +1686,15 @@ export async function loadWorld(
               const { posts, wire } = buildBarbedWire(list, groundHeight);
               const fence = new THREE.Group();
               fence.name = `barriers:barbed:${key}`;
-              fence.add(new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
+              fence.add(dressing() ? new THREE.Mesh(dressTimber(posts), dressedMaterial()) : new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
               return shade(fence);
             };
             put("barriers", `barbed-wire:${key}`, sigOf(list), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
           }
           for (const [key, list] of yield* byTile(all.filter((b) => b.kind === "fence"))) {
             const build = () => {
-              const mesh = new THREE.Mesh(buildPostAndRail(list, groundHeight), fenceMaterial);
+              const plain = buildPostAndRail(list, groundHeight);
+              const mesh = dressing() ? new THREE.Mesh(dressTimber(plain), dressedMaterial()) : new THREE.Mesh(plain, fenceMaterial);
               mesh.name = `barriers:fence:${key}`;
               return shade(mesh);
             };
@@ -1691,7 +1717,7 @@ export async function loadWorld(
           pavements.clear();
           for (const [key, list] of yield* byTile(roadList.map((road, n) => ({ id: road.id, road, n, points: road.points })))) {
             const build = () => {
-              const mesh = new THREE.Mesh(buildStreets(list, ground, groundHeight, (x, z) => pavements.add(x, z)), roadMaterials.paved);
+              const mesh = new THREE.Mesh(buildStreets(list, ground, laidHeight, (x, z) => pavements.add(x, z)), roadMaterials.paved);
               mesh.name = `roads:street:${key}`;
               return shade(mesh);
             };
@@ -1923,7 +1949,7 @@ export async function loadWorld(
     const wet = wetRoad(rain);
     roadMaterials.paved.roughness = wet.roughness;
     roadMaterials.paved.color.setHex(ROAD_COLOURS.paved).multiplyScalar(wet.shade);
-  }, groundHeight, floorHeight, detailed, readGround, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), get roads() {
+  }, groundHeight, terrainHeight, floorHeight, laidHeight, bridgeAt: (x, z) => bridgeAt({ road: roadBridges, rail: railBridges }, x, z), detailed, readGround, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), drawnTop: drawnTop(() => roadGroup.children), get roads() {
       return roadList;
     },
     get buildings() {

@@ -1,5 +1,14 @@
 import { expect, test } from "vitest";
-import { DISASTER_CHANCE, type Disaster, createDisasterRun, intensityOf, rollDisaster } from "./disasters";
+import { DISASTER_CHANCE, type Disaster, createDisasterRun, intensityOf, rollDisaster, shaken } from "./disasters";
+
+test("in the air it's the ground that shakes in an earthquake, not you or the camera", () => {
+  expect(shaken(0.3, undefined)).toEqual({ camera: 0.3, ground: 0 });
+  expect(shaken(0.3, 2)).toEqual({ camera: 0, ground: 0.3 });
+  const high = shaken(0.3, 60);
+  expect(high.camera).toBe(0);
+  expect(high.ground).toBeGreaterThan(0.6); // (seen from up there too)
+  expect(shaken(0, 60)).toEqual({ camera: 0, ground: 0 });
+});
 
 test("each hour there's a 1% chance of a disaster", () => {
   expect(DISASTER_CHANCE).toBe(0.01);

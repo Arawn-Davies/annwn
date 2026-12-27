@@ -1,8 +1,9 @@
 import { PRICES, deal, dealerOffer } from "../items/dealers";
 import { type Habit, substance } from "../items/substances";
 import { type Actor, alarm } from "../npc/behaviour";
-import { type Mind, type Tree, treeFor } from "../npc/dialogue";
+import { type Mind, type Tree, stopTree, treeFor } from "../npc/dialogue";
 import { type WalkGraph, pedestrianPose } from "../npc/pedestrians";
+import { CRIME, type Crime, FINE, STOPPED } from "../combat/wanted";
 import type { Character } from "../region/api";
 import { characterAttacks } from "../region/characters";
 
@@ -17,7 +18,7 @@ export type StreetTalk = {
   corners: Map<number, { x: number; z: number; heading: number }>;
   wallet: { cash: number };
   habit: Habit;
-  combat: { offend(n: number): void; view(): { wanted: number } };
+  combat: { offend(c: Crime): void; view(): { wanted: number }; letOff(): void; arrest(): void };
   say: (text: string) => void;
   mind: () => Mind;
   now: () => number; // seconds
@@ -80,6 +81,21 @@ export function endStreetTalk(d: StreetTalk, who: number): void {
   else if (!p?.police) delete p?.free; // (an officer is never on the paths: he keeps his place, or stepPolice has nothing to move)
 }
 
+/** Officer `who` has stopped you, at one star: the fine, if you've the money for it, or the station. */
+export function stopTalk(d: StreetTalk, who: number): { who: number; tree: Tree; node: string; stop: true } {
+  return { who, stop: true, node: "start", tree: stopTree(who, d.wallet.cash >= FINE, FINE) };
+}
+
+/** Whether a talk in the street's over: they went down, you walked off, or (but for an officer who's stopped you, at
+ * your car's window too) you're no longer on foot. */
+export function talkOver(d: StreetTalk, talk: { who: number; stop?: boolean }, mode: string, me: { x: number; z: number }): boolean {
+  const p = d.people[talk.who];
+  if (talk.stop && d.combat.view().wanted !== STOPPED) return true; // (wanted for more than a fine now, or let go)
+  if (!p || p.down || (mode !== "walk" && !(talk.stop && mode === "drive"))) return true;
+  const at = pedestrianPose(p, d.graph);
+  return Math.hypot(at.x - me.x, at.z - me.z) > (talk.stop ? 7 : 4);
+}
+
 /** What a choice in the street does: beg, insult, buy from a dealer, ask whether you're wanted. */
 export function streetAct(d: StreetTalk, who: number, action: string): void {
   const p = d.people[who];
@@ -91,7 +107,7 @@ export function streetAct(d: StreetTalk, who: number, action: string): void {
     } else d.say(`"${["Get a job.", "Sorry, I've got nothing on me.", "Not today, love."][Math.floor(Math.random() * 3)]}"`);
   } else if (action === "insult") {
     if (p.police) {
-      d.combat.offend(1);
+      d.combat.offend(CRIME.abuse);
       d.say(`"Right. You're coming with me."`);
     } else alarm([p], d.graph, pedestrianPose(p, d.graph).x, pedestrianPose(p, d.graph).z, 5, Math.random);
   } else if (action === "buy") {
@@ -103,6 +119,15 @@ export function streetAct(d: StreetTalk, who: number, action: string): void {
     d.say(
       r.kind === "free" ? `"Have that one on me."` : r.kind === "bought" ? `Bought ${name.toLowerCase()} · £${r.price}` : r.kind === "short" ? `"That's £${r.price}. Come back when you've got it."` : `"Come back when you've got some cash."`,
     );
+  } else if (action === "fine") {
+    if (d.wallet.cash < FINE) return;
+    d.wallet.cash -= FINE;
+    d.combat.letOff();
+    d.say(`Fined £${FINE}`);
+  } else if (action === "nicked") {
+    d.combat.arrest();
+  } else if (action === "run") {
+    d.combat.offend(CRIME.evading);
   } else if (action === "wanted") {
     d.say(d.combat.view().wanted === 0 ? `"Not that I know of. Mind how you go."` : `"You're in a lot of trouble, sunshine."`);
   }

@@ -16,6 +16,11 @@ const state: SaveState = {
 
 test("a saved game reads back the same", () => expect(parseSave(serialiseSave(state))).toEqual(state));
 
+test("whether there was violence in what you're wanted for is kept, and an old save without it still loads", () => {
+  expect(parseSave(serialiseSave({ ...state, violent: true }))).toEqual({ ...state, violent: true });
+  expect(parseSave(serialiseSave({ ...state, wanted: 0, violent: true }))!.violent).toBeUndefined();
+});
+
 test("a save with no car is fine", () => {
   const noCar = { ...state, car: undefined, mode: "walk" as const };
   expect(parseSave(serialiseSave(noCar))).toEqual(noCar);
@@ -129,4 +134,9 @@ test("fuel survives saving and corrupt levels are bounded",()=>{
 
 test("jetpack tanks survive saves even when unequipped", () => {
   expect(parseSave(serialiseSave({...state,jetFuel:0,jetNitrous:0.2}))).toMatchObject({jetFuel:0,jetNitrous:0.2});
+});
+
+test("what you crave is kept, so putting the game away doesn't cure you", () => {
+  expect(parseSave(serialiseSave({ ...state, sanity: 60, craving: 120 }))).toMatchObject({ sanity: 60, craving: 120 });
+  expect(parseSave(serialiseSave(state))!.craving).toBeUndefined();
 });

@@ -23,8 +23,8 @@ export function showFatal(message: string): void {
 export function createOverlay(attribution: string[]): {
   setStats(fps: number, ms: number, e: number, n: number, height: number, mode: string, triangles: number, mph: number, people: number, at?: { x: number; y: number; z: number }, gpu?: { calls: number; geometries: number; textures: number; programs: number; photoMB: number }): void;
   showError(message: string): void;
-  /** Health, wanted level, weapon, and the crosshair while on foot. */
-  setCombat(view: { health: number; wanted: number; weapon: string; aiming: boolean; sanity?: number; cash?: number }): void;
+  /** Health, wanted level and weapon. (The crosshair is ui/sightOverlay.ts.) */
+  setCombat(view: { health: number; wanted: number; /** (the stars red, not blue) */ violent?: boolean; weapon: string; sanity?: number; cash?: number }): void;
   /** A message in the middle of the screen for a few seconds. */
   say(text: string): void;
   /** What you carry and what you are on. */
@@ -43,10 +43,8 @@ export function createOverlay(attribution: string[]): {
 
   const combat = box("top:8px;left:50%;transform:translateX(-50%);font-size:14px;text-align:center;");
   combat.id = "hud-combat";
-  const crosshair = box(
-    "top:50%;left:50%;transform:translate(-50%,-50%);padding:0;background:none;font-size:22px;line-height:1;",
-  );
-  crosshair.textContent = "+";
+  const before = document.createElement("span"), stars = document.createElement("span"), after = document.createElement("span");
+  combat.append(before, stars, after);
   const notice = box(
     "top:38%;left:50%;transform:translateX(-50%);font-size:18px;padding:10px 16px;display:none;white-space:normal;",
   );
@@ -59,12 +57,12 @@ export function createOverlay(attribution: string[]): {
   items.style.display = "none";
 
   return {
-    setCombat({ health, wanted, weapon, aiming, sanity = 100, cash = 0 }) {
+    setCombat({ health, wanted, violent, weapon, sanity = 100, cash = 0 }) {
       const bar = (v: number) => "█".repeat(Math.ceil(v / 10)).padEnd(10, "░");
-      const stars = "●".repeat(wanted) + "○".repeat(5 - wanted);
-      combat.textContent = `${t("Health")} ${bar(health)}   ${t("Sanity")} ${bar(sanity)}   ${t("Police")} ${stars}   £${Number.isInteger(cash) ? cash : cash.toFixed(2)}   ${t(weapon)}`;
-      combat.style.color = wanted > 0 ? "#ffd0c8" : "#fff";
-      crosshair.style.display = aiming ? "block" : "none";
+      stars.textContent = "●".repeat(wanted) + "○".repeat(5 - wanted);
+      stars.style.color = wanted > 0 ? (violent ? "#ff5046" : "#5aa2ff") : "";
+      before.textContent = `${t("Health")} ${bar(health)}   ${t("Sanity")} ${bar(sanity)}   ${t("Police")} `;
+      after.textContent = `   £${Number.isInteger(cash) ? cash : cash.toFixed(2)}   ${t(weapon)}`;
     },
     setHelp() {
       // the controls are in the pause menu now

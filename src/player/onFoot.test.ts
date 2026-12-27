@@ -3,6 +3,7 @@ import { refuel } from "../game/fuel";
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { buildHumanFigure } from "../npc/human";
+import { type BodyPose, POSE } from "./poses";
 import { type OnFoot, OPEN_BY, createOnFoot, skidDamage } from "./onFoot";
 import type { Walker } from "./walker";
 
@@ -216,7 +217,33 @@ test("nothing jumps from one frame to the next, from the car to stood up again",
   }
 });
 
-test.each([30, 60, 120])("god mode finishes a landing roll in 0.4 seconds at %i fps", (fps) => {
+test.each([5, 12, 27, 50, 90])("thrown down at %i m/s you go over once, no faster than a person can, then slide on your front: no spinning", (speed) => {
+  for (const god of [false, true]) {
+    const f = createOnFoot(), w = at(0), poses: BodyPose[] = [];
+    f.fastLanding = god;
+    f.throwOut(w, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -speed });
+    let landed = false, over = 0, was: BodyPose | undefined;
+    for (let t = 0; t < 20; t += DT) {
+      f.step(w, idle, 0, DT, flat, open);
+      f.pose({ group: { rotation: { y: 0 } }, body: (p) => void poses.push([...p]) }, 0, DT);
+      const p = poses[poses.length - 1];
+      landed ||= f.busy();
+      if (landed && was && p) {
+        const by = was[POSE.lean] - p[POSE.lean];
+        if (by > 0 && by < 3) over += by; // (up onto your feet again's the other way; a whole turn over is where you began)
+        expect(Math.min(Math.abs(by), Math.abs(by - 2 * Math.PI), Math.abs(by + 2 * Math.PI)) / DT, `${god} at ${t.toFixed(2)} s`).toBeLessThan(10);
+        expect(Math.abs(p[POSE.roll])).toBeLessThan(0.35);
+      }
+      was = p;
+    }
+    expect(landed).toBe(true);
+    expect(over).toBeLessThan(2.6 * Math.PI);
+    if (god) expect(over).toBeLessThan(0.5);
+    expect(f.busy()).toBe(false);
+  }
+});
+
+test.each([30, 60, 120])("god mode finishes a landing in 0.4 seconds at %i fps", (fps) => {
   const f = createOnFoot(), w = at(5.5);
   f.fastLanding = true;
   const step = () => f.step(w, idle, 0, 1 / fps, flat, open);

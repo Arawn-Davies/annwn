@@ -42,12 +42,9 @@ export function spread(t: number, ahead: number, side: number): BodyPose {
     [-0.18 + 0.05 * v, 0.42 - back, -0.75 + 2 * back + 0.08 * w, -0.7], [-0.18 + 0.05 * w, 0.42 - back, -0.75 + 2 * back + 0.08 * v, -0.7]);
 }
 
-/** Rolled up small, `turned` radians into a forward roll; `loose` (0 to 1) flung about by the speed of it. */
-export function tuck(turned: number, loose: number, t: number): BodyPose {
-  const a = sin(t * 13), b = sin(t * 11 + 2), k = 1 - 0.45 * loose;
-  return pose(-turned, 0.35 * loose * sin(t * 5), 0.47 + 0.12 * loose, -0.38 * k, -0.6 * k,
-    [1.5 * k + 0.9 * loose * a, 0.25 + 0.8 * loose * (0.5 + 0.5 * b), 1.3 * k, 0], [1.5 * k + 0.9 * loose * b, 0.25 + 0.8 * loose * (0.5 - 0.5 * a), 1.3 * k, 0],
-    [1.85 * k + 0.5 * loose * b, 0.12 + 0.2 * loose, -2.05 * k - 0.4 * loose * (0.5 + 0.5 * a), 0.1], [1.85 * k + 0.5 * loose * a, 0.12 + 0.2 * loose, -2.05 * k - 0.4 * loose * (0.5 + 0.5 * b), 0.1]);
+/** Rolled up small, `turned` radians into a forward roll: tucked in, and nothing flung about. */
+export function tuck(turned: number): BodyPose {
+  return pose(-turned, 0, 0.47, -0.38, -0.6, [1.5, 0.25, 1.3, 0], [1.5, 0.25, 1.3, 0], [1.85, 0.12, -2.05, 0.1], [1.85, 0.12, -2.05, 0.1]);
 }
 
 /** Down on your knees' bend, `k` of the way (0 stood, 1 deep), the feet flat under you. */

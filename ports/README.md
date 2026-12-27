@@ -1,8 +1,7 @@
 # Native ports
 
 The browser game in `src/` is the main version. The native ports run it where a browser can't, or
-better than one does: on the desktops (macOS now; Linux builds in Docker, and Windows has a build script
-but isn't checked), on a Switch (homebrew), and on an Xbox in Developer Mode later. They share as much as they can, so a fix
+better than one does: on the desktops (macOS and Windows; Linux builds in Docker), on a Switch (homebrew), and on an Xbox in Developer Mode later. They share as much as they can, so a fix
 lands everywhere and the versions can't drift apart. They play the whole game: the same people, traffic, trains, buses,
 cars, bikes, boats, aircraft, fighting, pubs, menus, God Mode, console, saves, weather, fog, disasters and sound.
 
@@ -49,7 +48,8 @@ ports/
   core/third_party/  nlohmann/json, the glad GLES 3.0 loader (generated)
   sdl/               main.cpp (the shell: window, controller, the Switch's keyboard), audio.* (the mixer)
   desktop/           the desktops: native.sh builds on the machine (macOS, Windows, Linux), package.sh adds
-                     the world and zips it; build.sh is the Linux build and screenshots, in Docker
+                     the world and zips it; build.sh is the Linux build and screenshots, in Docker;
+                     windows/build.sh is the Windows build, in Docker too
   switch/            the .nro, with devkitPro's toolchain in Docker; the debugger and the sampler
   xbox/              the plan for a UWP build in Developer Mode
 ```
@@ -65,6 +65,9 @@ with its folder and how far it's moved, in metres (always whole sectors of 4096)
 ```
 
 - Each world is baked on its own (`ports/bake.sh --region <id>`), and they're streamed together by where you are.
+- `bun ports/core/js/underDecks.ts REGION ports/build/WORLD/` writes the ground under the bridges (`under.bin`, a sector
+  each) from the region's own tiles, in seconds. Run it after a bake: a baked floor has the bridges' decks in it, and
+  without this nobody can walk under them.
 - `joined.json` is written by hand, and a bake keeps it. Without it, the game plays the one world.
 - `src/world/joined.ts` moves the positions in each world's files; `src/region/joins.ts` moves an old Leicestershire save
   to its place on the map. `src/region/noPlaceInEngine.test.ts` keeps the places themselves out of the engine.
@@ -85,11 +88,13 @@ joints' matrices are sent. `core/src/body.cpp` bends it on the CPU and refills i
 
 The desktop game builds natively, with the machine's own compiler (Xcode on macOS, Visual Studio's on
 Windows, GCC or Clang on Linux), CMake and Node; SDL2 is built from source and linked in, so playing it needs nothing installed.
-One script for every desktop:
+One script for every desktop, and one that builds the Windows game in Docker with LLVM-MinGW, which is what CI builds and
+what's been played (`native.sh` hasn't been tried on Windows itself):
 
 ```sh
 ports/desktop/native.sh               # ports/desktop/out/package/  (Annwn.app on macOS, Annwn/ elsewhere)
 ports/desktop/native.sh --gles        # the OpenGL ES flavour, for ANGLE
+ports/desktop/windows/build.sh        # ports/desktop/out/package-windows/  (Annwn.exe, built in Docker on any machine)
 ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and zips Annwn-<platform>.zip into SHARE_DIR
 ```
 

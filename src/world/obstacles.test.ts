@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { type Spans, buildObstacleIndex, buildTopIndex, inTheWay, moveBody, resolve, topUnder } from "./obstacles";
+import { type Spans, buildObstacleIndex, buildTopIndex, insideAny, inTheWay, moveBody, resolve, topUnder } from "./obstacles";
 
 const house = [0, 0, 10, 0, 10, 8, 0, 8]; // x 0..10, z 0..8
 const index = (...footprints: number[][]) => buildObstacleIndex(footprints, 256);
@@ -168,4 +168,51 @@ test("an index with some passed over (a jump's: the fences): the same cells, tho
   expect(insideAny(2, 2, hop)).toBe(true);
   expect(resolve(10.1, 3, 0.3, hop)).toEqual({ x: 10.1, z: 3 });
   expect(all.except).toBeUndefined();
+});
+
+describe("a street of houses", () => {
+  // forty houses of eight to thirty corners, their walls at every angle, in a few 32 m chunks
+  const houses = Array.from({ length: 40 }, (_, k) => {
+    const n = 8 + (k % 23), cx = 6 + (k % 8) * 11, cz = 6 + Math.floor(k / 8) * 12;
+    return Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * Math.PI * 2 + k, r = 3 + ((i * 7 + k) % 5) * 0.5;
+      return [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
+    }).flat();
+  });
+
+  test("asking whether a point's in one goes round the walls of the houses it's by, not every house's", () => {
+    let read = 0;
+    const seen = houses.map((f) => new Proxy(f, { get: (t, k) => (typeof k === "string" && /^\d+$/.test(k) && read++, Reflect.get(t, k)) }));
+    const idx = buildObstacleIndex(seen, 32);
+    const ask = () => {
+      for (let k = 0; k < 200; k++) insideAny(((k * 0.7548776662) % 1) * 90, ((k * 0.569840291) % 1) * 60, idx);
+    };
+    ask(); // (the first time, each house's extent is found)
+    read = 0;
+    ask();
+    expect(read / 200).toBeLessThan(200);
+  });
+
+  test("whatever would be pushed out of one is in one", () => {
+    const idx = buildObstacleIndex(houses, 32);
+    let within = 0, wrong = 0;
+    for (let k = 0; k < 8000; k++) {
+      const x = ((k * 0.7548776662) % 1) * 100 - 5, z = ((k * 0.569840291) % 1) * 70 - 5;
+      const p = resolve(x, z, 0.05, idx);
+      const is = insideAny(x, z, idx);
+      if (is) within++;
+      if (!is && Math.abs(p.x - x) + Math.abs(p.z - z) > 1e-6) wrong++;
+    }
+    expect(within).toBeGreaterThan(1000);
+    expect(within).toBeLessThan(7000);
+    expect(wrong).toBe(0);
+    expect(insideAny(NaN, 0, idx)).toBe(false);
+  });
+
+  test("a point in the gap between two walls is by a wall, though each pushes it back to the other", () => {
+    const idx = buildObstacleIndex([[0, 0, 1, 0, 1, 4, 0, 4], [1.06, 0, 2, 0, 2, 4, 1.06, 4]], 32);
+    expect(resolve(1.01, 2, 0.05, idx).x).toBeCloseTo(1.01, 6); // (where it began)
+    expect(insideAny(1.01, 2, idx)).toBe(true);
+    expect(insideAny(1.03, 6, idx)).toBe(false);
+  });
 });

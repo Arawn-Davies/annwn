@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { BOATS, type BoatKind } from "./boat";
-import { buildBoat } from "./boatModel";
+import { beamAt, buildBoat } from "./boatModel";
 
 const parts = (g: THREE.Object3D) => {
   const names: string[] = [];
@@ -55,4 +55,13 @@ test("the floor spans bow to stern above the water through a full bob", () => {
     expect(bounds.max.z - bounds.min.z).toBeCloseTo(BOATS[kind].length);
     expect(floor.geometry.getAttribute("normal").getY(10)).toBeGreaterThan(0.99);
   }
+});
+
+test("the seats across a small boat stop at its planks, and the yacht's stays run from the top of its mast to its ends", () => {
+  for (const kind of ["rowing", "dinghy"] as const) {
+    const p = (buildBoat(kind).getObjectByName("seats") as THREE.Mesh).geometry.getAttribute("position");
+    for (let i = 0; i < p.count; i++) expect(Math.abs(p.getX(i)), `${kind} at z ${p.getZ(i)}`).toBeLessThanOrEqual(beamAt(kind, 0.5 + p.getZ(i) / BOATS[kind].length, p.getY(i)));
+  }
+  const yacht = buildBoat("yacht"), mast = new THREE.Box3().setFromObject(yacht.getObjectByName("mast")!), p = (yacht.getObjectByName("rigging") as THREE.Mesh).geometry.getAttribute("position");
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > mast.max.y - 0.3) expect(Math.abs(p.getZ(i) - (mast.min.z + mast.max.z) / 2)).toBeLessThan(0.3);
 });

@@ -4,18 +4,24 @@
  * builds, peaks and dies away over its length (game minutes).
  */
 
+import { SECONDS_PER_MINUTE } from "./sky";
+
 export const DISASTER_CHANCE = 0.01;
 export type DisasterKind = "surge" | "earthquake" | "gale";
 export type Disaster = { kind: DisasterKind; start: number; length: number; magnitude?: number };
 
 const LENGTHS: Record<DisasterKind, number> = { surge: 90, earthquake: 3, gale: 120 };
+/** An earthquake's length, game minutes (two seconds each): the stronger, the longer. */
+export const quakeLength = (magnitude: number): number => LENGTHS.earthquake + Math.max(0, magnitude - 4) * 1.7;
 
 /** Roll for a disaster beginning at `now` (game minutes since the start): one in a hundred. */
 export function rollDisaster(rand: () => number, now: number): Disaster | undefined {
   if (rand() >= DISASTER_CHANCE) return undefined;
   const kinds: DisasterKind[] = ["surge", "earthquake", "gale"];
   const kind = kinds[Math.floor(rand() * kinds.length) % kinds.length];
-  return { kind, start: now, length: LENGTHS[kind] };
+  if (kind !== "earthquake") return { kind, start: now, length: LENGTHS[kind] };
+  const magnitude = Math.round((4 + 4.5 * rand() ** 1.6) * 10) / 10; // (more small ones than great)
+  return { kind, start: now, length: quakeLength(magnitude), magnitude };
 }
 
 /** How strong it is at `now`, 0 to 1: rising through its first half, falling through its second. */
@@ -23,6 +29,12 @@ export function intensityOf(d: Disaster, now: number): number {
   const t = (now - d.start) / d.length;
   if (t <= 0 || t >= 1) return 0;
   return Math.sin(t * Math.PI) ** 0.7;
+}
+
+/** What shakes with the ground, metres: the camera, stood on it; `up` metres in the air (else undefined), the ground
+ * under you, the harder the higher, so it's seen from there, and neither you nor the camera. */
+export function shaken(quake: number, up: number | undefined): { camera: number; ground: number } {
+  return up === undefined ? { camera: quake, ground: 0 } : { camera: 0, ground: quake * Math.min(6, Math.max(1, up / 12)) };
 }
 
 /** What a disaster is doing this frame: the sea's rise, the camera's shake, and whether lightning struck. */
@@ -34,7 +46,7 @@ export type DisasterNow = { floodRise: number; quake: number; lightning: boolean
  * gale brings rain and gusts that shove the car and lightning, an earthquake shakes everything, knocks the
  * car about and frays your nerves). Shared by the web game and the native ports.
  */
-export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?: (magnitude: number) => void }) {
+export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?: (magnitude: number, seconds: number) => void }) {
   let disaster: Disaster | undefined;
   let hour = -1;
   /** Start one: false if one's already on (it says so). */
@@ -45,13 +57,13 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
       o.say("One disaster at a time");
       return false;
     }
-    disaster = { ...d, length: d.length || { surge: 90, earthquake: 3, gale: 120 }[d.kind] };
-    if (d.kind === "earthquake") o.quakeStarts?.(d.magnitude ?? 6); // everyone runs
+    disaster = { ...d, length: d.length || (d.kind === "earthquake" ? quakeLength(d.magnitude ?? 6) : LENGTHS[d.kind]) };
+    if (d.kind === "earthquake") o.quakeStarts?.(d.magnitude ?? 6, disaster.length * SECONDS_PER_MINUTE); // everyone runs, and what breaks breaks
     o.say(
       d.kind === "surge"
         ? "STORM SURGE: get to high ground"
         : d.kind === "earthquake"
-          ? "EARTHQUAKE!"
+          ? `EARTHQUAKE! Magnitude ${d.magnitude ?? 6}`
           : "GALE WARNING",
     );
     return true;
@@ -99,7 +111,7 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
       }
       if (disaster?.kind === "earthquake" && I > 0) {
         const shaking = I * ((disaster.magnitude ?? 6) / 6) ** 2;
-        out.quake = 0.35 * shaking;
+        out.quake = Math.min(0.55, 0.35 * shaking);
         if (w.car) w.car.damage = Math.min(99, w.car.damage + dt * 4 * shaking);
         w.habit.sanity = Math.max(0, w.habit.sanity - dt * 1.5 * shaking);
       }

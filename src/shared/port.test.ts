@@ -179,7 +179,7 @@ test("the hints name the keyboard's keys after the keyboard's used, the controll
   expect(keyedHint("Y: fly", true)).toBe("E: fly");
   expect(keyedHint("Y: fly", false)).toBe("Y: fly");
   expect(keyedHint("Y: get in", true)).toBe("E: get in");
-  expect(keyedHint("RB to choose it, X to take it", true)).toBe("T to choose it, G to take it");
+  expect(keyedHint("RB to choose it, X to take it", true)).toBe("U to choose it, G to take it");
   expect(keyedHint("Yr Hebog", true)).toBe("Yr Hebog"); // (a name, not a button)
 });
 
@@ -243,12 +243,13 @@ test("indoors the camera stays in the room, whichever way you turn: inside its w
     for (let k = 0; k < 5; k++) v = p.step({ ...still, keyboard: true } as never, 1 / 60);
   }
   expect(v.hint).toContain("to leave");
-  for (let k = 0; k < 240; k++) {
+  for (let k = 0; k < 360; k++) {
     v = p.step({ ...still, lookX: 1, lookY: k < 120 ? 1 : -1 }, 1 / 60);
     expect(Math.abs(v.camera.x), `camera x at step ${k}`).toBeLessThanOrEqual(1.5);
     expect(v.camera.z, `camera z at step ${k}`).toBeLessThanOrEqual(-1.5);
     expect(v.camera.z, `camera z at step ${k}`).toBeGreaterThanOrEqual(-4.5);
     expect(v.camera.y - v.y, `camera height at step ${k}`).toBeLessThanOrEqual(2.2 + 1e-6);
+    expect(v.camera.y - v.y, `camera height at step ${k}`).toBeGreaterThan(0.2); // (looking up: not under the floor)
   }
 });
 

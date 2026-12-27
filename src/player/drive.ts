@@ -1,3 +1,4 @@
+import { flyBmx, rideBmx } from "../items/bmx";
 import { type Car, type CarInput, type Surface, crashDamage, stepCar } from "./car";
 
 const CONTACT = 1e-3; // metres: smaller corrections are rounding, not a collision
@@ -16,16 +17,26 @@ export function driveStep(
   input: CarInput,
   dt: number,
   floorAt: (x: number, z: number) => number,
-  solidAt: (x: number, z: number, radius: number) => { x: number; z: number },
+  solidAt: (x: number, z: number, radius: number, probe?: boolean | "end") => { x: number; z: number },
   radius: number,
   surfaceAt?: (x: number, z: number) => Surface,
 ): void {
+  const { bmx } = car, asked = input, before = { speed: car.speed, damage: car.damage };
+  if (bmx) input = rideBmx(car, bmx, input, dt);
   const reach = (Math.abs(car.speed) + 10 * dt) * dt; // generous: speed can rise during the frame
   const steps = Math.min(MAX_STEPS, Math.max(1, Math.ceil(reach / (radius * 0.4))));
   const h = dt / steps;
   for (let s = 0; s < steps; s++) {
     stepCar(car, input, h, floorAt, surfaceAt);
-    const clear = solidAt(car.x, car.z, radius);
+    const clear = { ...solidAt(car.x, car.z, radius) };
+    // a long vehicle's nose and tail too (only asked about: the movement's own answer is its middle's)
+    if (car.ends) for (const end of [car.ends, -car.ends]) {
+      const x = clear.x - Math.sin(car.heading) * end, z = clear.z - Math.cos(car.heading) * end;
+      const c = solidAt(x, z, radius, "end");
+      if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
+      clear.x += c.x - x;
+      clear.z += c.z - z;
+    }
     const dx = clear.x - car.x;
     const dz = clear.z - car.z;
     const d = Math.hypot(dx, dz);
@@ -40,11 +51,13 @@ export function driveStep(
       if (into>car.crash) {
         car.crash = into;
         car.contact = {x:car.x-radius*dx/d, y:car.y+1, z:car.z-radius*dz/d};
+        car.struck = { x: dx / d, z: dz / d, speed: into };
       }
-      car.damage = Math.min(100, car.damage + crashDamage(into));
+      car.damage = Math.min(100, car.damage + crashDamage(into) * (car.armour ?? 1));
       car.speed *= Math.max(0, 1 - along * along);
     }
   }
+  if (bmx) flyBmx(car, bmx, asked, dt, before);
 }
 
 const SETTLE = 0.3; // m/s below which an abandoned car is treated as parked
@@ -57,7 +70,7 @@ export function coast(
   car: Car,
   dt: number,
   floorAt: (x: number, z: number) => number,
-  solidAt: (x: number, z: number, radius: number) => { x: number; z: number },
+  solidAt: (x: number, z: number, radius: number, probe?: boolean | "end") => { x: number; z: number },
   radius: number,
   surfaceAt?: (x: number, z: number) => Surface,
 ): void {

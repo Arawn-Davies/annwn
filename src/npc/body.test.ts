@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import * as T from "three";
-import { BONES, bodyForm, boneMatrices, cloth, cut, dressed, HIP, isoline, outline, ROUND } from "./body";
+import { BONES, FINGER_BONES, bodyForm, boneMatrices, cloth, cut, dressed, HIP, isoline, outline, ROUND } from "./body";
 import { buildHumanFigure } from "./human";
 
 const builds = ["Regular", "Slim", "Athletic", "Broad", "Full"] as const;
@@ -40,7 +40,8 @@ test("standing, the bones leave it as it is; an elbow bent square keeps its thic
   figure.fit(form.at);
   figure.animate(0);
   const held = boneMatrices(figure.group), one = new T.Matrix4();
-  for (let k = 0; k < held.length / 16; k++) {
+  // (all but the fingers, which hang loose: hands.test.ts)
+  for (let k = 0; k < FINGER_BONES; k++) {
     one.fromArray(held, 16 * k);
     const e = one.elements;
     for (let i = 0; i < 16; i++) expect(e[i]).toBeCloseTo(i % 5 ? 0 : 1, 5);

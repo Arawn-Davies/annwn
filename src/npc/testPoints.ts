@@ -1,10 +1,12 @@
 import * as T from "three";
-import { BONES, dressed } from "./body";
+import { BONES, FINGER_BONES, dressed } from "./body";
 
 /** For the tests: a dressed figure's own points as it stands now, in metres off its own origin (before it's scaled or placed). */
 export type Point = { x: number; y: number; z: number; rgb: [number, number, number]; bone: string; on: "arm" | "leg" | "trunk"; sheet: string };
-const HALVES = ["rightArm", "rightForearm", "rightThigh", "rightShin", "leftArm", "leftForearm", "leftThigh", "leftShin"];
-const boneName = (k: number) => BONES[k] ?? HALVES[k - BONES.length] ?? "torso";
+const HALVES = ["rightArm", "rightForearm", "rightThigh", "rightShin", "leftArm", "leftForearm", "leftThigh", "leftShin", "rightForearm", "leftForearm", "torso"];
+const FINGERS = ["Thumb", "Index", "Middle", "Ring", "Little"];
+const finger = (k: number) => `${k < 15 ? "right" : "left"}${FINGERS[Math.floor((k % 15) / 3)]}${(k % 3) + 1}`;
+const boneName = (k: number) => (k >= FINGER_BONES ? finger(k - FINGER_BONES) : BONES[k] ?? HALVES[k - BONES.length]);
 
 export function bodyPoints(group: T.Object3D, sheets = ["bodySkin", "bodyCloth", "bodyWoven"]): Point[] {
   (group.userData.drape as () => void)();
@@ -17,7 +19,7 @@ export function bodyPoints(group: T.Object3D, sheets = ["bodySkin", "bodyCloth",
       let most = 0;
       for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, most)) most = k;
       const bone = boneName(skinIndex.getComponent(i, most));
-      out.push({ x: p[3 * i], y: p[3 * i + 1], z: p[3 * i + 2], rgb: [color.getX(i), color.getY(i), color.getZ(i)], bone, on: /Arm|Forearm/.test(bone) ? "arm" : /Thigh|Shin|Foot/.test(bone) ? "leg" : "trunk", sheet });
+      out.push({ x: p[3 * i], y: p[3 * i + 1], z: p[3 * i + 2], rgb: [color.getX(i), color.getY(i), color.getZ(i)], bone, on: /Arm|Forearm|Hand|Thumb|Index|Middle|Ring|Little/.test(bone) ? "arm" : /Thigh|Shin|Foot/.test(bone) ? "leg" : "trunk", sheet });
     }
   }
   return out;

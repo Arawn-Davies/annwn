@@ -1,7 +1,10 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { AIRCRAFT } from "./types";
-import { PLANE_THROWN_OFF, buildPlaneMesh, swivelNozzles } from "./planeMesh";
+import { buildHumanFigure } from "../npc/human";
+import { newAircraft } from "./flight";
+import { poseHoverbike, rideHoverbike } from "./hoverbikeMesh";
+import { PLANE_THROWN_OFF, buildPlaneMesh, spinPropeller, swivelNozzles } from "./planeMesh";
 
 test("the light aircraft is modelled: a shaped fuselage, struts, gear on the ground, a spinner and two blades", () => {
   const plane = buildPlaneMesh("light");
@@ -109,4 +112,43 @@ test("the new jet details stay attached when flying and point down in hover", ()
   swivelNozzles(jump,1);
   const outlet = jump.getObjectByName("nozzle")!;
   expect(new THREE.Vector3(0,0,1).applyEuler(outlet.rotation).y).toBeCloseTo(-1);
+});
+
+test("a helicopter stands on its skids, and both its rotors turn", () => {
+  const h = buildPlaneMesh("helicopter"), box = new THREE.Box3().setFromObject(h);
+  expect(box.min.y).toBeCloseTo(-AIRCRAFT.helicopter.gear, 1);
+  const main = h.getObjectByName("mainRotor")!, tail = h.getObjectByName("propeller")!;
+  spinPropeller(h, 1, 0.05);
+  expect(main.rotation.y).toBeGreaterThan(0.5);
+  expect(tail.rotation.z).toBeGreaterThan(0.5);
+});
+
+test("the helibike: about 3 m long on its skids, its jets lit off the ground, its minigun turning as it fires", () => {
+  const bike = buildPlaneMesh("helibike");
+  const box = new THREE.Box3();
+  bike.updateMatrixWorld(true);
+  bike.traverseVisible((o) => (o as THREE.Mesh).isMesh && box.expandByObject(o, true));
+  expect(box.min.y).toBeCloseTo(-AIRCRAFT.helibike.gear, 2);
+  const size = box.getSize(new THREE.Vector3());
+  expect(size.z).toBeCloseTo(3, 0);
+  expect(size.x).toBeLessThan(1.2);
+  const a = { kind: "helibike" as const, grounded: true, throttle: 0, wrecked: false, spin: 0 };
+  poseHoverbike(bike, a, 0.1, 1);
+  expect(bike.getObjectByName("lift")!.visible).toBe(false);
+  poseHoverbike(bike, { ...a, grounded: false, throttle: 0.5 }, 0.1, 1);
+  expect(bike.getObjectByName("lift")!.visible).toBe(true);
+  const firing = { ...a, spin: 1 };
+  poseHoverbike(bike, firing, 0.1, 1);
+  expect(bike.getObjectByName("minigun")!.rotation.z).toBeGreaterThan(0);
+  expect(firing.spin).toBeLessThan(1);
+});
+
+test("the helibike's rider sits astride it and leans with it", () => {
+  const rider = buildHumanFigure(1, true, true), a = newAircraft(5, 9, 3, () => 0, 0.4, "helibike");
+  a.roll = 0.5;
+  rideHoverbike(rider, a);
+  rider.group.updateMatrixWorld(true);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(rider.group.quaternion);
+  expect(up.y).toBeCloseTo(Math.cos(0.5), 2);
+  expect(rider.group.position.distanceTo(new THREE.Vector3(a.x, a.y, a.z))).toBeLessThan(0.6);
 });

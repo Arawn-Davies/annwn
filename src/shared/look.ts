@@ -11,6 +11,9 @@ export const SEA_LEVEL = region().seaLevel;
  * on a side, this many metres apart (4 km across). */
 export const WATER_WINDOW_SIZE = 128;
 export const WATER_WINDOW_STEP = 32;
+/** And a finer one, for where rubble lies (world/devastation.ts), filled only once something's been laid waste. */
+export const WASTE_WINDOW_SIZE = 192;
+export const WASTE_WINDOW_STEP = 4;
 
 /** Ground colours by land-cover class name (sRGB). Unknown classes are drawn as grass. */
 export const COVER_COLOURS: Record<string, number> = {

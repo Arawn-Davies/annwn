@@ -13,14 +13,15 @@ import { lot } from "./houseStyle";
 
 export const PAVEMENT = 1.8; // metres wide, where there's room
 const LEAST = 0.6; // less room than this, and there's no pavement
-const KERB = 0.13; // metres of kerbstone along its edge
-const UP = 0.09; // metres it stands above the road
+export const KERB = 0.13; // metres of kerbstone along its edge
+export const UP = 0.09; // metres it stands above the road
 const PAVED_BY = new Set(["residential", "tertiary", "secondary", "primary", "trunk", "unclassified", "living_street"]);
 const LINED = new Set(["tertiary", "secondary", "primary", "trunk"]);
 const BUILT_UP = 34; // metres from a road's middle: houses this near make it a street
 const CELL = 16;
 
-type Segment = { ax: number; az: number; bx: number; bz: number; half: number; road: number };
+/** A piece of a road (its `road`th in the list, from its point `at` on), or of a wall. */
+type Segment = { ax: number; az: number; bx: number; bz: number; half: number; road: number; at: number };
 const cellsOf = (s: Segment, pad: number, each: (key: string) => void) => {
   for (let i = Math.floor((Math.min(s.ax, s.bx) - pad) / CELL); i <= Math.floor((Math.max(s.ax, s.bx) + pad) / CELL); i++)
     for (let j = Math.floor((Math.min(s.az, s.bz) - pad) / CELL); j <= Math.floor((Math.max(s.az, s.bz) + pad) / CELL); j++) each(`${i},${j}`);
@@ -38,6 +39,8 @@ export type StreetGround = {
   taken: (x: number, z: number, road: number) => boolean;
   /** Whether the point's on the carriageway of a road other than the `road`th. */
   otherRoad: (x: number, z: number, road: number) => boolean;
+  /** The pieces of road by a point. */
+  near: (x: number, z: number) => Segment[];
   /** Whether the shops are here: a town's middle. */
   centre: (x: number, z: number) => boolean;
 };
@@ -53,10 +56,10 @@ export function* streetGroundJob(roads: Road[], buildings: { points: number[]; k
     const r = roads[road];
     if (road % 100 === 99) yield;
     if (surfaceOf(r.kind) === "path" || r.bridge) continue;
-    for (let i = 0; i + 3 < r.points.length; i += 2) add(index, { ax: r.points[i], az: r.points[i + 1], bx: r.points[i + 2], bz: r.points[i + 3], half: r.width / 2, road }, r.width / 2);
+    for (let i = 0; i + 3 < r.points.length; i += 2) add(index, { ax: r.points[i], az: r.points[i + 1], bx: r.points[i + 2], bz: r.points[i + 3], half: r.width / 2, road, at: i / 2 }, r.width / 2);
   }
   yield* batches(walls, 100, (some) => {
-    for (const w of some) for (let i = 0; i + 3 < w.points.length; i += 2) add(wallIndex, { ax: w.points[i], az: w.points[i + 1], bx: w.points[i + 2], bz: w.points[i + 3], half: 0.3, road: -1 }, 0.3);
+    for (const w of some) for (let i = 0; i + 3 < w.points.length; i += 2) add(wallIndex, { ax: w.points[i], az: w.points[i + 1], bx: w.points[i + 2], bz: w.points[i + 3], half: 0.3, road: -1, at: i / 2 }, 0.3);
   });
   // (houses by a coarser grid: a sixteen-metre cell with one in it, and those round it)
   const houses = new Map<string, number>(), shops = new Map<string, number>();
@@ -70,6 +73,7 @@ export function* streetGroundJob(roads: Road[], buildings: { points: number[]; k
   const otherRoad = (x: number, z: number, road: number) =>
     !!index.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`)?.some((s) => s.road !== road && offFrom(s, x, z) < s.half - 0.05);
   return {
+    near: (x, z) => index.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? [],
     builtUp: (x, z) => {
       const r = Math.ceil(BUILT_UP / CELL), i = Math.floor(x / CELL), j = Math.floor(z / CELL);
       let n = 0;
@@ -88,6 +92,16 @@ export function* streetGroundJob(roads: Road[], buildings: { points: number[]; k
 
 const KERBSTONE = new THREE.Color(0xa3a099), WHITE = new THREE.Color(0xdedcd3), YELLOW = new THREE.Color(0xd0a93a);
 const TARMAC = [0x8b8985, 0x817f7c, 0x94918b, 0x86837d].map((c) => new THREE.Color(c));
+
+/** Whether road `r` has pavements, where it's built up. */
+export const hasPavements = (r: Road): boolean => !r.bridge && PAVED_BY.has(r.kind);
+/** How wide a pavement there's room for beside the `n`th road, `at(out)` being `out` metres off its edge: 0 for none. */
+export function roomBeside(ground: StreetGround, at: (out: number) => [number, number], n: number): number {
+  if (ground.otherRoad(...at(0.02), n)) return 0;
+  let w = 0;
+  while (w < PAVEMENT - 1e-6 && !ground.taken(...at(w + 0.3), n)) w += 0.3;
+  return w < LEAST ? 0 : w;
+}
 
 /**
  * The kerbs, pavements and painted lines of `list` (each a road and its place in the whole map's list), as one
@@ -112,7 +126,7 @@ export function buildStreets(list: { road: Road; n: number }[], ground: StreetGr
     }
   };
   for (const { road, n } of list) {
-    if (road.bridge || !PAVED_BY.has(road.kind)) continue;
+    if (!hasPavements(road)) continue;
     const line = waySections(road.points, road.edges);
     if (line.length < 2) continue;
     const half = road.width / 2;
@@ -126,10 +140,7 @@ export function buildStreets(list: { road: Road; n: number }[], ground: StreetGr
         return [c.x + side * c.dz * e, c.z - side * c.dx * e];
       };
       const wide = line.map((_, k) => {
-        if (!town[k] || ground.otherRoad(...at(k, 0.02), n)) return 0;
-        let w = 0;
-        while (w < PAVEMENT - 1e-6 && !ground.taken(...at(k, w + 0.3), n)) w += 0.3;
-        return w < LEAST ? 0 : w;
+        return town[k] ? roomBeside(ground, (out) => at(k, out), n) : 0;
       });
       paved[side > 0 ? "l" : "r"] = wide;
       const point = (k: number, out: number, up: number, g = out): P => {

@@ -580,7 +580,7 @@ const extrasFile = process.argv[4] ?? "ports/build/extras.json";
 let extras = 0;
 try {
   const list = JSON.parse(readFileSync(extrasFile, "utf8")) as {
-    name: string; position: string; normal: string; colour: string; index: string; matrix: number[]; hex: number; glow: number; instances?: string; tints?: string; twoSided?: number;
+    name: string; position: string; normal: string; colour: string; skin?: string; index: string; matrix: number[]; hex: number; glow: number; instances?: string; tints?: string; twoSided?: number;
   }[];
   const f32 = (b: string) => (b ? new Float32Array(Uint8Array.from(Buffer.from(b, "base64")).buffer) : undefined);
   const u32 = (b: string) => (b ? new Uint32Array(Uint8Array.from(Buffer.from(b, "base64")).buffer) : undefined);
@@ -593,6 +593,8 @@ try {
     if (n) g.setAttribute("normal", new THREE.BufferAttribute(n, 3));
     const c = f32(e.colour);
     if (c) g.setAttribute("color", new THREE.BufferAttribute(c, 3));
+    const k = f32(e.skin ?? "");
+    if (k) g.setAttribute("skin", new THREE.BufferAttribute(k, 2)); // (its materials: dress.ts)
     const ix = u32(e.index);
     if (ix) g.setIndex(new THREE.BufferAttribute(ix, 1));
     const mat = new THREE.MeshStandardMaterial({ color: e.hex, vertexColors: !!c, side: e.twoSided ? THREE.DoubleSide : THREE.FrontSide });

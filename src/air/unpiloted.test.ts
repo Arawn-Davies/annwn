@@ -5,7 +5,7 @@ import { newAircraft } from "./flight";
 const flat = () => 0;
 const none = () => undefined;
 const dry = () => false;
-const go = (a: ReturnType<typeof newAircraft>, seconds: number, into: () => { x: number; z: number } | undefined = none) => {
+const go = (a: ReturnType<typeof newAircraft>, seconds: number, into: Parameters<typeof stepUnpiloted>[3] = none) => {
   for (let t = 0; t < seconds; t += 1 / 60) {
     const ev = stepUnpiloted(a, 1 / 60, flat, into, dry);
     if (ev) return { ev, t };
@@ -26,7 +26,7 @@ test("left in the air it comes down, and that's the end of it; into a building a
   expect(go(up, 300)?.ev).toBe("crash");
   expect(up.wrecked).toBe(true);
   const taxi = Object.assign(newAircraft(0, 0, 0, flat), { grounded: true, speed: 20 });
-  expect(go(taxi, 5, () => ({ x: 0, z: 0 }))?.ev).toBe("crash");
+  expect(go(taxi, 5, (was) => ({ ...was, kept: 0, flat: false }))?.ev).toBe("crash");
 });
 
 test("you leave it with its speed", () => {

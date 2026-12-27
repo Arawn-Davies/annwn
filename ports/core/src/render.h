@@ -41,12 +41,43 @@ struct Mesh {
   int worldLook = -1;
   glm::vec3 surface{1, 0, 0};
   bool twoSided = false;  // drawn from either face (not culled)
+  int page = -1, slot = 0;  // far ground: its place in the shared buffers (GroundPages), which its vao's is
   /** The same shape in a new form (as many vertices, joined alike): into the buffers it has. False if it isn't. */
   bool refill(const Geometry& g);
   void upload(const Geometry& g);
   void free();
   bool ready() const { return count > 0; }
 };
+
+/**
+ * The far ground's buffers. It's thousands of small pieces out to the horizon (a hundred triangles each, 4,600 of them
+ * round Harlech), each a draw of its own, and a draw costs a PC's driver far more than the triangles do. So they share
+ * buffers, a page to so many, and what's to be seen of a page is drawn in one call (on ES in one each, but with nothing
+ * set between them). Not on the Switch, where it's not been tried.
+ */
+class GroundPages {
+ public:
+  /** Put a piece in a page, moved by `shift`, to be drawn with this look. False if it can't be (then upload it). */
+  bool add(Mesh& m, const Geometry& g, const glm::vec3& shift, int look);
+  void remove(Mesh& m);
+  /** To be drawn this frame, at this level of detail. */
+  void queue(const Mesh& m, int lod);
+
+ private:
+  friend class Renderer;
+  static constexpr int SLOTS = 64, REST = 4;  // (a slot's left this many frames before it's used again: it may be being drawn)
+  struct Page {
+    unsigned vao = 0, vbo = 0, ibo = 0;
+    int vertices = 0, indices = 0, look = -1, used = 0;  // the room in a slot, and how many slots are taken
+    std::vector<int> open;
+    std::vector<std::pair<int, long long>> resting;  // slots let go, and in which frame
+    std::vector<int> counts;
+    std::vector<const void*> starts;
+  };
+  std::vector<Page> pages_;
+  long long frame_ = 0;
+};
+GroundPages& groundPages();
 
 struct Frame {
   glm::mat4 viewProj;     // world to clip (for culling, and what's drawn in world coordinates: text)
@@ -58,6 +89,8 @@ struct Frame {
   glm::vec3 sky;     // fog and sky colour
   float fogBeta = 0, fogHeight = 1000;  // the fog (world/fog.ts): extinction at sea level, how fast it thins with height
   std::vector<float> treeFalls, paneHits;
+  std::vector<float> waste;   // what a bomb's laid waste (world/devastation.ts): x, z, how far its front is, its radius
+  std::vector<float> fallen;  // the buildings an earthquake's brought down (world/ruins.ts): eight numbers each
   glm::vec4 beam{0};  // centre at road level and range
   glm::vec3 forward{0};
   float seaLevel = 0;
@@ -76,6 +109,13 @@ struct Instanced {
   void upload(const Mesh& shape, const std::vector<float>& matrices, const std::vector<float>& colours);
   /** New matrices and colours for things that move (people): the same buffer, refilled. */
   void update(const Mesh& shape, const std::vector<float>& matrices, const std::vector<float>& colours);
+  /** Where its copies are this frame (the lists are taken), and the box they're in; `send` puts them on the card if
+   * they've moved since, and says whether it did: most of what's about stands still, and a buffer each frame for every
+   * one of them was most of a frame on an Intel PC. */
+  void place(const Mesh& shape, std::vector<float>& matrices, std::vector<float>& colours);
+  bool send(const Mesh& shape);
+  std::vector<float> placed, tinted;
+  bool unsent = false;
   void free();
 };
 
@@ -83,15 +123,20 @@ class Renderer {
  public:
   /** `fogGlsl`: the fog's function (world/fog.ts's FOG_GLSL, from the bundle); `waterGlsl`: the water's look
    * (world/waterLook.ts's WATER_GLSL), the same both renderers. */
-  Renderer(const std::string& fogGlsl, const std::string& waterGlsl);
+  Renderer(const std::string& fogGlsl, const std::string& waterGlsl, const std::string& fallenGlsl);
   ~Renderer();
   Renderer(const Renderer&) = delete;
   Renderer& operator=(const Renderer&) = delete;
   /** The ground heights round the camera, for the water's depth (waterLook.ts groundWindow): `size` by `size`,
    * `step` metres apart from (x0, z0). */
-  void setGround(const std::vector<float>& heights, int size, float x0, float z0, float step);
+  /** `fine`: the closer one, for where the rubble lies (devastation.ts). */
+  void setGround(const std::vector<float>& heights, int size, float x0, float z0, float step, bool fine = false);
+  /** The sprays the trees' leaves are cut from (plants.h), kept by whoever painted it. */
+  void setLeaves(unsigned texture) { leaves_ = texture; }
   /** The street lamps round (x, z), a matrix each at its foot: what's near one is lit by it (world/lampPools.ts). */
   void setLamps(const std::vector<float>& matrices, float x, float z);
+  /** What's been queued of the far ground (GroundPages). */
+  void drawGround();
   void drawSky();
   void begin(const Frame& f, int width, int height);
   /** Draw calls and triangles since begin(): the stats box. */
@@ -108,6 +153,13 @@ class Renderer {
   /** The castle's walls, floodlit from round (x, z), their foot at `foot` where the ground under them isn't known,
    * this brightly (0: not, and nothing else is). */
   void setFlood(float x, float z, float foot, float strength);
+  /** What's drawn next stands this far from its place: the ground and all on it, an earthquake seen from the air. */
+  void setShake(const glm::vec3& by) { shake_ = by; }
+  /** What's drawn next is buildings, those that have come down (Frame::fallen) drawn as they lie; or it isn't. */
+  void setFallen(bool buildings);
+  /** What becomes of what's drawn next where a bomb's been (devastation.ts WASTE: 0 nothing, 1 rubble, 2 a tree, 3 the
+   * ground). Costs nothing with none gone off. */
+  void setWaste(int kind);
   /** `alpha` below 1: see-through (draw it after the solid things); `unlit`: its own colour, as a flame. */
   void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false, int look = -1, bool trees = false);
   /** The world's looks (their photos and details), for draws that name one; none: everything plain. */
@@ -124,17 +176,25 @@ class Renderer {
     int viewProj = -1, model = -1, sun = -1, sky = -1, eye = -1, fog = -1, light = -1, mat = -1;
     int surface = -1;
     int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
-    int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1, flood = -1, lampsK = -1, beam = -1, forward = -1, paneHits = -1, trees = -1, treeCount = -1;
+    int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1, flood = -1, lampsK = -1, beam = -1, forward = -1, paneHits = -1, trees = -1, treeCount = -1, fallen = -1, fallenCount = -1;
+    int waste = -1, wasteCount = -1, wasteKind = -1, wasteGroundK = -1, farGroundK = -1;
     int origin = -1, skins = -1, skinMean = -1, skinDepth = -1;  // the buildings' scans (looks.h Skins)
     int packed = -1, weather = -1, cliff = -1;  // ERYRI's (-1 in Classic's)
   };
+  std::string vs_;  // the vertex shader's source (world/ruins.ts's in front)
+  glm::vec3 shake_{0};
+  int fallen_ = 0;  // how many ruins what's drawn now is told of (setFallen)
   std::string fs_;  // the fragment shader's source (the fog's and the water's functions in front)
   Program make(bool instanced, bool eryri) const;
   unsigned ground_ = 0;          // the ground window's texture (unit 4)
+  unsigned wasteGround_ = 0;     // and the finer one's (unit 13)
+  float wasteGroundK_[4] = {0, 0, 1, 1};
+  int wasteKind_ = 0;            // what the programs have been told (setWaste)
   float flood_ = 0;               // how brightly what's drawn now is floodlit (setFlood)
   bool cutOn_ = false;           // indoors: the ground cut from the room (setCut)
   float cut_[7] = {0, 0, 1, 0, 0, 0, 0};
   int cutting_ = -1;             // what the programs have been told (0, 1; -1: not yet)
+  unsigned leaves_ = 0;           // the trees' leaves (unit 12)
   unsigned lampMap_ = 0;         // the lamps' map (unit 11), and the lamps in it
   std::vector<float> lamps_, lampPixels_;
   float lampsK_[3] = {0, 0, 1};  // its west and north edges, 1/width

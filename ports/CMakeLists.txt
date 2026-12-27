@@ -35,7 +35,7 @@ else()
 endif()
 
 add_library(core STATIC
-  core/src/app.cpp core/src/body.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/mapshapes.cpp core/src/mixer.cpp core/src/pack.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/splash.cpp core/src/text.cpp
+  core/src/app.cpp core/src/body.cpp core/src/dress.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/mapshapes.cpp core/src/mixer.cpp core/src/pack.cpp core/src/plants.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/skirt.cpp core/src/tailor.cpp core/src/splash.cpp core/src/text.cpp core/src/underfoot.cpp
   ${GLAD_SOURCE})
 if(ARDUDWY_DESKTOP_GL)
   target_compile_definitions(core PUBLIC ARDUDWY_DESKTOP_GL)
@@ -53,8 +53,19 @@ if(ARDUDWY_LOOKS)
 endif()
 target_include_directories(core PUBLIC core/src core/third_party core/third_party/glad/include)
 find_package(Threads REQUIRED)
-find_package(ZLIB REQUIRED)
-target_link_libraries(core PUBLIC glm::glm qjs Threads::Threads ZLIB::ZLIB)
+# zlib: built from source and linked in on Windows, which has none; the system's elsewhere
+if(WIN32)
+  FetchContent_Declare(zlib GIT_REPOSITORY https://github.com/madler/zlib.git GIT_TAG v1.4 GIT_SHALLOW TRUE)
+  set(ZLIB_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+  set(ZLIB_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+  set(ZLIB_INSTALL OFF CACHE BOOL "" FORCE)
+  FetchContent_MakeAvailable(zlib)
+  set(_zlib ZLIB::ZLIBSTATIC)
+else()
+  find_package(ZLIB REQUIRED)
+  set(_zlib ZLIB::ZLIB)
+endif()
+target_link_libraries(core PUBLIC glm::glm qjs Threads::Threads ${_zlib})
 
 # SDL2: built from source and linked in on the desktops people download it for (macOS, Windows), so the
 # app needs nothing installed; the system's elsewhere (Linux, the Switch's devkitPro)
@@ -77,7 +88,7 @@ endif()
 
 # The program: on macOS an app bundle (Annwn.app), on Windows a windowed program (no console); its data
 # (the logic bundle, the font, the logo, the sounds and the world) goes beside it: see the install rules.
-add_executable(ardudwy MACOSX_BUNDLE WIN32 sdl/main.cpp sdl/audio.cpp)
+add_executable(ardudwy MACOSX_BUNDLE WIN32 sdl/main.cpp sdl/audio.cpp sdl/fullspeed.cpp)
 target_link_libraries(ardudwy PRIVATE core)
 if(ARDUDWY_BUNDLED_SDL)
   if(TARGET SDL2::SDL2main)

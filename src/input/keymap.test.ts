@@ -22,7 +22,7 @@ function docKeys(): Set<string> {
     if (keyCol < 0 || /^-+$/.test(cells[1] ?? "")) continue;
     const cell = cells[keyCol] ?? "";
     for (const m of cell.matchAll(/\b([A-Z])\b/g)) out.add(`Key${m[1]}`);
-    if (/1 to 5/.test(cell)) for (let n = 1; n <= 5; n++) out.add(`Digit${n}`);
+    if (/1 to 6/.test(cell)) for (let n = 1; n <= 6; n++) out.add(`Digit${n}`);
     if (/Space/.test(cell)) out.add("Space");
     if (/Shift/.test(cell)) out.add("ShiftLeft");
     if (/Esc/.test(cell)) out.add("Escape");
@@ -41,8 +41,9 @@ test("every key docs/controls.md names is in the keymap", () => {
   expect(docKeys().size).toBeGreaterThan(20);
 });
 
-test("no key does two things", () => {
-  expect(new Set(KEYMAP.map((k) => k.code)).size).toBe(KEYMAP.length);
+test("no key does two things (but Q and E, which in a tank swing its turret)", () => {
+  const keys = KEYMAP.filter((k) => !("does" in k && k.does.startsWith("turret")));
+  expect(new Set(keys.map((k) => k.code)).size).toBe(keys.length);
 });
 
 test("each button's key presses that button (the keyboard is the controller's keys, as on the web)", () => {
@@ -64,7 +65,7 @@ test("on foot: W A S D walk, the arrows look, the mouse buttons fire and aim", (
   expect(p.brake).toBe(1);
 });
 
-test("driving: W and S are the accelerator and the brake, A and D steer; the mouse buttons do nothing", () => {
+test("driving: W and S are the accelerator and the brake, A and D steer; the mouse buttons are never the pedals", () => {
   const p = applyKeys(still, held("forward", "left", "fire"), held(), "drive");
   expect(p.throttle).toBe(1);
   expect(p.moveY).toBe(0);
@@ -157,8 +158,8 @@ test("every documented held key does what the controls doc says, in each mode", 
   for (const [mode, action, read, want] of DOCUMENTED) expect([mode, action, read(applyKeys(still, held(action), held(), mode as "walk"))]).toEqual([mode, action, want]);
 });
 
-test("the documented button keys press their controller buttons (Space A, C B, G X, E Y, Q LB, T RB, Shift L3, V R3, Esc Menu, M map)", () => {
-  const want: Record<string, number> = { Space: 0, KeyC: 1, KeyG: 2, KeyE: 3, KeyQ: 4, KeyT: 5, ShiftLeft: 10, KeyV: 11, Escape: 9, KeyM: 12, KeyF: 8 };
+test("the documented button keys press their controller buttons (Space A, C B, G X, E Y, Q LB, U RB, Shift L3, V R3, Esc Menu, M map)", () => {
+  const want: Record<string, number> = { Space: 0, KeyC: 1, KeyG: 2, KeyE: 3, KeyQ: 4, KeyU: 5, ShiftLeft: 10, KeyV: 11, Escape: 9, KeyM: 12, KeyF: 8 };
   for (const [code, button] of Object.entries(want)) expect(KEYMAP.find((k) => k.code === code)).toEqual({ code, button });
 });
 
@@ -182,4 +183,61 @@ test("H sounds the horn", () => {
   expect(KEYMAP).toContainEqual({ code: "KeyH", does: "horn" });
   expect(applyKeys(idle, new Set(), new Set(["horn"]), "drive").horn).toBe(true);
   expect(applyKeys(idle, new Set(["horn"]), new Set(), "drive").horn).toBeFalsy();
+});
+
+test("at the wheel or the controls the mouse fires and aims, as B does on a controller", () => {
+  for (const mode of ["drive", "pilot"] as const) {
+    expect(applyKeys(still, held("fire", "aim"), held(), mode)).toMatchObject({ fire: true, aim: true });
+    expect(applyKeys({ ...still, sink: true }, held(), held(), mode).fire).toBe(true);
+    expect(applyKeys(still, held(), held(), mode).fire ?? false).toBe(false);
+  }
+  expect(applyKeys(still, held("fire"), held(), "walk").fire ?? false).toBe(false); // (on foot it's the trigger)
+});
+
+test("in a tank Q and E swing the turret, so X is the way out; anywhere else they're the wheel and the door", () => {
+  for (const [code, does] of [["KeyQ", "turretLeft"], ["KeyE", "turretRight"]]) expect(KEYMAP).toContainEqual({ code, does });
+  expect(applyKeys(still, held("turretRight"), held(), "drive", true).turret).toBe(1);
+  expect(applyKeys(still, held("turretLeft"), held(), "drive", true).turret).toBe(-1);
+  // (E is the controller's Y too: pressed on the keyboard, not the way out; pressed on the pad, it is)
+  expect(applyKeys({ ...still, use: true }, held("turretRight"), held("turretRight"), "drive", true).use).toBe(false);
+  expect(applyKeys({ ...still, use: true }, held(), held(), "drive", true).use).toBe(true);
+  expect(applyKeys(still, held("rudderRight"), held("rudderRight"), "drive", true).use).toBe(true);
+  expect(applyKeys({ ...still, use: true }, held("turretRight"), held("turretRight"), "drive")).toMatchObject({ use: true });
+  expect(applyKeys(still, held("rudderRight"), held("rudderRight"), "drive").use ?? false).toBe(false);
+});
+
+/** Each section of the controls doc: its keyboard column's keys, and the rows that name each. */
+function keysBySection(): Map<string, Map<string, string[]>> {
+  const out = new Map<string, Map<string, string[]>>();
+  let section = "", col = -1;
+  for (const line of CONTROLS.split("\n")) {
+    if (/^#+ /.test(line)) (section = line.replace(/^#+ /, "")), (col = -1);
+    if (!line.startsWith("|")) continue;
+    const cells = line.split("|").map((c: string) => c.trim());
+    const k = cells.findIndex((c: string) => /^Keyboard/.test(c));
+    if (k >= 0) {
+      col = k;
+      continue;
+    }
+    if (col < 0 || /^-+$/.test(cells[1] ?? "")) continue;
+    const keys = out.get(section) ?? new Map<string, string[]>();
+    out.set(section, keys);
+    for (const m of (cells[col] ?? "").replace(/\(.*?\)/g, "").matchAll(/\b([A-Z])\b/g)) keys.set(m[1], [...(keys.get(m[1]) ?? []), cells[1]]);
+  }
+  return out;
+}
+
+test("no key does two things at once, whatever you're at the controls of", () => {
+  // (the same key for two things you can't be doing together: the helibike's own keys, the parachute's)
+  const apart = /helibike|parachute|Climb out|Brakes|sail|at the bar|On a train or bus/;
+  const clashes: string[] = [];
+  for (const [section, keys] of keysBySection()) for (const [key, rows] of keys) {
+    const together = rows.filter((r) => !apart.test(r));
+    if (together.length > 1) clashes.push(`${section}: ${key}: ${together.join(" / ")}`);
+  }
+  expect(clashes).toEqual([]);
+});
+
+test("the chat's and the maps' keys are nothing else's", () => {
+  for (const [section, keys] of keysBySection()) if (section !== "Maps") for (const key of ["T", "M", "N"]) expect(`${section}: ${keys.get(key) ?? "free"}`).toBe(`${section}: free`);
 });
