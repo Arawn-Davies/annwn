@@ -208,7 +208,7 @@ App::App(const AppConfig& cfg) {
 #endif
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
-  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL") + "\n" + script_->text("FOLIAGE_GLSL") + "\n" + script_->text("SURFACE_GLSL") + "\n" + script_->text("FIRE_GLSL"), script_->text("FALLEN_GLSL") + "\n" + script_->text("FIRE_GLSL"));
+  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL") + "\n" + script_->text("FOLIAGE_GLSL") + "\n" + script_->text("SURFACE_GLSL") + "\n" + script_->text("FIRE_GLSL"), script_->text("FALLEN_GLSL") + "\n" + script_->text("WASTE_GLSL") + "\n" + script_->text("FIRE_GLSL"));
 #ifdef ARDUDWY_LOOKS
   // what the surfaces are made of (the web game's photos and details), where this build draws them
   looks_ = std::make_unique<Looks>(cfg.worldDir);
@@ -514,6 +514,14 @@ float App::cutBed(float x, float z, float terrain) const {
 float App::floorAt(float x, float z) const {
   const float h = pack_->floorAt(x, z);
   return std::isnan(h) ? seaLevel_ : cutBed(x,z,h);
+}
+
+/** What becomes of a mesh of the world's where a bomb's been (src/world/devastation.ts wasteKind, the same). */
+static int wasteKind(const std::string& name) {
+  const auto is = [&](const char* start) { return name.rfind(start, 0) == 0; };
+  if (is("vegetation:trees") || is("grove")) return 2;
+  if (is("buildings") || is("structure") || is("barriers") || is("walls") || is("vegetation")) return 1;
+  return is("tile") || is("backdrop") || is("roads") ? 3 : 0;
 }
 
 int App::lookOf(const PackMesh& pm) const {
@@ -1033,6 +1041,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   f.treeFalls = view_.treeFalls;
   f.paneHits = view_.paneHits;
   f.fallen = view_.fallen;
+  f.waste = view_.waste;
   f.lamps = sky_.lampsOn;
   if (f.lamps && view_.headlights) {
     f.beam = glm::vec4(view_.x, view_.y, view_.z, 55.f);
@@ -1060,6 +1069,23 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       renderer_->setGround(h, n, x0, z0, step);
       groundAt_ = glm::vec2(eye.x, eye.z);
       groundFilled_ = true;
+    }
+  }
+  // and closer in, once a bomb's been, for the rubble to lie on (wasteLook.ts drawWaste, the web game's)
+  if (!f.waste.empty()) {
+    const int n = int(script_->look("WASTE_WINDOW_SIZE"));
+    const float step = float(script_->look("WASTE_WINDOW_STEP"));
+    if (n > 0 && step > 0 && (!wasteFilled_ || std::max(std::abs(eye.x - wasteAt_.x), std::abs(eye.z - wasteAt_.y)) > n * step / 4)) {
+      const float x0 = std::floor(eye.x / step) * step - n / 2 * step, z0 = std::floor(eye.z / step) * step - n / 2 * step;
+      std::vector<float> h(size_t(n) * size_t(n));
+      for (int j = 0; j < n; j++)
+        for (int i = 0; i < n; i++) {
+          const float g = pack_->floorAt(x0 + (i + 0.5f) * step, z0 + (j + 0.5f) * step);
+          h[size_t(j) * size_t(n) + size_t(i)] = std::isnan(g) ? -10000.0f : g;
+        }
+      renderer_->setGround(h, n, x0, z0, step, true);
+      wasteAt_ = glm::vec2(eye.x, eye.z);
+      wasteFilled_ = true;
     }
   }
   // Scale only the 3D scene. Text, markers and the map always use the
@@ -1135,6 +1161,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       }
       renderer_->cutGround(pm.name.rfind("tile", 0) == 0);
       renderer_->setFallen(!f.fallen.empty() && pm.name.rfind("buildings", 0) == 0);
+      renderer_->setWaste(f.waste.empty() ? 0 : wasteKind(pm.name));
       if (pm.name.rfind("structure", 0) == 0) {
         // a castle: floodlit after dark (main.ts world.floodlit), its lamps placed the first time it's seen
         const float cx = (pm.lo.x + pm.hi.x) / 2, cz = (pm.lo.z + pm.hi.z) / 2;
@@ -1181,7 +1208,9 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   renderer_->setFlood(0, 0, 0, 0);
   renderer_->setFallen(false);
   renderer_->cutGround(true);
+  renderer_->setWaste(3);
   renderer_->drawGround();
+  renderer_->setWaste(0);
   renderer_->setShake(glm::vec3(0));
   renderer_->cutGround(false);  // (nothing after the world's units is ground)
   for (const Instanced& t : town_)
@@ -1326,6 +1355,12 @@ void App::hud(int width, int height) {
   }
   const float s = height / 720.0f * uiScale_;
   const float mapSize = 150 * s;
+  if (sky_.whiteout > 0) {
+    // a bomb's flash: all there is to see
+    text_->begin(width, height);
+    text_->rect(0, 0, float(width), float(height), glm::vec3(1), std::min(1.0f, sky_.whiteout));
+    text_->end();
+  }
   drawBoards(width, height);  // (first: in the world, under the HUD, each in a draw of its own)
   if (cornerShown_) map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
   text_->begin(width, height);

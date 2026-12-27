@@ -246,6 +246,8 @@ class App {
   std::set<std::pair<int, int>> castlesSeen_;  // whose floodlights are placed (by their corner)
   bool groundFilled_ = false;  // the water's ground window, and where it was filled round
   glm::vec2 groundAt_{0};
+  bool wasteFilled_ = false;  // and the finer one's, for the rubble
+  glm::vec2 wasteAt_{0};
   View view_;
   Sky sky_;
   MenuView menu_;

@@ -88,6 +88,7 @@ struct Sky {
   float floodRise = 0, quake = 0;
   float groundQuake = 0;  // you're in the air: the ground's shake instead of the camera's
   float fogBeta = 0, fogHeight = 1000;  // the fog (world/fog.ts)  // a storm surge's rise (m); an earthquake's shake
+  float whiteout = 0;              // a bomb's flash, 0 to 1
   bool lightning = false;          // lightning struck this tick
   std::string time, date, weather, moon;
 };
@@ -98,7 +99,7 @@ struct View {
   std::string place;
   bool driving = false, flying = false;
   float mph = 0;
-  std::vector<float> treeFalls, paneHits, fallen;
+  std::vector<float> treeFalls, paneHits, fallen, waste;
   std::vector<float> sight;  // the crosshair's strokes (src/ui/sights.ts), nine numbers each
   bool headlights = false;
   float beamYaw = 0, beamPitch = 0;

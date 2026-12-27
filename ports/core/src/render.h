@@ -89,6 +89,7 @@ struct Frame {
   glm::vec3 sky;     // fog and sky colour
   float fogBeta = 0, fogHeight = 1000;  // the fog (world/fog.ts): extinction at sea level, how fast it thins with height
   std::vector<float> treeFalls, paneHits;
+  std::vector<float> waste;   // what a bomb's laid waste (world/devastation.ts): x, z, how far its front is, its radius
   std::vector<float> fallen;  // the buildings an earthquake's brought down (world/ruins.ts): eight numbers each
   glm::vec4 beam{0};  // centre at road level and range
   glm::vec3 forward{0};
@@ -128,7 +129,8 @@ class Renderer {
   Renderer& operator=(const Renderer&) = delete;
   /** The ground heights round the camera, for the water's depth (waterLook.ts groundWindow): `size` by `size`,
    * `step` metres apart from (x0, z0). */
-  void setGround(const std::vector<float>& heights, int size, float x0, float z0, float step);
+  /** `fine`: the closer one, for where the rubble lies (devastation.ts). */
+  void setGround(const std::vector<float>& heights, int size, float x0, float z0, float step, bool fine = false);
   /** The sprays the trees' leaves are cut from (plants.h), kept by whoever painted it. */
   void setLeaves(unsigned texture) { leaves_ = texture; }
   /** The street lamps round (x, z), a matrix each at its foot: what's near one is lit by it (world/lampPools.ts). */
@@ -155,6 +157,9 @@ class Renderer {
   void setShake(const glm::vec3& by) { shake_ = by; }
   /** What's drawn next is buildings, those that have come down (Frame::fallen) drawn as they lie; or it isn't. */
   void setFallen(bool buildings);
+  /** What becomes of what's drawn next where a bomb's been (devastation.ts WASTE: 0 nothing, 1 rubble, 2 a tree, 3 the
+   * ground). Costs nothing with none gone off. */
+  void setWaste(int kind);
   /** `alpha` below 1: see-through (draw it after the solid things); `unlit`: its own colour, as a flame. */
   void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false, int look = -1, bool trees = false);
   /** The world's looks (their photos and details), for draws that name one; none: everything plain. */
@@ -172,6 +177,7 @@ class Renderer {
     int surface = -1;
     int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
     int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1, flood = -1, lampsK = -1, beam = -1, forward = -1, paneHits = -1, trees = -1, treeCount = -1, fallen = -1, fallenCount = -1;
+    int waste = -1, wasteCount = -1, wasteKind = -1, wasteGroundK = -1, farGroundK = -1;
     int origin = -1, skins = -1, skinMean = -1, skinDepth = -1;  // the buildings' scans (looks.h Skins)
     int packed = -1, weather = -1, cliff = -1;  // ERYRI's (-1 in Classic's)
   };
@@ -181,6 +187,9 @@ class Renderer {
   std::string fs_;  // the fragment shader's source (the fog's and the water's functions in front)
   Program make(bool instanced, bool eryri) const;
   unsigned ground_ = 0;          // the ground window's texture (unit 4)
+  unsigned wasteGround_ = 0;     // and the finer one's (unit 13)
+  float wasteGroundK_[4] = {0, 0, 1, 1};
+  int wasteKind_ = 0;            // what the programs have been told (setWaste)
   float flood_ = 0;               // how brightly what's drawn now is floodlit (setFlood)
   bool cutOn_ = false;           // indoors: the ground cut from the room (setCut)
   float cut_[7] = {0, 0, 1, 0, 0, 0, 0};
