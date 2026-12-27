@@ -4,7 +4,7 @@ import { type Actor, type CombatEvent, HOLD, alarm, damage, newPlayer, spawnPoli
 import { haulOut, someDriver } from "../npc/hauledOut";
 import { type WalkGraph, knockDown, pedestrianPose } from "../npc/pedestrians";
 import { newRagdoll } from "../npc/ragdoll";
-import { devastated } from "../world/devastation";
+import { devastated, diedAt } from "../world/devastation";
 import type { Car } from "../player/car";
 import type { SoundName } from "../audio/catalogue";
 import { type ObstacleIndex, type Spans, resolve } from "../world/obstacles";
@@ -43,6 +43,7 @@ const BLAST_ALARM = 90; // metres within which a shell or a rocket going off set
 const BLAST_HEARD = 300; // and within which someone will have reported it
 const IN_REACH = 1.8; // metres from the side of a police car or an army vehicle to get into it
 const ANGRY = 0.3; // how often someone thrown out of their car comes at you for it
+const SHADOWS = 2000; // metres of you: whose places are kept for the shadows a bomb leaves (bodyShadows.ts)
 const BESIDE = 2; // metres from the middle of a car to what it has just hit
 const REGEN = 2; // health per second once you have been left alone
 const REGEN_AFTER = 6; // seconds
@@ -450,6 +451,7 @@ export function createCombat(opts: {
         const p = pedestrianPose(a, graph);
         if (!devastated(p.x, p.z)) continue;
         done.people++;
+        if (Math.hypot(p.x - me.x, p.z - me.z) < SHADOWS) diedAt(p.x, p.z);
         a.health = 0;
         delete a.free;
         delete a.mood;

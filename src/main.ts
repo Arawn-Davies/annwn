@@ -57,6 +57,7 @@ import { bustedWord, createWastedScreen, wastedWord } from "./ui/wasted";
 import { lang, t, tLines } from "./ui/lang";
 import { type SpawnKind, runCommand } from "./game/runCommand";
 import { windowDamage } from "./world/impacts";
+import { bodyShadows } from "./combat/bodyShadows";
 import { bulletHoles } from "./combat/bulletHoles";
 import { groundFacing } from "./combat/rays";
 import { carBox } from "./combat/vehicleBoxes";
@@ -97,7 +98,7 @@ import { createExplosions } from "./world/explosions";
 import { setFireNight } from "./world/fire";
 import { createUpheaval } from "./world/upheaval";
 import { createNuke, razeVehicles } from "./combat/nuke";
-import { devastated, passes, restoreWaste, savedWaste, setWasteGround } from "./world/devastation";
+import { devastated, diedAt, passes, restoreWaste, savedWaste, setWasteGround } from "./world/devastation";
 import { drawWaste, wasteMesh } from "./world/wasteLook";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
@@ -854,6 +855,7 @@ async function start(): Promise<void> {
   let combatClock = 0;
   const hitPane = windowDamage(undefined, (x, y, z) => scenery.burst("glass", x, y, z));
   const holes = bulletHoles((o) => scene.add(o));
+  const burntIn = bodyShadows({ add: (o) => scene.add(o), streets: walkNetwork, surface: drawnFloor, bare: wet });
   const combat = createCombat({
     scene,
     camera,
@@ -1858,6 +1860,7 @@ async function start(): Promise<void> {
     },
     caught: () => {
       if (god.on && god.infiniteHealth) return;
+      diedAt(controls.player().x, controls.player().z);
       const car = controls.car();
       if (car && !cycling) car.damage = 100;
       if (controls.mode() === "pilot") ownPlane.wrecked = true;
@@ -4417,6 +4420,7 @@ async function start(): Promise<void> {
     carShade(carMesh,world.floorHeight,!cycling,underfoot,shadeOf(carKind));
     footShade(figure,world.floorHeight,controls.mode()==="walk" && !controls.swimming(),underfoot);
     holes.update(combatClock);
+    burntIn.update(camera.position.x, camera.position.z, dt);
     // your back to a wall, the camera's where you are: it looks out as from your own eyes, for this picture
     inYou = !controls.onFoot.limp && figure.visible && controls.mode() === "walk" && insideYou(camera.position, figure.position, inYou);
     if (inYou) figure.visible = false;
