@@ -17,7 +17,7 @@ export function driveStep(
   input: CarInput,
   dt: number,
   floorAt: (x: number, z: number) => number,
-  solidAt: (x: number, z: number, radius: number, probe?: boolean) => { x: number; z: number },
+  solidAt: (x: number, z: number, radius: number, probe?: boolean | "end") => { x: number; z: number },
   radius: number,
   surfaceAt?: (x: number, z: number) => Surface,
 ): void {
@@ -32,7 +32,7 @@ export function driveStep(
     // a long vehicle's nose and tail too (only asked about: the movement's own answer is its middle's)
     if (car.ends) for (const end of [car.ends, -car.ends]) {
       const x = clear.x - Math.sin(car.heading) * end, z = clear.z - Math.cos(car.heading) * end;
-      const c = solidAt(x, z, radius, true);
+      const c = solidAt(x, z, radius, "end");
       if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
       clear.x += c.x - x;
       clear.z += c.z - z;
@@ -51,6 +51,7 @@ export function driveStep(
       if (into>car.crash) {
         car.crash = into;
         car.contact = {x:car.x-radius*dx/d, y:car.y+1, z:car.z-radius*dz/d};
+        car.struck = { x: dx / d, z: dz / d, speed: into };
       }
       car.damage = Math.min(100, car.damage + crashDamage(into) * (car.armour ?? 1));
       car.speed *= Math.max(0, 1 - along * along);
@@ -69,7 +70,7 @@ export function coast(
   car: Car,
   dt: number,
   floorAt: (x: number, z: number) => number,
-  solidAt: (x: number, z: number, radius: number, probe?: boolean) => { x: number; z: number },
+  solidAt: (x: number, z: number, radius: number, probe?: boolean | "end") => { x: number; z: number },
   radius: number,
   surfaceAt?: (x: number, z: number) => Surface,
 ): void {

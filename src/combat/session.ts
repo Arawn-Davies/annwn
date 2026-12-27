@@ -7,9 +7,10 @@ import type { Car } from "../player/car";
 import type { SoundName } from "../audio/catalogue";
 import { type ObstacleIndex, type Spans, resolve } from "../world/obstacles";
 import { type Body, clearOfBodies } from "../air/contact";
-import { type Crew, FORCE, type Force, createPursuit } from "./pursuit";
+import { type Crew, FORCE, type Force, type Unit, createPursuit } from "./pursuit";
 import { sizeOf } from "../player/carKinds";
 import { SHOT_DOWN, response } from "./response";
+import type { Aboard } from "../player/loose";
 import { boreOf } from "./bulletHoles";
 import type { Shootable } from "./hitShape";
 import { type HitBox, clearAbove, firstHit, lineOfSight } from "./rays";
@@ -110,7 +111,7 @@ export function createCombat(opts: {
   /** The roads, for what's sent after you by road. */
   roads?: () => { graph: DriveGraph; nearest: (x: number, z: number) => number | undefined } | undefined;
   /** One of them blown up, where it stood. */
-  wrecked?: (at: { x: number; y: number; z: number }) => void;
+  wrecked?: (u: Unit, from: { x: number; y: number; z: number }) => void;
   /** An aircraft sent after you shot down with bullets: up there, where it was. */
   shotDown?: (at: { x: number; y: number; z: number }) => void;
   /** Told whenever someone is knocked out, where they fell. */
@@ -328,6 +329,24 @@ export function createCombat(opts: {
       crowd.dress(i, false, false, i);
       opts.sound?.("hurt", { x: at.x, y: groundHeight(at.x, at.z) + 1, z: at.z });
     },
+    /** Whoever was in a vehicle that's been stopped, out onto the road beside it. */
+    getOut(at: { x: number; z: number; heading: number }, width: number, who: Aboard) {
+      if (who.who === "driver") {
+        const i = someDriver(actors, graph, at);
+        if (i === undefined) return;
+        haulOut(actors[i], at, width, 0, !who.hurt && Math.random() < ANGRY);
+        if (who.hurt) actors[i].health = Math.min(actors[i].health, 25);
+        crowd.dress(i, false, false, i);
+      } else {
+        for (let seat = 0; seat < who.seats && actors.length < crowd.capacity; seat++) {
+          const a: Actor = { from: 0, to: 0, t: 0, speed: 1.4, seed: policeSeed++, health: who.hurt ? 40 : 100, police: true, mood: "chase", ...(who.who === "police" ? {} : { service: who.who }) };
+          haulOut(a, at, width, seat, false);
+          actors.push(a);
+          dress(a, actors.length - 1);
+        }
+      }
+      opts.sound?.("hurt", { x: at.x, y: groundHeight(at.x, at.z) + 1, z: at.z });
+    },
     /** What's after you that you're beside, and could get into: which, and how far to the middle of it. */
     pursuerBeside(): { kind: Force; d: number } | undefined {
       const me = controls.player(), u = units.beside(me, IN_REACH);
@@ -395,7 +414,7 @@ export function createCombat(opts: {
         hit = true;
       }
       for (const w of units.strike(at, radius)) {
-        opts.wrecked?.(w);
+        opts.wrecked?.(w, at);
         worst = worse(worst, w.kind === "police" ? CRIME.policeKilling : CRIME.military);
         hit = true;
       }

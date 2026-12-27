@@ -5,12 +5,12 @@ import { CAR_KINDS, type CarKind } from "./carKinds";
 import { type Run, nameOf } from "./battered";
 import { buildCarMesh, setCarKind, setCarPaint } from "./carMesh";
 
-/** What a vehicle someone else drives is drawn from: all of it in one, and its blue lights, a side at a time. */
-type Plain = { body: THREE.BufferGeometry; blues: THREE.BufferGeometry[]; painted: [first: number, last: number][] };
+/** What a vehicle someone else drives is drawn from: all of it in one, its glass, and its blue lights, a side at a time. */
+type Plain = { body: THREE.BufferGeometry; glass?: THREE.BufferGeometry; blues: THREE.BufferGeometry[]; painted: [first: number, last: number][] };
 const made = new Map<CarKind, Plain>();
 const repainted = new Map<string, THREE.BufferGeometry>();
 let mould: THREE.Group | undefined; // (the one car every kind's taken from)
-let paint: THREE.Material | undefined, blue: THREE.Material | undefined;
+let paint: THREE.Material | undefined, pane: THREE.Material | undefined, blue: THREE.Material | undefined;
 
 function plain(kind: CarKind): Plain {
   const root = (mould ??= buildCarMesh());
@@ -39,9 +39,11 @@ function plain(kind: CarKind): Plain {
   });
   const runs: Run[] = [], painted: [number, number][] = [], colour = (root.getObjectByName("body") as THREE.Mesh).material;
   let from = 0, first = 0;
+  const panes: THREE.BufferGeometry[] = [];
   root.traverseVisible((o) => {
     const m = o as THREE.Mesh;
-    if (!m.isMesh || m.name.endsWith("Lit") || (m.material as THREE.Material).transparent) return;
+    if (!m.isMesh || m.name.endsWith("Lit")) return;
+    if ((m.material as THREE.Material).transparent) return void (nameOf(m, root) === "glass" && panes.push(take(m)));
     const g = take(m), to = from + g.getIndex()!.count, last = first + g.getAttribute("position").count;
     parts.push(g);
     runs.push({ name: nameOf(m, root), from, to, first, last });
@@ -50,7 +52,9 @@ function plain(kind: CarKind): Plain {
   });
   const body = mergeGeometries(parts)!;
   body.userData.runs = runs; // (what each bit of it is: battered.ts)
-  return { body, blues, painted };
+  const glass = panes.length ? mergeGeometries(panes)! : undefined;
+  if (glass) glass.userData.runs = [{ name: "glass", from: 0, to: glass.getIndex()!.count, first: 0, last: glass.getAttribute("position").count }] satisfies Run[];
+  return { body, glass, blues, painted };
 }
 /** Its shape in paint `colour`, for the kinds that come in any: each made once. */
 function inPaint(kind: CarKind, p: Plain, colour: number): THREE.BufferGeometry {
@@ -93,6 +97,12 @@ export function plainVehicle(kind: CarKind, colour?: number): { mesh: THREE.Grou
   const mesh = new THREE.Group(), body = new THREE.Mesh(colour === undefined || CAR_KINDS[kind].paint !== undefined || CAR_KINDS[kind].own ? p.body : inPaint(kind, p, colour), paint);
   body.castShadow = true;
   mesh.add(body);
+  if (p.glass) {
+    pane ??= new THREE.MeshStandardMaterial({ color: 0x182028, roughness: 0.12, metalness: 0.3, transparent: true, opacity: 0.62 });
+    const glass = new THREE.Mesh(p.glass, pane);
+    glass.renderOrder = 1;
+    mesh.add(glass);
+  }
   const lamps = p.blues.map((g) => {
     const m = new THREE.Mesh(g, blue);
     m.visible = false;

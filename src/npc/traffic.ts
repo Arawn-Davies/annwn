@@ -119,8 +119,6 @@ export type Vehicle = {
 export const TRAFFIC_RADIUS = 1.6; // (a 4.3 m family car: 1.3 was the 3.3 m one's)
 /** Metres a second (about 30 mph): rammed faster than this by an indestructible car, a car is wrecked. */
 export const RAM_FAST = 13.4;
-/** Seconds a shoved car stands where it was shoved before it drives on. */
-const SHOVED = 6;
 
 const COLOURS = [0x1f3a5f, 0x8a1c1c, 0xc0c4c8, 0x1a1a1a, 0xf2f2f2, 0x2e4a2e, 0x6a6e72, 0x0f4c81, 0x7a5a2a, 0xa83232, 0x3a3f8a, 0xd8d2c0];
 
@@ -143,33 +141,6 @@ export function vehiclePose(v: Vehicle, g: DriveGraph): { x: number; z: number; 
     z: g.z(v.from) + dz * t - dx * off + (v.off?.z ?? 0),
     heading: Math.atan2(-dx, -dz),
   };
-}
-
-/**
- * An indestructible car (God Mode) at (x, z), `radius` round, going `speed`, against the traffic: a car it
- * touches going slowly is shoved clear of it and stands there a while; one it hits at RAM_FAST or more is
- * wrecked, returned (by index, highest first) for the game to blow up and take off the road. Either way the
- * indestructible car carries on as if nothing were there.
- */
-export function ramTraffic(vs: Vehicle[], g: DriveGraph, car: { x: number; z: number; speed: number }, radius: number): number[] {
-  const wrecked: number[] = [];
-  const need = radius + TRAFFIC_RADIUS;
-  vs.forEach((v, i) => {
-    const p = vehiclePose(v, g);
-    const dx = p.x - car.x, dz = p.z - car.z;
-    const d = Math.hypot(dx, dz);
-    if (d >= need) return;
-    if (Math.abs(car.speed) >= RAM_FAST) {
-      wrecked.push(i);
-      return;
-    }
-    // straight out from you (or sideways, dead on top), to just clear
-    const ux = d > 1e-6 ? dx / d : 1, uz = d > 1e-6 ? dz / d : 0;
-    v.off = { x: (v.off?.x ?? 0) + ux * (need - d), z: (v.off?.z ?? 0) + uz * (need - d) };
-    v.parked = Math.max(v.parked, SHOVED);
-    v.speed = 0;
-  });
-  return wrecked.reverse();
 }
 
 /** Move every car on by `dt` seconds; `obstacles` are people (and anything else) they must not hit. */

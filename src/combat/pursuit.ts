@@ -261,10 +261,10 @@ export function createPursuit(o: {
       return best;
     },
     /** It's yours: no longer one of theirs. What and where it was, and how many were still in it. */
-    take(u: Unit): Pick<Unit, "kind" | "x" | "y" | "z" | "heading" | "crew"> {
-      const { kind, x, y, z, heading, crew } = u;
+    take(u: Unit): Pick<Unit, "kind" | "x" | "y" | "z" | "heading" | "crew" | "drawn"> {
+      const { kind, x, y, z, heading, crew, drawn } = u;
       gone(u);
-      return { kind, x, y, z, heading, crew };
+      return { kind, x, y, z, heading, crew, drawn };
     },
     /** What a shell or a rocket of yours meets: the blast wrecks them (strike). */
     targets: () => units.map((u) => ({ x: u.x, y: u.y + 1, z: u.z, r: sizeOf(u.kind).length / 2, wreck: () => {} })),
@@ -285,10 +285,10 @@ export function createPursuit(o: {
       return { x: u.x + c * out + s * back, z: u.z - s * out + c * back };
     },
     /** A blast at `at`: those within `radius` are wrecked. Which, and where. */
-    strike(at: Point, radius: number): { kind: Force; x: number; y: number; z: number }[] {
+    strike(at: Point, radius: number): Unit[] {
       const hit = units.filter((u) => Math.hypot(u.x - at.x, u.y + 1 - at.y, u.z - at.z) <= radius + 1.5);
       for (const u of hit) gone(u);
-      return hit.map(({ kind, x, y, z }) => ({ kind, x, y, z }));
+      return hit;
     },
     clear() {
       while (units.length) gone(units[0]);

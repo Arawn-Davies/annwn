@@ -55,7 +55,7 @@ export function attachControls(
   /** Where a body of `radius` asked to be at (x, z) can actually be, given what is solid. */
   /** Where a body of `radius` may stand near (x, z); `probe` only asks (walls and traffic: a parking spot,
    * a place to put you), moving nothing on and judging no boundary. */
-  solidAt: (x: number, z: number, radius: number, probe?: boolean | "buildings" | "hop", feet?: number) => { x: number; z: number },
+  solidAt: (x: number, z: number, radius: number, probe?: boolean | "buildings" | "hop" | "end", feet?: number) => { x: number; z: number },
   /** What the car's wheels are on at (x, z). */
   surfaceAt: (x: number, z: number) => Surface,
   /** The top of a wall or building you stand on at (x, z) with your feet at `feet` (else -Infinity). */

@@ -89,13 +89,21 @@ export function sizeOf(kind: CarKind): { length: number; width: number } {
   return own ?? { length: 3.8 * scale[2], width: 1.67 * scale[0] };
 }
 
+/** What each weighs, kilograms: how far it's thrown by a hit, and how far it throws what it hits. */
+export const MASS: Record<CarKind, number> = {
+  hatchback: 1050, suv: 1650, touring: 1250, gt: 1350, police: 1700, ambulance: 4200, fireengine: 13000, bus: 11000, coach: 13000,
+  tug: 6000, tank: 55000, swat: 6500, jeep: 1900, apc: 14000,
+};
+
 /** `car` handling as its kind does (undefined: a bicycle or a motorbike, which set their own top speed). */
 export function fitCar(car: Car, kind: CarKind | undefined): void {
   const d = kind && CAR_KINDS[kind].drive;
   car.wheelbase = d?.wheelbase;
   car.track = d?.track;
-  car.radius = d?.radius;
-  car.ends = d?.ends;
+  // (a car's as long as it looks: its nose stops at a wall, not its middle)
+  const size = kind && !CAR_KINDS[kind].own ? sizeOf(kind) : undefined;
+  car.radius = size ? size.width / 2 + 0.1 : d?.radius;
+  car.ends = size ? size.length / 2 - size.width / 2 - 0.1 : d?.ends;
   car.tracked = d?.tracked;
   car.armour = d?.armour;
   car.back = d?.back;

@@ -64,7 +64,6 @@ import { type Sector, SectorSet, sectorKey } from "../world/sectors";
 import { type Squares, squaresOf, type At, joinedWorld, moveAll, moveFootprints, moveSector } from "../world/joined";
 import type { Character } from "../region/api";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
-import { ramTraffic } from "../npc/traffic";
 import { CAR_LENGTH, besideCar, carBeside } from "../world/trainService";
 import { type Railways, createRailways } from "../world/railways";
 import { createDryKeeper } from "../world/keepDry";
@@ -81,7 +80,9 @@ import { floorLevel } from "../world/storeys";
 import { windowDamage } from "../world/impacts";
 import { bulletHoles } from "../combat/bulletHoles";
 import { type HitBox, groundFacing } from "../combat/rays";
-import { carBox, coachBoxes, trafficBoxes, unitBoxes } from "../combat/vehicleBoxes";
+import { carBox } from "../combat/vehicleBoxes";
+import { type RoadDamage, type Yours, createRoadDamage } from "../player/roadDamage";
+import { armyPosts, createParked, policePosts } from "../player/parkedForces";
 import { MAX_POLICE, createCombat } from "../combat/session";
 import { MAX_LEVEL as MAX_WANTED } from "../combat/wanted";
 import type { Actor } from "../npc/behaviour";
@@ -419,6 +420,7 @@ let you:
       wreckable: () => Target[];
       /** Your car, when you're not in it, for a bullet to hit. */
       hitBoxes: () => HitBox[];
+      carMesh: THREE.Object3D;
       /** Your car, when you're not in it (for the maps). */
       car: () => { x: number; z: number } | undefined;
       /** The aircraft you're flying, if you are. */
@@ -852,7 +854,8 @@ let townSetRoads: (roads: Road[]) => Job = function* () {};
 let refresh: Job | undefined;
 /** The buses and coaches due out, their ways still being worked out. */
 const outings: Job[] = [];
-let ramming = false; // driving an indestructible car (God Mode): it rams the traffic (ramTraffic), the traffic isn't solid to it
+/** What cars do to each other, and the police's and the army's parked about the place (player/roadDamage.ts, parkedForces.ts). */
+let wrecks: RoadDamage | undefined, parkedForces: ReturnType<typeof createParked> | undefined;
 
 /** Things that move, drawn by the port: built from the web game's own models (your figure, your car). */
 const movers = new THREE.Group();
@@ -1585,6 +1588,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     refuel: () => refuel(boating>=0 ? theBoats().list[boating].boat : mode==="drive" ? car : mode==="pilot" ? ownPlane : mode === "walk" && onFoot.pack.worn ? onFoot.pack : undefined,wallet,god),
     flying: () => (mode === "pilot" ? ownPlane : undefined),
     car: () => (mode === "drive" || cycling ? undefined : car),
+    carMesh,
     hitBoxes: () => {
       const mine = car, was = kind;
       return mode === "drive" || cycling ? [] : [carBox(mine, was, carMesh, () => car === mine && kind === was && !cycling)];
@@ -1752,6 +1756,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const inWayOf = (a: Aircraft): Body[] => [
     ...(airport?.solids(a.x, a.z, a) ?? []),
     ...(combat?.pursuers.solids(a.x, a.z) ?? []),
+    ...(wrecks?.loose.solids(a.x, a.z) ?? []),
     ...(cycling ? [] : [carSolid(car, CAR_RADIUS)]),
     ...(town?.traffic.poses() ?? []).map((p, i) => ({ x: p.x, z: p.z, r: TRAFFIC_RADIUS, top: (town!.traffic.vehicles[i]?.y ?? floorAt(p.x, p.z)) + 1.5 })),
   ];
@@ -1763,9 +1768,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let lastCarAt = { x, z }, lastWalkerAt = { x, z };
   let carRef: Car | undefined; // the car lastCarAt belongs to: a new car (stolen, brought, loaded) starts afresh (its last dry spot too: keepDry)
   /** Where a mover may be: `probe` only asks (a parking spot), and moves nothing on. */
-  const solidAt = (px: number, pz: number, radius: number, probe: boolean | "hop" = false) => {
-    // only asking (a parking spot): not a move. A jump ("hop") is a move, over the fences
-    const asking = probe === true;
+  const solidAt = (px: number, pz: number, radius: number, probe: boolean | "hop" | "end" = false) => {
+    // only asking (a parking spot, or how a car's nose and tail stand): not a move. A jump ("hop") is a move, over the fences
+    const asking = probe === true || probe === "end";
     if (radius >= 0.5 && car !== carRef) {
       carRef = car;
       lastCarAt = { x: car.x, z: car.z };
@@ -1778,15 +1783,16 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (!asking && radius >= .5) streetProps?.strike(px,pz,radius,car,index);
     if (!asking && radius >= .5 && from && index) streetProps?.trees.car(index, from, { x: px, z: pz }, radius, car);
     let clear = index ? moveBody(from, { x: px, z: pz }, radius, index, spans, feet, probe === "hop" ? feet - floorAt(px,pz) : 0) : { x: px, z: pz };
-    // the traffic is solid too: you and your car are pushed clear of it (not an indestructible car: it rams them)
-    for (const p of ramming && radius >= 0.5 ? [] : (town?.traffic.poses() ?? [])) {
+    // the traffic is solid too: you're pushed clear of it (your car, driven into it, knocks it about: roadDamage.ts)
+    const driven = radius >= 0.5 && probe !== true;
+    for (const p of driven ? [] : (town?.traffic.poses() ?? [])) {
       const dx = clear.x - p.x, dz = clear.z - p.z;
       const d = Math.hypot(dx, dz);
       const need = radius + TRAFFIC_RADIUS;
       if (d < need && d > 1e-6) clear = { x: p.x + (dx / d) * need, z: p.z + (dz / d) * need };
     }
     // and the parked aircraft, and to you on foot your parked car (only the free camera goes through things)
-    clear = clearOfBodies(clear, radius, feet, [...(airport?.solids(clear.x, clear.z) ?? []), ...(combat?.pursuers.solids(clear.x, clear.z) ?? []), ...(radius < 0.5 && mode === "walk" && !indoors ? [carSolid(car, CAR_RADIUS)] : [])]);
+    clear = clearOfBodies(clear, radius, feet, [...(airport?.solids(clear.x, clear.z) ?? []), ...(driven ? [] : [...(combat?.pursuers.solids(clear.x, clear.z) ?? []), ...(wrecks?.loose.solids(clear.x, clear.z) ?? [])]), ...(radius < 0.5 && mode === "walk" && !indoors ? [carSolid(car, CAR_RADIUS)] : [])]);
     if (asking) {
       // a parking spot: not in water, and on the same side of the reservoir's fence as whoever asks
       const me = walker.pos;
@@ -2049,16 +2055,12 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     say(t(fresh ? "Out" : `Car ${parkNear(walker.pos.x, walker.pos.z, false)}`));
   };
   const knocks = (driving: boolean) => {
-    // indestructible (God Mode): the traffic shoved aside slowly, blown up fast, and you drive on (as the web game's)
-    ramming = driving && god.on && god.noCarDamage && !!town;
-    if (ramming && town) {
-      for (const i of ramTraffic(town.traffic.vehicles, town.traffic.driveGraph, car, car.radius ?? CAR_RADIUS)) {
-        const p = town.traffic.poses()[i] ?? { x: car.x, z: car.z };
-        explode(p.x, floorAt(p.x, p.z) + 1, p.z, clockNow);
-        town.traffic.remove(i);
-        combat?.smash(crashDamage(Math.abs(car.speed)), p.x, p.z, true);
-      }
-    }
+    // everything else on wheels that you've run into, or that's run into yours (indestructible, in God Mode: it's
+    // shoved aside slowly, blown up fast, and you drive on)
+    const now: Yours = { car, kind, driven: driving, unbreakable: god.on && god.noCarDamage, ...(cycling ? { bike: cycling.motor ? 280 : 95 } : {}) };
+    wrecks?.collide(now);
+    const someone = !!wrecks?.hitSomeone();
+    if (someone && !(car.crash > 0)) combat?.smash(crashDamage(Math.abs(car.speed)), car.x, car.z, true);
     if (car.impact > 0) {
       if (driving && car.impact > 10) {
         combat?.hurt((car.impact - 10) * 6, clockNow, "A hard landing");
@@ -2069,21 +2071,13 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     }
     if (car.crash > 0) {
       if (driving && car.crash > 14) combat?.hurt((car.crash - 14) * 5, clockNow, "A car crash");
-      const poses = town?.traffic.poses() ?? [];
-      let driven = false;
-      for (let i = 0; i < poses.length; i++) {
-        const v = town!.traffic.vehicles[i];
-        if (!v || Math.hypot(poses[i].x - car.x, poses[i].z - car.z) >= 4.5) continue;
-        v.parked = Math.max(v.parked ?? 0, 8);
-        driven = true;
-      }
-      driven ||= !!combat?.pursuers.list().some((u) => Math.hypot(u.x - car.x, u.z - car.z) < 6);
-      combat?.smash(crashDamage(car.crash), car.x, car.z, driven);
+      combat?.smash(crashDamage(car.crash), car.x, car.z, someone);
       if (car.contact && hitPane(car.contact, car.crash, buildings, ground) === "shatter") hearing.play("smash", car.contact);
       if (!streetProps?.trees.wood(car.contact)) hearing.knock(car.crash, car);
       car.contact = undefined;
       car.crash = 0;
     }
+    wrecks?.look(now);
   };
   // (outdoors: the ground, or the top of a wall or building you're up on: the castle's wall-walk)
   // (in the water: wading on the bottom in the shallows, swimming out of your depth; walker.ts swimFloor)
@@ -2371,8 +2365,19 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
       gettingIn = TAKES;
     };
-    // (or one of the police's or the army's, stopped by you)
+    // (or one that's been knocked out of the traffic or the chase, or that's parked)
+    const left = wrecks?.beside(me);
     const theirs = combat?.pursuerBeside();
+    if (wrecks && combat && left && left.d < Math.min(best >= 0 ? bestD : Infinity, own, doorD, theirs?.d ?? Infinity)) {
+      const { l } = left, { name, paint: colour } = CAR_KINDS[l.kind], ordinary = !!l.colour && colour === undefined;
+      parkedForces?.taken(l.place);
+      wrecks.take(l);
+      take(l.kind, l.colour, l);
+      combat.report(CRIME.carTheft, l.x, l.z);
+      say(t(ordinary ? "Car stolen" : `Stolen: ${name}`));
+      return;
+    }
+    // (or one of the police's or the army's, stopped by you)
     if (combat && theirs && theirs.d < Math.min(best >= 0 ? bestD : Infinity, own, doorD)) {
       const got = combat.takePursuer()!, { name, paint: colour } = CAR_KINDS[got.kind];
       take(got.kind, colour ?? 0xf1f3f4, got);
@@ -2983,8 +2988,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const dealer = street ? nearestDealer(street, me.x, me.z) : undefined;
         const dealerLine =
           dealer === undefined ? "" : t(`E: buy ${substance(dealerOffer(dealer)).name} · ${wallet.cash === 0 ? "free" : `£${PRICES[dealerOffer(dealer)]}`}`).replace(/^E:/, "Y:");
-        const steal = (town?.traffic.poses() ?? []).some((p) => Math.hypot(p.x - me.x, p.z - me.z) < STEAL_REACH);
-        const theirs = mode === "walk" ? combat?.pursuerBeside() : undefined;
+        const left = mode === "walk" ? wrecks?.beside(me)?.l : undefined, named = left && CAR_KINDS[left.kind].paint !== undefined;
+        const steal = (left && !named) || (town?.traffic.poses() ?? []).some((p) => Math.hypot(p.x - me.x, p.z - me.z) < STEAL_REACH);
+        const theirs = named ? left : mode === "walk" ? combat?.pursuerBeside() : undefined;
         const bike = bikes.some((b) => b.mesh.visible && Math.hypot(b.x - me.x, b.z - me.z) < BIKE_REACH);
         const door = !indoors && !!doorNear(me.x, me.z, buildings);
         const plane = !indoors && !!airport && !!planeInReach(airport.fleet, me.x, me.y, me.z);
@@ -3739,7 +3745,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         if (pane === "shatter") hearing.play("smash", at);
         return !!pane;
       },
-      vehicles: () => [...me.hitBoxes(), ...trafficBoxes(traffic), ...unitBoxes(combat!.pursuers.list()), ...coachBoxes(coaches?.coaches ?? [])],
+      vehicles: () => wrecks?.boxes(me.hitBoxes(), coaches?.coaches ?? []) ?? [],
       hole: (at, facing, now, scale, vehicle) => {
         if (facing) return holes.mark(at, facing, now, scale, vehicle);
         if (wetAt(floorAt, at.x, at.z)) return;
@@ -3770,20 +3776,44 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       },
       roads: () => ({ graph: traffic.driveGraph, nearest: traffic.nearest }),
       shotDown: (at) => explode(at.x, at.y, at.z, clockNow),
-      wrecked: (at) => {
-        explode(at.x, at.y + 1, at.z, clockNow);
-        airport?.fires.push({ ...at, until: clockNow + 30 });
+      wrecked: (u, from) => {
+        explode(u.x, u.y + 1, u.z, clockNow);
+        wrecks?.wreckUnit(u, from);
       },
       launch: (kind, hand, eye, along, now) => mounted?.send(kind, hand, eye, along, now),
       onKnockOut: (x, z) => dropCash(loot!.cashDrops, x, z, dropSeed++),
     });
     const fight = combat;
     const carsNow = () => traffic.poses().map((p, i) => ({ x: p.x, y: traffic.vehicles[i]?.y ?? ground(p.x, p.z), z: p.z }));
-    const wreckCar = (i: number) => {
-      const p = traffic.poses()[i];
-      if (p) airport?.fires.push({ x: p.x, y: ground(p.x, p.z), z: p.z, until: clockNow + 30 });
-      traffic.remove(i);
-    };
+    wrecks?.clear();
+    const clearAt = (px: number, pz: number, r: number) => (obstacles ? moveBody(undefined, { x: px, z: pz }, r, obstacles, spans, floorAt(px, pz)) : { x: px, z: pz });
+    const road = (wrecks = createRoadDamage({
+      add: (m) => movers.add(m),
+      remove: (m) => movers.remove(m),
+      ground,
+      clear: clearAt,
+      sound: (name, at) => hearing.play(name, at),
+      shards: (at) => scenery.burst("glass", at.x, at.y, at.z),
+      explode: (at) => {
+        explode(at.x, at.y, at.z, clockNow);
+        fight.blast(at, 7, 130, clockNow);
+      },
+      burn: (at, seconds) => {
+        const fire = { ...at, until: clockNow + seconds };
+        airport?.fires.push(fire);
+        return fire;
+      },
+      letOut: (at, width, who) => fight.getOut(at, width, who),
+      carMesh: me.carMesh,
+      traffic: () => traffic,
+      units: () => fight.pursuers,
+    }));
+    const wreckCar = (i: number, from?: { x: number; z: number }) => road.wreckTraffic(i, from);
+    parkedForces = createParked(road.loose, (p) => {
+      const at = clearAt(p.x, p.z, sizeOf(p.kind).width / 2);
+      return Math.hypot(at.x - p.x, at.z - p.z) < 0.3 && !wetAt(floorAt, p.x, p.z);
+    });
+    parkedForces.set([...policePosts(roads, me.places.places), ...armyPosts(airfieldData?.aprons ?? [], me.places.places, airport?.parkingSlots ?? [])]);
     clearRuins(); // (a new game: the town as it was)
     upheaval = createUpheaval({
       add: (m) => movers.add(m),
@@ -3818,7 +3848,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       solids: () => (obstacles ? { index: obstacles, spans } : undefined),
       cars: carsNow,
       wreckCar,
-      parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...me.wreckable(), ...fight.pursuers.targets()],
+      parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...me.wreckable(), ...fight.pursuers.targets(), ...road.targets()],
       combat: fight,
       explode: (x, y, z) => explode(x, y, z, clockNow),
       burn: (at, seconds) => void airport?.fires.push({ ...at, until: clockNow + seconds }),
@@ -3856,6 +3886,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     yield;
     yield* traffic.setRoadsJob(next);
     yield* placeBikes(next, ground);
+    if (you) parkedForces?.set([...policePosts(next, you.places.places), ...(parkedForces.posts().filter((p) => p.kind !== "police"))]);
     yield* pools.setRoadsJob(next);
     if (loot) yield* loot.holdJob(next, buildings, (b) => floorLevel(b as Building, floorAt)); // (and what lies on them, and in their houses)
     town = { traffic, roadIndex: yield* roadIndexJob(next, 256) };
@@ -3942,11 +3973,13 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         camera: { x: camX, z: camZ },
         minutes,
         scale: god.on ? god.traffic : 1,
-        inTheWay: [...people.positions(), { x, z }, ...(combat?.pursuers.list() ?? [])],
+        inTheWay: [...people.positions(), { x, z }, ...(combat?.pursuers.list() ?? []), ...(wrecks?.loose.list().filter((l) => !l.place) ?? [])],
         dt,
         now: clockSeconds,
         lampsOn,
       });
+      parkedForces?.step(dt, { x, z });
+      wrecks?.step(dt, { x, z });
       const t2 = Date.now();
       timing.people += t1 - t0;
       timing.traffic += t2 - t1;

@@ -26,10 +26,10 @@ export const BIKES_PER_KM = 90 / 525;
 /**
  * The bikes parked on each road, by the road itself (its id seeds where): a road's are the same whichever others are
  * held, so a sector come or gone moves none; about `perKm` a km of ordinary street, `APART` apart on a road. Each
- * keyed by its road and its place on it.
+ * keyed by its road and its place on it. `beyond`: metres past the edge of the carriageway (a bike's on the tarmac).
  */
-export function bikesByRoad(roads: Road[], perKm: number, seed: number): (Bike & { road: string; key: string })[] {
-  const out: (Bike & { road: string; key: string })[] = [];
+export function bikesByRoad(roads: Road[], perKm: number, seed: number, beyond = -0.5): (Bike & { road: string; key: string })[] {
+  const found: (Bike & { road: string; key: string })[] = [];
   for (const r of roads) {
     if (!STREETS.has(r.kind)) continue;
     const id = r.id ?? `${r.points[0]},${r.points[1]}`;
@@ -61,15 +61,15 @@ export function bikesByRoad(roads: Road[], perKm: number, seed: number): (Bike &
       const t = Math.min(1, d / g.len);
       const ux = (g.bx - g.ax) / g.len, uz = (g.bz - g.az) / g.len;
       const side = rand() < 0.5 ? 1 : -1;
-      const off = Math.max(0.5, r.width / 2 - 0.5); // at the edge of the carriageway, on the tarmac
+      const off = Math.max(0.5, r.width / 2 + beyond); // at the edge of the carriageway
       const x = g.ax + (g.bx - g.ax) * t - uz * off * side;
       const z = g.az + (g.bz - g.az) * t + ux * off * side;
       if (mine.some((b) => Math.hypot(b.x - x, b.z - z) < APART)) continue;
       mine.push({ x, z, heading: Math.atan2(-ux, -uz) });
     }
-    mine.forEach((b, k) => out.push({ ...b, road: id, key: `${id}#${k}` }));
+    mine.forEach((b, k) => found.push({ ...b, road: id, key: `${id}#${k}` }));
   }
-  return out;
+  return found;
 }
 
 /** A bicycle or motorbike left at speed: `slide` its velocity (m/s) and how fast it's spinning. */

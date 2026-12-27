@@ -52,7 +52,7 @@ export const armedAircraft = (kind: AircraftKind): boolean => kind === "fighter"
 type Model = "shell" | "rocket" | "bullet" | HandRound;
 type Round = { mesh: THREE.Object3D; at: THREE.Vector3; dir: THREE.Vector3; speed: number; until: number; is: Model; burst: { radius: number; harm: number }; hand?: (typeof HAND_ROUNDS)[HandRound]; quarry?: V3; puffAt: number; born?: number; lain?: { at: number; by: number } };
 /** Something standing about that a shell wrecks: `r` metres round it. */
-export type Target = V3 & { r: number; wreck: () => void };
+export type Target = V3 & { r: number; wreck: (from?: V3) => void };
 
 export type Mount = {
   /** The camera you aim along (or `aim`, where its middle isn't: an aircraft's looks over it). */
@@ -73,7 +73,7 @@ export function createMounted(o: {
   solids: () => { index: ObstacleIndex; spans: Spans } | undefined;
   /** The traffic, and one of it wrecked (gone, its fire left burning). */
   cars: () => readonly V3[];
-  wreckCar: (i: number) => void;
+  wreckCar: (i: number, from?: V3) => void;
   /** Aircraft on the ground or passing over, and your own car if you're not in it. */
   parked: () => readonly Target[];
   combat: {
@@ -192,8 +192,8 @@ export function createMounted(o: {
     } else o.explode(at.x, at.y, at.z);
     o.combat.blast({ x: at.x, y: at.y, z: at.z }, radius, harm, now);
     const cars = [...o.cars()];
-    for (let i = cars.length - 1; i >= 0; i--) if (Math.hypot(cars[i].x - at.x, cars[i].y + 1 - at.y, cars[i].z - at.z) < radius * 0.75) o.wreckCar(i);
-    for (const p of o.parked()) if (Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < p.r + radius * 0.3) p.wreck();
+    for (let i = cars.length - 1; i >= 0; i--) if (Math.hypot(cars[i].x - at.x, cars[i].y + 1 - at.y, cars[i].z - at.z) < radius * 0.75) o.wreckCar(i, at);
+    for (const p of o.parked()) if (Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < p.r + radius * 0.3) p.wreck(at);
   };
 
   /** What a homing missile goes after: the aircraft after you, and whatever's about that's driven or flown. */

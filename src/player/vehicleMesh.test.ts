@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { type Car, newCar, stepCar } from "./car";
-import { CAR_KINDS, type CarKind, ROAD_KINDS, fitCar, reachOf, spawnAhead } from "./carKinds";
+import { CAR_KINDS, type CarKind, ROAD_KINDS, fitCar, reachOf, sizeOf, spawnAhead } from "./carKinds";
 import { buildCarMesh, flashBlues, seatOf, setCarKind, turnCarWheels } from "./carMesh";
 import { driveStep } from "./drive";
 import { OWN_BODIES } from "./vehicleMesh";
@@ -145,7 +145,9 @@ test("a tank hardly notices a wall that wrecks a car, and a car you get into nex
   const c = newCar(0, 0, 0);
   fitCar(c, "tank");
   fitCar(c, "hatchback");
-  expect([c.wheelbase, c.radius, c.tracked, c.armour, c.topSpeed]).toEqual([undefined, undefined, undefined, undefined, undefined]);
+  expect([c.wheelbase, c.tracked, c.armour, c.topSpeed]).toEqual([undefined, undefined, undefined, undefined]);
+  expect(c.radius).toBeLessThan(1.1);
+  expect(c.radius! + c.ends!).toBeCloseTo(sizeOf("hatchback").length / 2, 1); // (as long as it looks: its nose stops at the wall)
 });
 
 test("the garage still offers the four road cars", () => expect(ROAD_KINDS).toEqual(["hatchback", "suv", "touring", "gt"]));

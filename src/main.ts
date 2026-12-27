@@ -59,7 +59,7 @@ import { type SpawnKind, runCommand } from "./game/runCommand";
 import { windowDamage } from "./world/impacts";
 import { bulletHoles } from "./combat/bulletHoles";
 import { groundFacing } from "./combat/rays";
-import { carBox, coachBoxes, trafficBoxes, unitBoxes } from "./combat/vehicleBoxes";
+import { carBox } from "./combat/vehicleBoxes";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
@@ -80,7 +80,6 @@ import {
   poseGrid,
 } from "./npc/pedestrians";
 import { CAR_RADIUS, GROUND_SURFACE, ROAD_SURFACE, crashDamage, nitrousText } from "./player/car";
-import { ramTraffic } from "./npc/traffic";
 import { buildCarMesh, flashBlues, seatOf, setCarKind, setCarPaint, shadeOf, turnCarWheels } from "./player/carMesh";
 import { nitroFov, showNitro } from "./player/nitroFx";
 import { CAR_KINDS, type CarKind, carKindFor, fitCar, sizeOf, spawnAhead } from "./player/carKinds";
@@ -125,6 +124,8 @@ import { windTime } from "./world/leaves";
 import { type Engine, GRAPHICS_KEY, type Graphics, takeFallbackNote, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf, withPreset } from "./ui/graphics";
 import { CAR_POUND, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
 import { type GodState, keepIntact, keepNitrous } from "./game/god";
+import { armyPosts, createParked, policePosts } from "./player/parkedForces";
+import { type RoadDamage, type Yours, createRoadDamage } from "./player/roadDamage";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
 import { fuelRules, fuelText, refuel } from "./game/fuel";
@@ -459,7 +460,7 @@ async function start(): Promise<void> {
   let hopIndex: ObstacleIndex | undefined; // everything but the fences: what's in your way in a jump
   let buildingIndex: ObstacleIndex | undefined; // the buildings alone (the walking camera keeps out of them)
   let trafficPoses: { x: number; z: number; heading: number }[] = [];
-  let ramming = false; // driving an indestructible car (God Mode): it ploughs through the traffic (ramTraffic), the traffic isn't solid to it
+  let wrecks: RoadDamage | undefined; // what cars do to each other (player/roadDamage.ts), once there's a road
   const clutterSolids: number[][] = [];
   const clutterNear: ReturnType<typeof nearInstances>[] = []; // each kind of clutter, drawn near you only
   const shelterSolids: number[][] = [];
@@ -520,16 +521,17 @@ async function start(): Promise<void> {
       // your body against the blocks, as drawn (obstacles.ts): over, under or stood on them, else in your way;
       // the move judged as one, from where you were (in a jump: over the fences, nothing else)
       const index = probe === "hop" && hopIndex ? hopIndex : obstacles;
-      const prior = probe === true ? undefined : radius >= ON_FOOT ? lastCarAt : lastWalkerAt;
+      const prior = probe === true || probe === "end" ? undefined : radius >= ON_FOOT ? lastCarAt : lastWalkerAt;
       const from = prior && Math.hypot(x - prior.x, z - prior.z) <= (radius >= ON_FOOT ? 25 : 5) ? prior : undefined; // (put somewhere: no move)
       if (from && radius >= ON_FOOT && movingCar) scenery.strike(x,z,radius,movingCar,index);
       if (from && radius >= ON_FOOT && movingCar && index) scenery.trees.car(index, from, { x,z }, radius, movingCar);
       let clear = index ? moveBody(from, { x, z }, radius, index, spans, feet ?? floorAt(x, z), probe === "hop" && feet !== undefined ? feet-floorAt(x,z) : 0) : { x, z };
       // and the parked aircraft, and to you on foot your parked car (only the free camera goes through things)
-      clear = clearOfBodies(clear, radius, feet ?? floorAt(x, z), [...parkedPlanes(clear.x, clear.z), ...pursuing(clear.x, clear.z),
+      clear = clearOfBodies(clear, radius, feet ?? floorAt(x, z), [...parkedPlanes(clear.x, clear.z), ...(radius >= ON_FOOT && probe !== true ? [] : [...pursuing(clear.x, clear.z), ...(wrecks?.loose.solids(clear.x, clear.z) ?? [])]),
         ...(movingCar && radius < ON_FOOT && !cycling && controls.mode() === "walk" ? [carSolid(movingCar, CAR_RADIUS)] : [])]);
       // only asking (a parking spot, a place to put you): walls and the traffic, nothing moved on, no boundary
       // (a jump is a move, not asking)
+      if (probe === "end") return clear;
       if (probe === true) {
         for (const p of trafficPoses) {
           const d = Math.hypot(clear.x - p.x, clear.z - p.z);
@@ -555,8 +557,8 @@ async function start(): Promise<void> {
         const mine = controls.car();
         if (mine) clear = keepDry(mine, clear, wet, (x, z) => world.groundHeight(x, z));
       }
-      // the traffic is solid: you and your car are pushed clear of it (not an indestructible car: it rams them)
-      for (const p of ramming && radius >= ON_FOOT ? [] : trafficPoses) {
+      // the traffic is solid: you're pushed clear of it (your car, driven into it, knocks it about: roadDamage.ts)
+      for (const p of radius >= ON_FOOT ? [] : trafficPoses) {
         const dx = clear.x - p.x;
         const dz = clear.z - p.z;
         const d = Math.hypot(dx, dz);
@@ -867,7 +869,7 @@ async function start(): Promise<void> {
     vehicles: () => {
       const car = controls.car(), kind = carKind;
       const yours = car && !cycling && controls.mode() !== "drive" ? [carBox(car, kind, carMesh, () => controls.car() === car && carKind === kind && !cycling)] : [];
-      return [...yours, ...trafficBoxes(trafficSystem), ...unitBoxes(combat.pursuers.list()), ...coachBoxes(coachService.coaches)];
+      return wrecks?.boxes(yours, coachService.coaches) ?? [];
     },
     hole: (at, facing, now, scale, vehicle) => {
       if (facing) return holes.mark(at, facing, now, scale, vehicle);
@@ -895,9 +897,9 @@ async function start(): Promise<void> {
     },
     roads: () => ({ graph: trafficSystem.driveGraph, nearest: trafficSystem.nearest }),
     shotDown: (at) => explode(at.x, at.y, at.z, performance.now() / 1000),
-    wrecked: (at) => {
-      explode(at.x, at.y + 1, at.z, performance.now() / 1000);
-      airport.fires.push({ ...at, until: performance.now() / 1000 + 30 });
+    wrecked: (u, from) => {
+      explode(u.x, u.y + 1, u.z, performance.now() / 1000);
+      wrecks?.wreckUnit(u, from);
     },
     launch: (kind, hand, eye, along, now) => mounted.send(kind, hand, eye, along, now),
     onKnockOut: (x, z) => dropCash(cashDrops, x, z, dropSeed++),
@@ -1045,7 +1047,6 @@ async function start(): Promise<void> {
           best = k;
         }
       });
-      // (or one of the police's or the army's, stopped by you)
       const theirs = combat.pursuerBeside();
       const take = (kind: CarKind, colour: number, at: { x: number; z: number; heading: number }) => {
         nextCar = { kind, colour };
@@ -1054,6 +1055,18 @@ async function start(): Promise<void> {
         controls.parkCarAt(at.x, at.z, at.heading);
         gettingIn = TAKES;
       };
+      // (or one that's been knocked out of the traffic or the chase, or that's parked)
+      const left = wrecks?.beside(me);
+      if (wrecks && left && left.d < Math.min(best >= 0 ? bestD : Infinity, ownD, doorD, theirs?.d ?? Infinity)) {
+        const { l } = left, { name, paint } = CAR_KINDS[l.kind];
+        parkedForces.taken(l.place);
+        wrecks.take(l);
+        take(l.kind, l.colour, l);
+        combat.report(CRIME.carTheft, l.x, l.z);
+        overlay.say(paint === undefined ? "Car stolen" : `Stolen: ${name}`);
+        return true;
+      }
+      // (or one of the police's or the army's, stopped by you)
       if (theirs && theirs.d < Math.min(best >= 0 ? bestD : Infinity, ownD, doorD)) {
         const got = combat.takePursuer()!, { name, paint } = CAR_KINDS[got.kind];
         take(got.kind, paint ?? 0xf1f3f4, got);
@@ -1275,6 +1288,7 @@ async function start(): Promise<void> {
   const inWayOf = (a: Aircraft): Body[] => [
     ...airport.solids(a.x, a.z, a),
     ...combat.pursuers.solids(a.x, a.z),
+    ...(wrecks?.loose.solids(a.x, a.z) ?? []),
     ...(movingCar && !cycling ? [carSolid(movingCar, CAR_RADIUS)] : []),
     ...trafficPoses.map((p) => ({ x: p.x, z: p.z, r: TRAFFIC_RADIUS, top: airGround(p.x, p.z) + 1.5 })),
   ];
@@ -1742,12 +1756,38 @@ async function start(): Promise<void> {
   let planeAim: THREE.Vector3 | undefined; // where you're looking, flying
   const sightOverlay = createSightOverlay();
   const carsNow = () => trafficPoses.map((p, i) => ({ x: p.x, y: traffic[i]?.y ?? airGround(p.x, p.z), z: p.z }));
-  const wreckCar = (i: number) => {
-    const p = trafficPoses[i], secs = performance.now() / 1000;
-    if (p) airport.fires.push({ x: p.x, y: airGround(p.x, p.z), z: p.z, until: secs + 30 });
-    trafficSystem.remove(i);
+  const clearAt = (x: number, z: number, r: number) => (obstacles ? moveBody(undefined, { x, z }, r, obstacles, spans, floorAt(x, z)) : { x, z });
+  const road = (wrecks = createRoadDamage({
+    add: (m) => scene.add(m),
+    remove: (m) => scene.remove(m),
+    ground: (x, z, near) => Math.max(floorAt(x, z, near), SEA_LEVEL),
+    clear: clearAt,
+    sound: (name, at) => hearing.play(name, at),
+    shards: (at) => scenery.burst("glass", at.x, at.y, at.z),
+    explode: (at) => {
+      explode(at.x, at.y, at.z, performance.now() / 1000);
+      combat.blast(at, 7, 130, combatClock);
+    },
+    burn: (at, seconds) => {
+      const fire = { ...at, until: performance.now() / 1000 + seconds };
+      airport.fires.push(fire);
+      return fire;
+    },
+    letOut: (at, width, who) => combat.getOut(at, width, who),
+    carMesh,
+    traffic: () => trafficSystem,
+    units: () => combat.pursuers,
+  }));
+  const wreckCar = (i: number, from?: { x: number; z: number }) => {
+    road.wreckTraffic(i, from);
     trafficPoses = trafficSystem.poses();
   };
+  // the police's cars stood about the towns, and the army's vehicles on the aprons (player/parkedForces.ts)
+  const parkedForces = createParked(road.loose, (p) => {
+    const at = clearAt(p.x, p.z, sizeOf(p.kind).width / 2);
+    return Math.hypot(at.x - p.x, at.z - p.z) < 0.3 && !wet(p.x, p.z);
+  });
+  const placeForces = () => parkedForces.set([...policePosts(publicRoads, places.places), ...armyPosts(world.airfield?.aprons ?? [], places.places, airport.parkingSlots)]);
   // what an earthquake breaks (world/upheaval.ts, shared)
   const upheaval = createUpheaval({
     add: (m) => scene.add(m),
@@ -1785,7 +1825,7 @@ async function start(): Promise<void> {
     parked: () => {
       const car = controls.car();
       const yours = car && controls.mode() !== "drive" && !cycling && car.damage < 100 ? [{ x: car.x, y: car.y + 1, z: car.z, r: 2 + (car.ends ?? 0), wreck: () => void (car.damage = 100) }] : [];
-      return [...airport.targets(controls.mode() === "pilot" ? ownPlane : undefined, performance.now() / 1000), ...yours, ...combat.pursuers.targets()];
+      return [...airport.targets(controls.mode() === "pilot" ? ownPlane : undefined, performance.now() / 1000), ...yours, ...combat.pursuers.targets(), ...road.targets()];
     },
     combat,
     explode: (x, y, z) => explode(x, y, z, performance.now() / 1000),
@@ -1804,6 +1844,7 @@ async function start(): Promise<void> {
       places = parsePlaces(j);
       minimap.setPlaces(places.places);
       if (Array.isArray(j.streets)) minimap.setSearchStreets(parsePlaces({places:j.streets,areas:[]}).places);
+      placeForces();
     })
     .catch((e) => console.warn(e));
   let district = "";
@@ -3237,6 +3278,7 @@ async function start(): Promise<void> {
     },
     function* () {
       yield* trafficSystem.setRoadsJob(publicRoads);
+      placeForces();
       roadIndex = yield* roadIndexJob(world.roads, manifest.tileSize);
     },
     placeLampsJob,
@@ -3454,33 +3496,23 @@ async function start(): Promise<void> {
         hearing.knock(car.impact * 0.7, car);
         car.impact = 0;
       }
-      // indestructible (God Mode): the traffic shoved aside slowly, blown up fast, and you drive on
-      ramming = !!car && controls.mode() === "drive" && god.on && god.noCarDamage;
-      if (ramming && car) {
-        for (const i of ramTraffic(traffic, trafficSystem.driveGraph, car, car.radius ?? CAR_RADIUS)) {
-          const p = trafficPoses[i] ?? { x: car.x, z: car.z };
-          explode(p.x, world.groundHeight(p.x, p.z) + 1, p.z, now / 1000);
-          trafficSystem.remove(i);
-          combat.smash(crashDamage(Math.abs(car.speed)), p.x, p.z, true);
-        }
-        trafficPoses = trafficSystem.poses();
-      }
+      // everything else on wheels that you've run into, or that's run into yours (indestructible, in God Mode: it's
+      // shoved aside slowly, blown up fast, and you drive on)
+      const mine: Yours | undefined = car && { car, kind: carKind, driven: controls.mode() === "drive", unbreakable: god.on && god.noCarDamage, ...(cycling ? { bike: cycling.motor ? 280 : 95 } : {}) };
+      if (mine) road.collide(mine);
+      trafficPoses = trafficSystem.poses();
+      const someone = road.hitSomeone();
+      if (car && someone && !(car.crash > 0)) combat.smash(crashDamage(Math.abs(car.speed)), car.x, car.z, true);
       // hitting things: hurts in a big crash, and a car you hit in traffic stops
       if (car && car.crash > 0) {
         if (controls.mode() === "drive" && car.crash > 14) combat.hurt((car.crash - 14) * 5, combatClock, "A car crash");
-        let driven = false;
-        for (let i = 0; i < trafficPoses.length; i++) {
-          if (Math.hypot(trafficPoses[i].x - car.x, trafficPoses[i].z - car.z) >= 4.5) continue;
-          traffic[i].parked = Math.max(traffic[i].parked, 8);
-          driven = true;
-        }
-        driven ||= combat.pursuers.list().some((u) => Math.hypot(u.x - car.x, u.z - car.z) < 6);
-        combat.smash(crashDamage(car.crash), car.x, car.z, driven);
+        combat.smash(crashDamage(car.crash), car.x, car.z, someone);
         if (car.contact && hitPane(car.contact, car.crash, world.buildings, world.groundHeight) === "shatter") hearing.play("smash", car.contact);
         if (!scenery.trees.wood(car.contact)) hearing.knock(car.crash, car);
         car.contact = undefined;
         car.crash = 0;
       }
+      if (mine) road.look(mine);
       // smoke when it's badly knocked about; on fire when wrecked, then it goes up
       keepIntact(god, car); // (indestructible: undone before the fire check, not after it)
       if (car && carShell && car.damage < 100) {
@@ -3758,7 +3790,7 @@ async function start(): Promise<void> {
         .concat(nearestBike() ? "E: ride" : "")
         .concat(controls.mode() === "walk" && !indoors && trafficPoses.some((p) => Math.hypot(p.x - controls.player().x, p.z - controls.player().z) < STEAL_REACH) ? "E: steal car" : "")
         .concat((() => {
-          const theirs = controls.mode() === "walk" && !indoors ? combat.pursuerBeside() : undefined;
+          const theirs = controls.mode() === "walk" && !indoors ? wrecks?.beside(controls.player())?.l ?? combat.pursuerBeside() : undefined;
           return theirs ? `E: steal the ${CAR_KINDS[theirs.kind].name}` : "";
         })())
         .concat(controls.mode() === "walk" && zone.nearGate(controls.player().x, controls.player().z) ? zone.hint() : "")
@@ -3973,7 +4005,7 @@ async function start(): Promise<void> {
       if (controls.mode() === "walk") inTheWay.push(me);
       const car = controls.car();
       if (car) inTheWay.push({ x: car.x, z: car.z });
-      inTheWay.push(...combat.pursuers.list());
+      inTheWay.push(...combat.pursuers.list(), ...road.loose.list().filter((l) => !l.place));
       trafficPoses = trafficSystem.step({
         me,
         camera: camera.position,
@@ -3984,6 +4016,9 @@ async function start(): Promise<void> {
         now: now / 1000,
         lampsOn: light.lampsOn,
       });
+      parkedForces.step(dt, me);
+      road.step(dt, me);
+      trafficPoses = trafficSystem.poses();
     }
 
     if (!indoors) updateGlimpses(now);
