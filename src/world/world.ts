@@ -12,7 +12,7 @@ import { replaceFront } from "./arrays";
 import { landmarkBlocks } from "./landmarks";
 import { setRoof } from "./roofs";
 import { alignSpans } from "./spanGrade";
-import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildBridgesJob, buildSurface, bridgeDeck, deckAt } from "./bridges";
+import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildBridgesJob, buildSurface, bridgeAt, bridgeDeck, deckAt } from "./bridges";
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
@@ -124,6 +124,8 @@ export type LoadResult = {
   floorHeight: (x: number, z: number, y?: number) => number;
   /** What stands by a road at ground level stands on: the ground or a platform, never a bridge over it. */
   laidHeight: (x: number, z: number) => number;
+  /** Whether there's a bridge at (x, z), over you or under. */
+  bridgeAt: (x: number, z: number) => boolean;
   /** Whether tile (tx, tz)'s detailed heights are in (or failed, or the world has no coarse level). */
   detailed: (tx: number, tz: number) => boolean;
   /** Read any tile's detailed heights there and then, from here on (the native bake's: see loadWorld). */
@@ -1938,7 +1940,7 @@ export async function loadWorld(
     const wet = wetRoad(rain);
     roadMaterials.paved.roughness = wet.roughness;
     roadMaterials.paved.color.setHex(ROAD_COLOURS.paved).multiplyScalar(wet.shade);
-  }, groundHeight, terrainHeight, floorHeight, laidHeight, detailed, readGround, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), drawnTop: drawnTop(() => roadGroup.children), get roads() {
+  }, groundHeight, terrainHeight, floorHeight, laidHeight, bridgeAt: (x, z) => bridgeAt({ road: roadBridges, rail: railBridges }, x, z), detailed, readGround, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), drawnTop: drawnTop(() => roadGroup.children), get roads() {
       return roadList;
     },
     get buildings() {

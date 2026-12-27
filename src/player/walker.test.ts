@@ -134,6 +134,16 @@ test("you can still go down a steep slope", () => {
   expect(w.pos.z).toBeLessThan(-3);
 });
 
+it("climbs the step at a bridge's end, and nowhere else one that high", () => {
+  const step = (_x: number, z: number) => (z < -1 ? 11.2 : 10);
+  for (const climbs of [undefined, () => true]) {
+    const w = standing();
+    for (let i = 0; i < 120; i++) stepWalker(w, { ...idle, forward: 1, climbs }, 0, 1 / 60, step);
+    if (climbs) expect(w.pos.z).toBeLessThan(-2), expect(w.pos.y).toBeCloseTo(11.2);
+    else expect(w.pos.z).toBeGreaterThan(-1), expect(w.pos.y).toBe(10);
+  }
+});
+
 describe("coming down hard", () => {
   it("does no harm from a small drop, and kills from a high one", () => {
     expect(fallDamage(5)).toBe(0); // a parachute's fall

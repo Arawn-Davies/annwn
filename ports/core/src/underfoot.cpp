@@ -54,6 +54,81 @@ void layUnderBridges(Geometry& g, const glm::vec3& at, const std::function<float
   }
 }
 
+void thinSlabs(std::vector<Vertex>& v, const glm::vec3& at, const std::function<float(float, float)>& ground) {
+  constexpr float SLAB = 0.9f, HEADROOM = 1.75f, SUNK = 0.05f;  // (as bridges.ts)
+  auto thick = [&](const glm::vec3& top) {
+    const float h = ground(top.x + at.x, top.z + at.z), room = top.y + at.y + SUNK - h;
+    return std::isnan(h) || room < HEADROOM ? SLAB : std::clamp(room - HEADROOM, 0.12f, SLAB);
+  };
+  const size_t boxes = v.size() / 36;
+  std::vector<Vertex> out;
+  out.reserve(v.size());
+  for (size_t b = 0; b < boxes; b++) {
+    Vertex* box = &v[b * 36];
+    auto point = [](const Vertex& p) { return glm::vec3(p.x, p.y, p.z); };
+    glm::vec3 lo = point(box[0]), hi = lo;
+    for (int k = 1; k < 36; k++) lo = glm::min(lo, point(box[k])), hi = glm::max(hi, point(box[k]));
+    if (hi.x - lo.x < 1.6f && hi.z - lo.z < 1.6f && hi.y - lo.y > 1.4f) {
+      // a pier, up to the slab
+      const float mid = (lo.y + hi.y) / 2, up = SLAB - thick({(lo.x + hi.x) / 2, hi.y + SLAB, (lo.z + hi.z) / 2});
+      for (int k = 0; k < 36; k++)
+        if (box[k].y > mid) box[k].y += up;
+      out.insert(out.end(), box, box + 36);
+      continue;
+    }
+    // its two ends (a box's first two sides), each a left and a right edge, top and bottom
+    glm::vec3 top[2][2];
+    bool whole = true;
+    for (int e = 0; e < 2; e++) {
+      glm::vec3 l = point(box[e * 6]), r = l;
+      bool other = false;
+      for (int k = 1; k < 6; k++) {
+        const glm::vec3 p = point(box[e * 6 + k]);
+        if (std::hypot(p.x - l.x, p.z - l.z) < 0.02f) l.y = std::max(l.y, p.y);
+        else if (!other) r = p, other = true;
+        else r.y = std::max(r.y, p.y);
+      }
+      whole &= other;
+      top[e][0] = l, top[e][1] = r;
+    }
+    // (the same side of both: the shorter way along)
+    if (glm::distance(top[0][0], top[1][0]) + glm::distance(top[0][1], top[1][1]) > glm::distance(top[0][0], top[1][1]) + glm::distance(top[0][1], top[1][0])) std::swap(top[1][0], top[1][1]);
+    const glm::vec3 a = (top[0][0] + top[0][1]) * 0.5f, z = (top[1][0] + top[1][1]) * 0.5f;
+    const int n = std::clamp(int(std::ceil(glm::distance(a, z) / 3)), 1, 400);
+    std::vector<float> deep(size_t(n) + 1);
+    bool thin = false;
+    for (int k = 0; k <= n; k++) deep[size_t(k)] = thick(glm::mix(a, z, float(k) / float(n))), thin |= deep[size_t(k)] < SLAB - 0.02f;
+    if (!whole || !thin) {
+      out.insert(out.end(), box, box + 36);
+      continue;
+    }
+    const Vertex like = box[0];
+    auto quad = [&](glm::vec3 p, glm::vec3 q, glm::vec3 r, glm::vec3 s, const glm::vec3& away) {
+      glm::vec3 normal = glm::cross(q - p, r - p);
+      if (glm::dot(normal, away) < 0) std::swap(q, s), normal = -normal;
+      normal = glm::length(normal) > 1e-6f ? glm::normalize(normal) : away;
+      for (const glm::vec3& c : {p, q, r, p, r, s}) {
+        Vertex w = like;
+        w.x = c.x, w.y = c.y, w.z = c.z, w.nx = normal.x, w.ny = normal.y, w.nz = normal.z;
+        out.push_back(w);
+      }
+    };
+    const glm::vec3 across = top[0][1] - top[0][0], along = z - a, up(0, 1, 0);
+    for (int k = 0; k < n; k++) {
+      const float f = float(k) / float(n), g = float(k + 1) / float(n);
+      const glm::vec3 l0 = glm::mix(top[0][0], top[1][0], f), l1 = glm::mix(top[0][0], top[1][0], g), r0 = glm::mix(top[0][1], top[1][1], f), r1 = glm::mix(top[0][1], top[1][1], g);
+      const glm::vec3 d0(0, deep[size_t(k)], 0), d1(0, deep[size_t(k) + 1], 0);
+      quad(l0, r0, r1, l1, up);
+      quad(l0 - d0, r0 - d0, r1 - d1, l1 - d1, -up);
+      quad(l0, l1, l1 - d1, l0 - d0, -across);
+      quad(r0, r1, r1 - d1, r0 - d0, across);
+      if (k == 0) quad(l0, r0, r0 - d0, l0 - d0, -along);
+      if (k == n - 1) quad(l1, r1, r1 - d1, l1 - d1, along);
+    }
+  }
+  v = std::move(out);
+}
+
 void Underfoot::add(int unit, std::vector<glm::vec3> points, std::vector<uint32_t> index) {
   if (points.empty() || index.size() < 3) return;
   Sheet s;

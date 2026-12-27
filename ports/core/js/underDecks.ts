@@ -59,11 +59,6 @@ export function writeUnder(source: string, world: string, profile?: RailProfile)
   const step = 2, per = m.tileSize / step + 1, spacing = m.tileSize / (m.samples - 1), stride = step / spacing;
   const { road, rail, platforms, level } = decksFromJson(JSON.parse(readFileSync(world + "decks.json", "utf8")));
   const under = pointsUnder({ road, rail }, { per, step, tileSize: m.tileSize });
-  // (a point on a station's platform as well keeps its height)
-  if (platforms) for (const [key, points] of under) {
-    const [tx, tz] = key.split("_").map(Number);
-    for (const p of points) if (deckAt(platforms, tx * m.tileSize + (p % per) * step, tz * m.tileSize + Math.floor(p / per) * step) !== undefined) points.delete(p);
-  }
   const piers = new Map<string, number[]>();
   if (level) for (const s of [...(road?.segments ?? []), ...(rail?.segments ?? [])]) for (const { x, z } of pierSpots(s)) {
     if (!inWay(level, x, z)) continue;
@@ -79,7 +74,11 @@ export function writeUnder(source: string, world: string, profile?: RailProfile)
     const fine = new Uint16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
     const heights = Float32Array.from(fine, (v) => v * m.height.scale + m.height.offset);
     if (profile) cutRailBed(profile, tx * m.tileSize, tz * m.tileSize, m.samples, spacing, heights);
-    return Uint16Array.from({ length: per * per }, (_, k) => Math.round((heights[Math.floor(k / per) * stride * m.samples + (k % per) * stride] - m.height.offset) / m.height.scale));
+    // (a footbridge's steps come down on a station's platform: its top's the ground there)
+    return Uint16Array.from({ length: per * per }, (_, k) => {
+      const top = platforms && deckAt(platforms, tx * m.tileSize + (k % per) * step, tz * m.tileSize + Math.floor(k / per) * step);
+      return Math.round((Math.max(top ?? -Infinity, heights[Math.floor(k / per) * stride * m.samples + (k % per) * stride]) - m.height.offset) / m.height.scale);
+    });
   };
   let points = 0, sectors = 0, out = 0;
   for (const [a, b] of pack.list) {

@@ -193,25 +193,44 @@ export const DECK_REACH = 1.5;
 /** Whether someone at height `y` is up on a deck at `deck` (not on a way passing under it): unknown, no. */
 export const upOnDeck = (deck: number, y: number | undefined) => y !== undefined && y >= deck - DECK_REACH;
 
-/** Metres clear under a deck to walk there: less, where the bank comes up to meet it, and it's as a wall. */
-const HEADROOM = 1.9;
+/** Metres from the ground to a deck's top to walk under it, a head just clear of it: less, where the bank comes up to
+ * meet it or over a brook, and it's as a wall. */
+export const HEADROOM = 1.75;
+/** Heights this near are the one bridge's, at a joint of it: farther apart, one crosses over another. */
+const APART = 1.2;
+
+/** Every bridge's deck over (x, z), highest first: each its nearest segment's height there. */
+function decksOver(x: number, z: number, ...of: (Bridges | undefined)[]): number[] {
+  const found: { d: number; y: number }[] = [];
+  for (const b of of) for (const s of b?.cells.get(`${Math.floor(x / b.cell)}_${Math.floor(z / b.cell)}`) ?? []) {
+    const dx = s.bx - s.ax, dz = s.bz - s.az;
+    const t = Math.min(1, Math.max(0, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1)));
+    const d = Math.hypot(s.ax + dx * t - x, s.az + dz * t - z);
+    if (d > s.half) continue;
+    const y = s.ya + (s.yb - s.ya) * t, same = found.find((f) => Math.abs(f.y - y) < APART);
+    if (!same) found.push({ d, y });
+    else if (d < same.d) (same.d = d), (same.y = y);
+  }
+  return found.length > 1 ? found.map((f) => f.y).sort((a, b) => b - a) : found.map((f) => f.y);
+}
 
 /**
- * The bridge's deck to stand on at (x, z), of a road's and the railway's over it: for someone at height `y`, the
- * highest they're up on (a car crossing doesn't fall through where a lane runs underneath), or none if they're under
- * them all, on a way at ground level (`level`) or anywhere there's room between the deck and the `ground`. For nobody
- * in particular (no `y`), the top one, but the way's ground where one passes under.
+ * The bridge's deck to stand on at (x, z), of those over it: for someone at height `y`, the highest they're up on (a
+ * car crossing doesn't fall through where a lane or another bridge runs underneath), or none if they're under them all,
+ * on a way at ground level (`level`) or anywhere there's room between the deck and the `ground`. For nobody in
+ * particular (no `y`), the top one, but the way's ground where one passes under.
  */
 export function bridgeDeck(d: Decks, x: number, z: number, y?: number, ground?: () => number): number | undefined {
-  const r = d.road ? deckAt(d.road, x, z) : undefined;
-  const t = d.rail ? deckAt(d.rail, x, z) : undefined;
-  const top = r === undefined ? t : t === undefined ? r : Math.max(r, t);
-  if (top === undefined || upOnDeck(top, y)) return top;
-  const low = r === undefined || t === undefined ? top : Math.min(r, t);
-  if (upOnDeck(low, y)) return low;
+  if (!bridgeAt(d, x, z)) return undefined;
+  const over = decksOver(x, z, d.road, d.rail);
+  for (const deck of over) if (upOnDeck(deck, y)) return deck;
   if (d.level && deckAt(d.level, x, z) !== undefined) return undefined;
-  return y !== undefined && ground && low - SLAB - ground() >= HEADROOM ? undefined : top;
+  return y !== undefined && ground && over[over.length - 1] - ground() >= HEADROOM ? undefined : over[0];
 }
+
+/** Whether there's a bridge at (x, z), over you or underfoot. */
+export const bridgeAt = (d: Decks, x: number, z: number): boolean =>
+  (d.road && deckAt(d.road, x, z)) !== undefined || (d.rail && deckAt(d.rail, x, z)) !== undefined;
 
 /** The deck you stand on at (x, z), whichever is highest of a bridge's (bridgeDeck) and a platform's; undefined off
  * them all. The world's floor and the ports' alike. `ground`: the ground's height there. */
@@ -249,6 +268,8 @@ export function* decksJob(j: Record<string, number[]>): Job<Decks> {
 }
 
 const SLAB = 0.9; // metres thick, under the deck
+/** How thick a deck's slab is, `room` metres over the ground: thinner where that leaves somebody the height to walk. */
+export const slabAt = (room: number): number => (room < HEADROOM ? SLAB : Math.min(SLAB, Math.max(0.12, room - HEADROOM)));
 const PIER_EVERY = 25;
 const PIER = 1.4; // metres square
 
@@ -273,19 +294,23 @@ export function bridgeGeometry(b: Bridges, ground: (x: number, z: number) => num
     const angle = Math.atan2(-dz, dx);
     // the slab, a little short of the deck's top so the road shows on it
     const top = (s.ya + s.yb) / 2 - 0.05;
-    const slab = new THREE.BoxGeometry(len + 0.2, SLAB, s.half * 2);
+    const slab = new THREE.BoxGeometry(len + 0.2, SLAB, s.half * 2, Math.max(1, Math.ceil(len / 3)));
     // (sloping as the deck does: flat at its middle's height, a long slab hid the road at its low end and hung under it
     // at the high one)
     const p = slab.getAttribute("position");
-    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + ((s.yb - s.ya) * p.getX(i)) / len);
+    for (let i = 0; i < p.count; i++) {
+      const along = p.getX(i) / len, rise = (s.yb - s.ya) * along;
+      const thick = p.getY(i) < 0 ? slabAt(top + 0.05 + rise - ground((s.ax + s.bx) / 2 + dx * along, (s.az + s.bz) / 2 + dz * along)) : 0;
+      p.setY(i, (thick ? SLAB / 2 - thick : p.getY(i)) + rise);
+    }
     slab.computeVertexNormals();
     slab.rotateY(angle);
     slab.translate((s.ax + s.bx) / 2, top - SLAB / 2, (s.az + s.bz) / 2);
     parts.push(slab);
     for (const { x, z, d } of pierSpots(s)) {
       if (level && inWay(level, x, z)) continue;
-      const deck = s.ya + ((s.yb - s.ya) * d) / len - 0.05 - SLAB;
-      const foot = ground(x, z) - 1;
+      const road = s.ya + ((s.yb - s.ya) * d) / len, foot = ground(x, z) - 1;
+      const deck = road - 0.05 - slabAt(road - foot - 1);
       if (deck - foot < 1.5) continue; // the deck is barely off the ground here
       const pier = new THREE.BoxGeometry(PIER, deck - foot, PIER);
       pier.translate(x, (deck + foot) / 2, z);

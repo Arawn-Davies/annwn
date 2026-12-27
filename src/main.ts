@@ -676,6 +676,7 @@ async function start(): Promise<void> {
   }
   waterIndex = indexWater(world.water);
   // (in the water: wading on the bottom in the shallows, swimming out of your depth; walker.ts swimFloor)
+  controls.setBridges(world.bridgeAt);
   controls.setSwim((x, z) => (indoors ? { floor: floorAt(x, z), swimming: false } : swimFloor(world.floorHeight(x, z, controls.player().y), surfaceOver(x, z), SEA_LEVEL + floodRise)));
   groundAt = world.groundHeight;
   onDeck = world.onBridge;
@@ -3067,7 +3068,7 @@ async function start(): Promise<void> {
   roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
   // ERYRI: grass and flowers round you on the grassy ground (meadow.ts), off the roads and out of buildings;
   // not made at all on Classic
-  const groundCover = eryri() && gfx.eryriGrass !== "off" ? meadow(scene, world, (x, z) => !!(roadIndex && onRoad(x, z, roadIndex)) || world.pavedAt(x, z) || !!(obstacles && insideAny(x, z, obstacles)), gfx.eryriGrass === "dense" ? 1.7 : 1) : undefined;
+  const groundCover = eryri() && gfx.eryriGrass !== "off" ? meadow(scene, { groundHeight: world.laidHeight, coverAt: world.coverAt, layersVersion: world.layersVersion }, (x, z) => !!(roadIndex && onRoad(x, z, roadIndex)) || world.pavedAt(x, z) || world.platformAt(x, z) !== undefined || !!(obstacles && insideAny(x, z, obstacles)), gfx.eryriGrass === "dense" ? 1.7 : 1) : undefined;
   // sheep in the fields: flocks over the farmland and meadows, not on a road, in a building or in water
   const flocks = createFlocks(mapGround.has, manifest.tileSize, world.coverAt, (x, z) =>
     wet(x, z) || (roadIndex ? onRoad(x, z, roadIndex) : false) || (obstacles ? insideAny(x, z, obstacles) : false));

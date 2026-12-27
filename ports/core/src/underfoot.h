@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 
 struct Geometry;
+struct Vertex;
 
 /**
  * A map baked before bridges could be gone under has the roads beneath them pulled up to the deck at their edges (the
@@ -14,6 +15,12 @@ struct Geometry;
  * a street's kerbs and pavements, which no bridge has. The mesh stands at `at`.
  */
 void layUnderBridges(Geometry& g, const glm::vec3& at, const std::function<float(float, float)>& ground, bool pavements);
+
+/**
+ * The bridges' slabs thinned where one's low over the ground, so there's the height to walk under it, as bridges.ts makes
+ * them now (slabAt): `v` the "bridges" mesh's triangles, 36 corners to a box, a slab or a pier. The mesh stands at `at`.
+ */
+void thinSlabs(std::vector<Vertex>& v, const glm::vec3& at, const std::function<float(float, float)>& ground);
 
 /**
  * What you stand on, as it's drawn: the triangles of the roads, paths, streets and pavements being drawn now, kept to look

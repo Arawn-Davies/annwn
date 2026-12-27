@@ -556,6 +556,8 @@ void App::upload(LoadedUnit& l) {
             std::fill(vertices.begin()+i+1, vertices.begin()+i+36, a);
         }
       }
+      if (!bridged_.empty())
+        thinSlabs(vertices, glm::vec3(mesh.matrix[3]), [this](float x, float z) { const float h = pack_->floorAt(x, z); return std::isnan(h) ? h : cutBed(x, z, h); });
     }
     // (what you walk on, kept to stand on as it's drawn: the roads, the paths, the streets' pavements)
     if (mesh.name.rfind("roads:", 0) == 0) {

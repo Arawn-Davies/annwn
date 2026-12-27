@@ -127,7 +127,21 @@ describe("the decks you stand on, as one (deckFloor), and carried to the ports (
     expect(deckFloor({ road: over }, 10, 0, 5, 0)).toBeCloseTo(5, 5); // (up on it)
     expect(deckFloor({ road: over }, 10, 0, undefined, 0)).toBeCloseTo(5, 5); // (nobody in particular: the top of it)
     // where its bank comes up to it there's no room to stand: it's as a wall
-    expect(deckFloor({ road: over }, 10, 0, 3, 3)).toBeCloseTo(5, 5);
+    expect(deckFloor({ road: over }, 10, 0, 3.3, 3.3)).toBeCloseTo(5, 5);
+    expect(deckFloor({ road: over }, 10, 0, 3.1, 3.1)).toBeUndefined(); // (low, but there's the height)
+  });
+  it("holds you on a footbridge that a road's bridge crosses over, and on the road's", () => {
+    const b = buildBridges([{ points: [0, 0, 20, 0], width: 3 }, { points: [10, -10, 10, 10], width: 6 }], (x) => (x === 10 ? 12 : 6), -100);
+    expect(deckFloor({ road: b }, 10, 0.5, 6, 0)).toBeCloseTo(6, 5);
+    expect(deckFloor({ road: b }, 10, 0.5, 12, 0)).toBeCloseTo(12, 5);
+    expect(deckFloor({ road: b }, 10, 0.5, 0, 0)).toBeUndefined();
+  });
+  it("keeps the slab of a low one out of your head", () => {
+    const low = bridgeGeometry(buildBridges([{ points: [0, 0, 10, 0], width: 3 }], () => 2, -100), () => 0.02).getAttribute("position");
+    const ys = Array.from({ length: low.count }, (_, i) => low.getY(i));
+    expect(Math.min(...ys)).toBeGreaterThan(1.65);
+    const high = bridgeGeometry(buildBridges([{ points: [0, 0, 10, 0], width: 3 }], () => 9, -100), () => 8.9).getAttribute("position");
+    expect(Math.min(...Array.from({ length: high.count }, (_, i) => high.getY(i)))).toBeCloseTo(8.05); // (on the bank)
   });
   it("holds you on a railway bridge with a road's bridge over it", () => {
     const line = buildBridges([{ points: [0, 0, 20, 0], width: 6 }], () => 6, -100);

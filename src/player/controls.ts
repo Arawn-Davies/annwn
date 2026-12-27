@@ -95,6 +95,8 @@ export function attachControls(
   setFlyPace(p: number): void;
   /** Where the water is, for walking (walker.ts swimFloor): the floor you stand on (or swim at), and whether you swim. */
   setSwim(fn: (x: number, z: number) => { floor: number; swimming: boolean }): void;
+  /** Where there's a bridge, over (x, z) or underfoot: the step at its end can be climbed. */
+  setBridges(fn: (x: number, z: number) => boolean): void;
   /** Swimming now (out of your depth, on foot). */
   swimming(): boolean;
   /** Called first when E is pressed; returning true means it was used (a door). */
@@ -189,6 +191,7 @@ export function attachControls(
   let summonGuard: () => boolean = () => false;
   const flyVelocity = new THREE.Vector3();
   let swimAt: ((x: number, z: number) => { floor: number; swimming: boolean }) | undefined;
+  let bridgeAt: ((x: number, z: number) => boolean) | undefined;
   let swimNow = false; // the free camera eases up to speed and drifts to a stop
   let pad = { x: 0, y: 0, throttle: 0, brake: 0 };
   let sensitivity = 1;
@@ -483,6 +486,9 @@ export function attachControls(
     setSwim: (fn) => {
       swimAt = fn;
     },
+    setBridges: (fn) => {
+      bridgeAt = fn;
+    },
     swimming: () => mode === "walk" && swimNow,
     setUse: (fn: () => boolean) => {
       use = fn;
@@ -723,7 +729,7 @@ export function attachControls(
         const chute = onFoot.chute();
         onFoot.step(
           walker,
-          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, superJump, moonGravity, indoors: !!indoors, pace: pace * (swimNow ? SWIM_PACE : 1) },
+          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, superJump, moonGravity, climbs: bridgeAt, indoors: !!indoors, pace: pace * (swimNow ? SWIM_PACE : 1) },
           yaw,
           dt,
           // (up on a wall: the castle's wall-walk; in the water, wading or swimming)

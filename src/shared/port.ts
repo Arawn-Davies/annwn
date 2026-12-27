@@ -21,7 +21,7 @@ import { cutBox } from "../world/groundCut";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topUnder } from "../world/obstacles";
 import { batches, finish, type Job } from "./slices";
-import { type Decks, deckAt, deckFloor, decksFromJson, decksJob } from "../world/bridges";
+import { type Decks, bridgeAt, deckAt, deckFloor, decksFromJson, decksJob } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { labelRoads } from "../ui/roadLabels";
@@ -183,6 +183,8 @@ export function setDecks(json: unknown): void {
 }
 /** The host's floor (a 2 m grid: too coarse for a footbridge 1.5 m wide, whose edges it let you sink through),
  * with every deck exactly where there is one, for whoever's up on it. */
+/** A bridge over (x, z), or under your feet there: the step at its end can be climbed. */
+const atBridge = (x: number, z: number) => !!decks && bridgeAt(decks, x, z);
 const onDecks = (floor: FloorAt): FloorAt => (x, z, y) => {
   const f = floor(x, z);
   const d = decks ? deckFloor(decks, x, z, y, f) : undefined;
@@ -2838,7 +2840,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           onFoot.fastLanding = god.on;
           onFoot.limp = !!downed && !combat?.isArrested();
           onFoot.vehicleRules(god);
-          onFoot.step(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, superJump: god.on && god.superJump, moonGravity: god.on && god.moonGravity, indoors: !!indoors, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere,
+          onFoot.step(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, climbs: atBridge, superJump: god.on && god.superJump, moonGravity: god.on && god.moonGravity, indoors: !!indoors, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere,
             (x, z, over) => (indoors ? keepInRoom(x, z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls) : solidAt(x, z, WALKER_RADIUS, over ? "hop" : false)));
           // coming down too hard on your feet hurts, and from high enough it kills
           const hit = onFoot.harm();
@@ -3559,6 +3561,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   townPeople = people;
   const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
+  // (what's by a road that isn't a bridge's, and the grass, is on the ground, under any there is over it)
+  const laid = (x: number, z: number) => Math.max(hostFloor(x, z), look.SEA_LEVEL);
   // Runtime scenery also works with existing packs. Share the mover distance cull.
   for (const span of region().suspensionSpans ?? []) {
     const bridge = suspensionBridge(span, ground);
@@ -3572,13 +3576,12 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     && !(town && onRoad(x,z,town.roadIndex)) && !(obstacles && insideAny(x,z,obstacles)), ground);
   birdContact = wildlife?.strike;
   const meadowEye = new THREE.Vector3();
+  const paved = (x: number, z: number) => !!(decks?.platforms && deckAt(decks.platforms, x, z) !== undefined);
   const groundCover = wooded && meadow(movers, {
-    groundHeight: ground,
+    groundHeight: laid,
     coverAt: (x,z) => wooded(x,z,true) ? undefined : "grass",
     layersVersion: () => 0,
-  }, (x,z) => !!(town && onRoad(x,z,town.roadIndex)) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z), 0.48, true);
-  // (what's by a road that isn't a bridge's is on the ground, under any there is over it)
-  const laid = (x: number, z: number) => Math.max(hostFloor(x, z), look.SEA_LEVEL);
+  }, (x,z) => !!(town && onRoad(x,z,town.roadIndex)) || paved(x,z) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z), 0.48, true);
   const roadsideDetail = roadside(o => movers.add(o), laid,
     (x,z) => wetAt(floorAt,x,z) || !!(obstacles && insideAny(x,z,obstacles)), () => video.engine === "eryri");
   const scenery = streetProps = streetDamage(o => movers.add(o), ground, false, () => settings.blood, at => hearing.play("timber", at));
