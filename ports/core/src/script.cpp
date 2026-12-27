@@ -359,6 +359,7 @@ View Script::step(const PadInput& pad, float dt) {
   const auto modeName = str(ctx, r, "mode");
   v.treeFalls = typedArray<float>(ctx, r, "treeFalls");
   v.paneHits = typedArray<float>(ctx, r, "paneHits");
+  v.sight = typedArray<float>(ctx, r, "sight");
   v.driving = modeName == "drive";
   if (v.driving) {
     v.beamYaw = float(num(ctx, r, "beamYaw"));

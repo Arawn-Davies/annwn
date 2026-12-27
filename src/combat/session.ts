@@ -4,8 +4,9 @@ import { type WalkGraph, knockDown, pedestrianPose } from "../npc/pedestrians";
 import type { Car } from "../player/car";
 import type { SoundName } from "../audio/catalogue";
 import { type ObstacleIndex, type Spans, resolve } from "../world/obstacles";
-import { response } from "./response";
+import { SHOT_DOWN, response } from "./response";
 import { clearAbove, firstHit, lineOfSight } from "./rays";
+import { type Sight, sightFor } from "../ui/sights";
 import { CRIME, crime, newHavoc, newWanted, stepHavoc, stepWanted, wreak } from "./wanted";
 import { type Arsenal, type Slot, type Weapon, WEAPONS, canFire, cycle, equip, fireRound, give, newArsenal, pull, reload, select, slotsOf, stepReload } from "./weapons";
 
@@ -20,6 +21,8 @@ const WITNESS = 30; // metres within which a pedestrian sees a quiet crime
 const HEARD = 60; // metres within which a gunshot is heard
 const FIST_ALARM = 12;
 const GUN_ALARM = 45;
+const BLAST_ALARM = 90; // metres within which a shell or a rocket going off sets people running
+const BLAST_HEARD = 300; // and within which someone will have reported it
 const BESIDE = 2; // metres from the middle of a car to what it has just hit
 const REGEN = 2; // health per second once you have been left alone
 const REGEN_AFTER = 6; // seconds
@@ -42,6 +45,8 @@ export type CombatView = {
   wanted: number;
   weapon: string;
   aiming: boolean;
+  /** Your crosshair, by what's in your hand; none where you've nothing to aim (or a vehicle's own gun, with its own). */
+  sight?: Sight;
 };
 
 /**
@@ -94,6 +99,9 @@ export function createCombat(opts: {
   /** What you have taken does to you: damage taken, healing and aim. */
   let mods = { resist: 1, regen: 1, spread: 1 };
   let aimingDown = false;
+  let mount: string | undefined; // the gun of what you're in (a tank's, an aircraft's rockets), instead of your own
+  /** Where you can use what's in your hand: on foot, and out of the window of a car. */
+  const armed = () => !mount && (controls.mode() === "walk" || controls.mode() === "drive");
   let policeSeed = 7;
   const tracers: { line: THREE.Line; until: number }[] = [];
   const tracerMaterial = new THREE.LineBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0.9 });
@@ -151,6 +159,8 @@ export function createCombat(opts: {
     dir.x += (rand() - 0.5) * 2 * w.spread * mods.spread * steady;
     dir.y += (rand() - 0.5) * 2 * w.spread * mods.spread * steady;
     dir.normalize();
+    // (at the wheel the camera's well behind the car: from level with you on, not at whoever's between)
+    if (controls.mode() === "drive") origin.addScaledVector(dir, Math.max(0, (me.x - origin.x) * dir.x + (me.y + 1.2 - origin.y) * dir.y + (me.z - origin.z) * dir.z));
     const standing: number[] = [];
     const people = actors.flatMap((a, i) => {
       if (a.down) return [];
@@ -185,14 +195,58 @@ export function createCombat(opts: {
         health: Math.round(player.health),
         wanted: wanted.level,
         weapon: (() => {
+          if (mount) return mount;
           const w = arsenal.current;
           const am = arsenal.ammo[w.id];
           if (!w.magazine || !am) return w.name;
           if (infiniteAmmo) return `${w.name} ∞`;
           return arsenal.reloadingUntil ? `${w.name} reloading` : `${w.name} ${am.mag}/${am.spare}`;
         })(),
-        aiming: controls.mode() === "walk",
+        aiming: armed(),
+        sight: armed() ? { shape: sightFor(arsenal.current.slot) } : undefined,
       };
+    },
+
+    /** What you're in has a gun of its own (`name`, shown for the one in your hand), and that's what fires; or not. */
+    setMount(name: string | undefined) {
+      mount = name;
+    },
+    /** The aircraft out after you: where each is. */
+    hostiles: () => support.aloft(),
+    /** Everyone on their feet: where each stands. */
+    standing: () =>
+      actors.flatMap((a) => {
+        if (a.down) return [];
+        const at = pedestrianPose(a, graph);
+        return [{ x: at.x, y: groundHeight(at.x, at.z), z: at.z }];
+      }),
+    /** A shell or a rocket going off at `at`: `amount` of harm in the middle of it, none past `radius`. */
+    blast(at: { x: number; y: number; z: number }, radius: number, amount: number, now: number) {
+      let worst: number = CRIME.shooting, hit = false;
+      for (const kind of support.strike(at, radius, now)) {
+        opts.message(SHOT_DOWN[kind]);
+        worst = Math.max(worst, CRIME.policeAssault);
+        hit = true;
+      }
+      const harm = (x: number, y: number, z: number) => amount * (1 - Math.hypot(x - at.x, y - at.y, z - at.z) / radius);
+      for (const a of actors) {
+        if (a.down) continue;
+        const p = pedestrianPose(a, graph), y = groundHeight(p.x, p.z), h = harm(p.x, y, p.z);
+        if (h <= 0) continue;
+        hit = true;
+        opts.blood?.(p.x, y + 1.1, p.z);
+        const out = damage(a, h, at, graph);
+        if (out) opts.onKnockOut?.(p.x, p.z);
+        worst = Math.max(worst, a.police ? CRIME.policeAssault : out ? CRIME.killing : CRIME.assault);
+      }
+      const heard = hit || actors.some((a) => {
+        const p = pedestrianPose(a, graph);
+        return !a.down && Math.hypot(p.x - at.x, p.z - at.z) <= BLAST_HEARD;
+      });
+      crime(wanted, worst, heard);
+      alarm(actors, graph, at.x, at.z, BLAST_ALARM, Math.random);
+      const me = controls.player(), mine = harm(me.x, me.y, me.z);
+      if (mine > 0 && controls.mode() === "walk") this.hurt(mine, now, "Blown up");
     },
 
     /** Aiming down the sights (steadier shots), or from the hip. */
@@ -306,9 +360,16 @@ export function createCombat(opts: {
       if (w) equip(arsenal, w.id);
     },
 
-    /** Use the current weapon, on foot only. */
+    /** Use the current weapon, on foot or at the wheel of a car. */
     attack(now: number) {
-      if (dying || controls.mode() !== "walk" || !canFire(arsenal, now)) return; // (no fighting on from the Wasted screen)
+      if (dying || !armed()) return; // (no fighting on from the Wasted screen)
+      // a drive-by with nothing to shoot in your hand: the first gun you have is drawn
+      if (controls.mode() === "drive" && arsenal.current.slot === "melee") {
+        const gun = slotsOf(arsenal).findIndex((s) => s.slot !== "melee" && s.weapons.length);
+        if (gun < 0) return;
+        select(arsenal, gun + 1);
+      }
+      if (!canFire(arsenal, now)) return;
       const shot = fireRound(arsenal, now, infiniteAmmo);
       if (shot === "reloading") return;
       if (shot === "empty") {

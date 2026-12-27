@@ -20,7 +20,11 @@ function vehicle(kind: Kind) {
   return craft;
 }
 
-type Unit = { kind: Kind; model: THREE.Group; next: number; angle: number };
+/** Seconds before another's sent for one shot down. */
+const RELIEF = 30;
+export const SHOT_DOWN: Record<Kind, string> = { helicopter: "Helicopter shot down", fighter: "Fighter shot down", jumpjet: "Jump jet shot down" };
+
+type Unit = { kind: Kind; model: THREE.Group; next: number; angle: number; back: number };
 export function response(scene: THREE.Scene, ground: (x: number, z: number) => number) {
   const pool = new Map<string, Unit>();
   let last: Point | undefined;
@@ -28,6 +32,17 @@ export function response(scene: THREE.Scene, ground: (x: number, z: number) => n
   let previous = "";
   return {
     markers: () => marks,
+    /** Where each of them is, those in the air after you now. */
+    aloft: (): Position[] => [...pool.values()].filter((u) => u.model.visible).map((u) => u.model.position),
+    /** A blast at `at`: those within `radius` of it come down. Which they were. */
+    strike(at: Position, radius: number, now: number): Kind[] {
+      const down = [...pool.values()].filter((u) => u.model.visible && Math.hypot(u.model.position.x - at.x, u.model.position.y - at.y, u.model.position.z - at.z) <= radius);
+      for (const u of down) {
+        u.model.visible = false;
+        u.back = now + RELIEF;
+      }
+      return down.map((u) => u.kind);
+    },
     update(
       stars: number,
       target: Position,
@@ -56,9 +71,10 @@ export function response(scene: THREE.Scene, ground: (x: number, z: number) => n
           const model = vehicle(kind);
           model.visible = false;
           scene.add(model);
-          u = { kind, model, next: 0, angle: 0 };
+          u = { kind, model, next: 0, angle: 0, back: -Infinity };
           pool.set(key, u);
         }
+        if (now < u.back) return;
         const { model } = u,
           p = model.position;
         const jet = kind !== "helicopter";

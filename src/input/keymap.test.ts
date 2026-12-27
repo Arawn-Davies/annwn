@@ -41,8 +41,9 @@ test("every key docs/controls.md names is in the keymap", () => {
   expect(docKeys().size).toBeGreaterThan(20);
 });
 
-test("no key does two things", () => {
-  expect(new Set(KEYMAP.map((k) => k.code)).size).toBe(KEYMAP.length);
+test("no key does two things (but Q and E, which in a tank swing its turret)", () => {
+  const keys = KEYMAP.filter((k) => !("does" in k && k.does.startsWith("turret")));
+  expect(new Set(keys.map((k) => k.code)).size).toBe(keys.length);
 });
 
 test("each button's key presses that button (the keyboard is the controller's keys, as on the web)", () => {
@@ -64,7 +65,7 @@ test("on foot: W A S D walk, the arrows look, the mouse buttons fire and aim", (
   expect(p.brake).toBe(1);
 });
 
-test("driving: W and S are the accelerator and the brake, A and D steer; the mouse buttons do nothing", () => {
+test("driving: W and S are the accelerator and the brake, A and D steer; the mouse buttons are never the pedals", () => {
   const p = applyKeys(still, held("forward", "left", "fire"), held(), "drive");
   expect(p.throttle).toBe(1);
   expect(p.moveY).toBe(0);
@@ -182,4 +183,25 @@ test("H sounds the horn", () => {
   expect(KEYMAP).toContainEqual({ code: "KeyH", does: "horn" });
   expect(applyKeys(idle, new Set(), new Set(["horn"]), "drive").horn).toBe(true);
   expect(applyKeys(idle, new Set(["horn"]), new Set(), "drive").horn).toBeFalsy();
+});
+
+test("at the wheel or the controls the mouse fires and aims, as B does on a controller", () => {
+  for (const mode of ["drive", "pilot"] as const) {
+    expect(applyKeys(still, held("fire", "aim"), held(), mode)).toMatchObject({ fire: true, aim: true });
+    expect(applyKeys({ ...still, sink: true }, held(), held(), mode).fire).toBe(true);
+    expect(applyKeys(still, held(), held(), mode).fire ?? false).toBe(false);
+  }
+  expect(applyKeys(still, held("fire"), held(), "walk").fire ?? false).toBe(false); // (on foot it's the trigger)
+});
+
+test("in a tank Q and E swing the turret, so X is the way out; anywhere else they're the wheel and the door", () => {
+  for (const [code, does] of [["KeyQ", "turretLeft"], ["KeyE", "turretRight"]]) expect(KEYMAP).toContainEqual({ code, does });
+  expect(applyKeys(still, held("turretRight"), held(), "drive", true).turret).toBe(1);
+  expect(applyKeys(still, held("turretLeft"), held(), "drive", true).turret).toBe(-1);
+  // (E is the controller's Y too: pressed on the keyboard, not the way out; pressed on the pad, it is)
+  expect(applyKeys({ ...still, use: true }, held("turretRight"), held("turretRight"), "drive", true).use).toBe(false);
+  expect(applyKeys({ ...still, use: true }, held(), held(), "drive", true).use).toBe(true);
+  expect(applyKeys(still, held("rudderRight"), held("rudderRight"), "drive", true).use).toBe(true);
+  expect(applyKeys({ ...still, use: true }, held("turretRight"), held("turretRight"), "drive")).toMatchObject({ use: true });
+  expect(applyKeys(still, held("rudderRight"), held("rudderRight"), "drive").use ?? false).toBe(false);
 });

@@ -128,7 +128,11 @@ touring racer and a GT racer, faster again.
 - **Anything else.** `/spawn` in the console brings any other vehicle to drive in place of your car: a tank (37 mph, turns on
   the spot, hardly marked by what it hits), a police car, ambulance or fire engine (their blue lights flash while you drive), a
   bus, a coach or the airfield's tug. The big ones need the room they look like they need: they don't fit through gaps a
-  car does. The tank's gun doesn't fire. `/spawn hatchback` gives you a car again.
+  car does. `/spawn hatchback` gives you a car again.
+- **The tank's gun.** The turret turns to where you look, no faster than a tank's does, and stays on its mark while the hull
+  turns under it. Hold W and the hull comes slowly round to where the turret's aimed as you go. A shell takes about two
+  seconds to load, and goes off where it lands: on people, cars, parked aircraft and those sent after you.
+- **Drive-bys.** You can shoot from a car, a bus or a bike, at whoever's under the crosshair, with any gun you have.
 - **Jumping out.** E gets you out at any speed: moving, you're thrown clear and tumble, and the car rolls on.
 - **Taking one.** E next to a car in the traffic hauls the driver out and takes it, which is a crime
   if anyone sees. You get the kind of car it was.
@@ -215,6 +219,9 @@ it flies like the others and lifts off a runway at about 115 knots.
 
 The **military helicopter** rises, hangs and lands straight up and down, and has no gear to raise.
 
+Those three carry **rockets**. They go where the ring is: along the nose, or a little off it as you look about (further at a
+hover). Near an aircraft that's after you, a red mark shows on it and the rocket turns after it.
+
 G (X) raises and lowers the landing gear on the jets. Gear up there's less drag; land without it and you're down on the
 belly.
 
@@ -298,7 +305,8 @@ Weapons come in five slots: melee, pistols, shotguns, submachine guns and rifles
   giant love spoon, an inflatable daffodil, a wet fish, a slab of Blaenau slate).
 - **Ammunition.** Guns carry a magazine and spare rounds, shown as "Pistol 9/36".
 - **Aiming.** The camera sits over your right shoulder and shots go through the crosshair; hold the
-  right button to aim down the sights.
+  right button to aim down the sights. Each gun has its crosshair: a shotgun's ring shows how far it spreads, and fists
+  have only a dot.
 
 ### The police
 
@@ -315,6 +323,8 @@ air, and shoot. They see you over the roofs, but not through a building or a hil
 | 3 | a helicopter | a fighter |
 | 4 | and a fighter | and a jump jet |
 | 5 | and a jump jet | and a second fighter |
+
+A shell or a rocket brings one down. Another takes its place after half a minute, if you're still wanted.
 
 Smashing into other people's cars, walls and buildings counts too. A knock or two is let go; about half a car's
 worth of damage in a minute or so (one crash at 35 mph, three at 22) and someone calls them. A driver you've hit

@@ -80,6 +80,8 @@ import { CAR_KINDS, type CarKind, carKindFor, fitCar, spawnAhead } from "./playe
 import { OWN_BODIES } from "./player/vehicleMesh";
 import { BOAT_SPAWNS, CAR_SPAWNS } from "./game/spawnKinds";
 import { PAD_KEY, attachControls } from "./player/controls";
+import { type Mount, armedAircraft, createMounted } from "./combat/mounted";
+import { createSightOverlay } from "./ui/sightOverlay";
 import { freeze, streamChunks } from "./world/chunks";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "./world/fares";
 import { type BusStop, COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
@@ -1004,7 +1006,7 @@ async function start(): Promise<void> {
       ownPlane = planeInReach()!.craft;
       unpiloted.delete(ownPlane);
       controls.setPiloting();
-      overlay.say(`W/S throttle · arrows steer · A/D roll · G gear${hoversOrFlies(ownPlane) ? " · T hover/jet" : ""} · E out`);
+      overlay.say(`W/S throttle · arrows steer · A/D roll · G gear${hoversOrFlies(ownPlane) ? " · T hover/jet" : ""}${armedAircraft(ownPlane.kind) ? " · click: rockets" : ""} · E out`);
       return true;
     }
     const me = controls.player();
@@ -1390,7 +1392,7 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyM" && !e.repeat) minimap.toggleBig();
     if (e.code === "KeyN" && !e.repeat) minimap.toggle();
-    if (e.code === "KeyR" && !e.repeat && controls.mode() === "walk") combat.reload(combatClock);
+    if (e.code === "KeyR" && !e.repeat && (controls.mode() === "walk" || (controls.mode() === "drive" && !inTank()))) combat.reload(combatClock);
     if (e.code === "KeyH" && !e.repeat && controls.mode() === "drive" && (!cycling || cycling.motor) && (controls.car()?.damage ?? 0) < 100) hearing.play("horn", controls.car());
     if (minimap.bigOpen() && (e.code === "Equal" || e.code === "NumpadAdd")) minimap.zoomBig(1);
     if (minimap.bigOpen() && (e.code === "Minus" || e.code === "NumpadSubtract")) minimap.zoomBig(-1);
@@ -1666,6 +1668,31 @@ async function start(): Promise<void> {
   // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
   const trafficSystem = createTraffic(publicRoads, (x, z, y) => world.floorHeight(x, z, y)); // no traffic on the private land either
   const traffic = trafficSystem.vehicles;
+  // the guns of what you drive and fly (combat/mounted.ts), and the crosshairs
+  const inTank = () => controls.mode() === "drive" && !!controls.car()?.tracked;
+  let wasTank = false;
+  let planeAim: THREE.Vector3 | undefined; // where you're looking, flying
+  const sightOverlay = createSightOverlay();
+  const mounted = createMounted({
+    add: (m) => scene.add(m),
+    ground: airGround,
+    solids: () => (obstacles ? { index: obstacles, spans } : undefined),
+    cars: () => trafficPoses.map((p, i) => ({ x: p.x, y: traffic[i]?.y ?? airGround(p.x, p.z), z: p.z })),
+    wreckCar: (i) => {
+      const p = trafficPoses[i], secs = performance.now() / 1000;
+      if (p) airport.fires.push({ x: p.x, y: airGround(p.x, p.z), z: p.z, until: secs + 30 });
+      trafficSystem.remove(i);
+      trafficPoses = trafficSystem.poses();
+    },
+    parked: () => {
+      const car = controls.car();
+      const yours = car && controls.mode() !== "drive" && !cycling && car.damage < 100 ? [{ x: car.x, y: car.y + 1, z: car.z, r: 2 + (car.ends ?? 0), wreck: () => void (car.damage = 100) }] : [];
+      return [...airport.targets(controls.mode() === "pilot" ? ownPlane : undefined, performance.now() / 1000), ...yours];
+    },
+    combat,
+    explode: (x, y, z) => explode(x, y, z, performance.now() / 1000),
+    sound: (name, at) => hearing.play(name, at),
+  });
   const coachService = createCoaches(() => trafficSystem.driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
   for (const m of trafficSystem.meshes) scene.add(m);
 
@@ -2288,7 +2315,7 @@ async function start(): Promise<void> {
         e.stopImmediatePropagation();
         controls.releaseKeys();
         mapKeys.clear();
-        mouseAiming = false;
+        mouseAiming = mouseFiring = false;
         consoleUi.open(e.code === "Slash" ? "/" : "");
       }
     },
@@ -2420,6 +2447,8 @@ async function start(): Promise<void> {
       firingUntil = combatClock+0.25;
       combat.attack(combatClock);
     }
+    // (at the wheel the triggers are the pedals: B fires, out of the window; a tank's gun and rockets, below)
+    if (driving && st.pressed.has(1)) combat.attack(combatClock);
     if (wheel.isOpen()) wheel.move(st.look.x * 14, st.look.y * 14);
     else controls.lookBy(st.look.x * 900 * dt, st.look.y * 600 * dt);
     // dragging on the right of a touch screen looks about (or points the weapon wheel)
@@ -2595,7 +2624,7 @@ async function start(): Promise<void> {
   // The weapon wheel: hold Q, point, scroll to change the weapon in a slot, let go to take it up.
   const wheel = createWheel();
   window.addEventListener("keydown", (e) => {
-    if (e.code !== "KeyQ" || e.repeat || wheel.isOpen()) return;
+    if (e.code !== "KeyQ" || e.repeat || wheel.isOpen() || inTank()) return; // (in a tank, Q is its turret)
     wheel.open();
     controls.holdLook(true);
   });
@@ -2642,6 +2671,7 @@ async function start(): Promise<void> {
   canvas.addEventListener("mousedown", (e) => {
     if (wheel.isOpen()) return;
     if (e.button === 0 && document.pointerLockElement === canvas) {
+      mouseFiring = true;
       firingUntil = combatClock+0.25;
       combat.attack(combatClock);
     }
@@ -2649,11 +2679,13 @@ async function start(): Promise<void> {
   });
   window.addEventListener("mouseup", (e) => {
     if (e.button === 2) mouseAiming = false;
+    if (e.button === 0) mouseFiring = false;
   });
+  window.addEventListener("blur", () => (mouseAiming = mouseFiring = false)); // (let go elsewhere, the button's never heard to)
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   // Aiming down the sights: right mouse or LT, on foot with a gun: the view closes in (a rifle's scope
   // most), the shots go truer, and the look slows for fine aim
-  let mouseAiming = false, firingUntil = 0;
+  let mouseAiming = false, mouseFiring = false, firingUntil = 0;
   let padAiming = false;
   let rbChoseAt = -Infinity; // when RB last chose something to take (X then takes it, gun or no gun)
   let adsAmount = 0; // 0 hip, 1 fully aimed
@@ -3465,12 +3497,12 @@ async function start(): Promise<void> {
     // aiming down the sights
     {
       const gun = combat.current();
-      const want = (mouseAiming || padAiming) && controls.mode() === "walk" && !!gun.magazine && !wheel.isOpen();
+      const want = (((mouseAiming || padAiming) && controls.mode() === "walk" && !!gun.magazine) || (mouseAiming && controls.mode() === "drive" && (inTank() || !!gun.magazine))) && !wheel.isOpen();
       adsAmount += ((want ? 1 : 0) - adsAmount) * Math.min(1, dt * 10);
-      const zoom = gun.slot === "rifle" ? 0.3 : 0.6; // a rifle's scope closes in most
+      const scoped = gun.slot === "rifle" && !inTank(), zoom = scoped || inTank() ? 0.3 : 0.6; // a rifle's scope closes in most
       combat.setAiming(adsAmount > 0.5);
       controls.setLook(settings.sensitivity * (1 - adsAmount * (1 - zoom)), settings.invertY);
-      scope.style.opacity = gun.slot === "rifle" ? String(adsAmount) : String(adsAmount * 0.35);
+      scope.style.opacity = scoped ? String(adsAmount) : String(adsAmount * 0.35);
       aimZoom = 1 - adsAmount * (1 - zoom);
     }
     {
@@ -4020,6 +4052,7 @@ async function start(): Promise<void> {
           planeReach = held.reach;
           planeTight = held.close;
           camera.position.set(held.x, held.y, held.z);
+          planeAim = d;
           camera.up.copy(roof);
           camera.lookAt(ownPlane.x + d.x * 30, ownPlane.y + d.y * 30 + 1, ownPlane.z + d.z * 30);
           camera.up.set(0, 1, 0);
@@ -4090,6 +4123,22 @@ async function start(): Promise<void> {
       }
     }
 
+    // the guns of what you drive and fly, and the crosshairs
+    {
+      const mode = controls.mode(), tank = inTank(), firing = mouseFiring || padHeld.has(1), rapid = god.on && god.rapidFire;
+      if (tank && !wasTank) overlay.say(navigator.getGamepads?.().some(Boolean) ? "Right stick: turret · B: fire · Y: get out" : "Q/E or the mouse: turret · click: fire · X: get out");
+      wasTank = tank;
+      if ((firing || mouseAiming) && (mode === "drive" || mode === "pilot")) controls.keepLook();
+      camera.updateMatrixWorld();
+      const mount: Mount | undefined = wastedScreen.active() ? undefined
+        : tank && (controls.car()?.damage ?? 0) < 100 ? { camera, fire: firing, rapid, tank: { mesh: carMesh } }
+        : mode === "pilot" && armedAircraft(ownPlane.kind) && !tow ? { camera, aim: planeAim, fire: firing, rapid, plane: ownPlane }
+        : undefined;
+      mounted.step(dt, combatClock, mount);
+      combat.setMount(mounted.named(mount?.tank ? "tank" : mount?.plane?.kind));
+      const own = combat.view().sight;
+      sightOverlay.draw(minimap.bigOpen() || wheel.isOpen() || wastedScreen.active() ? [] : mount ? mounted.sights() : own && boating < 0 && !riding && onBus === undefined ? [own] : [], camera);
+    }
     combat.update(dt, combatClock);
     // the sheep near the view: who's near looked at once a second, those walked and drawn
     sheepSince += dt;

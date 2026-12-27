@@ -18,6 +18,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <set>
 #include <string>
 #include <algorithm>
 #include <memory>
@@ -649,6 +650,7 @@ int main(int argc, char** argv) {
     int shotFrames = 0;
     bool gas = false;  // (scripted: the accelerator held from "gas" on)
     bool rise = false; // (scripted: A held from "rise" on, the free camera climbing, fast)
+    std::set<std::string> scriptedMouse;
     std::vector<SDL_Scancode> scriptedHeld;  // (scripted: keys held from "hold:<code>" on)
     std::pair<int, int> scriptedPoint{0, 0};  // (scripted: where "point:x,y" last put the pointer)
     for (int frame = 0; running; frame++) {
@@ -856,6 +858,10 @@ int main(int argc, char** argv) {
           const SDL_Scancode k = scancodeOf(p.substr(3));
           scriptedHeld.erase(std::remove(scriptedHeld.begin(), scriptedHeld.end(), k), scriptedHeld.end());
         }
+        for (const char* b : {"fire", "aim"}) {  // the mouse's buttons, held from "hold:fire" to "up:fire"
+          if (p == std::string("hold:") + b) scriptedMouse.insert(b);
+          if (p == std::string("up:") + b) scriptedMouse.erase(b);
+        }
         if (p.rfind("point:", 0) == 0) {  // the pointer moved to x by y (window points), as a real move: point:640x338
           SDL_Event m{};
           m.type = SDL_MOUSEMOTION;
@@ -895,6 +901,7 @@ int main(int argc, char** argv) {
         if (b.button >= 0) holdButton(in, b.button);
         else if (b.does != "zoomIn" && b.does != "zoomOut" && b.does != "cornerMap") in.keysHeld.push_back(b.does);
       }
+      for (const auto& b : scriptedMouse) in.keysHeld.push_back(b);
       if (mouseHeld && !captureClick) {
         if (fireDown) in.keysHeld.push_back("fire");
         if (aimDown) in.keysHeld.push_back("aim");

@@ -40,11 +40,28 @@ On desktop, press **F11** to toggle fullscreen on the current display. On Mac yo
 | Horn | H | |
 | Look round the car: behind, over, under (it settles back behind after a moment) | mouse, or the arrow keys | right stick |
 | Nitrous (cars, bikes, motorbikes and aircraft) | hold Shift | hold L3 |
+| Shoot out of the window, at the crosshair (with no gun in your hand, you draw one) | click | B |
+| Look closer (with a gun, or in a tank) | hold right button | |
+| Weapon wheel, weapon slot, reload | Q, 1 to 5, R | LB, D-pad left / right |
 | Get in or out, at any speed: moving, you're thrown clear and tumble | E | Y |
 
 A car you jump out of keeps rolling until it stops, and a bike goes down and slides. The faster
 you're going the more it hurts: nothing at a jog, about half your health at 60 mph. A wrecked car catches fire: get out. V (R3)
 offers the garage's terms for a wrecked one.
+
+### In a tank
+
+| | Keyboard and mouse | Controller |
+|---|---|---|
+| Swing the turret, and the camera with it | Q / E, or the mouse | right stick |
+| Lift or drop the gun | mouse, or ↑ / ↓ | right stick |
+| Fire | click | B |
+| Drive forwards, the hull coming round to where the turret's aimed | W | RT |
+| Turn the hull by hand | A / D | left stick |
+| Get out | X (E is the turret) | Y |
+
+The cross is where you're looking; the ring is where the gun points, catching up as the turret turns. After a shot the
+ring fills, gold, as the next round is loaded.
 
 ## Boats
 
@@ -66,6 +83,7 @@ offers the garage's terms for a wrecked one.
 | Rudder | Z / X | |
 | Landing gear up or down (not the light aircraft's) | G | X |
 | The jump jet: hover mode or jet mode | T | RB |
+| Fire rockets (the fighter, the jump jet and the military helicopter) | click | B |
 | Brakes, then back up slowly once stopped (on the ground, throttle closed) | hold S | hold LT |
 | Climb out, or bail out if it's moving, on the ground or in the air | E | Y |
 | Open the parachute (it opens itself in the end, 130 m up) | Space | A |

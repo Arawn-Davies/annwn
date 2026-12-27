@@ -86,6 +86,59 @@ export function firstHit(
   return best;
 }
 
+/**
+ * How far along `dir` (a unit vector) from `origin` a shell meets a building (its walls between their foot and its roof, or
+ * the roof itself, come down on) or the ground, within `range`; undefined if it meets neither. Fences, hedges and trunks
+ * (no height of their own) don't stop one.
+ */
+export function solidAhead(origin: V3, dir: V3, range: number, solids: { index: ObstacleIndex; spans: Spans } | undefined, ground: (x: number, z: number) => number): number | undefined {
+  let best = Infinity;
+  if (solids) {
+    const met = new Map<number[], number[]>();
+    crossings(solids.index, origin.x, origin.z, origin.x + dir.x * range, origin.z + dir.z * range, (f, t) => {
+      const list = met.get(f);
+      if (list) list.push(t * range);
+      else met.set(f, [t * range]);
+    });
+    for (const [f, at] of met) {
+      const span = solids.spans.get(f);
+      if (!span) continue;
+      const over = (d: number) => origin.y + dir.y * d - heightOn(f, origin.x + dir.x * d, origin.z + dir.z * d, span.top);
+      at.sort((a, b) => a - b);
+      for (let i = 0; i < at.length; i++) {
+        const d = at[i];
+        if (d >= best) break;
+        if (over(d) > 0 || origin.y + dir.y * d < span.bottom) continue;
+        // (in over its eaves and below them by the far side: it's the roof that was hit, between the two)
+        let near = i > 0 && over(at[i - 1]) > 0 ? at[i - 1] : d, far = d;
+        while (far - near > 0.05) {
+          const mid = (near + far) / 2;
+          if (over(mid) > 0) near = mid;
+          else far = mid;
+        }
+        best = Math.min(best, far);
+        break;
+      }
+    }
+  }
+  const under = (d: number) => origin.y + dir.y * d < ground(origin.x + dir.x * d, origin.z + dir.z * d);
+  // (in steps that lengthen with the distance: a look right across the valley is a hundred or so heights, not thousands)
+  const end = Math.min(range, best);
+  for (let was = 0, d = Math.min(1, end); ; was = d, d = Math.min(end, d + Math.max(1, d * 0.03))) {
+    if (under(d)) {
+      let near = was, far = d;
+      while (far - near > 0.05) {
+        const mid = (near + far) / 2;
+        if (under(mid)) far = mid;
+        else near = mid;
+      }
+      return far;
+    }
+    if (d >= end) break;
+  }
+  return best <= range ? best : undefined;
+}
+
 /** Whether nothing solid stands between two points on the ground. */
 export function lineOfSight(x0: number, z0: number, x1: number, z1: number, walls: ObstacleIndex | undefined): boolean {
   let clear = true;

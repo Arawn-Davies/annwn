@@ -231,6 +231,21 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
         }
       }
     },
+    /** Those a shell or a rocket can bring down, at `secs`: the fleet standing about (not `flying`, yours), and the flights. */
+    targets(flying: Aircraft | undefined, secs: number): { x: number; y: number; z: number; r: number; wreck: () => void }[] {
+      const size = (kind: AircraftKind) => Math.max(3, AIRCRAFT[kind].length * 0.3);
+      return [
+        ...fleet.filter((f) => f.craft !== flying && !f.craft.wrecked).map(({ craft: c }) => ({ x: c.x, y: c.y, z: c.z, r: size(c.kind), wreck: () => void (c.wrecked = true) })),
+        ...flights.filter((f) => f.mesh.visible).map(({ plane: p }) => ({
+          x: p.x, y: p.y + AIRCRAFT[p.kind].gear, z: p.z, r: size(p.kind),
+          wreck: () => {
+            if (p.phase === "wreck") return;
+            leaveWreck(p.x, p.z, p.heading, secs, p.kind);
+            p.phase = "wreck";
+          },
+        })),
+      ];
+    },
     /** Clear wrecks two minutes old, and fires that have burnt out. */
     stepWrecks(secs: number) {
       for (let i = debris.length - 1; i >= 0; i--) {

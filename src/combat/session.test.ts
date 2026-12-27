@@ -183,3 +183,76 @@ test("RAF bases have mixed patrols; on alert it's police who turn out, in unifor
   expect(actors).toHaveLength(0);
   expect(combat.radar()).toHaveLength(0);
 });
+
+/** Looking level along the street at the bystander, 10 m off, at the wheel. */
+const atTheWheel = (mode: "walk" | "drive" = "drive") => {
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.set(0, 2.5, 8); // (the chase camera, behind the car)
+  camera.lookAt(0, 1, -10);
+  camera.updateMatrixWorld();
+  const victim: Actor = { from: graph.find(0, 0)!, to: graph.find(0, -100)!, t: 0.1, speed: 0, seed: 3, health: 100 };
+  const behind: Actor = { from: graph.find(0, 0)!, to: graph.find(0, -100)!, t: 0, speed: 0, seed: 4, health: 100 };
+  const messages: string[] = [], sounds: string[] = [];
+  const combat = createCombat({
+    scene: new THREE.Scene(), camera, actors: [victim], graph, crowd: { capacity: 20, dress() {} }, groundHeight: () => 0, obstacles: () => undefined,
+    controls: { mode: () => mode, player: () => ({ x: 0, y: 0, z: 0 }), heading: () => 0, car: () => undefined, respawn() {} },
+    respawnAt: () => ({ x: 0, z: 0, name: "Harlech" }), message: (t) => messages.push(t), sound: (name) => sounds.push(name),
+  });
+  return { combat, victim, behind, messages, sounds };
+};
+
+test("a drive-by: from the wheel you shoot who you're looking at, with the gun in your hand", () => {
+  const { combat, victim, sounds } = atTheWheel();
+  combat.equip("pistol");
+  combat.attack(1);
+  expect(sounds).toContain("pistol");
+  expect(victim.health).toBeLessThan(100);
+  expect(combat.view().wanted).toBeGreaterThan(0);
+});
+
+test("a drive-by with no gun in your hand: you draw one, not swing a cricket bat out of the window", () => {
+  const { combat, sounds } = atTheWheel();
+  combat.attack(1);
+  expect(combat.current().slot).toBe("pistol");
+  expect(sounds).not.toContain("swing");
+});
+
+test("with a gun mounted (a tank's, an aircraft's rockets) that's what you have, and your own stays put", () => {
+  const { combat, victim, sounds } = atTheWheel();
+  combat.equip("pistol");
+  combat.setMount("120 mm gun");
+  expect(combat.view().weapon).toBe("120 mm gun");
+  combat.attack(1);
+  expect([sounds.length, victim.health]).toEqual([0, 100]);
+  combat.setMount(undefined);
+  expect(combat.view().weapon).toContain("Pistol");
+});
+
+test("a blast hurts those near it, the nearer the worse, and it's a crime", () => {
+  const { combat, victim } = atTheWheel();
+  combat.blast({ x: 0, y: 0, z: -40 }, 9, 200, 1);
+  expect(victim.health).toBe(100);
+  combat.blast({ x: 1, y: 0, z: -11 }, 9, 200, 1);
+  expect(victim.health).toBe(0);
+  expect(combat.view().wanted).toBeGreaterThanOrEqual(3);
+});
+
+test("the aircraft sent after you can be shot down; another comes, but not at once", () => {
+  const { combat, messages } = atTheWheel();
+  let t = 0;
+  const run = (seconds: number) => {
+    for (let i = 0; i < seconds * 30; i++) {
+      combat.setWanted(3);
+      combat.update(1 / 30, (t += 1 / 30));
+    }
+  };
+  run(2);
+  const [unit] = combat.hostiles();
+  expect(unit).toBeDefined();
+  combat.blast(unit, 7, 200, t);
+  expect(messages.some((m) => /shot down/.test(m))).toBe(true);
+  run(5);
+  expect(combat.hostiles()).toEqual([]);
+  run(40);
+  expect(combat.hostiles().length).toBe(1);
+});

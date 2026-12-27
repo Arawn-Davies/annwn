@@ -3,12 +3,15 @@ import { SPAWNS } from "../game/spawnKinds";
 
 const places = { places: [{ name: "Harlech", kind: "town", x: 0, z: 0 }], areas: [] };
 const still = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, run: false, jump: false };
-type Step = { x: number; z: number; vehicle?: string; camera: { x: number; y: number; z: number } };
-let game: typeof import("./port"), p: ReturnType<typeof game.createPlayer>;
+type Step = { x: number; z: number; mode: string; yaw: number; vehicle?: string; sight?: Float32Array; camera: { x: number; y: number; z: number } };
+let game: typeof import("./port"), p: ReturnType<typeof game.createPlayer>, town: ReturnType<typeof game.createTown>;
 const command = (line: string) => game.command(line);
 const step = (o: object = {}, frames = 1) => {
   let v!: Step;
-  for (let i = 0; i < frames; i++) v = p.step({ ...still, ...o } as never, 1 / 60) as unknown as Step;
+  for (let i = 0; i < frames; i++) {
+    v = p.step({ ...still, ...o } as never, 1 / 60) as unknown as Step;
+    town.step(v.x, v.z, 1 / 60, 720, v.camera.x, v.camera.z, false);
+  }
   return v;
 };
 /** A new game each time: nothing left about from the last. */
@@ -17,7 +20,7 @@ const start = async () => {
   game = await import("./port");
   p = game.createPlayer(0, 0, () => 10, places);
   game.createSky();
-  game.createTown([], () => 10);
+  town = game.createTown([], () => 10);
   step({}, 3);
 };
 beforeEach(start);
@@ -42,7 +45,7 @@ test("a tank's got into, turned where it stands and driven off; the hatchback af
   const turned = step({ moveX: 1 }, 120);
   expect(Math.hypot(turned.x - at.x, turned.z - at.z)).toBeLessThan(0.3);
   const off = step({ throttle: 1 }, 180);
-  expect(Math.abs(off.x - at.x), "off to the side it turned to").toBeGreaterThan(5);
+  expect(at.z - off.z, "off the way its turret's aimed").toBeGreaterThan(5);
   command("/spawn hatchback");
   step({}, 2);
   expect(step().vehicle ?? "").not.toContain("tank");
@@ -58,4 +61,35 @@ test("every road vehicle's driven, its name on screen", async () => {
     expect(from.vehicle, s).toContain(name);
     expect(Math.hypot(to.x - from.x, to.z - from.z), s).toBeGreaterThan(3);
   }
+});
+
+test("a tank on the keyboard: E swings its turret (the camera with it, and the hull after it on W), a click fires, X gets out", () => {
+  command("/spawn tank");
+  step({}, 2);
+  step({ use: true });
+  const at = step({ keyboard: true, keysHeld: [], keysPressed: [] }, 2);
+  // (E is Y's key too: the shell sends both)
+  step({ keyboard: true, use: true, keysHeld: ["turretRight"], keysPressed: ["turretRight"] });
+  const swung = step({ keyboard: true, keysHeld: ["turretRight"], keysPressed: [] }, 60);
+  expect(swung.mode).toBe("drive");
+  expect(swung.yaw).toBeLessThan(at.yaw - 0.7);
+  const off = step({ keyboard: true, keysHeld: ["forward"], keysPressed: [] }, 240);
+  expect(off.x - at.x, "to the right, where it's aimed").toBeGreaterThan(5);
+  expect(off.yaw).toBeCloseTo(swung.yaw, 3);
+  const GOLD = 1, loading = (s: Step) => [...s.sight!].some((n, i) => i % 9 === 8 && n === GOLD);
+  expect(loading(off)).toBe(false);
+  expect(loading(step({ keyboard: true, keysHeld: ["fire"], keysPressed: ["fire"] }, 10)), "the next round being loaded").toBe(true);
+  expect(step({ keyboard: true, keysHeld: ["rudderRight"], keysPressed: ["rudderRight"] }, 2).mode).not.toBe("drive");
+});
+
+test("every weapon has its crosshair, on foot and at the wheel; none flying the free camera", () => {
+  command("/spawn police");
+  expect(step({}, 2).sight!.length).toBeGreaterThan(0);
+  step({ use: true });
+  expect(step({ digit: 2 }, 3).mode).toBe("drive");
+  const before = step({}, 2).sight!.length;
+  expect(before).toBeGreaterThan(2 * 9);
+  step({ use: true });
+  step({ fly: true });
+  expect(step({}, 2).sight!.length).toBe(0);
 });

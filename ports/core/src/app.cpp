@@ -1257,6 +1257,24 @@ void App::hud(int width, int height) {
     text_->write(h.flightGear,x-104*k,y+30*k,12*k,glm::vec3(1),.5f);
     text_->write(h.flightStatus,x+104*k,y+30*k,12*k,h.flightAlert ? glm::vec3(1,.53f,.39f) : glm::vec3(.55f,.87f,.76f),.5f);
   }
+  // the crosshair (src/ui/sights.ts): strokes about the middle of the screen, or about a place in the world; a dark
+  // edge under them all, then each in its colour
+  if (!bigOpen_ && !menu_.open && view_.wheel.empty()) {
+    static const glm::vec3 inks[] = {glm::vec3(1), glm::vec3(1, 0.83f, 0.3f), glm::vec3(1, 0.29f, 0.24f)};
+    for (int pass = 0; pass < 2; pass++)
+      for (size_t i = 0; i + 9 <= view_.sight.size(); i += 9) {
+        const float* k = &view_.sight[i];
+        float cx = width / 2.0f, cy = height / 2.0f;
+        if (k[3] > 0.5f) {
+          const glm::vec4 p = viewProj_ * glm::vec4(k[0], k[1], k[2], 1);
+          if (p.w <= 0.1f) continue;  // (behind you)
+          cx = (p.x / p.w * 0.5f + 0.5f) * width;
+          cy = (0.5f - p.y / p.w * 0.5f) * height;
+        }
+        const glm::vec3 ink = inks[std::clamp(int(k[8]), 0, 2)];
+        text_->line(cx + k[4] * s, cy + k[5] * s, cx + k[6] * s, cy + k[7] * s, (pass ? 2.0f : 4.5f) * s, pass ? ink : glm::vec3(0), pass ? 1.0f : 0.55f);
+      }
+  }
   // aiming a rifle: the scope's dark ring closes in (row by row, outside a circle), with its cross
   if (view_.scope > 0.01f) {
     const float r0 = height * 0.32f, r1 = height * 0.48f, cx = width / 2.0f, cy = height / 2.0f;

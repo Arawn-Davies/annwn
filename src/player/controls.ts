@@ -11,6 +11,8 @@ import { type OnFoot, STEP_OUT, createOnFoot, thrownFrom } from "./onFoot";
 import { coast, driveStep } from "./drive";
 import { SHOULDER_REST, createDriveView, createFlightView, createWalkView, driveTilt, driveTrail, walkTrail } from "../camera/followView";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
+import { CANNON } from "../combat/mounted";
+import { TANK_LIFT, TANK_PITCH, tankDrive } from "./tank";
 import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
@@ -148,6 +150,8 @@ export function attachControls(
   /** Flying, which way the camera looks: along its nose, or wherever you've turned the view (followView.ts). */
   flightLook(nose: THREE.Vector3, roof: THREE.Vector3, dt: number, still: boolean): THREE.Vector3;
   flightInput(dt?: number): FlightInput & { nitro: boolean };
+  /** Shooting from what you're in: the view stays where you've turned it, not back behind. */
+  keepLook(): void;
   /** Get behind the wheel of your car, if it's within reach (as E does). */
   enterCar(): void;
   /** Bring the car to you, as V does. */
@@ -412,13 +416,15 @@ export function attachControls(
       startView = false;
     }
     if (e.code === "KeyV" && !e.repeat && !summonGuard()) bringCar();
-    if (e.code === "KeyE" && !e.repeat && use()) {
+    // (in a tank the keyboard's Q and E swing its turret, so X is the way out; a controller's Y is still Y)
+    const tank = mode === "drive" && !!car?.tracked && e.key !== PAD_KEY, enter = e.code === (tank ? "KeyX" : "KeyE");
+    if (enter && !e.repeat && use()) {
       // a door took it
-    } else if (e.code === "KeyE" && !e.repeat) {
+    } else if (enter && !e.repeat) {
       if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= reachOf(car)) {
         mode = "drive";
         driveView.reset();
-        pitch = -0.15;
+        pitch = car.tracked ? TANK_PITCH : -0.15;
       } else if (mode === "drive" && car) {
         const door = beside(car.x, car.z, car.heading, -2);
         yaw = car.heading;
@@ -585,7 +591,7 @@ export function attachControls(
       if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= reachOf(car) + 2) {
         mode = "drive";
         driveView.reset();
-        pitch = -0.15;
+        pitch = car.tracked ? TANK_PITCH : -0.15;
         figure.visible = false;
       }
     },
@@ -604,6 +610,7 @@ export function attachControls(
       }
     },
     tight: () => tight,
+    keepLook: () => (mode === "drive" ? driveView.look(0) : mode === "pilot" ? flightView.look(0, 0) : undefined),
     flightLook: (nose, roof, dt, still) => flightView.step(nose, roof, dt, still),
     flightInput: (dt = 1 / 60) => ({
       throttle: clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake),
@@ -628,9 +635,11 @@ export function attachControls(
         const c = car;
         const carFloor = (x: number, z: number) => floorAt(x, z, c.y);
         if (mode === "drive") {
+          driving.throttle = clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake);
+          const steer = impairment.steer(axis("KeyD", "KeyA"), dt);
           driveStep(
             car,
-            { throttle: (driving.throttle = clamp1(keyAxis("KeyW", "KeyS") + pad.throttle - pad.brake)), steer: impairment.steer(axis("KeyD", "KeyA"), dt), handbrake: (driving.handbrake = held.has("Space")), nitro: shift() },
+            { ...(car.tracked ? tankDrive(car, yaw, driving.throttle, steer) : { throttle: driving.throttle, steer }), handbrake: (driving.handbrake = held.has("Space")), nitro: shift() },
             dt,
             carFloor,
             solidAt,
@@ -657,8 +666,11 @@ export function attachControls(
           driveView.look(-turnX * KEY_ORBIT * dt);
           pitch += tiltY * KEY_ORBIT_TILT * dt;
         }
+        // a tank's turret by Q and E, and the camera with it (combat/mounted.ts: the gun follows where you look)
+        const keyed = (code: string) => (held.has(code) && !fromPad.has(code) ? 1 : 0);
+        if (car.tracked && keyed("KeyQ") !== keyed("KeyE")) driveView.look((keyed("KeyQ") - keyed("KeyE")) * CANNON.turn * dt);
         // the camera swings after the car as it turns, and settles behind it when you leave it alone (followView.ts)
-        const view = driveView.step({ heading: car.heading, speed: car.speed, slope: car.pitch }, inside ? pitch : driveTilt(pitch), dt, inside);
+        const view = driveView.step({ heading: car.heading, speed: car.speed, slope: car.pitch }, inside ? pitch : driveTilt(pitch), dt, inside, car.tracked);
         pitch = view.pitch;
         yaw = view.yaw;
         tilt = view.tilt;
@@ -670,7 +682,7 @@ export function attachControls(
           carMesh.updateMatrixWorld();
           p.copy(carMesh.localToWorld(seatEye!.clone()));
         } else {
-          p.copy(chaseCamera(behind, yaw, pitch + tilt, CHASE_DISTANCE * zoomed * view.back * (car.back ?? 1), CHASE_LIFT));
+          p.copy(chaseCamera(behind, yaw, pitch + tilt, CHASE_DISTANCE * zoomed * view.back * (car.back ?? 1), CHASE_LIFT + (car.tracked ? TANK_LIFT : 0)));
           keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
           clearOut({ x: car.x, y: behind.y + 1.2, z: car.z }, p, dt); // (not through a wall, a bank or a bus behind)
         }

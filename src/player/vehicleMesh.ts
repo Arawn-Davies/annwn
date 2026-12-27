@@ -363,10 +363,19 @@ function buildTank(): THREE.Group {
 
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.1, side: THREE.DoubleSide });
   const iron = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.2 });
-  root.add(named(new THREE.Mesh(merged(hull), paint), "hull"), named(new THREE.Mesh(merged(turret), paint), "turret"), named(new THREE.Mesh(merged(gun), paint), "gun"), named(new THREE.Mesh(merged(tracks), iron), "tracks"));
+  root.add(named(new THREE.Mesh(merged(hull), paint), "hull"), named(new THREE.Mesh(merged(tracks), iron), "tracks"));
+  // the turret on its ring, and the gun on its trunnions in it (combat/mounted.ts turns and lifts them)
+  const ring = V(0, 1.47, 0.25), trunnion = V(0, 1.89, -1.2);
+  const turretMount = named(new THREE.Group(), "turretMount"), gunMount = named(new THREE.Group(), "gunMount");
+  turretMount.position.copy(ring);
+  gunMount.position.copy(trunnion).sub(ring);
+  gunMount.userData.barrel = 6;
+  gunMount.add(named(new THREE.Mesh(merged(gun).translate(-trunnion.x, -trunnion.y, -trunnion.z), paint), "gun"));
+  turretMount.add(named(new THREE.Mesh(merged(turret).translate(-ring.x, -ring.y, -ring.z), paint), "turret"), gunMount);
+  root.add(turretMount);
   const aerial: Parts = [];
   for (const s of [-1, 1]) tube(aerial, V(s * 0.95, 2.3, 1.95), V(s * 1.0, 4.1, 2.25), 0.012, SHADOW);
-  root.add(named(new THREE.Mesh(merged(aerial), iron), "aerial"));
+  turretMount.add(named(new THREE.Mesh(merged(aerial).translate(-ring.x, -ring.y, -ring.z), iron), "aerial"));
   const lamps = new Kit();
   for (const s of [-1, 1]) {
     painted(lamps.heads, drum(0.085, 0.06, s * 1.07, 1.4, -3.05, "z", 12), 0xe8ecef);

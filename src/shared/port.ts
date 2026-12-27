@@ -36,6 +36,9 @@ import { streetDamage, fragile } from "../world/breakables";
 import { placeClutter, type Placed } from "../world/clutter";
 import { LAMPLIGHT_GLSL, createLampPools } from "../world/lampPools";
 import { createFloodlights } from "../world/floodlights";
+import { type Sight, sightStrokes } from "../ui/sights";
+import { CANNON, type Mount, type Target, armedAircraft, createMounted } from "../combat/mounted";
+import { TANK_LIFT, TANK_PITCH, tankDrive } from "../player/tank";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint, wayDue } from "../ui/waypoint";
 import { routeJob } from "../npc/busroute";
 import { BOATS, stepAshore } from "../boats/boat";
@@ -224,6 +227,11 @@ export type PadInput = {
   jetpack?: boolean;
   /** H on a keyboard, pressed this frame: the horn. */
   horn?: boolean;
+  /** At the wheel or the controls, held: fire (the left mouse button, or B) and aim (the right); and in a tank, Q and E
+   * swinging its turret (-1 left to 1 right). */
+  fire?: boolean;
+  aim?: boolean;
+  turret?: number;
   /** A number key pressed this frame (1 to 9, 0 as 10): a choice on screen, else a weapon slot (1 to 5). */
   digit?: number;
   /** The mouse wheel scrolled this frame (1 up, -1 down): on-foot zoom or weapon selection. */
@@ -260,6 +268,8 @@ export type View = {
   target: { x: number; y: number; z: number };
   treeFalls?: Float32Array;
   paneHits?: Float32Array;
+  /** The crosshair's strokes (ui/sights.ts), for the port to draw. */
+  sight?: Float32Array;
   beamYaw?: number;
   beamPitch?: number;
   /** The name of where you are, in the chosen language. */
@@ -371,8 +381,12 @@ let you:
       attack: boolean;
       slot: number; // -1, 0 or 1: the previous or next weapon slot wanted
       pick: number; // 1 to 5: that weapon slot wanted (a keyboard's number keys), else 0
+      /** What you're in with a gun of its own (a tank, a military aircraft), aimed and fired as you're asking. */
+      mount: () => Mount | undefined;
       /** Put a weapon in your hand (its id; raised to aim if a gun). */
       hold: (id: string, aim: boolean) => void;
+      /** Your car, when you're not in it, for a shell to land on. */
+      wreckable: () => Target[];
       /** Your car, when you're not in it (for the maps). */
       car: () => { x: number; z: number } | undefined;
       /** The aircraft you're flying, if you are. */
@@ -426,6 +440,8 @@ function* placeBikes(roads: Road[], ground: (x: number, z: number) => number): J
 
 /** The fighting, the police, your health: the web game's own (combat/session.ts), once the town's made. */
 let combat: ReturnType<typeof createCombat> | undefined;
+/** The guns of what you drive and fly (combat/mounted.ts). */
+let mounted: ReturnType<typeof createMounted> | undefined;
 /** What's to be heard (audio/hear.ts, as the web game's): the host's mixer plays it (soundFrame). */
 const hearing = createHearing({ max: 48 });
 /** Where the police are about, for their sirens, once there's a town; and whether there's lightning this moment. */
@@ -1416,6 +1432,25 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const seatEye = new THREE.Vector3();
   let aimZoom = 1; // the field of view's scale, aiming
   let scope = 0;
+  let firing = false; // in a vehicle
+  let planeAim: THREE.Vector3 | undefined; // where you're looking, flying
+  /** At the wheel of a tank. */
+  const inTank = () => mode === "drive" && !!car.tracked;
+  /** Into a vehicle: the camera straight behind it (over a tank's turret, and level: that's its gun's aim). */
+  const tookWheel = () => {
+    mode = "drive";
+    driveView.reset();
+    fitCar(car, cycling ? undefined : kind);
+    if (!car.tracked) return;
+    pitch = TANK_PITCH;
+    say(t(keyboardLast ? "Q/E or the mouse: turret · click: fire · X: get out" : "Right stick: turret · B: fire · Y: get out"));
+  };
+  /** The crosshairs to draw: your gun's (not through a rifle's scope, which has its own cross), or what you're in's. */
+  const sights = (): Sight[] => {
+    if (mounted && you?.mount()) return mounted.sights();
+    const own = combat?.view().sight;
+    return own && !downed && !riding && onBus === undefined && boating < 0 && !(scope > 0.5) ? [own] : [];
+  };
   let planeRoll = 0; // the chase camera banks with the aircraft
   let planeUp: { x: number; y: number; z: number } | undefined; // its up, flying (flight.ts chaseUp)
   // the weapon wheel (LB) and aiming down the sights (LT on foot), as the web game's
@@ -1499,6 +1534,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     attack: false,
     slot: 0,
     pick: 0,
+    mount: () => downed ? undefined
+      : inTank() ? car.damage >= 100 ? undefined : { camera: you!.camera, fire: firing, rapid: god.on && god.rapidFire, tank: { mesh: carMesh } }
+      : mode === "pilot" && ownPlane && armedAircraft(ownPlane.kind) && !tow ? { camera: you!.camera, aim: planeAim, fire: firing, rapid: god.on && god.rapidFire, plane: ownPlane }
+      : undefined,
     hold: (id: string, aim: boolean) => {
       if (id === heldId) return;
       heldId = id;
@@ -1507,6 +1546,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     refuel: () => refuel(boating>=0 ? theBoats().list[boating].boat : mode==="drive" ? car : mode==="pilot" ? ownPlane : mode === "walk" && onFoot.pack.worn ? onFoot.pack : undefined,wallet,god),
     flying: () => (mode === "pilot" ? ownPlane : undefined),
     car: () => (mode === "drive" || cycling ? undefined : car),
+    wreckable: () => (mode === "drive" || cycling || car.damage >= 100 ? [] : [{ x: car.x, y: car.y + 1, z: car.z, r: 2 + (car.ends ?? 0), wreck: () => void (car.damage = 100) }]),
     spawn: (what) => {
       if (what === "jetpack") return wearJetpack();
       const me = walker.pos;
@@ -2102,7 +2142,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         mode = "pilot";
         // (the keys you're flying with: the keyboard's, as the web game's, or the controller's)
         const vt = hoversOrFlies(ownPlane);
-        say(keyboardLast ? t(`W/S throttle · arrows steer · A/D roll · G gear${vt ? " · T hover/jet" : ""} · E out`) : t(`ZR/ZL throttle · left stick steers · X gear${vt ? " · RB hover/jet" : ""} · Y out`));
+        const armed = armedAircraft(ownPlane.kind);
+        say(keyboardLast ? t(`W/S throttle · arrows steer · A/D roll · G gear${vt ? " · T hover/jet" : ""}${armed ? " · click: rockets" : ""} · E out`) : t(`ZR/ZL throttle · left stick steers · X gear${vt ? " · RB hover/jet" : ""}${armed ? " · B: rockets" : ""} · Y out`));
         return;
       }
     }
@@ -2223,8 +2264,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         leanHeading = car.heading;
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
         showBikeBody(true);
-        mode = "drive";
-        driveView.reset();
+        tookWheel();
         const off = t(best.motor ? "E to get off" : "E to get off");
         say(keyboardLast ? off : off.replace(/\bE\b/, "Y"));
         return;
@@ -2258,8 +2298,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       combat?.report(CRIME.carTheft, p.x, p.z); // a crime, if anyone sees
       car = newCar(p.x, p.z, p.heading);
       stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
-      mode = "drive";
-      driveView.reset();
+      tookWheel();
       say(t("Car stolen"));
       return;
     }
@@ -2288,8 +2327,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
     }
     if (own < reachOf(car)) {
-      mode = "drive";
-      driveView.reset();
+      tookWheel();
     }
   };
 
@@ -2306,7 +2344,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // the desktops' keyboard and mouse (src/input/keymap.ts): the keys held and pressed, as the controller's
       // input for what you're doing (W walks, accelerates or opens the throttle)
-      if (pad.keysHeld || pad.keysPressed) pad = applyKeys(pad, new Set(pad.keysHeld ?? []), new Set(pad.keysPressed ?? []), mode);
+      if (pad.keysHeld || pad.keysPressed) pad = applyKeys(pad, new Set(pad.keysHeld ?? []), new Set(pad.keysPressed ?? []), mode, inTank());
       if (pad.console) consoleAsked = true; // (` or / on a keyboard: the console, as the menu's item)
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
       if (riding || onBus !== undefined) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, use: false }; // on the train or the bus: carried
@@ -2505,18 +2543,22 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       fuelRules(car,god);
       keepNitrous(god, car);
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
-      you!.attack = triggersFight(mode, boating) && (pad.throttle ?? 0) > 0.5; // (in a boat RT is its throttle)
+      // (at the wheel the triggers are the pedals: the mouse or B fires, out of the window, or what the vehicle has)
+      firing = (mode === "drive" || mode === "pilot") && (!!pad.fire || !!pad.sink);
+      you!.attack = mode === "drive" ? firing && !inTank() : triggersFight(mode, boating) && (pad.throttle ?? 0) > 0.5; // (in a boat RT is its throttle)
+      if (firing || pad.aim) (mode === "drive" ? driveView.look(0) : flightView.look(0, 0)); // (shooting, the view stays where you've turned it)
+      if (pad.turret) driveView.look(-pad.turret * CANNON.turn * dt);
       you!.slot = pad.left ? -1 : pad.right ? 1 : 0;
       // (a number key on a keyboard: a weapon slot, 1 to 5, when there's no choice on screen to make)
       you!.pick = !talking && !ordering && !recovering && (pad.digit ?? 0) <= 5 ? pad.digit ?? 0 : 0;
-      if (pad.reload && mode === "walk") combat?.reload(clockNow); // (R on a keyboard)
+      if (pad.reload && (mode === "walk" || (mode === "drive" && !inTank()))) combat?.reload(clockNow); // (R on a keyboard)
       if (mode !== lastMode) {
         impairment.reset(); // walking, driving or flying: what your hands and feet were doing doesn't carry over
         lastMode = mode;
       }
       // the weapon wheel: hold LB, point with the right stick (the look stands still), D-pad left and right
       // change the weapon in the slot pointed at (the web game's scroll), let go to take it up
-      if (combat && mode === "walk" && pad.lb) {
+      if (combat && (mode === "walk" || (mode === "drive" && !inTank())) && pad.lb) {
         if (!wheelOpen) {
           wheelOpen = true;
           wheelX = wheelY = 0;
@@ -2542,11 +2584,13 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // aiming down the sights: LT on foot with a gun in hand; the view closes in (a rifle's scope most)
       {
         const gun = combat?.current();
-        const want = triggersFight(mode, boating) && (pad.brake ?? 0) > 0.5 && !!gun?.magazine && !wheelOpen;
+        // (in a vehicle the right mouse button; in a tank, its gun's own sight)
+        const tank = inTank(), by = mode === "drive" ? !!pad.aim : triggersFight(mode, boating) && (pad.brake ?? 0) > 0.5;
+        const want = by && (tank || !!gun?.magazine) && !wheelOpen;
         ads += ((want ? 1 : 0) - ads) * Math.min(1, dt * 10);
         combat?.setAiming(ads > 0.5);
-        aimZoom = 1 - ads * (1 - (gun?.slot === "rifle" ? 0.3 : 0.6));
-        scope = gun?.slot === "rifle" ? ads : ads * 0.35;
+        aimZoom = 1 - ads * (1 - (tank || gun?.slot === "rifle" ? 0.3 : 0.6));
+        scope = gun?.slot === "rifle" && !tank ? ads : ads * 0.35;
       }
       // what you carry: RB chooses, X takes it (a gun in hand: X reloads, unless RB has just chosen), as the web game's pad
       const carried = SUBSTANCES.filter((sub) => habit.stash[sub.id] > 0);
@@ -2698,6 +2742,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         planeUp = chaseUp(plane);
         if (lx || ly) flightView.look(-lx * speed * dt, -ly * speed * dt);
         const d = flightView.step(new THREE.Vector3(fx, fy, fz), planeUp as THREE.Vector3, dt, plane.grounded && Math.abs(plane.speed) < 1.5);
+        planeAim = d;
         cam = { x: plane.x - d.x * back, y: plane.y + up - d.y * back, z: plane.z - d.z * back };
         cam.y = Math.max(cam.y, floorAt(cam.x, cam.z) + 1.5);
         // (not through a hangar or a hill behind it, as the web game's)
@@ -2717,9 +2762,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         driving.throttle = Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0)));
         driving.handbrake = pad.jump;
         if (pad.horn && car.damage < 100 && (!cycling || cycling.motor)) hearing.play("horn", car);
+        const steer = impairment.steer(deadzone(pad.moveX), dt);
         driveStep(
           car,
-          { throttle: driving.throttle, steer: impairment.steer(deadzone(pad.moveX), dt), handbrake: pad.jump, nitro: pad.run }, // (Shift or L3: nitrous)
+          { ...(car.tracked ? tankDrive(car, yaw, driving.throttle, steer) : { throttle: driving.throttle, steer }), handbrake: pad.jump, nitro: pad.run }, // (Shift or L3: nitrous)
           dt,
           carGround,
           solidAt,
@@ -2730,7 +2776,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // look about with the right stick or the mouse; left alone, the camera comes round behind the car again, and
         // swings after it as it turns (followView.ts)
         if (lx || ly) driveView.look(-lx * speed * dt);
-        const view = driveView.step({ heading: car.heading, speed: car.speed, slope: car.pitch }, driveTilt(pitch - ly * speed * dt), dt, inside);
+        const view = driveView.step({ heading: car.heading, speed: car.speed, slope: car.pitch }, driveTilt(pitch - ly * speed * dt), dt, inside, car.tracked);
         pitch = view.pitch;
         yaw = view.yaw;
         tilt = view.tilt;
@@ -2743,7 +2789,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           seatEye.applyEuler(carMesh.rotation.set(car.pitch+car.dive,car.heading,-(car.roll+car.lean)));
           cam = {x:car.x+seatEye.x,y:car.y+seatEye.y,z:car.z+seatEye.z};
         } else {
-          const c0 = chaseCamera(behind, yaw, pitch + tilt, distance, CHASE_LIFT);
+          const c0 = chaseCamera(behind, yaw, pitch + tilt, distance, CHASE_LIFT + (car.tracked ? TANK_LIFT : 0));
           c0.y = Math.max(c0.y, floorAt(c0.x, c0.z) + CAMERA_CLEARANCE);
           const pivot = { x: car.x, y: behind.y + 1.2, z: car.z };
           const held = holdClear(pivot, c0, camReach, cameraProbe(true), dt);
@@ -2991,6 +3037,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         target,
         treeFalls: streetProps?.trees.data,
         paneHits: damagedPanes[3] ? damagedPanes : undefined,
+        sight: sightStrokes(sights()),
         beamYaw: mode === "drive" && !cycling ? car.heading : undefined,
         beamPitch: car.pitch + car.dive,
         place,
@@ -3556,6 +3603,22 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       },
       onKnockOut: (x, z) => dropCash(loot!.cashDrops, x, z, dropSeed++),
     });
+    const fight = combat;
+    mounted = createMounted({
+      add: (m) => movers.add(m),
+      ground,
+      solids: () => (obstacles ? { index: obstacles, spans } : undefined),
+      cars: () => traffic.poses().map((p, i) => ({ x: p.x, y: traffic.vehicles[i]?.y ?? ground(p.x, p.z), z: p.z })),
+      wreckCar: (i) => {
+        const p = traffic.poses()[i];
+        if (p) airport?.fires.push({ x: p.x, y: ground(p.x, p.z), z: p.z, until: clockNow + 30 });
+        traffic.remove(i);
+      },
+      parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...me.wreckable()],
+      combat: fight,
+      explode: (x, y, z) => explode(x, y, z, clockNow),
+      sound: (name, at) => hearing.play(name, at),
+    });
     street = {
       people: people.peds,
       graph: people.graph,
@@ -3609,6 +3672,9 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       const tAll = Date.now();
       // the fight: what you asked for (an attack, another weapon slot), then everyone's reactions and the police
       if (combat && you) {
+        const mount = you.mount();
+        combat.setMount(mounted?.named(mount?.tank ? "tank" : mount?.plane?.kind));
+        mounted?.step(dt, clockSeconds, mount);
         if (you.attack && !downed) combat.attack(clockSeconds);
         if (you.pick) combat.select(you.pick);
         else if (you.slot) {
