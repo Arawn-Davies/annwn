@@ -13,7 +13,7 @@ import { lot } from "./houseStyle";
 
 export const PAVEMENT = 1.8; // metres wide, where there's room
 const LEAST = 0.6; // less room than this, and there's no pavement
-const KERB = 0.13; // metres of kerbstone along its edge
+export const KERB = 0.13; // metres of kerbstone along its edge
 export const UP = 0.09; // metres it stands above the road
 const PAVED_BY = new Set(["residential", "tertiary", "secondary", "primary", "trunk", "unclassified", "living_street"]);
 const LINED = new Set(["tertiary", "secondary", "primary", "trunk"]);

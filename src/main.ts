@@ -475,7 +475,7 @@ async function start(): Promise<void> {
   let leaveIndoors: () => void = () => {};
   let roadIndex: RoadIndex | undefined;
   /** How far over the ground what's drawn underfoot is: the road, a path, a pavement. */
-  const underfoot = (x: number, z: number) => surfaceLift(x, z, roadIndex, world.pavedAt);
+  const underfoot = (x: number, z: number) => surfaceLift(x, z, roadIndex, world.pavedAt, world.terrainHeight);
   let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
   let pedGrid: PoseGrid | undefined;
   const ON_FOOT = 0.5; // metres: bodies narrower than this are people (the car is wider)

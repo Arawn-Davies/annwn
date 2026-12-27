@@ -10,7 +10,7 @@ test("contact shade follows the rendered carriageway and fades away in flight",(
   const root=new T.Group(), subject=new T.Group();
   const update=contactShade(root,true);
   const index=buildRoadIndex([{id:"1",kind:"residential",width:6,points:[0,-10,0,10]}],32);
-  const roads=(x:number,z:number)=>surfaceLift(x,z,index,()=>false);
+  const roads=(x:number,z:number)=>surfaceLift(x,z,index,()=>false,()=>3);
   const mesh=root.children[0] as T.Mesh;
   subject.position.set(0,3,0);
   update(subject,()=>3,true,roads);

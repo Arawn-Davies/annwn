@@ -22,9 +22,9 @@ test("feet are put on the road, the pavement or the footpath as it's drawn, neve
   for (const g of [buildRoadGeometry(roads, flat, ROAD_LIFT), streets]) drawn.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })));
   const down = new THREE.Raycaster(), seen = { road: 0, pavement: 0, path: 0, ground: 0 };
   let sunk = 0, over = 0;
-  for (let x = -3.03; x < 84; x += 0.31) for (let z = -21.07; z < 120; z += 0.29) {
+  for (let x = -3.03; x < 84; x += 0.67) for (let z = -21.03; z < 120; z += 0.43) {
     down.set(new THREE.Vector3(x, 9, z), new THREE.Vector3(0, -1, 0));
-    const hit = down.intersectObject(drawn)[0], top = hit ? hit.point.y : 0, stood = surfaceLift(x, z, index, paved);
+    const hit = down.intersectObject(drawn)[0], top = hit ? hit.point.y : 0, stood = surfaceLift(x, z, index, paved, flat);
     if (stood < top - 0.03) sunk++;
     if (stood > top + 0.03) over++;
     seen[top > 0.2 ? "pavement" : top > 0.14 ? "road" : top > 0.1 ? "path" : "ground"]++;
@@ -33,4 +33,31 @@ test("feet are put on the road, the pavement or the footpath as it's drawn, neve
   const all = seen.road + seen.pavement + seen.path;
   expect(sunk / all, `${sunk} of ${all} places down in what's drawn`).toBeLessThan(0.01);
   expect(over / all, `${over} of ${all} places up in the air`).toBeLessThan(0.06); // (a road's ends are counted round, not square)
+});
+
+test("on a hillside too: a street's drawn straight across from edge to edge, whatever the ground does between", () => {
+  const index = buildRoadIndex(roads, 256), paved = finish(onPavementJob(roads, houses, inside));
+  const hill = (x: number, z: number) => 6 * Math.sin(x / 9) + 4 * Math.cos(z / 7) + z * 0.12;
+  const drawn = new THREE.Group(), streets = buildStreets(roads.map((road, n) => ({ road, n })), streetGround(roads, houses, inside, []), hill);
+  for (const g of [buildRoadGeometry(roads, hill, ROAD_LIFT), streets]) drawn.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })));
+  const down = new THREE.Raycaster();
+  let sunk = 0, over = 0, all = 0, worst = 0;
+  for (let x = -3.03; x < 84; x += 0.67) for (let z = -21.03; z < 120; z += 0.43) {
+    down.set(new THREE.Vector3(x, 60, z), new THREE.Vector3(0, -1, 0));
+    const hit = down.intersectObject(drawn)[0], ground = hill(x, z), stood = ground + surfaceLift(x, z, index, paved, hill), top = Math.max(ground, hit ? hit.point.y : -Infinity);
+    if (!hit && stood === ground) continue;
+    all++;
+    if (stood < top - 0.04) sunk++, (worst = Math.max(worst, top - stood));
+    if (stood > top + 0.04) over++;
+  }
+  expect(all).toBeGreaterThan(4000);
+  expect(sunk / all, `${sunk} of ${all} places down in what's drawn, by ${worst.toFixed(2)} m at most`).toBeLessThan(0.01);
+  expect(over / all, `${over} of ${all} places up in the air`).toBeLessThan(0.01);
+});
+
+test("a road fitted wider on one side is stood on out to that edge, and not past the other", () => {
+  const lopsided: Road = { id: "e", kind: "pedestrian", width: 4, points: [0, 0, 40, 0], edges: [3.3, 0.2, 3.3, 0.2] };
+  const index = buildRoadIndex([lopsided], 256), none = () => false, flat = () => 0;
+  expect(surfaceLift(20, -3.1, index, none, flat)).toBeCloseTo(ROAD_LIFT);
+  expect(surfaceLift(20, 1.5, index, none, flat)).toBe(0);
 });

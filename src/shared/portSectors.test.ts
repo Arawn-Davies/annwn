@@ -103,3 +103,25 @@ test("on a joined map you stand on a house's roof as it slopes, moved to where i
   for (let k = 0; k < 30; k++) v = p.step(still, 1 / 60);
   expect(v.y).toBeCloseTo(roof, 2);
 });
+
+test("on a joined map you stand up on another region's Clock Tower, not down in its steps, where the map's block is smaller", async () => {
+  const { setJoins, setSectors, addSector, sectorWork, createPlayer } = await import("./port");
+  const { encodeSolids } = await import("../../ports/core/js/solidsFile");
+  const { PACKS, region } = await import("../region/active");
+  const joined = Object.values(PACKS).find((p) => p.id !== region().id && p.landmarks?.some((l) => l.model === "clockTower"))!;
+  const tower = joined.landmarks!.find((l) => l.model === "clockTower")!, x = 8192 + tower.x, z = 4096 + tower.z;
+  const i = Math.floor(x / 4096), j = Math.floor(z / 4096);
+  setJoins(JSON.stringify([{ region: joined.id, x: 8192, z: 4096 }]));
+  try {
+    setSectors(JSON.stringify({ size: 4096, list: [[i, j]] }), 4000);
+    addSector(`${i}_${j}`, encodeSolids([[x - 1, z - 1, x + 1, z - 1, x + 1, z + 1, x - 1, z + 1]], 1, 0, [30], [-Infinity]), "{}", "[]", '{"buildings":[]}', 0, 0);
+    sectorWork(0);
+    const p = createPlayer(x + 2.45, z, () => 10, { places: [], areas: [] });
+    const still = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, run: false, jump: false };
+    let v = p.step(still, 1 / 60);
+    for (let k = 0; k < 30; k++) v = p.step(still, 1 / 60);
+    expect(v.y).toBeCloseTo(10.5, 2);
+  } finally {
+    setJoins("[]");
+  }
+});

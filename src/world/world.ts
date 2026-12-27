@@ -9,6 +9,7 @@ import { type Building, buildBuildingGeometries, canopySolids, isCanopy, parseBu
 import { type Chunk, ChunkList, free, groupByChunk, pointsByChunkJob, splitAtTiles } from "./chunks";
 import { type LayoutStep, runSteps, spreadSteps } from "./layoutRun";
 import { replaceFront } from "./arrays";
+import { landmarkBlocks } from "./landmarks";
 import { setRoof } from "./roofs";
 import { alignSpans } from "./spanGrade";
 import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildBridgesJob, buildSurface, deckAt, upOnDeck } from "./bridges";
@@ -110,6 +111,8 @@ export type LoadResult = {
   setRoadWetness: (rain: number) => void;
   /** Height of the drawn ground under a world position: detailed tiles, else the backdrop, else 0. */
   groundHeight: (x: number, z: number) => number;
+  /** The same without the bridges' decks and the platforms: what the roads are laid on. */
+  terrainHeight: (x: number, z: number) => number;
   /**
    * The lowest a viewer may stand: the drawn ground, except that just outside
    * the detailed tiles (where the backdrop is lowered beneath them) it never
@@ -1558,6 +1561,11 @@ export async function loadWorld(
               bTops.push(st.top);
             }
           }
+          // (a landmark drawn from its own model: its steps and walls, where the map's block is smaller)
+          for (const l of region().landmarks ?? []) {
+            if (tileSurface(l.x, l.z) === undefined) continue; // (off this map, or its ground isn't in)
+            for (const b of landmarkBlocks(l, Math.max(groundHeight(l.x, l.z), SEA_LEVEL))) bs.push(b.points), bBottoms.push(b.bottom), bTops.push(b.top);
+          }
           replaceFront(solid, buildingSolids, bs);
           replaceFront(solidTops, buildingSolids, bTops);
           replaceFront(solidBottoms, buildingSolids, bBottoms); // (not spread into a call: a county's overflowed the stack)
@@ -1925,7 +1933,7 @@ export async function loadWorld(
     const wet = wetRoad(rain);
     roadMaterials.paved.roughness = wet.roughness;
     roadMaterials.paved.color.setHex(ROAD_COLOURS.paved).multiplyScalar(wet.shade);
-  }, groundHeight, floorHeight, detailed, readGround, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), get roads() {
+  }, groundHeight, terrainHeight, floorHeight, detailed, readGround, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), get roads() {
       return roadList;
     },
     get buildings() {

@@ -286,7 +286,12 @@ float Pack::floorAt(float x, float z) const {
   const float u = fx - i, v = fz - j;
   const uint16_t* g = &floor_[size_t(k) * n * n];
   auto h = [&](int a, int b) { return g[b * n + a] * hScale_ + hOffset_; };
-  return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
+  // the two triangles each square's drawn as (src/world/heightmap.ts sampleSurface), not a curve between its corners:
+  // on a hillside your feet were a few centimetres into the one or over the other
+  const float a = h(i, j), b = h(i, j + 1), c = h(i + 1, j);
+  if (u + v <= 1) return a + u * (c - a) + v * (b - a);
+  const float d = h(i + 1, j + 1);
+  return d + (1 - u) * (b - d) + (1 - v) * (c - d);
 }
 
 std::vector<uint8_t> Pack::inflate(const PackBlock& b, int source) {
