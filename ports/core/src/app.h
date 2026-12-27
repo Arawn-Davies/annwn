@@ -258,6 +258,9 @@ class App {
   size_t cleanUpDueAt_ = 0;  // (the script's heap clean-up, seen to have happened when this moves)
   double moversScriptMs_ = 0;  // the game's movers this frame, read from the script
   int moversAdded_ = 0;        // and how many shapes were new
+  double moversFormMs_ = 0;    // making those
+  int moversBent_ = 0;         // the bodies that moved
+  double moversBendMs_ = 0;    // bending them
   float perfAge_ = 0;  // seconds of lightning's flash left
   std::function<std::string(const std::string&)> askText_;
   std::function<void(const float*, size_t)> playVoices_;

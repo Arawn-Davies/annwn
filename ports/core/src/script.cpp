@@ -1,5 +1,6 @@
 #include <algorithm>
 #include "script.h"
+#include "skirt.h"
 #include "files.h"
 
 #include "json.hpp"
@@ -235,6 +236,32 @@ JSValue tailoredJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   return sent;
 }
 
+/** A Float32Array's own numbers, to read or to write (only while the script has it: no copy). */
+float* floatsOf(JSContext* ctx, JSValueConst v, size_t& count) {
+  size_t offset = 0, length = 0, per = 0, size = 0;
+  count = 0;
+  if (!JS_IsObject(v)) return nullptr;
+  JSValue buf = JS_GetTypedArrayBuffer(ctx, v, &offset, &length, &per);
+  if (JS_IsException(buf)) {
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    return nullptr;
+  }
+  uint8_t* data = JS_GetArrayBuffer(ctx, &size, buf);
+  JS_FreeValue(ctx, buf);
+  if (!data || per != sizeof(float)) return nullptr;
+  count = length / sizeof(float);
+  return reinterpret_cast<float*>(data + offset);
+}
+// drapeSkirt(cut, pose, position, normal) for the JS side (src/npc/skirt.ts): the last two filled in; whether they were
+JSValue drapeSkirtJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (argc < 4) return JS_FALSE;
+  size_t n[4];
+  float* a[4];
+  for (int k = 0; k < 4; k++)
+    if (!(a[k] = floatsOf(ctx, argv[k], n[k]))) return JS_FALSE;
+  return JS_NewBool(ctx, n[1] == SKIRT_POSE && n[2] == n[3] && drapeSkirt(a[0], n[0], a[1], a[2], a[3], n[2]));
+}
+
 }  // namespace
 
 Script::Script(const std::string& source, std::function<float(float, float)> floor, const std::string& storage, const std::string& region) : floorAt(std::move(floor)), impl_(new Impl) {
@@ -248,6 +275,7 @@ Script::Script(const std::string& source, std::function<float(float, float)> flo
     for (const char* name : {"log", "info", "warn", "error"}) JS_SetPropertyStr(impl_->ctx, console, name, JS_NewCFunction(impl_->ctx, consoleLog, name, 1));
     JS_SetPropertyStr(impl_->ctx, global, "console", console);
     JS_SetPropertyStr(impl_->ctx, global, "tailored", JS_NewCFunction(impl_->ctx, tailoredJs, "tailored", 1));
+    JS_SetPropertyStr(impl_->ctx, global, "drapeSkirt", JS_NewCFunction(impl_->ctx, drapeSkirtJs, "drapeSkirt", 4));
     JSValue ls = JS_NewObject(impl_->ctx);
     JS_SetPropertyStr(impl_->ctx, ls, "getItem", JS_NewCFunction(impl_->ctx, storageGet, "getItem", 1));
     JS_SetPropertyStr(impl_->ctx, ls, "setItem", JS_NewCFunction(impl_->ctx, storageSet, "setItem", 2));

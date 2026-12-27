@@ -875,7 +875,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
           added.push({ ...meshShape(m), id });
           const mat0 = m.material as THREE.MeshStandardMaterial;
           if (mat0?.color) moverBaked.set(id, mat0.color.clone());
-        } else if (reshaped) added.push({ ...meshShape(m), id }); // (the same shape's new form)
+        } else if (reshaped) added.push({ ...meshShape(m, 0, true), id }); // (the same shape's new form)
         const bent = m.userData.bent as { matrices: Float32Array; version: number } | undefined;
         if (bent && moverBent.get(m) !== bent.version) {
           moverBent.set(m, bent.version);
@@ -3485,7 +3485,7 @@ const GLOWS_AFTER_DARK = new Set(["ceilingLights", "trainWindows"]);
 /** A shape to draw many of: its arrays, colour (sRGB hex) and whether it glows after dark. */
 type Shape = { look: string; detailKind: number; roughness: number; metalness: number; name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number; bone?: Uint8Array; share?: Float32Array };
 const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => meshShape(m, glow);
-export function meshShape(m: THREE.Mesh, glow = 0): Shape {
+export function meshShape(m: THREE.Mesh, glow = 0, again = false): Shape {
   const g = m.geometry.index ? m.geometry : m.geometry;
   const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
   return {
@@ -3496,7 +3496,8 @@ export function meshShape(m: THREE.Mesh, glow = 0): Shape {
     metalness: mat?.metalness ?? 0,
     position: g.getAttribute("position").array as Float32Array,
     normal: g.getAttribute("normal").array as Float32Array,
-    index: g.getIndex() ? new Uint32Array(g.getIndex()!.array) : undefined,
+    // (one sent over and over, a skirt: its triangles kept as they go, not made afresh each time)
+    index: !g.getIndex() ? undefined : again ? (g.userData.triangles ??= new Uint32Array(g.getIndex()!.array)) : new Uint32Array(g.getIndex()!.array),
     hex: mat?.color ? mat.color.getHex() : 0xffffff,
     // (a carriage's ceiling lights and its lit window band: glowing after dark, even sent by day, when they weren't lit yet)
     glow: glow || (mat?.emissive && mat.emissive.getHex() !== 0) || GLOWS_AFTER_DARK.has(m.name) ? 1 : 0,

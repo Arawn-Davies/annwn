@@ -38,6 +38,27 @@ export type Limb = { position: T.Vector3; rotation: T.Euler };
 const APART = 0.1; // metres: each hip joint from the middle
 const MOVED = 1e-4;
 
+/** The native games' own (ports/core/src/skirt.cpp): the same shape a hundred times sooner than QuickJS works it out. */
+type Draper = (cut: Float32Array, pose: Float32Array, position: Float32Array, normal: Float32Array) => boolean;
+const TABLE_STEP = 0.001;
+/** A cut as the numbers `Draper` takes: what it's like, its levels, its thighs every millimetre down, and the body's outline. */
+function skirtSpec(cut: SkirtCut, columns: number, round: number, rows: number, levels: number[]): Float32Array {
+  const { low, step, rows: bodyRows, far } = cut.body, count = Math.ceil((cut.length + 0.12) / TABLE_STEP) + 1;
+  const table = Array.from({ length: count }, (_, k) => [...cut.thigh(k * TABLE_STEP), cut.square?.(k * TABLE_STEP) ?? 0]).flat();
+  return Float32Array.from([columns, round, rows, levels.length, cut.length, cut.covered ?? 0, cut.loose ?? 0, cut.fold ?? 0, cut.pleats ?? 0, cut.wrapped ? 1 : 0,
+    low, step, bodyRows, TURNS, TABLE_STEP, count, ...levels, ...table, ...far.subarray(0, bodyRows * TURNS)]);
+}
+/** A pose as it takes them: each limb's place, turns and the matrix of them, and how the hem swings. */
+function skirtPose(limbs: Limb[], swing: number, into = new Float32Array(46)): Float32Array {
+  limbs.forEach(({ position: p, rotation: q }, k) => {
+    const e = turnOf.makeRotationFromEuler(q).elements;
+    into.set([p.x, p.y, p.z, q.x, q.y, q.z, e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10]], 15 * k);
+  });
+  into[45] = swing;
+  return into;
+}
+const turnOf = new T.Matrix4();
+
 export function buildSkirt(cut: SkirtCut) {
   const { length, top, body, thigh, loose = 0, fold = 0, pleats = 0 } = cut;
   // points round the outside of each thigh, and across between them (enough to fold sharply, pleated)
@@ -64,6 +85,8 @@ export function buildSkirt(cut: SkirtCut) {
 
   const at = Array.from({ length: COLUMNS }, () => ({ x: 0, z: 0, u: 0, w: 0, s: 0 }));
   const last: number[] = [];
+  const native = (globalThis as { drapeSkirt?: Draper }).drapeSkirt, posed = new Float32Array(46);
+  let spec: Float32Array | undefined;
   const inverse = new T.Matrix4(), forward = new T.Matrix4(), local = new T.Vector3();
   /** A point of the cloth out of a thigh it's in (one swung up pushes the cloth over its hip out with it). */
   const pushedBy = (leg: Limb, side: number, v: T.Vector3) => {
@@ -99,6 +122,10 @@ export function buildSkirt(cut: SkirtCut) {
     if (loose) pose.push(swing);
     if (last.length && pose.every((v, i) => Math.abs(v - last[i]) < MOVED)) return false;
     last.splice(0, last.length, ...pose);
+    if (native) {
+      spec ??= skirtSpec(cut, COLUMNS, ROUND, rows, levels);
+      if (native(spec, skirtPose([left, right, torso], swing, posed), position, normal)) return true;
+    }
     turned.makeRotationFromEuler(torso.rotation);
     for (let j = 0; j < rows; j++) {
       const hem = j === rows - 1; // (the cloth turned under: a little up, and inside)

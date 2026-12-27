@@ -1094,12 +1094,16 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       moverShapes_[a.id].surface = {a.shape.roughness, a.shape.metalness, a.shape.detailKind};
       if (!a.bone.empty()) bodies_[a.id] = {std::move(shape), {}, std::move(a.bone), std::move(a.share)};
     }
+    const auto formed = Clock::now();
     // the bodies that have moved, bent to how they stand now
     for (const auto& s : skins)
       if (auto it = bodies_.find(s.id); it != bodies_.end()) {
         it->second.bend(s.matrices);
         moverShapes_[s.id].refill(it->second.posed);
       }
+    moversFormMs_ = std::chrono::duration<double, std::milli>(formed - f4).count() - moversScriptMs_;
+    moversBendMs_ = std::chrono::duration<double, std::milli>(Clock::now() - formed).count();
+    moversBent_ = int(skins.size());
     for (auto& [id, inst] : movers_) inst.count = 0;
     // the solid ones first, then the see-through (flames, smoke) over them
     for (int pass = 0; pass < 2; pass++)
@@ -1128,8 +1132,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   if (static const bool hitches = std::getenv("ARDUDWY_HITCHES") != nullptr; hitches) {
     const size_t due = script_->cleanUpDueAt();
     if (ms(f0, f6) > 10 || due != cleanUpDueAt_)
-      std::printf("hitch: %.1f ms  script %.1f other %.1f town %.1f world %.1f (sectors %.1f, uploads %d, %.1f ms) movers %.1f (script %.1f, %d new) hud %.1f%s\n", ms(f0, f6),
-                  ms(f0, f1), ms(f1, f2), ms(f2, f3), ms(f3, f4), sectorMs_, uploads_, uploadMs_, ms(f4, f5), moversScriptMs_, moversAdded_, ms(f5, f6),
+      std::printf("hitch: %.1f ms  script %.1f other %.1f town %.1f world %.1f (sectors %.1f, uploads %d, %.1f ms) movers %.1f (script %.1f, %d new %.1f, %d bodies %.1f) hud %.1f%s\n", ms(f0, f6),
+                  ms(f0, f1), ms(f1, f2), ms(f2, f3), ms(f3, f4), sectorMs_, uploads_, uploadMs_, ms(f4, f5), moversScriptMs_, moversAdded_, moversFormMs_, moversBent_, moversBendMs_, ms(f5, f6),
                   due != cleanUpDueAt_ ? (" CLEAN-UP, next at " + std::to_string(due >> 20) + " MB").c_str() : "");
     cleanUpDueAt_ = due;
   }
