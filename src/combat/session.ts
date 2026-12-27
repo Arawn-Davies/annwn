@@ -145,6 +145,7 @@ export function createCombat(opts: {
   /** What you have taken does to you: damage taken, healing and aim. */
   let mods = { resist: 1, regen: 1, spread: 1 };
   let aimingDown = false;
+  let usedAt = -Infinity; // when you last fired or swung
   let mount: string | undefined; // the gun of what you're in (a tank's, an aircraft's rockets), instead of your own
   /** Where you can use what's in your hand: on foot, and out of the window of a car. */
   const armed = () => !mount && (controls.mode() === "walk" || controls.mode() === "drive");
@@ -468,6 +469,13 @@ export function createCombat(opts: {
       for (const u of support.aloft()) if (devastated(u.x, u.z)) done.vehicles += support.strike({ x: u.x, y: u.y, z: u.z }, 1, now).length;
       return done;
     },
+    /** What you're threatening people with: a gun that's aimed or has just been fired, something heavy you've just swung. */
+    threat(now: number): "gun" | "hand" | undefined {
+      const w = arsenal.current, used = now - usedAt;
+      if (dying || !armed()) return undefined;
+      if (w.slot === "melee") return w.id !== "fists" && used < 0.6 ? "hand" : undefined;
+      return aimingDown || used < 1.5 ? "gun" : undefined;
+    },
     /** Whether anyone's still on their feet. */
     anyoneLeft: () => actors.some((a) => !a.down),
 
@@ -609,6 +617,7 @@ export function createCombat(opts: {
         return;
       }
       pull(arsenal, now);
+      usedAt = now;
       if (rapid) arsenal.readyAt = now + 0.06;
       const me = controls.player();
       const w = arsenal.current;

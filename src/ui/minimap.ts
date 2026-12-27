@@ -67,7 +67,7 @@ import { resolvedLook } from "../region/look";
  * frame the part round you is copied and the markers drawn on top.
  */
 
-export type Shape = "search" | "dot" | "square" | "diamond" | "pig" | "pint" | "weapon" | "plane" | "bike" | "footprint";
+export type Shape = "search" | "dot" | "square" | "diamond" | "pig" | "pint" | "weapon" | "plane" | "bike" | "footprint" | "till";
 function searchArea(c:CanvasRenderingContext2D,x:number,y:number,r:number,colour:string) {
   c.save();
   c.beginPath();
@@ -145,6 +145,16 @@ export function drawSymbol(c: CanvasRenderingContext2D, shape: Shape, colour: st
     c.stroke();
     c.fillStyle = "#fff8e0";
     c.fillRect(px - w, py - size * 1.5, w * 2, size * 0.55);
+  } else if (shape === "till") {
+    // somewhere with money in it: a coin in its trade's colour, a pound sign on it
+    c.arc(px, py, size * 1.4, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    c.fillStyle = "#111";
+    c.font = `bold ${size * 2.3}px Helvetica, Arial, sans-serif`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText("£", px, py + size * 0.1);
   } else if (shape === "weapon") {
     // a weapon: a red star in a black ring, not to be mistaken for a packet
     c.fillStyle = "#111";

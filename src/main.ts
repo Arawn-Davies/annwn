@@ -105,6 +105,7 @@ import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, addTops, buildTopIndex, insideAny, moveBody, resolve, topUnder, lowerBlock } from "./world/obstacles";
+import { createRobberies } from "./game/robbery";
 import { useOf } from "./world/usage";
 import { buildInterior, doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "./world/roadIndex";
@@ -112,7 +113,7 @@ import { liftOnto } from "./world/underfoot";
 import { FIELD_LIFT, withAirfields } from "./world/airfieldTop";
 import { type Job, batches, finish } from "./shared/slices";
 import { spreadJob } from "./world/layoutRun";
-import { type Building, isShopName } from "./world/buildings";
+import { type Building } from "./world/buildings";
 import { type Plan, floorLevel, floorUnder } from "./world/storeys";
 import { DRINKS, PUBS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "./items/pubs";
 import { createImpairment } from "./items/impairment";
@@ -157,6 +158,9 @@ import { createRailways } from "./world/railways";
 import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear, insideYou } from "./camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
 import { createPassengers } from "./world/passengers";
+import { shopFronts, tradeMarks, TRADE_MARKS } from "./world/shopFronts";
+import { createForecourts } from "./world/forecourts";
+import { createShopSigns } from "./world/shopSigns";
 import { signBoard } from "./world/signBoard";
 import { CHARACTERS, makeCharacter, steerCharacter } from "./region/characters";
 import type { Character } from "./region/api";
@@ -705,6 +709,11 @@ async function start(): Promise<void> {
   // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
   let pubNames = pubNamesOf(world.buildings); // (and the buildings marked as pubs: again when they're laid out again)
   const signs: THREE.Object3D[] = [];
+  const forecourts = createForecourts({
+    add: (o) => scene.add(o), remove: (o) => scene.remove(o), ground: drawnFloor, solids: () => obstacles, say: (text) => overlay.say(text),
+    taken: (x, z) => wet(x, z) || !!(roadIndex && onRoad(x, z, roadIndex)), inside: (x, z) => !!(obstacles && insideAny(x, z, obstacles)),
+  });
+  const shopSigns = createShopSigns((o) => scene.add(o), (o) => scene.remove(o), (x, z) => world.groundHeight(x, z));
   // (placed again when a sector of the map comes or goes: the pubs' and shops' that are loaded)
   const placeSigns = () => {
     for (const sg of signs) {
@@ -745,33 +754,10 @@ async function start(): Promise<void> {
       scene.add(sprite);
       signs.push(sprite);
     }
-    // the shops, by their own names, on a sign over the door (white, dark letters: not a pub's)
-    for (const b of world.buildings) {
-      if (!b.door || !isShopName(b.name)) continue;
-      const c = document.createElement("canvas");
-      c.width = 1024;
-      c.height = 128;
-      const g = c.getContext("2d")!;
-      g.fillStyle = "#f3f1ea";
-      g.fillRect(0, 0, 1024, 128);
-      g.fillStyle = "#1b4f8a";
-      g.fillRect(0, 108, 1024, 20);
-      g.fillStyle = "#1d1d1d";
-      let px = 64;
-      g.font = `bold ${px}px Helvetica, Arial, sans-serif`;
-      while (g.measureText(b.name).width > 980 && px > 28) g.font = `bold ${(px -= 4)}px Helvetica, Arial, sans-serif`;
-      g.textAlign = "center";
-      g.textBaseline = "middle";
-      g.fillText(b.name, 512, 56);
-      const out = stepOutside(b);
-      const ox = (out.x - b.door[0]) / 1.2, oz = (out.z - b.door[1]) / 1.2;
-      // flat on the wall above the door, facing out
-      const sign = signBoard(new THREE.CanvasTexture(c), 4, 0.5, { facing: Math.atan2(ox, oz), bottom: 0, posts: false });
-      sign.position.set(b.door[0] + ox * 0.08, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 2.5, b.door[1] + oz * 0.08);
-      sign.name = `sign:${b.name}`;
-      scene.add(sign);
-      signs.push(sign);
-    }
+    // the shops, by their names, each in its trade's colours (world/shopFronts.ts)
+    const fronts = shopFronts(world.buildings);
+    shopSigns.set(fronts);
+    forecourts.set(fronts, world.buildings);
   };
   placeSigns();
   obstacles = buildObstacleIndex(world.solid, SOLID_CHUNK);
@@ -1486,6 +1472,7 @@ async function start(): Promise<void> {
       { colour: "#1c3fb0", shape: "pig" as const, text: "Police officer" },
       ...CHARACTERS.map((c) => ({ colour: c.map.colour, shape: "footprint" as const, text: c.map.key })),
       { colour: "#e0a020", shape: "pint" as const, text: "Pub or bar" },
+      ...Object.values(TRADE_MARKS).map((m) => ({ ...m, shape: "till" as const })),
       { colour: "#ff3b3b", shape: "weapon" as const, text: "Weapon" },
       { colour: "#ffffff", shape: "plane" as const, text: "Aircraft (flying)" },
       { colour: "#9fe3ff", shape: "plane" as const, text: "Aircraft you can take (E)" },
@@ -2218,8 +2205,15 @@ async function start(): Promise<void> {
       return undefined;
     }
   })();
+  // the shops held up (game/robbery.ts, shared with the native ports)
+  const robberies = createRobberies({
+    pay: (n) => void (wallet.cash += n),
+    say: (text) => overlay.say(text),
+    alarm: (c, at) => combat.report(c, at.x, at.z, true),
+  });
   if (saved) {
     restoreWaste(saved.waste, region().id);
+    robberies.restore(saved.robbed);
     if (placed) controls.restore(saved);
     else if (saved.car) {
       const { car: _car, ...now } = controls.snapshot();
@@ -2271,7 +2265,7 @@ async function start(): Promise<void> {
   const save = (verify = false) => {
     if (travelling) return false;
     try {
-      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), jetFuel: controls.onFoot.pack.fuel, jetNitrous: controls.onFoot.pack.nitrous, ...(controls.onFoot.pack.worn ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, craving: habit.craving, cash: wallet.balance(), waste: savedWaste(region().id), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
+      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), jetFuel: controls.onFoot.pack.fuel, jetNitrous: controls.onFoot.pack.nitrous, ...(controls.onFoot.pack.worn ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, craving: habit.craving, cash: wallet.balance(), waste: savedWaste(region().id), robbed: robberies.snapshot(gameMinute()), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
       games.keep(state);
       if (verify) games.keepGod(god);
       return !verify || localStorage.getItem(games.key) === state;
@@ -3703,6 +3697,8 @@ async function start(): Promise<void> {
       if (Math.hypot(at.x - me.x, at.z - me.z) > 80 && Math.hypot(c.x - me.x, c.z - me.z) > 80) p.free = { ...c };
     }
     for (const sg of signs) sg.visible = !indoors;
+    shopSigns.show(!indoors);
+    shopSigns.update(camera.position.x, camera.position.z, dt);
     if (ordering && !atBar()) {
       ordering = false;
       showMenu();
@@ -3779,6 +3775,7 @@ async function start(): Promise<void> {
       player.hold(buildWeaponMesh(cur.id), cur.slot !== "melee");
     }
     loot.draw(now, controls.player());
+    robberies.step(dt, gameMinute(), indoors && { id: indoors.building.id, use: useOf(indoors.building), people: indoors.people, door: indoors.building.door }, { ...controls.player(), heading: controls.heading() }, combat.threat(combatClock));
     if (controls.mode() === "walk") {
       const me = controls.player();
       loot.collect(me.x, me.z, !!indoors, wallet, (id) => combat.give(id), (id) => (habit.stash[id] += 1), (text) => overlay.say(text));
@@ -3790,6 +3787,7 @@ async function start(): Promise<void> {
       const marks: MapMarker[] = mapMarkers({
         radar: combat.radar(),
         pubs: PUBS.map((pub) => ({ name: pub.name, door: world.buildings.find((x) => x.id === pub.building)?.door })),
+        shops: tradeMarks(shopSigns.fronts()),
         packets: pickups.map((p) => ({ x: p.x, z: p.z, taken: p.taken, colour: PACKET_CSS[p.id] })),
         weapons: weaponPickups,
         cash: cashDrops,
@@ -4080,6 +4078,7 @@ async function start(): Promise<void> {
         lampsOn: light.lampsOn,
       });
       parkedForces.step(dt, me);
+      forecourts.step(dt, me, controls.mode() === "drive" ? car : undefined, wallet, god);
       road.step(dt, me);
       trafficPoses = trafficSystem.poses();
     }

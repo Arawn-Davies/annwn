@@ -129,6 +129,30 @@ const pew: Thing = { w: 3, d: 0.8, parts: [[0, 0.42, 0, 3, 0.05, 0.4, DARK], [0,
 const loo: Thing = { w: 0.6, d: 0.7, parts: [[0, 0, 0.05, 0.36, 0.4, 0.5, WHITE], [0, 0.4, -0.24, 0.42, 0.4, 0.18, WHITE], [0, 0.4, 0.06, 0.38, 0.03, 0.46, 0xdadada]] };
 const basin: Thing = { w: 0.6, d: 0.5, parts: [[0, 0.7, 0, 0.5, 0.16, 0.4, WHITE], [0, 0, -0.08, 0.16, 0.7, 0.16, WHITE], [0, 1.2, -0.2, 0.5, 0.7, 0.02, 0xb9ccd2]] };
 
+const GLASS = 0xbfd6dc, GOLD = 0xc9a24a;
+/** A bank's counter: a screen over it, and a gap to pass the money through. */
+const teller: Thing = { w: 2, d: 0.8, parts: [[0, 0, 0, 2, 1.02, 0.6, 0x24405f], [0, 1.02, 0, 2.04, 0.05, 0.72, WOOD], [0, 1.25, 0.1, 2, 0.75, 0.03, GLASS], [-0.98, 1.07, 0.1, 0.05, 0.95, 0.06, STEEL], [0.98, 1.07, 0.1, 0.05, 0.95, 0.06, STEEL], [0.45, 1.07, -0.2, 0.44, 0.32, 0.05, BLACK]] };
+const vault: Thing = { w: 1.9, d: 0.5, parts: [[0, 0, -0.1, 1.9, 2.1, 0.25, GREY], [0, 0.15, 0.08, 1.5, 1.8, 0.14, STEEL], [0, 0.95, 0.18, 0.7, 0.07, 0.06, BLACK], [0, 0.63, 0.18, 0.07, 0.7, 0.06, BLACK], [0.62, 0.7, 0.17, 0.1, 0.5, 0.05, GOLD]] };
+const cashpoint: Thing = { w: 0.7, d: 0.6, parts: [[0, 0, 0, 0.66, 1.5, 0.5, 0x24405f], [0, 1.02, 0.25, 0.42, 0.3, 0.02, 0x8fc3e8], [0, 0.88, 0.27, 0.4, 0.03, 0.14, STEEL], [0, 0.7, 0.255, 0.36, 0.05, 0.02, BLACK]] };
+const rope: Thing = { w: 1.6, d: 0.3, parts: [[-0.75, 0, 0, 0.07, 0.95, 0.07, GOLD], [0.75, 0, 0, 0.07, 0.95, 0.07, GOLD], [0, 0.8, 0, 1.45, 0.05, 0.04, RED]] };
+/** Bottles on shelves against a wall. */
+const bottles = (seed: number): Thing => ({
+  w: 1.4, d: 0.4,
+  parts: [[0, 0, -0.17, 1.4, 1.95, 0.03, DARK], ...[0, 1, 2, 3].flatMap((k): Part[] => [[0, 0.12 + k * 0.45, 0, 1.38, 0.03, 0.34, DARK],
+    ...[0, 1, 2, 3, 4, 5].map((j): Part => [-0.56 + j * 0.225, 0.15 + k * 0.45, 0.02, 0.085, 0.25 + vary(seed, k, j) * 0.07, 0.085, [0x23422c, 0x5a1f2e, 0x7a5a24, 0xcfd8c2, 0x2b2b30][Math.floor(vary(seed, k, j + 3) * 5)]])])],
+});
+const beer: Thing = { w: 1.2, d: 0.9, parts: [[-0.3, 0, 0, 0.55, 0.5, 0.8, RED], [0.3, 0, 0, 0.55, 0.38, 0.8, 0x2f6a5a], [-0.28, 0.5, 0.02, 0.5, 0.26, 0.7, GOLD]] };
+const produce = (seed: number): Thing => ({ w: 1.8, d: 1, parts: [[0, 0, 0, 1.8, 0.7, 0.95, GREEN], ...[-0.6, 0, 0.6].map((x, j): Part => [x, 0.7, 0, 0.54, 0.16, 0.85, [0xc8452f, 0xe0a83a, 0x6da04b, 0xd9782f, 0x8a5a86][Math.floor(vary(seed, 1, j) * 5)]])] });
+const freezer: Thing = { w: 2.2, d: 1, parts: [[0, 0, 0, 2.2, 0.8, 0.95, WHITE], [0, 0.8, 0, 2.1, 0.03, 0.85, GLASS]] };
+const coffee: Thing = { w: 0.8, d: 0.6, parts: [[0, 0, 0, 0.8, 0.9, 0.55, DARK], [0, 0.9, 0, 0.5, 0.75, 0.45, BLACK], [0, 1.35, 0.23, 0.34, 0.2, 0.02, RED], [0.32, 0.9, 0.05, 0.1, 0.35, 0.1, WHITE]] };
+const menuBoard = (w: number): Thing => ({ w, d: 0.12, parts: [[0, 1.7, 0, w, 0.55, 0.06, BLACK], ...[-1, 0, 1].flatMap((i): Part[] => [[i * w * 0.31, 1.95, 0.035, w * 0.2, 0.22, 0.01, [0xd9782f, 0xe0a83a, 0xc8452f][i + 1]], [i * w * 0.31, 1.77, 0.035, w * 0.24, 0.08, 0.01, WHITE]])] });
+const fryer: Thing = { w: 1.8, d: 0.7, parts: [[0, 0, 0, 1.8, 0.92, 0.65, STEEL], [-0.45, 0.92, 0, 0.6, 0.03, 0.45, BLACK], [0.45, 0.92, 0, 0.6, 0.03, 0.45, 0x8a5a24]] };
+const booth: Thing = { w: 1.3, d: 1.7, parts: [[0, 0.7, 0, 1.15, 0.05, 0.6, WHITE], [0, 0, 0, 0.1, 0.7, 0.1, STEEL], [0, 0, 0.6, 1.2, 0.45, 0.4, RED], [0, 0, -0.6, 1.2, 0.45, 0.4, RED], [0, 0.45, 0.78, 1.2, 0.5, 0.08, RED], [0, 0.45, -0.78, 1.2, 0.5, 0.08, RED]] };
+/** A glass case of rings and watches. */
+const jewels = (seed: number): Thing => ({ w: 1.4, d: 0.6, parts: [[0, 0, 0, 1.4, 0.82, 0.55, DARK], [0, 0.82, 0, 1.34, 0.03, 0.5, 0x2a2f55], [0, 1.08, 0, 1.4, 0.02, 0.55, GLASS], ...[-1, 1].map((x): Part => [x * 0.69, 0.82, 0, 0.02, 0.26, 0.55, GLASS]), ...[0, 1, 2, 3, 4].map((j): Part => [-0.52 + j * 0.26, 0.85, 0.04, 0.09, 0.09, 0.09, vary(seed, 2, j) < 0.6 ? GOLD : 0xe6eef2])] });
+/** What people have pawned: tellies, a guitar, a drill. */
+const pawned = (seed: number): Thing => ({ w: 1.6, d: 0.5, parts: [[0, 0, -0.21, 1.6, 1.95, 0.04, GREY], [0, 0.35, 0, 1.6, 0.04, 0.45, STEEL], [0, 1.1, 0, 1.6, 0.04, 0.45, STEEL], [-0.35, 0.39, 0, 0.8, 0.5, 0.08, BLACK], [0.5, 0.39, 0, 0.35, 0.3, 0.3, goods(seed, 1, 1)], [0.45, 1.14, 0, 0.6, 0.4, 0.08, BLACK], [-0.5, 1.14, 0, 0.3, 0.36, 0.1, 0xb06a2c], [-0.5, 1.5, 0, 0.06, 0.42, 0.05, DARK]] });
+
 /** A place on the plan to set things out from: an origin, and which way its x and z run. */
 type Frame = { x: number; z: number; ux: number; uz: number; vx: number; vz: number };
 
@@ -479,13 +503,49 @@ export function fitOut(use: Use, s: Shell, floors: number[], ceilings: number[],
       if (p && k === 0 && people.length < 3) people.push(on(f, x + [0, -1, 0, 1][turn] * back, z + [-1, 0, 1, 0][turn] * back));
       return p;
     };
-    if (use === "shop") {
-      const tills = big ? Math.min(6, Math.floor(dep / 4)) : 1;
-      for (let i = 0; i < tills; i++) staff(counter(1.9, BLUE), -head * (L - 2.6), (i - (tills - 1) / 2) * 3, head > 0 ? 3 : 1, 0.8);
+    const far = head > 0 ? 3 : 1; // (which way what's at the far end faces: the door)
+    if (use === "bank") {
+      const n = Math.max(1, Math.min(big ? 6 : 3, Math.floor((dep - 1.2) / 2.1)));
+      for (let i = 0; i < n; i++) staff(teller, head * (L - 2), (i - (n - 1) / 2) * 2.1, far, 0.8);
+      if (k === 0) set(f, vault, head * (L - 0.3), 0, far);
+      if (len > 10) for (let z = -(n - 1) / 2; z <= (n - 1) / 2; z++) set(f, rope, head * (L - 4.2), z * 2.1, far);
+      for (let x = -L + 1.2, i = 0; x < 0 && i < 3; x += 0.9, i++) set(f, cashpoint, head * x, -H + 0.35);
+      if (dep > 8) staff(desk, 0, H - 1, 2, 1.1);
+      set(f, sofa(BLUE), -head * (L - 2.6), H - 0.6, 2), set(f, plant, -head * (L - 0.6), H - 0.5);
+    } else if (use === "offlicence") {
+      staff(counter(1.9, 0x5a1f2e), -head * (L - 2.6), 0, far, 0.8);
+      for (let x = -L + 0.9, i = 0; x < L - 1.5; x += 1.45, i++) set(f, bottles(seed + i), head * x, -H + 0.25), set(f, bottles(seed + i + 50), head * x, H - 0.25, 2);
+      for (let z = -H + 1; z < H - 0.8; z += 1.85) set(f, fridge, head * (L - 0.45), z, far);
+      for (let x = -L + 5; x < L - 2; x += 2.6) for (let z = -H + 2.4; z < H - 2; z += 2.6) set(f, beer, head * x, z);
+    } else if (use === "fastfood") {
+      const w = Math.min(big ? 6 : 3.6, dep - 1.6);
+      if (!staff(counter(w, RED), head * (L - 2.2), 0, far, 0.8)) staff(counter(1.6, RED), head * (L - 2.2), 0, far, 0.8);
+      if (w > 1.4) set(f, menuBoard(w), head * (L - 0.12), 0, far);
+      for (const e of [-1, 1]) set(f, fryer, head * (L - 0.5), e * (H - 1.1), far);
+      for (let x = -L + 1.4; x < L - 3.6; x += 2) for (let z = -H + 1.05; z < H - 0.9; z += 2.6) set(f, booth, head * x, z);
+    } else if (use === "jeweller") {
+      staff(jewels(seed), head * (L - 1.9), 0, far, 0.8);
+      for (const e of [-1, 1]) staff(jewels(seed + e + 3), head * (L - 1.9), e * 1.5, far, 0.8);
+      for (let x = -L + 1, i = 0; x < L - 2.6; x += 1.5, i++) set(f, jewels(seed + i), head * x, -H + 0.35), set(f, jewels(seed + i + 40), head * x, H - 0.35, 2);
+      for (let x = -L + 3.6, i = 0; x < L - 3.6; x += 2.8, i++) for (let z = -H + 2.6; z < H - 2.2; z += 2.4) set(f, jewels(seed + i + 9), head * x, z);
+      set(f, vault, head * (L - 0.3), 0, far);
+    } else if (use === "pawn") {
+      staff(teller, head * (L - 1.9), 0, far, 0.8);
+      if (dep > 6) staff(teller, head * (L - 1.9), 2.1, far, 0.8);
+      for (let x = -L + 1, i = 0; x < L - 2.8; x += 1.7, i++) set(f, pawned(seed + i), head * x, -H + 0.3), set(f, pawned(seed + i + 40), head * x, H - 0.3, 2);
+      for (let x = -L + 3.6, i = 0; x < L - 3.6; x += 2.8, i++) for (let z = -H + 2.8; z < H - 2.4; z += 2.6) set(f, jewels(seed + i), head * x, z);
+    } else if (use === "shop" || use === "supermarket" || use === "petrol") {
+      const tills = big ? Math.min(use === "supermarket" ? 8 : 6, Math.floor(dep / (use === "supermarket" ? 3.2 : 4))) : 1;
+      // (what a supermarket and a petrol station have that a corner shop hasn't: they stand first, the shelves round them)
+      if (use === "supermarket" && k === 0) {
+        for (let z = -H + 1.2, i = 0; z < H - 1; z += 2.4, i++) if (i % 3 !== 2) set(f, produce(seed + i), -head * (L - 5.4), z, 1);
+        for (let x = -L + 9; x < L - 3; x += 2.4) set(f, freezer, head * x, -H + 0.6);
+      } else if (use === "petrol") set(f, coffee, 0, H - 0.4, 2), set(f, coffee, 0.9, H - 0.4, 2);
+      for (let i = 0; i < tills; i++) staff(counter(1.9, use === "supermarket" ? GREEN : use === "petrol" ? RED : BLUE), -head * (L - 2.6), (i - (tills - 1) / 2) * 3, head > 0 ? 3 : 1, 0.8);
       const w = big ? 3.6 : 1.8, gap = big ? 3.1 : 2.3;
       const rows = Math.max(1, Math.floor((dep - 2.6) / gap));
       for (let j = 0; j < rows; j++)
-        for (let x = -L + 4.8, i = 0; x + w / 2 < L - 1.7; x += w + 0.02, i++) if (i % 5 !== 4) set(f, gondola(w, i + j * 3 + seed), head * x, (j - (rows - 1) / 2) * gap);
+        for (let x = -L + (use === "supermarket" ? 8.4 : 4.8), i = 0; x + w / 2 < L - 1.7; x += w + 0.02, i++) if (i % 5 !== 4) set(f, gondola(w, i + j * 3 + seed), head * x, (j - (rows - 1) / 2) * gap);
       for (let z = -H + 1; z < H - 0.8; z += 1.85) set(f, fridge, head * (L - 0.45), z, head > 0 ? 3 : 1);
     } else if (use === "cafe") {
       staff(counter(Math.min(3.6, dep * 0.5), 0x4f6b5a), head * (L - 1.8), 0, head > 0 ? 3 : 1, 0.8);

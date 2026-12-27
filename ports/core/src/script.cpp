@@ -1050,6 +1050,19 @@ std::vector<Script::Board> Script::boards(float x, float z) {
   return out;
 }
 
+std::vector<Script::ShopSign> Script::shopSigns(float x, float z) {
+  JSValue args[2] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "shopSigns", 2, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const nlohmann::json j = nlohmann::json::parse(s ? s : "[]");
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  std::vector<ShopSign> out;
+  for (const auto& b : j)
+    out.push_back({b[0].get<float>(), b[1].get<float>(), b[2].get<float>(), b[3].get<float>(), b[4].get<std::string>(), b[5].get<uint32_t>(), b[6].get<uint32_t>(), b[7].get<uint32_t>()});
+  return out;
+}
+
 void Script::face(float heading) {
   JSValue args[1] = {JS_NewFloat64(impl_->ctx, heading)};
   JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "face", 1, args));

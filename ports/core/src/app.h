@@ -261,6 +261,7 @@ class App {
   std::vector<Script::Mark> marks_;  // the maps' markers, refreshed a few times a second
   Script::Way way_;                  // the waypoint and the way there (src/ui/waypoint.ts), with the markers
   float marksAge_ = 1;
+  std::vector<Script::ShopSign> shopSigns_;  // the shops' names over their doors, those near you, with them
   std::vector<Script::Board> boards_;  // the departure boards near you, refreshed each second
   float boardsAge_ = 1;
   glm::mat4 viewProj_{1};

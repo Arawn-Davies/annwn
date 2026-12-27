@@ -129,6 +129,10 @@ import { clearToWalls } from "../world/fitout";
 import { doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "../world/rooms";
+import { createRobberies } from "../game/robbery";
+import { useOf } from "../world/usage";
+import { createForecourts } from "../world/forecourts";
+import { type Front, shopFronts, shopFrontsJob, signsNear, tradeMarks } from "../world/shopFronts";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, stopTalk, streetAct, talkOver } from "../game/talk";
 import { PRICES, dealerOffer } from "../items/dealers";
 import { type Tree, choose as chooseLine } from "../npc/dialogue";
@@ -504,6 +508,9 @@ const habit = newHabit();
 /** The buildings (for their doors and rooms) and which are pubs, once read (setBuildings). */
 let buildings: Building[] = [];
 let pubNames = new Map<number, string>();
+/** The shops' fronts: their signs and marks (world/shopFronts.ts). */
+let fronts: Front[] = [];
+let signGround: (x: number, z: number) => number = () => NaN; // (createPlayer sets it: the floor's the host's)
 /** Inside a building: which, its rooms (drawn with the movers), its floors, who's there. */
 let indoors: { building: Building; room: THREE.Object3D; plan: Plan; people: Occupant[]; pub?: PubVisit } | undefined;
 
@@ -511,6 +518,7 @@ let indoors: { building: Building; room: THREE.Object3D; plan: Plan; people: Occ
 export function setBuildings(json: unknown): number {
   buildings = parseBuildings(json);
   pubNames = pubNamesOf(buildings);
+  fronts = shopFronts(buildings);
   // (a world not in sectors: its solids are in already, setSolids)
   const blocks = sectorSet ? [] : [...spans.keys()];
   finish(roofsJob(blocks, matchRoofs(blocks, buildings.map((b) => b.points)), buildings));
@@ -648,6 +656,13 @@ let upheaval: ReturnType<typeof createUpheaval> | undefined;
 let kick = 0;
 /** A nuclear bomb going off (combat/nuke.ts, the web game's). */
 let nuke: ReturnType<typeof createNuke> | undefined;
+/** The shops held up (game/robbery.ts, the web game's). */
+const minutesNow = () => (skyClock?.day ?? 0) * 1440 + (skyClock?.minutes ?? 0);
+const robberies = createRobberies({
+  pay: (n) => void (wallet.cash += n),
+  say: (text) => you?.say(t(text)),
+  alarm: (c, at) => combat?.report(c, at.x, at.z, true),
+});
 /** A fireball, and its bang. */
 const explode = (x: number, y: number, z: number, at: number) => {
   explosions.explode(x, y, z, at);
@@ -672,7 +687,7 @@ export function saveGame(verify = false) {
   if (leftForAnother) return; // (on your way to another region: this one's last save stands, as the web game's)
   if (!you || !combat) return;
   const weather = skyWeather ? (skyWeather.blend >= 1 ? skyWeather.kind : skyWeather.next) : undefined;
-  const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...you.snapshot(), ...(you.jetpack() ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, craving: habit.craving, cash: wallet.balance(), waste: savedWaste(region().id), minutes: skyClock?.minutes, day: skyClock?.day, weather });
+  const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...you.snapshot(), ...(you.jetpack() ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, craving: habit.craving, cash: wallet.balance(), waste: savedWaste(region().id), robbed: skyClock && robberies.snapshot(minutesNow()), minutes: skyClock?.minutes, day: skyClock?.day, weather });
   games.keep(state);
   if (verify) games.keepGod(god);
   return !verify || kept(games.key) === state;
@@ -688,6 +703,7 @@ export function loadGame(): [number, number] | null {
   if (saved.garage) { Object.assign(garage,saved.garage); selectCar(garage.kind); }
   dressPlayer(appearanceFrom(saved.appearance));
   restoreWaste(saved.waste, region().id);
+  robberies.restore(saved.robbed);
   // (saved in the other region: you stay where this one starts you, your car where you last left it here)
   if (here) you.restore(saved);
   else if (saved.car) {
@@ -1408,6 +1424,8 @@ function* bringUpToDate(held: HeldSector[]): Job {
   buildings = m.buildings as Building[]; // (read as each sector came: sectorSlices)
   pubNames = pubNamesOf(buildings);
   yield;
+  fronts = yield* shopFrontsJob(buildings);
+  yield;
   if (townPeople) yield* townSetRoads(m.roads);
   else townRoads = m.roads;
 }
@@ -1554,6 +1572,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const seat = () => driver.group.position.set(...seatOf(kind));
   seat();
   const ground = (px: number, pz: number, py?: number) => Math.max(floorAt(px, pz, py), look.SEA_LEVEL);
+  signGround = (px, pz) => ground(px, pz);
   // (the floor under the car at its own height: on a bridge's deck it stays on it, over a lane passing under)
   const carGround = (px: number, pz: number) => ground(px, pz, car.y);
   // wading through a storm surge's floodwater is slow going
@@ -3855,6 +3874,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     parkedForces.set([...policePosts(roads, me.places.places), ...armyPosts(airfieldData?.aprons ?? [], me.places.places, airport?.parkingSlots ?? [])]);
     clearRuins(); // (a new game: the town as it was)
     restoreWaste(undefined, region().id);
+    robberies.restore(undefined);
     setWasteGround(ground);
     nuke = createNuke({
       add: (m) => movers.add(m),
@@ -3949,6 +3969,13 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     const at = pedestrianPose(p, people.graph);
     return [{ x: at.x, y: ground(at.x, at.z), z: at.z }];
   });
+  // the petrol stations' canopies and pumps (world/forecourts.ts, the web game's)
+  const drawnGround = (x: number, z: number) => { const y = ground(x, z); return y + underfoot(x, z, y); };
+  let frontsLaid: Front[] | undefined;
+  const forecourts = createForecourts({
+    add: (o) => movers.add(o), remove: (o) => movers.remove(o), ground: drawnGround, solids: () => obstacles, say: (text) => you?.say(t(text)),
+    taken: (x, z) => wetAt(floorAt, x, z) || !!(town && onRoad(x, z, town.roadIndex)), inside: (x, z) => !!(obstacles && insideAny(x, z, obstacles)),
+  });
   townSetRoads = function* (next: Road[]) {
     townRoads = next;
     buildReservoirZone();
@@ -4001,6 +4028,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         // what you have in hand, as the web game shows it
         const cur = combat.current();
         you.hold(cur.id, cur.slot !== "melee");
+        if (skyClock) robberies.step(dt, minutesNow(), indoors && { id: indoors.building.id, use: useOf(indoors.building), people: indoors.people, door: indoors.building.door }, { ...you.controls.player(), heading: you.controls.heading() }, combat.threat(clockSeconds));
         // walking over what's lying about takes it
         if (loot && you.controls.mode() === "walk") {
           const me = you.controls.player();
@@ -4051,6 +4079,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         lampsOn,
       });
       parkedForces?.step(dt, { x, z });
+      if (fronts !== frontsLaid) forecourts.set((frontsLaid = fronts), buildings); // (the map about you's changed)
+      forecourts.step(dt, { x, z }, you?.controls.mode() === "drive" ? you.controls.car() : undefined, wallet, god);
       wrecks?.step(dt, { x, z });
       const t2 = Date.now();
       timing.people += t1 - t0;
@@ -4358,6 +4388,13 @@ export function boards(x: number, z: number, range = 80): string {
   return JSON.stringify(near.map((b) => [b.x, b.y, b.z, b.name, b.facing, boardLines(b.name, skyClock!.minutes, skyClock!.day ?? 0, b.rail).map((r) => [r.due, r.to, t(r.status), r.onTime])]));
 }
 
+/** The shops' signs near (x, z), as JSON: [x, y, z, facing, name, its board, letters and stripe (sRGB)] each. */
+export function shopSigns(x: number, z: number): string {
+  const cm = (n: number) => Math.round(n * 100) / 100;
+  const near = indoors ? [] : signsNear(fronts, x, z, 90, 24, signGround);
+  return JSON.stringify(near.map((s) => [cm(s.x), cm(s.y), cm(s.z), s.facing, s.name, s.board, s.ink, s.stripe]));
+}
+
 /**
  * The maps' markers (ui/mapMarkers.ts, the web game's), as JSON: [x, z, colour (sRGB hex), size, shape,
  * label?] each, for the corner map and the large map.
@@ -4367,6 +4404,7 @@ export function mapMarks(): string {
   const marks = mapMarkers({
     radar: combat?.radar(),
     pubs: [...pubNames].map(([id, name]) => ({ name, door: buildings.find((b) => b.id === id)?.door })),
+    shops: tradeMarks(fronts),
     packets: (loot?.pickups ?? []).filter((p) => !p.indoors).map((p) => ({ x: p.x, z: p.z, taken: p.taken, colour: `#${PACKET_COLOURS[p.id].toString(16).padStart(6, "0")}` })),
     weapons: loot?.weaponPickups,
     cash: loot?.cashDrops,
