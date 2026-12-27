@@ -126,20 +126,74 @@ test("mixing two adds both effects and costs health", () => {
   expect(h.harm).toBeGreaterThan(0);
 });
 
-// --- sanity: it runs down without a dose, a dose lifts it, the come-down takes a little ---
-import { SANITY_GRACE, sanityLift } from "./substances";
+// --- sanity: a dose lifts it, coming down and craving more run it down, and clean it comes back ---
+import { SUBSTANCE_IDS, blackOut, sanityLift } from "./substances";
 
 test("you start with full sanity", () => expect(newHabit().sanity).toBe(100));
 
-test("it holds for a while, then runs down when you have not taken anything", () => {
+const dose = (h: ReturnType<typeof newHabit>, id: Parameters<typeof take>[1]) => ((h.stash[id] = 1), take(h, id));
+const pass = (h: ReturnType<typeof newHabit>, seconds: number) => { for (let k = 0; k < seconds; k++) step(h, 1); };
+
+test("never having taken anything, you never lose any, however long you play", () => {
   const h = newHabit();
-  step(h, SANITY_GRACE - 1);
+  pass(h, 4 * 3600);
+  expect(h).toMatchObject({ sanity: 100, breakdown: false });
+});
+
+test("once what you took wears off it runs down, and the stronger it was the further", () => {
+  const after = (id: Parameters<typeof take>[1]) => {
+    const h = newHabit();
+    let least = 100;
+    dose(h, id);
+    pass(h, 29);
+    expect(h.sanity).toBe(100); // (still working)
+    for (let k = 0; k < 900; k++) step(h, 1), (least = Math.min(least, h.sanity));
+    return least;
+  };
+  expect(after("cannabis")).toBeLessThan(90);
+  expect(after("cocaine")).toBeLessThan(after("cannabis") - 10);
+  expect(after("heroin")).toBeLessThan(after("cocaine") - 10);
+  expect(after("heroin")).toBeGreaterThan(20); // (one of anything doesn't black you out)
+});
+
+test("every one of them takes more than it gave", () => {
+  for (const id of SUBSTANCE_IDS) {
+    const h = newHabit();
+    h.sanity = 60;
+    dose(h, id);
+    let least = 100;
+    for (let k = 0; k < 900; k++) step(h, 1), (least = Math.min(least, h.sanity));
+    expect(least, id).toBeLessThan(60);
+  }
+});
+
+test("clean again for a while, it climbs back to full", () => {
+  const h = newHabit();
+  dose(h, "cocaine");
+  pass(h, 30 + 20 + 200);
+  const low = h.sanity;
+  pass(h, 60);
+  expect(h.sanity).toBeGreaterThan(low);
+  pass(h, 1200);
   expect(h.sanity).toBe(100);
-  step(h, 60);
-  expect(h.sanity).toBeLessThan(100);
-  const a = h.sanity;
-  step(h, 60);
-  expect(h.sanity).toBeLessThan(a);
+});
+
+test("one after another, you black out; and come round clean, not to black out again", () => {
+  const h = newHabit();
+  for (let k = 0; k < 4; k++) dose(h, "heroin"), pass(h, 46);
+  pass(h, 900);
+  expect(h.breakdown).toBe(true);
+  blackOut(h);
+  expect(h).toMatchObject({ breakdown: false, sanity: 40, active: [] });
+  pass(h, 60);
+  expect(h.sanity).toBeGreaterThan(40);
+});
+
+test("frightened out of your wits by something else, you still black out", () => {
+  const h = newHabit();
+  h.sanity = 0; // (an earthquake)
+  step(h, 1 / 60);
+  expect(h.sanity).toBe(0);
 });
 
 test("taking something lifts it, the stronger the more, up to full", () => {
@@ -155,13 +209,13 @@ test("taking something lifts it, the stronger the more, up to full", () => {
   expect(h.sanity).toBe(100);
 });
 
-test("it does not run down while something is working", () => {
+test("it does not run down while something is working, whatever you took before", () => {
   const h = newHabit();
-  step(h, SANITY_GRACE + 100);
-  h.stash.lsd = 1;
-  take(h, "lsd");
+  dose(h, "cannabis");
+  pass(h, 100); // (craving more)
+  dose(h, "lsd");
   const lifted = h.sanity;
-  step(h, 60);
+  pass(h, 60);
   expect(h.sanity).toBe(lifted);
 });
 
@@ -179,17 +233,6 @@ test("the come-down knocks a little off and keeps it slipping", () => {
   expect(h.sanity).toBeLessThan(start);
 });
 
-test("taking something again resets the time before it starts running down", () => {
-  const h = newHabit();
-  step(h, SANITY_GRACE + 100);
-  h.stash.cannabis = 1;
-  take(h, "cannabis");
-  step(h, 60 + SANITY_GRACE - 1); // worn off, still within the grace after it
-  const held = h.sanity;
-  step(h, 0.5);
-  expect(h.sanity).toBe(held);
-});
-
 test("low sanity sways and greys the view and spoils your aim", () => {
   const h = newHabit();
   h.sanity = 10;
@@ -203,8 +246,9 @@ test("low sanity sways and greys the view and spoils your aim", () => {
 
 test("at no sanity you break down", () => {
   const h = newHabit();
+  dose(h, "cannabis");
   h.sanity = 0.5;
-  step(h, SANITY_GRACE + 60);
+  pass(h, 90);
   expect(h.sanity).toBe(0);
   expect(h.breakdown).toBe(true);
 });

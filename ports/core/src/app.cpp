@@ -244,7 +244,7 @@ App::App(const AppConfig& cfg) {
   sea_.upload(seaMesh(45000, seaLevel_));
   text_ = std::make_unique<Text>(cfg.fontFile);
   script_->wooded = [this](float x, float z, bool bare) { return (map_ && map_->wooded(x,z,bare)) || (bare && !grassy(x, z)); };
-  map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); });
+  map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); }, script_->text("WASTED_MAP_GLSL"));
 
   // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
   // start, read before play so you never stand in an empty world
@@ -1363,6 +1363,7 @@ void App::hud(int width, int height) {
     text_->end();
   }
   drawBoards(width, height);  // (first: in the world, under the HUD, each in a draw of its own)
+  map_->waste = view_.waste;
   if (cornerShown_) map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
   text_->begin(width, height);
   if (cornerShown_ && map_->ready()) {
@@ -1431,6 +1432,7 @@ void App::hud(int width, int height) {
     const glm::vec3 gold(1,.83f,.3f);
     for (int side : {-1,1}) text_->line(x+side*6*k,y,x+side*26*k,y,3*k,gold);
     text_->rect(x-2*k,y-2*k,4*k,4*k,gold);
+    text_->write(h.flightMode,x-104*k,y-37*k,12*k,gold,.5f);
     text_->write(h.speed,x-104*k,y-16*k,13*k,glm::vec3(1),.5f);
     text_->write(h.altitude,x+104*k,y-16*k,13*k,glm::vec3(1),.5f);
     text_->write(h.heading,x-104*k,y+6*k,13*k,glm::vec3(1),.5f);
@@ -1551,7 +1553,8 @@ void App::hud(int width, int height) {
     text_->rect(bx - 2 * s, by - 2 * s, bw + 4 * s, bh + 4 * s, glm::vec3(0.05f), 0.7f);
     text_->rect(bx, by, bw * std::clamp(view_.nitroTank, 0.0f, 1.0f), bh, fill, 1);
   }
-  if (!view_.hint.empty()) text_->write(view_.hint, width / 2.0f, height - 30 * s, 20 * s, glm::vec3(1), 0.5f);
+  // (flying, over the instruments, not on them)
+  if (!view_.hint.empty()) text_->write(view_.hint, width / 2.0f, height - (h.speed.empty() ? 30 * s : 129 * std::min(s, width / 342.f) + 16 * s), 20 * s, glm::vec3(1), 0.5f);
   text_->end();
 }
 

@@ -81,6 +81,12 @@ export function leanOf(flats: number, track: number, base: number): { pitch: num
 
 type Piece = { mesh: THREE.Mesh; vx: number; vy: number; vz: number; spin: V3; life: number; thin: "x" | "y" | "z"; rests: number; down: boolean };
 
+/** How far (x, z) is from a vehicle's bodywork, metres: 0 on it. */
+export function fromSide(v: { x: number; z: number; heading: number; length: number; width: number }, at: { x: number; z: number }): number {
+  const s = Math.sin(v.heading), c = Math.cos(v.heading), dx = at.x - v.x, dz = at.z - v.z;
+  return Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - v.width / 2), Math.max(0, Math.abs(dx * s + dz * c) - v.length / 2));
+}
+
 export function createLoose(o: {
   add: (m: THREE.Object3D) => void;
   remove: (m: THREE.Object3D) => void;
@@ -391,11 +397,10 @@ export function createLoose(o: {
       let best: Loose | undefined, bestD = reach;
       for (const l of all) {
         if (l.burnt || awake(l) || l.goesUp !== undefined || Math.cos(l.roll) < 0.7) continue;
-        const s = Math.sin(l.heading), c = Math.cos(l.heading), dx = at.x - l.x, dz = at.z - l.z;
-        const d = Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - l.width / 2), Math.max(0, Math.abs(dx * s + dz * c) - l.length / 2));
+        const d = fromSide(l, at);
         if (d < bestD) (bestD = d), (best = l);
       }
-      return best && { l: best, d: Math.hypot(best.x - at.x, best.z - at.z) };
+      return best && { l: best, d: bestD };
     },
     /** It's yours: gone from here. How it looked, for your own to look the same. */
     take(l: Loose): { marks: Mark[]; damage: number } {

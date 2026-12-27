@@ -78,6 +78,7 @@ import { type Water, type WaterIndex, indexWater, parseWater, waterSurface } fro
 import { PUBLIC_WAYS, RESERVOIR_WATER } from "../world/publicLand";
 import { floorLevel } from "../world/storeys";
 import { windowDamage } from "../world/impacts";
+import { bodyShadows } from "../combat/bodyShadows";
 import { bulletHoles } from "../combat/bulletHoles";
 import { type HitBox, groundFacing } from "../combat/rays";
 import { carBox } from "../combat/vehicleBoxes";
@@ -97,7 +98,7 @@ import { homeField } from "../air/homeField";
 import { type Body, airClear, airContact, carSolid, clearOfBodies, flown } from "../air/contact";
 import { HELIBIKE_KEYS, HELIBIKE_PAD } from "../air/hoverbike";
 import { rideHoverbike } from "../air/hoverbikeMesh";
-import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol } from "../air/flight";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol, vtolLine } from "../air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
 import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
@@ -106,8 +107,8 @@ import { createDisasterRun, shaken } from "../world/disasters";
 import { createExplosions } from "../world/explosions";
 import { clearRuins, ruinData } from "../world/ruins";
 import { createUpheaval } from "../world/upheaval";
-import { createNuke, razeVehicles } from "../combat/nuke";
-import { devastated, passes, restoreWaste, savedWaste, setWasteGround, wasteData } from "../world/devastation";
+import { clearWrecks, createNuke, razeVehicles } from "../combat/nuke";
+import { devastated, diedAt, passes, restoreWaste, savedWaste, setWasteGround, wasteData } from "../world/devastation";
 import { setWrecked } from "../world/wreck";
 import { createImpairment } from "../items/impairment";
 import { CAR_POUND, recover, recoveryLines } from "../game/recovery";
@@ -142,7 +143,7 @@ import { type SpawnKind, runCommand } from "../game/runCommand";
 import { STEP_OUT, createOnFoot, thrownFrom } from "../player/onFoot";
 import { buildJetpack, showJetpack } from "../items/jetpack";
 import { dropCash } from "../items/cash";
-import { type Effects, SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
+import { type Effects, SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, blackOut, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
 import { type ColourFilter, cssFilter } from "./cssFilter";
 import { buildWeaponMesh } from "../combat/weaponMesh";
 import { hasRailway, parseRailway, type Railway } from "../world/railway";
@@ -160,7 +161,7 @@ import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, cra
 import { coast, driveStep } from "../player/drive";
 import { buildCarMesh, flashBlues, seatOf, setCarKind, setCarPaint, shadeOf, turnCarWheels } from "../player/carMesh";
 import { nitroFov, showNitro } from "../player/nitroFx";
-import { CAR_KINDS, type CarKind, carKindFor, fitCar, reachOf, sizeOf, spawnAhead } from "../player/carKinds";
+import { CAR_KINDS, type CarKind, carKindFor, fitCar, justACar, reachOf, sizeOf, spawnAhead } from "../player/carKinds";
 import { TAKES } from "../npc/hauledOut";
 import { BOAT_SPAWNS, CAR_SPAWNS } from "../game/spawnKinds";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "../world/roadIndex";
@@ -184,6 +185,7 @@ import { PLANTS, PLANT_GREENS, plantShape } from "../world/foliage";
 /** The buildings' and streets' scans and the rooms behind their windows, for the native renderer (skins.ts, glass.ts). */
 export { FALLEN_GLSL } from "../world/ruins";
 export { WASTE_GLSL } from "../world/devastation";
+export { WASTED_MAP_GLSL } from "../ui/wastedMap";
 export { FIRE_GLSL } from "../world/fire";
 export const SURFACE_GLSL = "uniform sampler2D uLeaves;\n#define SKIN_LEAVES uLeaves\n" + MATTER_GLSL + SKIN_GLSL + GLASS_GLSL;
 export const SKIN_TABLE = JSON.stringify(skinTable());
@@ -682,7 +684,7 @@ export function saveGame(verify = false) {
   if (leftForAnother) return; // (on your way to another region: this one's last save stands, as the web game's)
   if (!you || !combat) return;
   const weather = skyWeather ? (skyWeather.blend >= 1 ? skyWeather.kind : skyWeather.next) : undefined;
-  const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...you.snapshot(), ...(you.jetpack() ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), waste: savedWaste(region().id), robbed: skyClock && robberies.snapshot(minutesNow()), minutes: skyClock?.minutes, day: skyClock?.day, weather });
+  const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...you.snapshot(), ...(you.jetpack() ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, craving: habit.craving, cash: wallet.balance(), waste: savedWaste(region().id), robbed: skyClock && robberies.snapshot(minutesNow()), minutes: skyClock?.minutes, day: skyClock?.day, weather });
   games.keep(state);
   if (verify) games.keepGod(god);
   return !verify || kept(games.key) === state;
@@ -708,6 +710,7 @@ export function loadGame(): [number, number] | null {
   combat?.restore(saved);
   for (const [id, n] of Object.entries(saved.stash ?? {})) habit.stash[id as SubstanceId] = n;
   if (saved.sanity !== undefined) habit.sanity = saved.sanity;
+  habit.craving = saved.craving ?? 0;
   if (saved.cash !== undefined) wallet.restore(saved.cash);
   if (skyClock && saved.minutes !== undefined) skyClock.minutes = saved.minutes;
   if (skyClock && saved.day !== undefined) skyClock.day = saved.day;
@@ -2399,15 +2402,15 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       gettingIn = TAKES;
     };
     // (or one that's been knocked out of the traffic or the chase, or that's parked)
-    const left = wrecks?.beside(me);
+    const left = wrecks?.beside(me, { car, kind });
     const theirs = combat?.pursuerBeside();
-    if (wrecks && combat && left && left.d < Math.min(best >= 0 ? bestD : Infinity, own, doorD, theirs?.d ?? Infinity)) {
-      const { l } = left, { name, paint: colour } = CAR_KINDS[l.kind], ordinary = !!l.colour && colour === undefined;
+    if (wrecks && combat && left && left.d < Math.min(best >= 0 ? bestD : Infinity, doorD, theirs?.d ?? Infinity)) {
+      const { l } = left;
       parkedForces?.taken(l.place);
       wrecks.take(l);
       take(l.kind, l.colour, l);
       combat.report(CRIME.carTheft, l.x, l.z);
-      say(t(ordinary ? "Car stolen" : `Stolen: ${name}`));
+      say(t(justACar(l.kind) ? "Car stolen" : `Stolen: ${CAR_KINDS[l.kind].name}`));
       return;
     }
     // (or one of the police's or the army's, stopped by you)
@@ -2885,7 +2888,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         me.z = plane.z;
         me.y = plane.y;
         yaw = h;
-        if (hintFor <= 0) hint = "";
+        if (hintFor <= 0) hint = t(vtolLine(plane, keyboardLast ? "U" : "RB"));
       } else if (mode === "drive") {
         driving.throttle = Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0)));
         driving.handbrake = pad.jump;
@@ -3021,7 +3024,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const dealer = street ? nearestDealer(street, me.x, me.z) : undefined;
         const dealerLine =
           dealer === undefined ? "" : t(`E: buy ${substance(dealerOffer(dealer)).name} · ${wallet.cash === 0 ? "free" : `£${PRICES[dealerOffer(dealer)]}`}`).replace(/^E:/, "Y:");
-        const left = mode === "walk" ? wrecks?.beside(me)?.l : undefined, named = left && CAR_KINDS[left.kind].paint !== undefined;
+        const left = mode === "walk" ? wrecks?.beside(me, cycling ? undefined : { car, kind })?.l : undefined, named = left && !justACar(left.kind);
         const steal = (left && !named) || (town?.traffic.poses() ?? []).some((p) => Math.hypot(p.x - me.x, p.z - me.z) < STEAL_REACH);
         const theirs = named ? left : mode === "walk" ? combat?.pursuerBeside() : undefined;
         const bike = bikes.some((b) => b.mesh.visible && Math.hypot(b.x - me.x, b.z - me.z) < BIKE_REACH);
@@ -3456,6 +3459,7 @@ export function command(line: string): string {
     },
     weather: skyWeather,
     disaster: startDisaster,
+    rebuild: () => nuke?.undo() ?? false,
     debug: { god: () => god, set: setGod, drunk, repairCar: me.repairCar },
     god: { on: () => god.on, set: (on) => (on && setGod("infiniteHealth")(true), setGod("on")(on)) }, // (as the web's: nothing hurts you)
     refuel: me.refuel,
@@ -3555,6 +3559,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
       close: () => model.close(),
       spawn: (kind) => you?.spawn(kind) ?? "",
       repairCar: () => you?.repairCar(),
+      rebuild: () => nuke?.undo() ?? false,
       disaster: () => {
         const kinds = ["surge", "earthquake", "gale"] as const;
         startDisaster(kinds[Math.floor(Math.random() * 3)]);
@@ -3758,6 +3763,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   if (gateMesh) movers.add(gateMesh.group);
   for (const m of loot.meshes) movers.add(m);
   const holes = bulletHoles((o) => movers.add(o));
+  const burntIn = bodyShadows({ add: (o) => movers.add(o), streets: people.network, surface: (x, z) => { const y = ground(x, z); return y + underfoot(x, z, y); }, bare: (x, z) => wetAt(floorAt, x, z) });
   let dropSeed = 1;
   let resetHospitals = () => {};
   if (you) {
@@ -3870,10 +3876,18 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       },
       caught: () => {
         if (god.on && god.infiniteHealth) return;
+        diedAt(me.controls.player().x, me.controls.player().z);
         const car = me.controls.car(), plane = me.flying();
         if (car) car.damage = 100;
         if (plane) plane.wrecked = true;
         fight.hurt(1000, clockNow, "Caught in a nuclear explosion");
+      },
+      healed: () => {
+        clearWrecks({ loose: wrecks?.loose, forces: parkedForces, fleet: airport?.fleet ?? [], fires: airport?.fires });
+        const car = me.controls.car(), at = me.controls.player();
+        if (car && car.damage >= 100) car.damage = 0;
+        // (stood where a house has gone up again: out beside it)
+        if (me.controls.mode() === "walk" && !indoors && obstacles && insideAny(at.x, at.z, obstacles)) me.controls.respawn(at.x, at.z);
       },
       after: () => void (fight.anyoneLeft() && fight.offend(CRIME.military)),
       sound: (name, at) => hearing.play(name, at),
@@ -4208,15 +4222,14 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         if (habit.sanity <= 0) habit.breakdown = true;
         if (habit.breakdown) {
           // sanity gone: you black out and come round, shaken, somewhere familiar
-          habit.breakdown = false;
-          habit.active = [];
-          habit.sanity = 40;
+          blackOut(habit);
           const woke = nearbyStreet(people.graph, you.controls.player(), (px, pz) => t(districtAt(you!.places, px, pz, ground(px, pz))));
           you.controls.respawn(woke.x, woke.z);
           you.say(t(`Lost your grip · woke up at ${woke.name}`));
         }
       }
       holes.update(clockSeconds); // (after everything that moves has)
+      burntIn.update(x, z, dt);
       const tOut = Date.now();
       timing.rest += tOut - tRest;
       const out = [...people.parts, ...traffic.meshes].map(instancesOf);
@@ -4282,6 +4295,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
     corners,
     named,
     /** For the combat: room for everyone and the police, and putting one in uniform (drawn so when near). */
+    network,
     crowdHook: {
       capacity: peds.length + MAX_POLICE,
       dress(i: number, uniform: boolean) {

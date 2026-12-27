@@ -13,7 +13,9 @@
 class MapView {
  public:
   /** Each world's `dir` holds map.json and map.bin. If the first's can't be read, nothing is drawn. */
-  explicit MapView(const std::vector<Pack::Place>& worlds, const std::function<int(float, float)>& worldAt);
+  explicit MapView(const std::vector<Pack::Place>& worlds, const std::function<int(float, float)>& worldAt, const std::string& wastedMap);
+  /** What a bomb's laid waste, for the maps to show (Frame::waste): x, z, how far its front is, its radius. */
+  std::vector<float> waste;
   ~MapView();
   /** Draw it `size` px across with its top right at (right, top), round (x, z), you facing `heading`. */
   void draw(int width, int height, float right, float top, float size, float x, float z, float heading);

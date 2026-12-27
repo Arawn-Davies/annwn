@@ -83,6 +83,9 @@ export const ROAD_KINDS: CarKind[] = ["hatchback", "suv", "touring", "gt"];
 /** A kind for a new car: a little under half are SUVs. */
 export const carKindFor = (r: number): CarKind => (r < 0.45 ? "suv" : "hatchback");
 
+/** One you'd only call a car: a lorry, a tank or a police car has a name of its own. */
+export const justACar = (kind: CarKind): boolean => !CAR_KINDS[kind].own && CAR_KINDS[kind].paint === undefined;
+
 /** A vehicle's length and width, metres. */
 export function sizeOf(kind: CarKind): { length: number; width: number } {
   const { own, scale } = CAR_KINDS[kind];

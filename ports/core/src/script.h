@@ -50,7 +50,7 @@ struct PadInput {
 /** The HUD: health, sanity, police, cash, what's in your hand; and the screen when you go down. */
 struct HudView {
   float scale = 1, pitch = 0, roll = 0;
-  std::string speed, altitude, heading, climb, flightGear, flightStatus;
+  std::string speed, altitude, heading, climb, flightGear, flightMode, flightStatus;
   bool flightAlert = false;
   float health = 100, sanity = 100;
   int wanted = 0, maxWanted = 5;

@@ -34,7 +34,7 @@ import { setWrecked } from "./world/wreck";
 import { type Body, airClear, airContact, carSolid, clearOfBodies, flown } from "./air/contact";
 import { HELIBIKE_KEYS } from "./air/hoverbike";
 import { rideHoverbike } from "./air/hoverbikeMesh";
-import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol } from "./air/flight";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol, vtolLine } from "./air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
 import { AIRFIELD } from "./air/planes";
 import { BIKE_COLOURS, BIKES_PER_KM, BIKE_REACH, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "./items/bikes";
@@ -50,13 +50,14 @@ import { stepAshore } from "./boats/boat";
 import { createBoats, launched } from "./boats/boatSystem";
 import { type GroundWindow, WATER, addWaterLook, groundWindow, setGroundWindow, windowStale } from "./world/waterLook";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
-import { SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
+import { SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, blackOut, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { createConsole } from "./ui/console";
 import { bustedWord, createWastedScreen, wastedWord } from "./ui/wasted";
 import { lang, t, tLines } from "./ui/lang";
 import { type SpawnKind, runCommand } from "./game/runCommand";
 import { windowDamage } from "./world/impacts";
+import { bodyShadows } from "./combat/bodyShadows";
 import { bulletHoles } from "./combat/bulletHoles";
 import { groundFacing } from "./combat/rays";
 import { carBox } from "./combat/vehicleBoxes";
@@ -82,7 +83,7 @@ import {
 import { CAR_RADIUS, GROUND_SURFACE, ROAD_SURFACE, crashDamage, nitrousText } from "./player/car";
 import { buildCarMesh, flashBlues, seatOf, setCarKind, setCarPaint, shadeOf, turnCarWheels } from "./player/carMesh";
 import { nitroFov, showNitro } from "./player/nitroFx";
-import { CAR_KINDS, type CarKind, carKindFor, fitCar, sizeOf, spawnAhead } from "./player/carKinds";
+import { CAR_KINDS, type CarKind, carKindFor, fitCar, justACar, sizeOf, spawnAhead } from "./player/carKinds";
 import { TAKES } from "./npc/hauledOut";
 import { OWN_BODIES } from "./player/vehicleMesh";
 import { BOAT_SPAWNS, CAR_SPAWNS } from "./game/spawnKinds";
@@ -96,8 +97,8 @@ import { type Disaster, createDisasterRun, shaken } from "./world/disasters";
 import { createExplosions } from "./world/explosions";
 import { setFireNight } from "./world/fire";
 import { createUpheaval } from "./world/upheaval";
-import { createNuke, razeVehicles } from "./combat/nuke";
-import { devastated, passes, restoreWaste, savedWaste, setWasteGround } from "./world/devastation";
+import { clearWrecks, createNuke, razeVehicles } from "./combat/nuke";
+import { devastated, diedAt, passes, restoreWaste, savedWaste, setWasteGround } from "./world/devastation";
 import { drawWaste, wasteMesh } from "./world/wasteLook";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
@@ -833,6 +834,7 @@ async function start(): Promise<void> {
   let combatClock = 0;
   const hitPane = windowDamage(undefined, (x, y, z) => scenery.burst("glass", x, y, z));
   const holes = bulletHoles((o) => scene.add(o));
+  const burntIn = bodyShadows({ add: (o) => scene.add(o), streets: walkNetwork, surface: drawnFloor, bare: wet });
   const combat = createCombat({
     scene,
     camera,
@@ -1040,14 +1042,14 @@ async function start(): Promise<void> {
         gettingIn = TAKES;
       };
       // (or one that's been knocked out of the traffic or the chase, or that's parked)
-      const left = wrecks?.beside(me);
-      if (wrecks && left && left.d < Math.min(best >= 0 ? bestD : Infinity, ownD, doorD, theirs?.d ?? Infinity)) {
-        const { l } = left, { name, paint } = CAR_KINDS[l.kind];
+      const left = wrecks?.beside(me, own && { car: own, kind: carKind });
+      if (wrecks && left && left.d < Math.min(best >= 0 ? bestD : Infinity, doorD, theirs?.d ?? Infinity)) {
+        const { l } = left;
         parkedForces.taken(l.place);
         wrecks.take(l);
         take(l.kind, l.colour, l);
         combat.report(CRIME.carTheft, l.x, l.z);
-        overlay.say(paint === undefined ? "Car stolen" : `Stolen: ${name}`);
+        overlay.say(justACar(l.kind) ? "Car stolen" : `Stolen: ${CAR_KINDS[l.kind].name}`);
         return true;
       }
       // (or one of the police's or the army's, stopped by you)
@@ -1838,10 +1840,18 @@ async function start(): Promise<void> {
     },
     caught: () => {
       if (god.on && god.infiniteHealth) return;
+      diedAt(controls.player().x, controls.player().z);
       const car = controls.car();
       if (car && !cycling) car.damage = 100;
       if (controls.mode() === "pilot") ownPlane.wrecked = true;
       combat.hurt(1000, combatClock, "Caught in a nuclear explosion");
+    },
+    healed: () => {
+      clearWrecks({ loose: wrecks?.loose, forces: parkedForces, fleet, fires: airport.fires });
+      if ((controls.car()?.damage ?? 0) >= 100) repairCar();
+      // (stood where a house has gone up again: out beside it)
+      const me = controls.player();
+      if (controls.mode() === "walk" && !indoors && obstacles && insideAny(me.x, me.z, obstacles)) controls.respawn(me.x, me.z);
     },
     after: () => void (combat.anyoneLeft() && combat.offend(CRIME.military)),
     sound: (name, at) => hearing.play(name, at),
@@ -2112,7 +2122,6 @@ async function start(): Promise<void> {
   const carried = () => SUBSTANCES.filter((s) => habit.stash[s.id] > 0);
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyU" && cycling?.bmx && e.key === PAD_KEY) return; // (RB hops a BMX)
-    if (e.code === "KeyU") chosen += 1;
     if (e.code === "KeyG" && !e.repeat && (riding || onBus !== undefined)) return skipRide(); // (aboard: skip the ride)
     // at the controls: G (X) the gear, U (RB) a jump jet's mode; nothing taken while flying
     if (controls.mode() === "pilot") {
@@ -2122,6 +2131,7 @@ async function start(): Promise<void> {
       if (m) overlay.say(VTOL_SAID[m]);
       return;
     }
+    if (e.code === "KeyU") chosen += 1;
     if (e.code === "KeyG" && !e.repeat) {
       const have = carried();
       if (have.length === 0) return;
@@ -2193,6 +2203,7 @@ async function start(): Promise<void> {
     combat.restore(saved);
     for (const [id, n] of Object.entries(saved.stash ?? {})) habit.stash[id as SubstanceId] = n;
     if (saved.sanity !== undefined) habit.sanity = saved.sanity;
+    habit.craving = saved.craving ?? 0;
     controls.onFoot.pack.worn = !!saved.jetpack;
     controls.onFoot.pack.fuel = saved.jetFuel ?? 1;
     controls.onFoot.pack.nitrous = saved.jetNitrous ?? 1;
@@ -2235,7 +2246,7 @@ async function start(): Promise<void> {
   const save = (verify = false) => {
     if (travelling) return false;
     try {
-      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), jetFuel: controls.onFoot.pack.fuel, jetNitrous: controls.onFoot.pack.nitrous, ...(controls.onFoot.pack.worn ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), waste: savedWaste(region().id), robbed: robberies.snapshot(gameMinute()), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
+      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), jetFuel: controls.onFoot.pack.fuel, jetNitrous: controls.onFoot.pack.nitrous, ...(controls.onFoot.pack.worn ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, craving: habit.craving, cash: wallet.balance(), waste: savedWaste(region().id), robbed: robberies.snapshot(gameMinute()), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
       games.keep(state);
       if (verify) games.keepGod(god);
       return !verify || localStorage.getItem(games.key) === state;
@@ -2458,6 +2469,7 @@ async function start(): Promise<void> {
       clock,
       weather,
       disaster: (kind, magnitude) => startDisaster({ kind, magnitude, start: gameMinute(), length: 0 }),
+      rebuild: () => nuke.undo(),
       debug: { god: () => god, set, drunk, repairCar },
       god: {
         on: () => god.on,
@@ -2789,6 +2801,7 @@ async function start(): Promise<void> {
           startDisaster({ kind: kinds[Math.floor(Math.random() * 3)], start: gameMinute(), length: 0 });
         },
         repairCar: () => overlay.say(repairCar() ? "Repaired" : "No car"),
+        rebuild: () => nuke.undo(),
         teleport: {
           targets: teleportTargets,
           go: (to) =>
@@ -3641,9 +3654,7 @@ async function start(): Promise<void> {
     if (habit.sanity <= 0) habit.breakdown = true; // however it got there (the slider, an earthquake, the drugs)
     if (habit.breakdown) {
       // sanity gone: you black out and come round, shaken, somewhere familiar
-      habit.breakdown = false;
-      habit.active = [];
-      habit.sanity = 40;
+      blackOut(habit);
       leaveEverything();
       const woke = nearbyStreet();
       controls.respawn(woke.x, woke.z);
@@ -3812,7 +3823,7 @@ async function start(): Promise<void> {
         : `E: buy ${substance(dealerOffer(nearDealer)).name} · ${wallet.cash === 0 ? "free" : `£${PRICES[dealerOffer(nearDealer)]}`}`;
     const on = habit.active.map((a) => `${substance(a.id).name}${a.down ? " (coming down)" : ""} ${Math.ceil(a.left)}s`);
     overlay.setItems(
-      [have.length ? `${have[chosen % have.length].name} ×${habit.stash[have[chosen % have.length].id]} · U change · G take` : "", on.join(" · ")]
+      [controls.mode() === "pilot" ? vtolLine(ownPlane, "U") : have.length ? `${have[chosen % have.length].name} ×${habit.stash[have[chosen % have.length].id]} · U change · G take` : "", on.join(" · ")]
         .concat(dealerLine)
         .concat(drunk.units >= 0.5 ? `Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}` : "")
         .concat(atBar() && !ordering ? "C: order" : "")
@@ -3820,7 +3831,7 @@ async function start(): Promise<void> {
         .concat(nearestBike() ? "E: ride" : "")
         .concat(controls.mode() === "walk" && !indoors && trafficPoses.some((p) => Math.hypot(p.x - controls.player().x, p.z - controls.player().z) < STEAL_REACH) ? "E: steal car" : "")
         .concat((() => {
-          const theirs = controls.mode() === "walk" && !indoors ? wrecks?.beside(controls.player())?.l ?? combat.pursuerBeside() : undefined;
+          const theirs = controls.mode() === "walk" && !indoors ? wrecks?.beside(controls.player(), controls.car() && { car: controls.car()!, kind: carKind })?.l ?? combat.pursuerBeside() : undefined;
           return theirs ? `E: steal the ${CAR_KINDS[theirs.kind].name}` : "";
         })())
         .concat(controls.mode() === "walk" && zone.nearGate(controls.player().x, controls.player().z) ? zone.hint() : "")
@@ -4409,6 +4420,7 @@ async function start(): Promise<void> {
     carShade(carMesh,world.floorHeight,!cycling,underfoot,shadeOf(carKind));
     footShade(figure,world.floorHeight,controls.mode()==="walk" && !controls.swimming(),underfoot);
     holes.update(combatClock);
+    burntIn.update(camera.position.x, camera.position.z, dt);
     // your back to a wall, the camera's where you are: it looks out as from your own eyes, for this picture
     inYou = !controls.onFoot.limp && figure.visible && controls.mode() === "walk" && insideYou(camera.position, figure.position, inYou);
     if (inYou) figure.visible = false;

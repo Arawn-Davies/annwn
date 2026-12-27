@@ -147,7 +147,13 @@ touring racer and a GT racer, faster again.
 - **The tank's gun.** The turret turns to where you look, no faster than a tank's does, and stays on its mark while the hull
   turns under it. Hold W and the hull comes slowly round to where the turret's aimed as you go. A shell takes about two
   seconds to load, and goes off where it lands: on people, cars, parked aircraft and those sent after you.
-- **Bullet holes.** A bullet leaves its hole in a building's wall or roof, in the ground or in a car, bus or police vehicle (which now stop it, and carry the hole away with them), for three minutes or until there are 256.
+- **Damage.** Bodywork dents where it's hit, deeper the harder it is. Bumpers, doors and mirrors come off, lamps and
+  glass break, and a car hit hard enough burns and blows up. Hit someone else's car and it's thrown as its
+  weight says: a tank hardly notices a hatchback.
+- **Shot at.** Bullets break a car's glass and go on through where it was. A tyre shot out goes down onto its rim, and
+  the car pulls to that side.
+- **Bullet holes.** A bullet leaves its hole in a building's wall or roof, in the ground, or in a vehicle, which carries
+  it away with it, for three minutes or until there are 256.
 - **Broken windows.** With the glass out you see the room behind it.
 - **Drive-bys.** You can shoot from a car, a bus or a bike, at whoever's under the crosshair, with any gun you have.
 - **Jumping out.** E gets you out at any speed: moving, you're thrown clear and tumble, and the car rolls on.
@@ -156,6 +162,8 @@ touring racer and a GT racer, faster again.
 - **Taking theirs.** So can the police cars, armed police vans, army jeeps and personnel carriers sent after you, once
   they've pulled up: E next to one. Whoever's still in it is thrown out, and that's an assault on the police; an empty
   one is only a car stolen, but they always know it's gone.
+- **Parked ones.** Police cars stand by the road in the towns, and jeeps, personnel carriers and a tank at the military
+  airfields. E next to one takes it.
 
 ### Bicycles
 
@@ -353,7 +361,12 @@ Weapons come in six slots: melee, pistols, shotguns, submachine guns, rifles and
   second, so you see it coming. Everyone and every animal it reaches is dead and every vehicle wrecked, and none come
   back; buildings and walls are pressed to rubble, trees blown over away from the middle, and the ground is burnt black.
   Roads, railways and bridges are left standing, but nothing runs on them. It kills you too, unless God Mode's infinite
-  health is on. A line at the end says how many it was. It stays like that in your saved game, until you start a new one.
+  health is on. People leave their shadows, burnt into the ground where they stood and thrown away from where it went
+  off: whoever died near you, and along the pavements of every town it reached. The maps show it: the land burnt black
+  out to where it's got to, with a glowing line round the edge.
+  A line at the end says how many it was. God Mode's **Undo the nuke** (or `/rebuild`) puts it all back in six seconds: the
+  land, the houses and trees, the street furniture, then the people and the traffic, with the wrecks and fires cleared. Otherwise it stays like that in your
+  saved game, until you start a new one.
 - **Ammunition.** Guns carry a magazine and spare rounds, shown as "Pistol 9/36".
 - **Aiming up.** You can look nearly straight up, and shots carry over the roofs: a helicopter comes down to a gun, given
   enough rounds.
@@ -468,9 +481,10 @@ cannabis slowest).
   - Tripping takes a little health; you can't trip in mid-jump, falling, or on a train.
 - **Taking them.** You can take what you carry on foot or driving (G; X on a controller), but not at the controls of
   an aircraft, where those are its gear and a jump jet's mode.
-- **Sanity.** It runs down once you've gone two minutes without anything working. A dose lifts it,
-  and the come-down lets it slip. Low sanity sways, greys and shakes the view, and at none you black out. It never runs
-  down while you're flying an aircraft.
+- **Sanity.** Drugs are what run it down: a dose lifts it, but once it wears off the come-down and then the craving for
+  more take off more than it gave, for a minute or two after cannabis and four after heroin or LSD, and longer the more
+  you've had. Clean again, it climbs slowly back. Low sanity sways, greys and shakes the view, and at none you black out and
+  come round nearby. It never runs down while you're flying an aircraft. A big earthquake shakes it too.
 - **The law.** Taking anything where the police can see is a crime.
 
 ## The reservoir

@@ -1,3 +1,4 @@
+import { REBUILT } from "./godMenu";
 import { SPAWNS, spawnNamed } from "./spawnKinds";
 import { debugCommand, type DebugControls } from "./debugCommand";
 import { destinations } from "../region/active";
@@ -31,13 +32,15 @@ export type CommandDeps = {
     setWanted(level: number): void;
     view(): { health: number; wanted: number };
   };
-  habit: { sanity: number; stash: Record<SubstanceId, number>; active: unknown[] };
+  habit: { sanity: number; craving?: number; stash: Record<SubstanceId, number>; active: unknown[] };
   wallet: { cash: number };
   clock: { minutes: number };
   weather?: { kind: string; next: string; blend: number };
   /** Start one: false if refused (one's already on, and it said so). */
   debug?: DebugControls & { drunk: { units: number }; repairCar: () => boolean | void };
   disaster?: (kind: DisasterKind, magnitude?: number) => boolean | void;
+  /** Put back what a bomb's laid waste: false if nothing has been. */
+  rebuild?: () => boolean;
   god: { on: () => boolean; set: (on: boolean) => void };
   /** Into the free camera. */
   refuel?: () => string;
@@ -63,11 +66,14 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       return d.debug ? debugCommand(c.name === "debug" ? c.args : [c.name, ...c.args], d.debug) : ["! Debug unavailable."];
     case "repair":
       return !d.debug || d.debug.repairCar() === false ? ["! No car."] : ["Repaired"];
+    case "rebuild":
+      return d.rebuild?.() ? [REBUILT] : ["! Nothing here's been laid waste."];
     case "bonus":
       d.wallet.cash += 1000;
       return ["+£1,000"];
     case "sober":
       d.habit.active = [];
+      d.habit.craving = 0;
       if (d.debug) d.debug.drunk.units = 0;
       return ["Sober"];
     case "drink":
@@ -146,6 +152,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       d.combat.setHealth(100);
       d.habit.sanity = 100;
       d.habit.active = [];
+      d.habit.craving = 0;
       return ["Right as rain."];
     case "sanity":
       if (!Number.isFinite(n(a0))) return ["! /sanity <0-100>"];

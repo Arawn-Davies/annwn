@@ -1090,6 +1090,7 @@ HudView Script::hud() {
     h.heading = f.value("heading","");
     h.climb = f.value("climb","");
     h.flightGear = f.value("gear","");
+    h.flightMode = f.value("mode","");
     h.flightStatus = f.value("status","");
     h.flightAlert = f.value("alert",false);
   }

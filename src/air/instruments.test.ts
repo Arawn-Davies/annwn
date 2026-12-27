@@ -37,6 +37,13 @@ test("twin jets keep half thrust after one failure and indestructible aircraft k
   expect(b.failed).toBeUndefined();
 });
 
+test("a jump jet's panel has its mode, and the key for it", () => {
+  const jet = newAircraft(0, 80, 0, flat, 0, "jumpjet");
+  expect(instruments({ ...jet, vtol: "hover" }).mode).toBe("RB / U  HOVER");
+  expect(instruments({ ...jet, vtol: "jet" }).mode).toBe("RB / U  JET");
+  expect(instruments(newAircraft(0, 80, 0, flat, 0, "fighter")).mode).toBe("");
+});
+
 test("gear stays visible alongside flight warnings", () => {
   const plane = newAircraft(0, 80, 0, flat, 0, "fighter");
   expect(instruments(plane).gear).toContain("GEAR DN");

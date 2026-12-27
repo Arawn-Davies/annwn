@@ -96,7 +96,7 @@ ring fills, gold, as the next round is loaded.
 | Look round the aircraft: behind, over, under | mouse | right stick |
 | Rudder | Z / X | |
 | Landing gear up or down (not the light aircraft's) | G | X |
-| The jump jet: hover mode or jet mode | U | RB |
+| The jump jet: hover mode or jet mode (the panel says which it's in) | U | RB |
 | Fire rockets (the fighter, the jump jet and the military helicopter) | click | B |
 | The helibike: on and back | W and S | ZR and ZL |
 | The helibike: turn | A and D, or ← and → | left stick |
@@ -179,6 +179,7 @@ and Down recall lines.
 | `/time <hh:mm>` | use a 24-hour clock or a name such as dawn, morning, noon, afternoon, evening, dusk, night or midnight |
 | `/weather clear\|cloudy\|rain\|fog` | change the weather |
 | `/disaster surge\|earthquake\|gale` | start a natural disaster |
+| `/rebuild` | undo a nuclear bomb: everything it laid waste put back |
 | `/earthquake [1-10]` | an earthquake of that magnitude (6 if you don't say) |
 | `/god on\|off` | God Mode (its settings are in the pause menu) |
 | `/fly` | the free camera |

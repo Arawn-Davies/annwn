@@ -15,7 +15,13 @@ export type Devastation = {
   r: number;
   /** Metres from the middle the front has reached: `r` once it's done. */
   reach: number;
+  /** Being put back: how much of it is left to go, 1 to 0. */
+  left?: number;
+  /** Who it caught near you, and where they stood: two numbers each, tenths of a metre from the middle (bodyShadows.ts). */
+  dead?: number[];
 };
+
+const MOST_DEAD = 200; // whose places are kept: the rest of the dead are miles off
 
 let circles: Devastation[] = [];
 
@@ -26,15 +32,38 @@ export function devastate(x: number, z: number, r = NUKE_RADIUS): Devastation {
   return d;
 }
 
+export const HEALS = 6; // seconds it takes to put it all back
+
+/** Put everything back as it was, all of it together (God Mode): false if there's nothing to. */
+export function healDevastation(): boolean {
+  for (const d of circles) d.left ??= 1;
+  return circles.length > 0;
+}
+
 /** Let the fronts go on for `dt` seconds: whether any was still going out. */
 export function stepDevastation(dt: number): boolean {
   let going = false;
+  if (circles.some((d) => d.left !== undefined)) {
+    for (const d of circles) if (d.left !== undefined) d.left -= dt / HEALS;
+    circles = circles.filter((d) => (d.left ?? 1) > 0);
+  }
   for (const d of circles) {
-    if (d.reach >= d.r) continue;
+    if (d.reach >= d.r || d.left !== undefined) continue;
     going = true;
     d.reach = Math.min(d.r, d.reach + FRONT_SPEED * dt);
   }
   return going;
+}
+
+/** Which of them did for (x, z): the first whose front has been over it. */
+export const wastedBy = (x: number, z: number): Devastation | undefined => circles.find((d) => d.reach > 0 && (x - d.x) ** 2 + (z - d.z) ** 2 <= d.reach * d.reach);
+
+/** Somebody stood at (x, z) as a front went over: remembered, for the shadow they leave. (Not one found dead there
+ * later, with the fronts all done.) */
+export function diedAt(x: number, z: number): void {
+  const d = circles.find((c) => c.reach < c.r && (x - c.x) ** 2 + (z - c.z) ** 2 <= c.reach * c.reach);
+  if (!d || (d.dead?.length ?? 0) >= MOST_DEAD * 2) return;
+  (d.dead ??= []).push(Math.round((x - d.x) * 10), Math.round((z - d.z) * 10));
 }
 
 /** Whether a front has been over (x, z). */
@@ -54,14 +83,16 @@ export function parseDevastation(v: unknown): Devastation[] {
   return v.flatMap((d) => {
     if (!d || ![d.x, d.z, d.r, d.reach].every(Number.isFinite) || d.r <= 0 || d.reach < 0) return [];
     const r = Math.min(d.r, NUKE_RADIUS);
-    return [{ x: d.x, z: d.z, r, reach: Math.min(d.reach, r) }];
+    const dead = Array.isArray(d.dead) ? d.dead.slice(0, MOST_DEAD * 2) : [];
+    return [{ x: d.x, z: d.z, r, reach: Math.min(d.reach, r), ...(dead.length && dead.length % 2 === 0 && dead.every(Number.isInteger) ? { dead } : {}) }];
   }).slice(-MOST_DEVASTATION);
 }
 
 /** Every region's, for the saved game: this one's, and what was read of the others'. */
 let others: Record<string, Devastation[]> = {};
 export function savedWaste(region: string): Record<string, Devastation[]> | undefined {
-  const { [region]: _here, ...rest } = others, all = { ...rest, ...(circles.length ? { [region]: circles } : {}) };
+  const here = circles.filter((d) => d.left === undefined); // (one being put back is as good as gone)
+  const { [region]: _here, ...rest } = others, all = { ...rest, ...(here.length ? { [region]: here } : {}) };
   return Object.keys(all).length ? all : undefined;
 }
 /** Take up a saved game's in `region` (none: the land as it was). */
@@ -83,10 +114,11 @@ export const setWasteGround = (ground: (x: number, z: number) => number): void =
 export const rubbleTop = (x: number, z: number): number => groundAt(x, z) + rubble(x, z);
 
 const data = new Float32Array(MOST_DEVASTATION * 4);
-/** For the shaders: each circle's middle, how far its front has got and its radius; undefined with none. */
+/** For the shaders: each circle's middle, how far its front has got and its radius (or, being put back, less than nought:
+ * how much is left to go); undefined with none. */
 export function wasteData(): Float32Array | undefined {
   if (!circles.length) return undefined;
-  circles.forEach((d, i) => data.set([d.x, d.z, d.reach, d.r], i * 4));
+  circles.forEach((d, i) => data.set([d.x, d.z, d.reach, d.left === undefined ? d.r : -Math.max(0.001, d.left)], i * 4));
   return data.subarray(0, circles.length * 4);
 }
 
@@ -121,9 +153,11 @@ vec3 wasteFront(vec2 p) {
   for (int i = 0; i < uWasteCount; ++i) {
     vec2 d = p - uWaste[i].xy;
     float far = length(d), behind = uWaste[i].z - far;
+    // (being put back: everywhere at once, its colour first and then up it comes)
+    if (behind > 0.0 && uWaste[i].w < 0.0) behind = 180.0 * -uWaste[i].w;
     if (behind > out3.z) out3 = vec3(far > 0.01 ? d / far : vec2(1.0, 0.0), behind);
     // (its edge: once the front's stopped, what's inside is as gone as the rest)
-    if (behind > 0.0 && uWaste[i].z >= uWaste[i].w) out3.z = max(out3.z, 1000.0);
+    if (behind > 0.0 && uWaste[i].w > 0.0 && uWaste[i].z >= uWaste[i].w) out3.z = max(out3.z, 1000.0);
   }
   return out3;
 }
