@@ -102,7 +102,7 @@ export type BuildingMix = Partial<Record<StyleName, number>>;
 export type RegionBuilding = {
   mixes: Record<string, BuildingMix>;
   /** A circle (x, z, r) or a rectangle, and the mix in it. */
-  areas: ({ mix: string } & ({ x: number; z: number; r: number } | { x0: number; x1: number; z0: number; z1: number }))[];
+  areas: ({ mix: string; /** How much of it goes by estates, each all of one kind (three quarters): 0, and every front's its own. */ alike?: number } & ({ x: number; z: number; r: number } | { x0: number; x1: number; z0: number; z1: number }))[];
   base: string;
   /** Barns and outbuildings of stone rather than metal: the share. */
   stoneBarns?: number;
@@ -196,7 +196,7 @@ export function styleOf(b: Building, given?: RegionBuilding): HouseStyle {
   if (!name) {
     const [ex, ez] = estateOf(x, z);
     // three in four as their estate is; the rest their own
-    name = draw(mix, rows(12) < 0.75 ? lot(ex, ez, 23) : rows(13));
+    name = draw(mix, rows(12) < (place?.alike ?? 0.75) ? lot(ex, ez, 23) : rows(13));
     if (kind === "bungalow" || (tall < 5.2 && area < 260 && area > 70 && !b.ridge && /^(postwar|buffEstate|modern|interwar|interwarBrick|council)$/.test(name))) name = mine(14) < 0.5 ? "bungalow" : name;
   }
   const spec = STYLES[name];

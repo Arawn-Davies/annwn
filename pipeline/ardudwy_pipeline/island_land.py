@@ -75,14 +75,29 @@ def cliffs(x, y):
     return np.maximum(north, head)
 
 
+TOWN_BOW = -24.0  # metres the town's long streets bow towards the sea at their middle
+
+
+def bow(u):
+    """How far the long streets are off straight, `u` metres along them: nothing at the town's ends."""
+    return TOWN_BOW * np.cos(np.clip(np.asarray(u, dtype=np.float64) / 300.0, -1, 1) * math.pi / 2) ** 2
+
+
+def town_angle(u):
+    """Which way the long streets run there."""
+    return TOWN[2] + math.atan(float(bow(u + 0.5) - bow(u - 0.5)))
+
+
 def to_town(x, y):
     """Metres along and across the town's own streets."""
     dx, dy, c, s = np.asarray(x) - TOWN[0], np.asarray(y) - TOWN[1], math.cos(TOWN[2]), math.sin(TOWN[2])
-    return dx * c + dy * s, -dx * s + dy * c
+    u = dx * c + dy * s
+    return u, -dx * s + dy * c - bow(u)
 
 
 def from_town(u, v):
     c, s = math.cos(TOWN[2]), math.sin(TOWN[2])
+    v = v + float(bow(u))
     return TOWN[0] + u * c - v * s, TOWN[1] + u * s + v * c
 
 

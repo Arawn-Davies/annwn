@@ -41,3 +41,16 @@ test("a region's places are built its own way: Leicestershire's brick, Gwynedd's
   expect(share(gogleddCymru, -20000, -20000, /^slate/, "roof")).toBeGreaterThan(0.7);
   expect(share(gogleddCymru, 75000, -20000, /^brick/, "wall")).toBeGreaterThan(0.6);
 });
+
+test("the island's High Street is painted, each front its own, where a town's estates are each much alike", async () => {
+  const { ynysAfallon } = await import("../../regions/afallon");
+  const { styleOf } = await import("../world/houseStyle");
+  const fronts = Array.from({ length: 24 }, (_, k) => {
+    const x = 100 + k * 11, z = 1185;
+    return styleOf({ id: 900000000300 + k, kind: "retail", base: 8, top: 17, points: [x, z, x + 10.9, z, x + 10.9, z + 13, x, z + 13] } as never, ynysAfallon.look!.building);
+  });
+  expect(fronts.filter((f) => /Render$|^whitewash$/.test(f.name)).length).toBeGreaterThan(14);
+  expect(new Set(fronts.map((f) => f.name)).size).toBeGreaterThan(2);
+  expect(new Set(fronts.map((f) => f.tint)).size).toBeGreaterThan(5);
+  expect(fronts.every((f) => f.shop !== undefined)).toBe(true);
+});

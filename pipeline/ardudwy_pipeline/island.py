@@ -258,14 +258,14 @@ class Island:
         crossings = sorted(CROSS)
         for v, name in STREETS.items():
             kind = {0: "secondary", -225: "tertiary"}.get(v, "residential")
-            self.road(kind, [at(u, v) for u in crossings], name, surface="asphalt", lanes="2")
+            self.road(kind, [at(u, v) for u in range(-300, 301, 25)], name, surface="asphalt", lanes="2")
         for u, name in CROSS.items():
             self.road("tertiary" if u in (-300, 300) else "residential", [at(u, v) for v in sorted(STREETS)], name, surface="asphalt")
         self.add({"landuse": "residential", "name": "Porth Afallon"}, rectangle(*at(0, -35), 690, 440, turned))
-        self.add({"landuse": "retail"}, rectangle(*at(0, 0), 300, 44, turned))
+        self.add({"landuse": "retail"}, [at(u, -22) for u in range(-150, 151, 25)] + [at(u, 22) for u in range(150, -151, -25)] + [at(-150, -22)])
 
         def put(kind, u, v, along, across, height, name=None, trade=None, **more):
-            return self.build(kind, *at(u, v), along, across, turned, height, name=name, trade=trade, sure=True, **more)
+            return self.build(kind, *at(u, v), along, across, land.town_angle(u), height, name=name, trade=trade, sure=True, **more)
 
         # the big things first, each with a block's side to itself
         put("retail", -262, 180, 48, 34, 7.0, "Porth Supermarket", "supermarket")
@@ -273,7 +273,7 @@ class Island:
         put("retail", 262, 178, 16, 11, 4.2, "Llanw Petrol", "fuel")
         self.add({"amenity": "parking", "surface": "asphalt"}, rectangle(*at(236, 178), 26, 30, turned))
         put("hospital", 80, 181, 56, 20, 10.5, "Porth Afallon Hospital")
-        put("train_station", 0, 181, 34, 10, 6.5, "Porth Afallon Station")
+        put("train_station", 0, 201, 34, 10, 6.5, "Porth Afallon Station")
         put("school", -115, 183, 60, 18, 7.5, "Ysgol Porth Afallon")
         put("garage", 185, 178, 24, 15, 5.5, "Rusty Anchor Motors", "car_repair")
         put("church", 38, 95, 30, 13, 13.0, "St Branwen's Church", off_road=2)
@@ -294,7 +294,7 @@ class Island:
                     wide = (10.5, 12.0, 9.5, 13.0, 11.0)[k % 5]
                     wide = min(wide, hi - 9 - u)
                     trade, name = next(shops, ("convenience", "Corner Shop"))
-                    put("retail", u + wide / 2, side * 12.6, wide - 0.05, 13.0, (8.5, 9.4, 8.0, 10.2)[(k + (side > 0)) % 4], name, trade, gap=0.0)
+                    put("retail", u + wide / 2, side * 12.6, wide - 0.05, 13.0, (8.5, 9.4, 8.0, 10.2)[(k + (side > 0)) % 4], name, trade, gap=-0.4)  # (the bend: the backs of two a little into each other)
                     u, k = u + wide, k + 1
         # and houses along every other side: terraces near the middle, pairs further out
         for v in STREETS:
@@ -303,11 +303,11 @@ class Island:
                     if v == -225 and side < 0:
                         continue  # (the Promenade's other side is the beach)
                     terrace = abs(v) == 75 and a in (-150, 0)
-                    wide, gap = (6.0, 0.0) if terrace else (7.4, 0.0)
+                    wide, gap = (6.0, -0.4) if terrace else (7.4, -0.4)
                     u, k = a + 11.0, 0
                     while u + wide < b - 10:
                         back = 9.2 if terrace else 11.5
-                        self.build("terrace" if terrace else "semidetached_house", *at(u + wide / 2, v + side * back), wide - 0.05, 9.0 if terrace else 8.4, turned, 7.6 if terrace else 7.2, gap=gap)
+                        self.build("terrace" if terrace else "semidetached_house", *at(u + wide / 2, v + side * back), wide - 0.05, 9.0 if terrace else 8.4, land.town_angle(u + wide / 2), 7.6 if terrace else 7.2, gap=gap)
                         u, k = u + wide, k + 1
                         if not terrace and k % 2 == 0:
                             u += 4.5
