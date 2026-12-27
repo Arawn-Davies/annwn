@@ -128,7 +128,9 @@ const downBy = (people: { down?: { x: number; z: number } }[], at: { x: number; 
 
 test("a car taken from the traffic: its driver's out on the road before you're in it", async () => {
   const { cars, people } = await inTown();
-  const c = cars.poses()[0], theirs = cars.vehicles[0];
+  // (the one with most room round it: chance puts two side by side now and then, and you'd take the nearer)
+  const all = cars.poses(), room = all.map((a, k) => Math.min(...all.map((b, j) => (j === k ? Infinity : Math.hypot(a.x - b.x, a.z - b.z)))));
+  const at = room.indexOf(Math.max(...room)), c = all[at], theirs = cars.vehicles[at];
   command(`/tp ${c.x + 1.9} ${c.z}`);
   expect(step({ use: true }).mode).toBe("walk");
   expect(cars.vehicles).not.toContain(theirs);
