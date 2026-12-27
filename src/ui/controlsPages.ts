@@ -127,7 +127,7 @@ export const CONTROLS: ControlsPage[] = [
   { id: "cheats", en: "Cheats and commands", cy: "Twyllo a gorchmynion", rows: [
     ["List every command", "Rhestru pob gorchymyn", "/help", ""],
     ["God Mode", "Modd Duw", "/god on or off", ""],
-    ["Go to a place", "Mynd i le", "/tp harlech", ""],
+    ["Go to a place", "Mynd i le", "/tp and its name", ""],
     ["Any vehicle", "Unrhyw gerbyd", "/spawn tank", ""],
     ["Any weapon, or all", "Unrhyw arf, neu bob un", "/give all", ""],
     ["Full ammunition", "Bwledi llawn", "/give ammo", ""],
@@ -154,7 +154,7 @@ const WORDS: [RegExp, string][] = [
 ];
 /** A key's or button's name in the language chosen (a command's typed as it is, in either). */
 export const keyName = (name: string, l = lang()) =>
-  l === "cy" && !name.startsWith("/") ? WORDS.reduce((s, [en, cy]) => s.replace(en, cy), name) : name;
+  l === "cy" && !/^\/[a-z]/.test(name) ? WORDS.reduce((s, [en, cy]) => s.replace(en, cy), name) : name;
 
 /** The Controls page, a button on it for each page above, and those pages. */
 export function controlsPages(model: MenuModel, native: boolean) {
