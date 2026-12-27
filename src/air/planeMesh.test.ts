@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { AIRCRAFT } from "./types";
-import { PLANE_THROWN_OFF, buildPlaneMesh, swivelNozzles } from "./planeMesh";
+import { PLANE_THROWN_OFF, buildPlaneMesh, spinPropeller, swivelNozzles } from "./planeMesh";
 
 test("the light aircraft is modelled: a shaped fuselage, struts, gear on the ground, a spinner and two blades", () => {
   const plane = buildPlaneMesh("light");
@@ -109,4 +109,13 @@ test("the new jet details stay attached when flying and point down in hover", ()
   swivelNozzles(jump,1);
   const outlet = jump.getObjectByName("nozzle")!;
   expect(new THREE.Vector3(0,0,1).applyEuler(outlet.rotation).y).toBeCloseTo(-1);
+});
+
+test("a helicopter stands on its skids, and both its rotors turn", () => {
+  const h = buildPlaneMesh("helicopter"), box = new THREE.Box3().setFromObject(h);
+  expect(box.min.y).toBeCloseTo(-AIRCRAFT.helicopter.gear, 1);
+  const main = h.getObjectByName("mainRotor")!, tail = h.getObjectByName("propeller")!;
+  spinPropeller(h, 1, 0.05);
+  expect(main.rotation.y).toBeGreaterThan(0.5);
+  expect(tail.rotation.z).toBeGreaterThan(0.5);
 });

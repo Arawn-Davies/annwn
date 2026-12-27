@@ -118,9 +118,9 @@ test("everyone keeps their own clothes whichever of the drawn places they're in"
   const torso = crowd.group.getObjectByName("crowd:torso") as THREE.InstancedMesh;
   const c = new THREE.Color();
   torso.getColorAt(1, c); // the second drawn is the third person
-  expect(c.getHexString()).toBe(new THREE.Color(0x16213d).getHexString());
+  expect(c.getHexString()).toBe(new THREE.Color(0xc9de1e).getHexString());
   torso.getColorAt(0, c);
-  expect(c.getHexString()).not.toBe(new THREE.Color(0x16213d).getHexString());
+  expect(c.getHexString()).not.toBe(new THREE.Color(0xc9de1e).getHexString());
 });
 
 test("someone knocked down is drawn lying on the ground", () => {
@@ -141,7 +141,7 @@ test("people can be dressed as police", () => {
   const torso = crowd.group.getObjectByName("crowd:torso") as THREE.InstancedMesh;
   const c = new THREE.Color();
   torso.getColorAt(1, c);
-  expect(c.getHexString()).toBe(new THREE.Color(0x16213d).getHexString());
+  expect(c.getHexString()).toBe(new THREE.Color(0xc9de1e).getHexString());
 });
 
 test("dealers can be told apart by their dark clothes", () => {
@@ -276,4 +276,20 @@ test("nearby pedestrians use the player rig without duplicating distant instance
   expect((crowd.group.children[0] as THREE.InstancedMesh).count).toBe(0);
   crowd.update(peds,g,()=>0,0,-40,50,1/60);
   expect(close.some(o=>o.visible)).toBe(false);
+});
+
+test("police are plain to see: a bright jacket and black cap at any distance, POLICE on it close to; nobody else has them", () => {
+  for (const detailed of [false, true]) {
+    const crowd = createCrowd(3, detailed);
+    crowd.dress(0, true);
+    crowd.dress(1, false, false, 5);
+    crowd.dress(2, true, false, 5, false, "army");
+    const peds = [0, 1, 2].map((k) => ({ from: 0, to: 1, t: 0, speed: 0, seed: k, free: { x: k * 2, z: 0, heading: 0 } }));
+    const graph = buildWalkGraph([{ id: "1:0", kind: "footway", width: 1, points: [0, 0, 0, -100] }]);
+    crowd.update(peds, graph, () => 0, 0, 5, 100, 0.016);
+    const coat = crowd.group.getObjectByName("crowd:torso") as THREE.InstancedMesh, c = new THREE.Color();
+    const bright = [0, 1, 2].map((k) => (coat.getColorAt(k, c), c.getHSL({ h: 0, s: 0, l: 0 }).s > 0.7 && c.g > 0.5));
+    expect(bright).toEqual([true, false, false]);
+    for (const name of detailed ? ["crowd:policeJacket", "crowd:policeCap"] : []) expect((crowd.group.getObjectByName(name) as THREE.InstancedMesh).count, name).toBe(1);
+  }
 });

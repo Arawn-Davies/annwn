@@ -86,7 +86,7 @@ import { mapMarkers } from "../ui/mapMarkers";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { besidePlane, buildCanopy, buildEjectionSeat, createAirport, planeInReach, spawnPlane, stepUnpiloted, velocityOf } from "../air/airport";
 import { homeField } from "../air/homeField";
-import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "../air/flight";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, hoversOrFlies, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "../air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
 import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
@@ -2051,7 +2051,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         unpiloted.delete(ownPlane);
         mode = "pilot";
         // (the keys you're flying with: the keyboard's, as the web game's, or the controller's)
-        const vt = ownPlane && AIRCRAFT[ownPlane.kind].hover;
+        const vt = hoversOrFlies(ownPlane);
         say(keyboardLast ? t(`W/S throttle · arrows steer · A/D roll · G gear${vt ? " · T hover/jet" : ""} · E out`) : t(`ZR/ZL throttle · left stick steers · X gear${vt ? " · RB hover/jet" : ""} · Y out`));
         return;
       }
@@ -3486,6 +3486,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       crowd: people.crowdHook,
       groundHeight: ground,
       obstacles: () => obstacles,
+      tops: () => spans,
       blood: (x, y, z) => scenery.burst("blood", x, y, z),
       wallImpact: at => { if (hitPane(at, 0, buildings, ground, true)) hearing.play("smash", at); },
       controls: me.controls as never,

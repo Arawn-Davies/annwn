@@ -1,4 +1,4 @@
-import type { Aircraft } from "./flight";
+import { type Aircraft, fixedGear } from "./flight";
 import { engineCount } from "./birds";
 
 export function instruments(a: Aircraft) {
@@ -8,7 +8,7 @@ export function instruments(a: Aircraft) {
   const climb = Math.round(a.climb*196.85/10)*10;
   const failed = a.failed ?? 0, engines = engineCount(a);
   return {
-    gear: (a.kind ?? "light") === "light" ? "FIXED GEAR" : "X / G  GEAR " + (a.gearUp ? "UP" : "DN"),
+    gear: fixedGear(a) ? "FIXED GEAR" : "X / G  GEAR " + (a.gearUp ? "UP" : "DN"),
     roll: a.roll, pitch: a.pitch,
     speed: speed+" KT", altitude: altitude+" FT",
     heading: "HDG "+String(heading).padStart(3,"0"),

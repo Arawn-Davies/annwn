@@ -3,9 +3,9 @@ import { type Actor, type CombatEvent, alarm, damage, newPlayer, spawnPolice, st
 import { type WalkGraph, knockDown, pedestrianPose } from "../npc/pedestrians";
 import type { Car } from "../player/car";
 import type { SoundName } from "../audio/catalogue";
-import { type ObstacleIndex, resolve } from "../world/obstacles";
+import { type ObstacleIndex, type Spans, resolve } from "../world/obstacles";
 import { response } from "./response";
-import { firstHit, lineOfSight } from "./rays";
+import { clearAbove, firstHit, lineOfSight } from "./rays";
 import { CRIME, crime, newHavoc, newWanted, stepHavoc, stepWanted, wreak } from "./wanted";
 import { type Arsenal, type Slot, type Weapon, WEAPONS, canFire, cycle, equip, fireRound, give, newArsenal, pull, reload, select, slotsOf, stepReload } from "./weapons";
 
@@ -59,6 +59,8 @@ export function createCombat(opts: {
   aircraft?: () => {x:number;y:number;z:number;grounded:boolean} | undefined;
   groundHeight: (x: number, z: number) => number;
   obstacles: () => ObstacleIndex | undefined;
+  /** How high the buildings are: what an aircraft sees you over. */
+  tops?: () => Spans | undefined;
   blood?: (x: number, y: number, z: number) => void;
   wallImpact?: (at: THREE.Vector3) => void;
   controls: Controls;
@@ -451,16 +453,6 @@ export function createCombat(opts: {
           actors.forEach((a, i) => a.police && dress(a, i));
         }
       }
-      let rank = 0;
-      for (let i=0;i<actors.length;i++) {
-        const a=actors[i];
-        if (!a.police || a.post || a.down) continue;
-        const service = ++rank > 4 && wanted.level >= 4 ? "army" : undefined;
-        if (a.service!==service) {
-          a.service=service;
-          dress(a,i);
-        }
-      }
       const allPolice = actors.filter((a) => a.police && !a.post);
       if (wanted.level === 0 && allPolice.length > 0) {
         const stillNear = allPolice.some((a) => {
@@ -494,7 +486,7 @@ export function createCombat(opts: {
         const at = pedestrianPose(a, graph);
         return Math.hypot(at.x - player.x, at.z - player.z) <= POLICE_SIGHT && canSee(at.x, at.z, player.x, player.z);
       });
-      const tracked = support.update(player.wantedLevel, me, airborne, seen, now, dt, clear, canSee, (from, amount) => {
+      const tracked = support.update(player.wantedLevel, me, airborne, seen, now, dt, (from, to) => clearAbove(from, to, opts.obstacles(), opts.tops?.(), groundHeight), (from, amount) => {
         tracer(from.x,from.y,from.z,me.x,me.y+1,me.z,now);
         opts.sound?.("pistol",from);
         if (!invincible) {

@@ -159,6 +159,7 @@ const ENGINE_CY: Record<string, string> = {
   "Spawn a tri-jet wide-body in front of you": "Awyren jet fawr dair injan o'ch blaen",
   "Spawn a fighter jet in front of you": "Jet ymladd o'ch blaen",
   "Spawn a VTOL jump jet in front of you": "Jet naid VTOL o'ch blaen",
+  "Spawn a military helicopter in front of you": "Hofrennydd milwrol o'ch blaen",
   "Gear up.": "Olwynion i fyny.",
   "Gear down.": "Olwynion i lawr.",
   "This one's gear is fixed.": "Mae olwynion hon yn sefydlog.",

@@ -19,7 +19,7 @@ export const RESTOCK_EVERY = 20;
 
 export type Parked = { craft: Aircraft; mesh: THREE.Group; wreckedAt?: number };
 /** A wreck's middle, lying on its belly. */
-const WRECK_LIFT: Record<AircraftKind, number> = { light: -0.3, twinjet: 1.2, trijet: 2, fighter: 0, jumpjet: 0 };
+const WRECK_LIFT: Record<AircraftKind, number> = { light: -0.3, twinjet: 1.2, trijet: 2, fighter: 0, jumpjet: 0, helicopter: -0.2 };
 
 const lineLength = (p: number[]) => {
   let l = 0;
@@ -91,7 +91,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
       // the biggest first, wherever its wings clear the apron's edges and the others already placed:
       // a wide-body, a twin-jet, then light aircraft
       const c = centroidOf(mainApron);
-      const want: AircraftKind[] = ["trijet", "twinjet", "fighter", "jumpjet", "light", "light", "light"];
+      const want: AircraftKind[] = ["trijet", "twinjet", "fighter", "jumpjet", "helicopter", "light", "light", "light"];
       const placed: { x: number; z: number; r: number }[] = [];
       for (const kind of want) {
         const r = AIRCRAFT[kind].span / 2 + 2;
@@ -355,7 +355,7 @@ export function buildCanopy(): THREE.Group {
 }
 
 /** God Mode's (and the console's) aircraft, by what you ask for. */
-export const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet", fighter: "fighter", jumpjet: "jumpjet", vtol: "jumpjet" };
+export const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet", fighter: "fighter", jumpjet: "jumpjet", vtol: "jumpjet", helicopter: "helicopter" };
 
 /**
  * An aircraft wheeled out ahead of you (at x, z, facing `heading`), far enough off for its size: what to

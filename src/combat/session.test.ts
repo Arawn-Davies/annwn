@@ -155,13 +155,14 @@ test("a swing is heard whether or not it lands, and a blow when it does", () => 
   expect(sounds).toEqual(["swing"]);
 });
 
-test("RAF bases have mixed patrols, reinforcements and a search radius on alert",()=>{
+test("RAF bases have mixed patrols; on alert it's police who turn out, in uniform, and there's a search radius",()=>{
   const actors:Actor[]=[];
   const base = {x:0,z:0,kind:"aerodrome",name:"RAF Test"};
   const me = {x:0,y:0,z:0};
+  const worn: (string | undefined)[] = [];
   const combat=createCombat({
     scene:new THREE.Scene(),camera:new THREE.PerspectiveCamera(),actors,graph,
-    crowd:{capacity:14,dress(){}},groundHeight:()=>0,obstacles:()=>undefined,
+    crowd:{capacity:14,dress(i,police,_dealer,_seed,_hairy,service){ worn[i]=police ? service ?? "police" : undefined; }},groundHeight:()=>0,obstacles:()=>undefined,
     controls:{mode:()=>"walk",player:()=>me,heading:()=>0,car:()=>undefined,respawn(){}},
     bases:()=>[base],respawnAt:()=>({...me,name:"Town"}),message(){}
   });
@@ -171,7 +172,10 @@ test("RAF bases have mixed patrols, reinforcements and a search radius on alert"
   expect(combat.radar()).toHaveLength(0);
   combat.setWanted(5);
   combat.update(.01,1);
-  expect(actors.filter(a=>a.service==="army").length).toBeGreaterThan(2);
+  expect(actors.filter(a=>a.service==="army")).toHaveLength(2);
+  const out=actors.flatMap((a,i)=>a.police && !a.post ? [worn[i]] : []);
+  expect(out.length).toBeGreaterThan(5);
+  expect(new Set(out)).toEqual(new Set(["police"]));
   expect(combat.radar().some(m=>m.shape==="search")).toBe(true);
   combat.setWanted(0);
   me.x=1000;

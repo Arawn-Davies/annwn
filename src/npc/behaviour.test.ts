@@ -56,6 +56,26 @@ test("some people fight back: they come at you and hit you", () => {
   expect(events).toContain("punch");
 });
 
+test("once you're wanted only the police fight you: anyone coming at you runs instead", () => {
+  const p = person();
+  const player = newPlayer(0, -30);
+  alarm([p], g, 0, -30, 30, () => 0.01); // the fighting sort
+  player.wantedLevel = 1;
+  const events = run([p], player, 10);
+  expect(p.mood).not.toBe("fight");
+  expect(player.health).toBe(100);
+  expect(events).toEqual([]);
+});
+
+test("soldiers on guard stand their watch and leave you to the police, however wanted you are", () => {
+  const player = newPlayer(0, -30);
+  player.wantedLevel = 5;
+  const guard: Actor = { ...person(), police: true, service: "army", post: { x: 0, z: -25 }, free: { x: 0, z: -25, heading: 0 } };
+  expect(run([guard], player, 20)).toEqual([]);
+  expect(player.health).toBe(100);
+  expect(Math.hypot(guard.free!.x, guard.free!.z + 25)).toBeLessThan(6);
+});
+
 test("people out of earshot are not alarmed", () => {
   const p = person();
   alarm([p], g, 500, 500, 30, () => 0.01);

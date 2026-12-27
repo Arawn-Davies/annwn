@@ -634,3 +634,26 @@ test("all wing-borne types need to unload before recovering from a deep stall", 
     expect(plane.stalled,kind).toBeFalsy();
   }
 });
+
+test("a helicopter lifts straight off, flies nose down as fast as a real one, slows to a hover and lands on its skids", () => {
+  const h = newAircraft(0, 0, 0, flat, 0, "helicopter"), hands = { throttle: 0, pitch: 0, roll: 0, yaw: 0 };
+  const fly = (input: Partial<typeof hands>, secs: number, until = () => false) => {
+    for (let t = 0; t < secs && !until(); t += 1 / 60) stepAircraft(h, { ...hands, ...input }, 1 / 60, flat);
+  };
+  expect(toggleGear(h)).toBe("fixed");
+  fly({ throttle: -1 }, 2);
+  expect(Math.hypot(h.x, h.z), "sat on its skids").toBe(0);
+  fly({ throttle: 1 }, 20, () => h.y > 60);
+  expect(h.y).toBeGreaterThan(60);
+  expect(Math.hypot(h.x, h.z), "straight up").toBeLessThan(3);
+  expect(toggleVtol(h)).toBeUndefined();
+  // nose down, holding its height on the throttle
+  for (let t = 0; t < 60; t += 1 / 60) stepAircraft(h, { ...hands, pitch: h.pitch > -0.4 ? -1 : 0, throttle: h.climb < 0 ? 1 : -1 }, 1 / 60, flat);
+  expect(h.speed).toBeGreaterThan(40);
+  expect(h.speed).toBeLessThan(95);
+  expect(h.wrecked).toBe(false);
+  for (let t = 0; t < 60 && h.speed > 1; t += 1 / 60) stepAircraft(h, { ...hands, pitch: h.pitch < 0.2 ? 1 : 0, throttle: h.climb < 0 ? 1 : -1 }, 1 / 60, flat);
+  expect(h.speed).toBeLessThan(5);
+  for (let t = 0; t < 200 && !h.grounded && !h.wrecked; t += 1 / 60) stepAircraft(h, { ...hands, throttle: h.climb < -2.5 ? 1 : -1 }, 1 / 60, flat);
+  expect(h.grounded, `down safely (wrecked: ${h.wrecked})`).toBe(true);
+});

@@ -9,6 +9,7 @@ export type Actor = Pedestrian & {
   /** Seconds until a frightened or angry pedestrian calms down. */
   moodLeft?: number;
   police?: boolean;
+  /** A soldier or airman on guard at a base, not of the police: he sees you as they do, but never fights you. */
   service?: "army" | "raf";
   post?: {x:number;z:number};
   /** Time (s) when they can next punch or shoot. */
@@ -171,6 +172,11 @@ export function stepBehaviour(
       continue;
     }
     if (!p.mood || !p.free) continue;
+    // (once you're wanted it's the police's business: only they fight you)
+    if (p.mood === "fight" && player.wantedLevel > 0) {
+      p.mood = "flee";
+      p.moodLeft = FLEE_TIME;
+    }
     p.moodLeft = (p.moodLeft ?? 0) - dt;
     const f = p.free;
     if (p.mood === "flee") {
@@ -201,7 +207,8 @@ function stepPolice(
   emit: (e: CombatEvent) => void,
 ): void {
   const f = p.free!;
-  if (player.wantedLevel === 0) {
+  if (player.wantedLevel === 0 || p.service) {
+    // (a soldier stands guard, and leaves you to the police)
     if (p.post) {
       const x = p.post.x + Math.sin(now * .28 + p.seed) * 5;
       moveTowards(p, x, p.post.z, 1.3, .3, dt, clear);
@@ -221,7 +228,7 @@ function stepPolice(
   const d = moveTowards(p, player.x, player.z, POLICE_RUN, stop, dt, clear);
   if (now < (p.readyAt ?? 0)) return;
   if (armed && sees && d <= SHOT_RANGE) {
-    p.readyAt = now + SHOT_EVERY * (p.service ? 0.7 : 1);
+    p.readyAt = now + SHOT_EVERY;
     let r: number;
     [r, p.seed] = draw(p.seed);
     const hit = r < SHOT_ACCURACY;

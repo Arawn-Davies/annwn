@@ -8,7 +8,7 @@ import { closeDetail } from "../render/closeDetail";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { eryri } from "../render/eryri";
-import { type Outfit, accessories, face, facialFeatures, hair } from "./wardrobe";
+import { type Outfit, accessories, chested, face, facialFeatures, hair } from "./wardrobe";
 import { type Pedestrian, type WalkGraph, pedestrianPoseInto, type PedestrianPose } from "./pedestrians";
 
 /**
@@ -61,7 +61,9 @@ const LOOKS = {
   coat: [0x2f4a6b, 0x6b2f3a, 0x3d5a3a, 0x6a5a3c, 0x4a4a52, 0x7a6a8a, 0x8a5a2a, 0x2a5a5a, 0xb0a890, 0x3a3a3a],
   trousers: [0x23262e, 0x2e3a52, 0x3e3a34, 0x55504a, 0x1c1c1c, 0x4a4238],
 };
-const POLICE = { coat: 0x16213d, trousers: 0x16213d };
+/** A police officer from any distance, in either engine: a high-visibility jacket, dark trousers and a black cap (what
+ * hair shows of it), whatever else they've on close to (wardrobe.ts). */
+const POLICE: Partial<Record<Part["look"], number>> = { coat: 0xc9de1e, trousers: 0x141a2b, hair: 0x0d1016 };
 const DEALER = { coat: 0x101010, trousers: 0x4a4a4a }; // dark hoodie, grey joggers
 
 /** A repeatable pick from a list for person `seed` and part of the outfit `salt`. */
@@ -75,7 +77,7 @@ const HAIRY: Record<Part["look"], number> = { skin: 0xc79a7a, hair: 0x3b2a1e, co
 
 function colourFor(look: Part["look"], seed: number, police: boolean, dealer = false, hairy = false): number {
   if (hairy) return HAIRY[look];
-  if (police && (look === "coat" || look === "trousers")) return POLICE[look];
+  if (police && POLICE[look] !== undefined) return POLICE[look]!;
   if (dealer && (look === "coat" || look === "trousers")) return DEALER[look];
   const salt = { skin: 1, hair: 2, coat: 3, trousers: 4 }[look];
   return pick(LOOKS[look], seed, salt);
@@ -101,17 +103,7 @@ const sleeve = () => profile([[-0.65, 0], [-0.633, 0.046], [-0.6, 0.047], [-0.58
 function jacket() {
   const g = profile([[-0.035, 0], [-0.02, 0.204], [0.08, 0.201], [0.21, 0.174],
     [0.42, 0.199], [0.535, 0.218], [0.58, 0.196], [0.625, 0.105], [0.657, 0.092], [0.661, 0]], 1);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i), z = p.getZ(i);
-    const shoulder = THREE.MathUtils.smoothstep(y, 0.41, 0.54);
-    const neck = THREE.MathUtils.smoothstep(y, 0.54, 0.65);
-    const depth = 0.66 - 0.125 * shoulder + 0.28 * neck;
-    const chest = Math.exp(-(((y - 0.43) / 0.12) ** 2));
-    p.setZ(i, z * (depth + (z < 0 ? 0.084 * chest : 0)) + 0.012 * neck);
-  }
-  g.computeVertexNormals();
-  return g;
+  return chested(g);
 }
 const DETAILED: Record<string, () => THREE.BufferGeometry> = { leftLeg: trouser, rightLeg: trouser, torso: jacket, leftArm: sleeve, rightArm: sleeve, head: face, hair };
 /** A part's shape: ERYRI's when `detailed`, else the plain one. */

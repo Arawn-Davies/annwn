@@ -5,11 +5,13 @@ import { AIRCRAFT, type AircraftKind } from "./types";
 
 /**
  * A light aircraft's propeller turned on for `dt` seconds at `throttle` (0 to 1): idling over with the engine
- * on, a blur at full throttle; still with it off. Nothing for a jet.
+ * on, a blur at full throttle; still with it off. A helicopter's rotors the same. Nothing for a jet.
  */
 export function spinPropeller(plane: THREE.Object3D, throttle: number, dt: number): void {
   if (!("prop" in plane.userData)) plane.userData.prop = plane.getObjectByName("propeller") ?? false; // (looked for once: a jet has none)
-  const prop = plane.userData.prop as THREE.Object3D | false;
+  if (!("rotor" in plane.userData)) plane.userData.rotor = plane.getObjectByName("mainRotor") ?? false; // (a helicopter's, overhead)
+  const prop = plane.userData.prop as THREE.Object3D | false, rotor = plane.userData.rotor as THREE.Object3D | false;
+  if (rotor && throttle > 0) rotor.rotation.y = (rotor.rotation.y + (9 + 30 * throttle) * dt) % (Math.PI * 2);
   if (!prop || throttle <= 0) return;
   prop.rotation.z = (prop.rotation.z + (12 + 50 * throttle) * dt) % (Math.PI * 2);
 }
@@ -114,6 +116,7 @@ function plate(pts: [number, number][], thick: number, y: number): THREE.BufferG
 /** A small high-wing light aircraft, about 8 m long with an 11 m span, nose along -Z, its wheels 1.2 m below. */
 export function buildPlaneMesh(kind: AircraftKind = "light"): THREE.Group {
   if (kind === "fighter" || kind === "jumpjet") return buildFastJetMesh(kind);
+  if (kind === "helicopter") return buildHelicopterMesh();
   if (kind !== "light") return buildJetMesh(kind);
   const plane = new THREE.Group();
   plane.name = "plane";
@@ -371,6 +374,55 @@ function buildJetMesh(kind: "twinjet" | "trijet"): THREE.Group {
   plane.add(gear);
   centreThrown(plane);
   return plane;
+}
+
+/** A military helicopter, olive drab, nose along -Z, its skids `gear` below its middle: a round cabin with a glazed nose, a
+ * boom with a fin and its little rotor (`propeller`), and the main rotor overhead (`mainRotor`). */
+function buildHelicopterMesh(): THREE.Group {
+  const craft = new THREE.Group();
+  craft.name = "plane";
+  craft.rotation.order = "YXZ";
+  const olive = 0x4d5639, dark = 0x20242a, parts: THREE.BufferGeometry[] = [];
+  const part = (w: number, h: number, d: number, x: number, y: number, z: number, hex: number, round = false) => {
+    const g = round ? new THREE.SphereGeometry(0.5, 16, 12).scale(w, h, d) : new THREE.BoxGeometry(w, h, d), c = new THREE.Color(hex);
+    const rgb = new Float32Array(g.attributes.position.count * 3);
+    for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i);
+    g.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
+    parts.push(g.translate(x, y, z));
+  };
+  part(2.7, 2.6, 5.9, 0, 0, 0, olive, true);
+  part(2.44, 1.7, 3.3, 0, 0.18, -1.38, 0x172732, true);
+  part(1.3, 0.7, 2.6, 0, 1.15, 0.3, olive, true); // its engine, under the rotor
+  part(0.54, 0.58, 6.6, 0, 0.22, 4.4, olive);
+  part(0.2, 2.4, 1.1, 0, 1, 7.3, olive);
+  part(2.7, 0.12, 0.62, 0, 0.52, 6.3, olive);
+  part(0.2, 1, 0.2, 0, 1.38, 0, dark);
+  for (const side of [-1, 1]) {
+    part(0.12, 0.12, 4, side, -1.6, 0, dark);
+    for (const z of [-0.85, 0.85]) part(0.12, 1, 0.12, side, -1.15, z, dark);
+    part(0.34, 0.34, 1.5, side * 1.5, -0.45, -0.5, dark); // a gun pod
+    part(0.18, 0.15, 0.2, side * 1.32, 0, 0, side === 1 ? 0x38ed84 : 0xff4535);
+  }
+  const add = (to: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, name = "") => {
+    const mesh = new THREE.Mesh(g, m);
+    mesh.name = name;
+    mesh.castShadow = true;
+    to.add(mesh);
+    return mesh;
+  };
+  add(craft, mergeGeometries(parts)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), "fuselage");
+  const blades = new THREE.MeshStandardMaterial({ color: dark, roughness: 0.8 });
+  const rotor = new THREE.Group();
+  rotor.name = "mainRotor";
+  rotor.position.y = 1.86;
+  for (const a of [0, Math.PI / 2]) add(rotor, new THREE.BoxGeometry(12, 0.055, 0.23).rotateY(a), blades);
+  craft.add(rotor);
+  const tail = new THREE.Group(); // (turned to face sideways, so it spins as a propeller does)
+  tail.position.set(0.2, 1.5, 7.4);
+  tail.rotation.y = Math.PI / 2;
+  add(tail, mergeGeometries([new THREE.BoxGeometry(1.7, 0.14, 0.04), new THREE.BoxGeometry(0.14, 1.7, 0.04)])!, blades, "propeller");
+  craft.add(tail);
+  return craft;
 }
 
 /**

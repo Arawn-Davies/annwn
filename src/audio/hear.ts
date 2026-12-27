@@ -93,7 +93,7 @@ export function createHearing(o: { max?: number; rand?: () => number } = {}) {
     }
     if (s.mode === "pilot" && s.plane) {
       const p = s.plane;
-      return { x: p.x, y: p.y, z: p.z, speed: p.speed, throttle: p.throttle * (1 - (p.failed ?? 0) / engineCount(p)), kind: p.kind === "light" ? "prop" : "jet", airborne: !p.grounded, road: true, boosting: p.boosting, damage: p.wrecked || (p.failed ?? 0) >= engineCount(p) ? 100 : 0 };
+      return { x: p.x, y: p.y, z: p.z, speed: p.speed, throttle: p.throttle * (1 - (p.failed ?? 0) / engineCount(p)), kind: p.kind === "light" || p.kind === "helicopter" ? "prop" : "jet", airborne: !p.grounded, road: true, boosting: p.boosting, damage: p.wrecked || (p.failed ?? 0) >= engineCount(p) ? 100 : 0 };
     }
     if (s.mode !== "drive" || !s.car) return undefined;
     const c = s.car, kind = s.carKind && CAR_KINDS[s.carKind] ? s.carKind : "hatchback";

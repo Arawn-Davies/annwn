@@ -67,9 +67,14 @@ export type Aircraft = {
   leaning?: boolean;
 };
 
+/** Whether its wheels (or a helicopter's skids) stay down. */
+export const fixedGear = (a: Aircraft): boolean => (a.kind ?? "light") === "light" || !!AIRCRAFT[a.kind].rotorDrag;
+/** Whether it goes over between hovering and flying as a jet: a jump jet, not a helicopter. */
+export const hoversOrFlies = (a: Aircraft): boolean => !!AIRCRAFT[a.kind ?? "light"].hover && !AIRCRAFT[a.kind].rotorDrag;
+
 /** The gear up or down (G, or X on a controller): what happened, for saying so. */
 export function toggleGear(a: Aircraft): "up" | "down" | "fixed" | "grounded" {
-  if ((a.kind ?? "light") === "light") return "fixed";
+  if (fixedGear(a)) return "fixed";
   if (a.grounded) return "grounded";
   a.gearUp = !a.gearUp;
   return a.gearUp ? "up" : "down";
@@ -91,7 +96,7 @@ export const VTOL_SAID: Record<"hover" | "jet", string> = {
 
 /** A jump jet's mode switched (T, or RB on a controller): the new mode, or undefined for any other aircraft. */
 export function toggleVtol(a: Aircraft): "hover" | "jet" | undefined {
-  if (!AIRCRAFT[a.kind ?? "light"].hover) return undefined;
+  if (!hoversOrFlies(a)) return undefined;
   a.vtol = a.vtol === "jet" ? "hover" : "jet";
   // (switched in the hover, or anything short of flying speed: it goes over rather than dropping out of the sky)
   a.converting = a.vtol === "jet" && !a.grounded && a.speed < AIRCRAFT[a.kind ?? "light"].liftOff;
@@ -181,7 +186,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   if (a.grounded) a.heading -= right * ARROW_STEER * clamp(Math.abs(a.speed) / 4, 0.35, 1) * Math.min(1, 15 / Math.max(1, Math.abs(a.speed))) * dt;
   // on the ground, stopped with the throttle closed, holding it back backs you up (out of a stand, or
   // round to face the runway); let go and it stops
-  if (a.grounded && a.throttle === 0 && (a.speed < 0 || (a.speed < 0.3 && input.throttle < 0))) {
+  if (a.grounded && THRUST > 0 && a.throttle === 0 && (a.speed < 0 || (a.speed < 0.3 && input.throttle < 0))) {
     a.speed = remaining > 0 && fuelled && input.throttle < 0 ? Math.max(-REVERSE, Math.min(0, a.speed) - REVERSE_ACCEL * dt) : Math.min(0, a.speed + 2 * REVERSE_ACCEL * dt);
     a.heading += (input.yaw - (Math.abs(input.roll) > HANDS_OFF ? input.roll : 0) * 0.5) * 0.5 * dt * (a.speed / 10);
     a.roll = 0;
@@ -206,7 +211,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
   // on the ground with the throttle closed, holding it back (S) is the brakes
   const braking = a.grounded && a.throttle === 0 && input.throttle < 0 ? BRAKE : 0;
   // (the gear tucked away: cleaner through the air; hovering, the air holds it back as it would a helicopter)
-  const drag = a.speed * a.speed * DRAG * (a.gearUp ? GEAR_UP_DRAG : 1) + (a.grounded ? ROLLING + braking : 0) + (!a.grounded && down > 0 ? HOVER_DRAG * down * a.speed : 0);
+  const drag = a.speed * a.speed * DRAG * (a.gearUp ? GEAR_UP_DRAG : 1) + (a.grounded ? ROLLING + braking : 0) + (!a.grounded && down > 0 ? (AIRCRAFT[a.kind ?? "light"].rotorDrag ?? HOVER_DRAG) * down * a.speed : 0);
   // gravity along the flight path: climbing costs speed, diving gains it
   const slope = a.grounded ? 0 : -G * Math.sin(a.pitch);
   a.speed = Math.max(0, a.speed + (thrust - drag + slope) * dt);

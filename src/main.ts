@@ -32,7 +32,7 @@ import { besidePlane, buildCanopy, buildEjectionSeat, createAirport, planeInReac
 import { homeField } from "./air/homeField";
 import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
-import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "./air/flight";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, hoversOrFlies, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "./air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
 import { AIRFIELD } from "./air/planes";
 import { BIKE_COLOURS, BIKES_PER_KM, BIKE_POWER, BIKE_REACH, BIKE_TOP, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "./items/bikes";
@@ -829,6 +829,7 @@ async function start(): Promise<void> {
     crowd: figures,
     groundHeight: (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
     obstacles: () => obstacles,
+    tops: () => spans,
     blood: (x, y, z) => scenery.burst("blood", x, y, z),
     wallImpact: at => { if (hitPane(at, 0, world.buildings, world.groundHeight, true)) hearing.play("smash", at); },
     controls: { ...controls, respawn: (x: number, z: number) => (leaveEverything(), controls.respawn(x, z)) },
@@ -1001,7 +1002,7 @@ async function start(): Promise<void> {
       ownPlane = planeInReach()!.craft;
       unpiloted.delete(ownPlane);
       controls.setPiloting();
-      overlay.say(`W/S throttle · arrows steer · A/D roll · G gear${AIRCRAFT[ownPlane.kind].hover ? " · T hover/jet" : ""} · E out`);
+      overlay.say(`W/S throttle · arrows steer · A/D roll · G gear${hoversOrFlies(ownPlane) ? " · T hover/jet" : ""} · E out`);
       return true;
     }
     const me = controls.player();
