@@ -930,7 +930,12 @@ export function moversFrame(camX = NaN, camZ = NaN) {
           added.push({ ...meshShape(m), id });
           const mat0 = m.material as THREE.MeshStandardMaterial;
           if (mat0?.color) moverBaked.set(id, mat0.color.clone());
-        } else if (reshaped) added.push({ ...meshShape(m, 0, true), id }); // (the same shape's new form)
+        } else if (reshaped) {
+          // (the same shape's new form, in the colour it is now)
+          added.push({ ...meshShape(m, 0, true), id });
+          const now = (m.material as THREE.MeshStandardMaterial)?.color;
+          if (now) moverBaked.set(id, now.clone());
+        }
         const bent = m.userData.bent as { matrices: Float32Array; version: number } | undefined;
         if (bent && moverBent.get(m) !== bent.version) {
           moverBent.set(m, bent.version);
