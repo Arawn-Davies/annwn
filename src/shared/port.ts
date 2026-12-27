@@ -127,6 +127,8 @@ import { clearToWalls } from "../world/fitout";
 import { doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "../world/rooms";
+import { createRobberies } from "../game/robbery";
+import { useOf } from "../world/usage";
 import { type Front, shopFronts, shopFrontsJob, signsNear, tradeMarks } from "../world/shopFronts";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, stopTalk, streetAct, talkOver } from "../game/talk";
 import { PRICES, dealerOffer } from "../items/dealers";
@@ -648,6 +650,13 @@ let upheaval: ReturnType<typeof createUpheaval> | undefined;
 let kick = 0;
 /** A nuclear bomb going off (combat/nuke.ts, the web game's). */
 let nuke: ReturnType<typeof createNuke> | undefined;
+/** The shops held up (game/robbery.ts, the web game's). */
+const minutesNow = () => (skyClock?.day ?? 0) * 1440 + (skyClock?.minutes ?? 0);
+const robberies = createRobberies({
+  pay: (n) => void (wallet.cash += n),
+  say: (text) => you?.say(t(text)),
+  alarm: (c, at) => combat?.report(c, at.x, at.z, true),
+});
 /** A fireball, and its bang. */
 const explode = (x: number, y: number, z: number, at: number) => {
   explosions.explode(x, y, z, at);
@@ -672,7 +681,7 @@ export function saveGame(verify = false) {
   if (leftForAnother) return; // (on your way to another region: this one's last save stands, as the web game's)
   if (!you || !combat) return;
   const weather = skyWeather ? (skyWeather.blend >= 1 ? skyWeather.kind : skyWeather.next) : undefined;
-  const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...you.snapshot(), ...(you.jetpack() ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), waste: savedWaste(region().id), minutes: skyClock?.minutes, day: skyClock?.day, weather });
+  const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...you.snapshot(), ...(you.jetpack() ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), waste: savedWaste(region().id), robbed: skyClock && robberies.snapshot(minutesNow()), minutes: skyClock?.minutes, day: skyClock?.day, weather });
   games.keep(state);
   if (verify) games.keepGod(god);
   return !verify || kept(games.key) === state;
@@ -688,6 +697,7 @@ export function loadGame(): [number, number] | null {
   if (saved.garage) { Object.assign(garage,saved.garage); selectCar(garage.kind); }
   dressPlayer(appearanceFrom(saved.appearance));
   restoreWaste(saved.waste, region().id);
+  robberies.restore(saved.robbed);
   // (saved in the other region: you stay where this one starts you, your car where you last left it here)
   if (here) you.restore(saved);
   else if (saved.car) {
@@ -3844,6 +3854,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     parkedForces.set([...policePosts(roads, me.places.places), ...armyPosts(airfieldData?.aprons ?? [], me.places.places, airport?.parkingSlots ?? [])]);
     clearRuins(); // (a new game: the town as it was)
     restoreWaste(undefined, region().id);
+    robberies.restore(undefined);
     setWasteGround(ground);
     nuke = createNuke({
       add: (m) => movers.add(m),
@@ -3981,6 +3992,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         // what you have in hand, as the web game shows it
         const cur = combat.current();
         you.hold(cur.id, cur.slot !== "melee");
+        if (skyClock) robberies.step(dt, minutesNow(), indoors && { id: indoors.building.id, use: useOf(indoors.building), people: indoors.people, door: indoors.building.door }, { ...you.controls.player(), heading: you.controls.heading() }, combat.threat(clockSeconds));
         // walking over what's lying about takes it
         if (loot && you.controls.mode() === "walk") {
           const me = you.controls.player();

@@ -371,6 +371,8 @@ turn **red**, and the more violence there is the higher it goes. One shotgun bla
 |---|---|
 | shots, or a grenade, that hurt nobody (any number of them) | 1 |
 | hit or hurt a passer-by | 1 |
+| robbed a shop | 1 |
+| robbed a bank or a jeweller | 2 |
 | killed someone | 2 |
 | hurt a police officer | 2 |
 | killed a police officer, or shot down their helicopter | 3 |
@@ -427,6 +429,18 @@ health centre all the same. A wrecked car you left is a burnt-out shell when you
 ## Money
 
 Survival starts you with £100. Cash lies about the streets (£1 to £100, mostly small change).
+
+**Robbing a shop.** Go into a shop, café, bank or any of the others with a till, and aim a gun at whoever's behind the
+counter (or swing something heavy at them, close to). They put their hands up and hand it over a bit at a time; the alarm
+goes as soon as you start, and the police know. Walk off early and you keep what you've got so far. The till's empty for
+twelve hours on the game's clock after, about 24 minutes.
+
+| Where | What's in the till | Stars |
+|---|---|---|
+| café, shop, off-licence, takeaway, petrol station | £60 to £450 | 1 |
+| supermarket, fast-cash shop | £400 to £1,500 | 1 |
+| jeweller | £1,500 to £4,500 | 2 |
+| bank | £4,000 to £12,000 | 2 |
 
 ## Drugs and drink
 

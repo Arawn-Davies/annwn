@@ -103,6 +103,7 @@ import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, addTops, buildTopIndex, insideAny, moveBody, resolve, topUnder, lowerBlock } from "./world/obstacles";
+import { createRobberies } from "./game/robbery";
 import { useOf } from "./world/usage";
 import { buildInterior, doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "./world/roadIndex";
@@ -2175,8 +2176,15 @@ async function start(): Promise<void> {
       return undefined;
     }
   })();
+  // the shops held up (game/robbery.ts, shared with the native ports)
+  const robberies = createRobberies({
+    pay: (n) => void (wallet.cash += n),
+    say: (text) => overlay.say(text),
+    alarm: (c, at) => combat.report(c, at.x, at.z, true),
+  });
   if (saved) {
     restoreWaste(saved.waste, region().id);
+    robberies.restore(saved.robbed);
     if (placed) controls.restore(saved);
     else if (saved.car) {
       const { car: _car, ...now } = controls.snapshot();
@@ -2227,7 +2235,7 @@ async function start(): Promise<void> {
   const save = (verify = false) => {
     if (travelling) return false;
     try {
-      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), jetFuel: controls.onFoot.pack.fuel, jetNitrous: controls.onFoot.pack.nitrous, ...(controls.onFoot.pack.worn ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), waste: savedWaste(region().id), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
+      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), jetFuel: controls.onFoot.pack.fuel, jetNitrous: controls.onFoot.pack.nitrous, ...(controls.onFoot.pack.worn ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), waste: savedWaste(region().id), robbed: robberies.snapshot(gameMinute()), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
       games.keep(state);
       if (verify) games.keepGod(god);
       return !verify || localStorage.getItem(games.key) === state;
@@ -3737,6 +3745,7 @@ async function start(): Promise<void> {
       player.hold(buildWeaponMesh(cur.id), cur.slot !== "melee");
     }
     loot.draw(now, controls.player());
+    robberies.step(dt, gameMinute(), indoors && { id: indoors.building.id, use: useOf(indoors.building), people: indoors.people, door: indoors.building.door }, { ...controls.player(), heading: controls.heading() }, combat.threat(combatClock));
     if (controls.mode() === "walk") {
       const me = controls.player();
       loot.collect(me.x, me.z, !!indoors, wallet, (id) => combat.give(id), (id) => (habit.stash[id] += 1), (text) => overlay.say(text));

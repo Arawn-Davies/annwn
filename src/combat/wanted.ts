@@ -8,6 +8,8 @@ export const CRIME = {
   possession: petty(1), damage: petty(1), carTheft: petty(1), abuse: petty(1),
   /** Making off when an officer has stopped you. */
   evading: petty(2),
+  /** A shop held up; a bank's or a jeweller's. (There's an alarm: it's known, whoever sees.) */
+  robbery: { ...violence(1), missed: true } as Crime, bigRobbery: { ...violence(2), missed: true } as Crime,
   assault: violence(1), shooting: { ...violence(1), noise: true } as Crime, killing: violence(2), policeAssault: violence(2),
   /** (one who doesn't answer the radio is soon missed) */
   policeKilling: { ...violence(3), missed: true, officers: 1 } as Crime,
