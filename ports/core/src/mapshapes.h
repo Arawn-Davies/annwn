@@ -24,8 +24,11 @@ class MapShapes {
   /**
    * The map centred on (cx, cz), `range` metres across, as a texture `w` x `h` px (the caller's own, by `target`: 0 the
    * corner map, 1 the large), its lines drawn for a screen of scale `s`. 0 if it can't be: no shapes, or too far out.
+   * With `spare` over 1 the texture's that many times as big each way, so that it's moved over (`offX`, `offZ`: where
+   * (cx, cz) is from its middle, whole pixels) and only drawn again when you come to the edge of it: drawn afresh each
+   * frame you moved it was 10 to 27 ms of a frame on an Intel PC.
    */
-  unsigned draw(int target, float cx, float cz, float range, int w, int h, float s, const MapPicture& under);
+  unsigned draw(int target, float cx, float cz, float range, int w, int h, float s, const MapPicture& under, float spare = 1, float* offX = nullptr, float* offZ = nullptr);
 
  private:
   static constexpr int FILLS = 7, LINES = 6;  // layers, as mapVector.ts's
@@ -49,6 +52,8 @@ class MapShapes {
     float cx = 0, cz = 0, range = 0;
     bool whole = false;  // every cell in it was read when it was drawn
   };
+  int place(unsigned program, const char* name);  // a uniform's location, asked for once
+  std::vector<std::pair<std::pair<unsigned, const char*>, int>> places_;
   void read(Entry& e);
   void letGo(Entry& e);
   void size(Target& t, int w, int h);

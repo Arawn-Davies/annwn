@@ -196,7 +196,9 @@ void MapView::drawRect(int width, int height, float x0, float y0, float w, float
   if (!texture_) return;
   // from its shapes, to the pixel (so on whole ones); else the picture's part of it
   const float px = std::round(x0), py = std::round(y0), pw = std::round(w), ph = std::round(h);
-  unsigned texture = shapes_->draw(round ? 0 : 1, cx, cz, range, int(pw), int(ph), float(height) / 720.0f, {texture_, w_, h_, scale_, x0_, z0_});
+  float offX = 0, offZ = 0;
+  const float spare = round ? 1.4f : 1.0f;
+  unsigned texture = shapes_->draw(round ? 0 : 1, cx, cz, range, int(pw), int(ph), float(height) / 720.0f, {texture_, w_, h_, scale_, x0_, z0_}, spare, &offX, &offZ);
   const bool sharp = texture != 0;
   if (sharp) x0 = px, y0 = py, w = pw, h = ph;
   else texture = texture_;
@@ -207,8 +209,8 @@ void MapView::drawRect(int width, int height, float x0, float y0, float w, float
   glUseProgram(program_);
   glUniform4f(glGetUniformLocation(program_, "uRect"), x0, y0, w, h);
   glUniform2f(glGetUniformLocation(program_, "uScreen"), float(width), float(height));
-  glUniform2f(glGetUniformLocation(program_, "uCentre"), sharp ? w / 2 : (cx - x0_) * scale_, sharp ? h / 2 : (cz - z0_) * scale_);
-  glUniform2f(glGetUniformLocation(program_, "uSize"), sharp ? w : float(w_), sharp ? h : float(h_));
+  glUniform2f(glGetUniformLocation(program_, "uCentre"), sharp ? std::ceil(w * spare) / 2 + offX : (cx - x0_) * scale_, sharp ? std::ceil(h * spare) / 2 + offZ : (cz - z0_) * scale_);
+  glUniform2f(glGetUniformLocation(program_, "uSize"), sharp ? std::ceil(w * spare) : float(w_), sharp ? std::ceil(h * spare) : float(h_));
   glUniform1f(glGetUniformLocation(program_, "uSpan"), sharp ? w : range * scale_);
   glUniform1f(glGetUniformLocation(program_, "uHeading"), heading);
   glUniform2f(glGetUniformLocation(program_, "uYou"), (mx - cx) / (range / 2), (mz - cz) / (range / 2 * h / w));

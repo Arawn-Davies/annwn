@@ -268,13 +268,35 @@ void MapShapes::size(Target& t, int w, int h) {
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.texture, 0);
 }
 
-unsigned MapShapes::draw(int target, float cx, float cz, float range, int w, int h, float s, const MapPicture& under) {
+int MapShapes::place(unsigned program, const char* name) {
+  for (const auto& [of, at] : places_)
+    if (of.first == program && of.second == name) return at;
+  const int at = glGetUniformLocation(program, name);
+  places_.push_back({{program, name}, at});
+  return at;
+}
+
+unsigned MapShapes::draw(int target, float cx, float cz, float range, int w, int h, float s, const MapPicture& under, float spare, float* offX, float* offZ) {
   if (files_.empty() || w < 1 || h < 1) return 0;
   Level* level = nullptr;
   for (Level& l : levels_)
     if (!level && range <= l.to) level = &l;
   if (!level) return 0;
   Target& t = targets_[target];
+  if (offX) *offX = 0;
+  if (offZ) *offZ = 0;
+  if (spare > 1) {
+    const int wide = int(std::ceil(float(w) * spare)), high = int(std::ceil(float(h) * spare));
+    range *= float(wide) / float(w);
+    const float px = float(wide) / range, dx = (cx - t.cx) * px, dz = (cz - t.cz) * px;
+    if (t.whole && t.w == wide && t.h == high && t.range == range && std::abs(dx) < float(wide - w) / 2 - 1 && std::abs(dz) < float(high - h) / 2 - 1) {
+      if (offX) *offX = std::round(dx);
+      if (offZ) *offZ = std::round(dz);
+      return t.texture;
+    }
+    w = wide;
+    h = high;
+  }
   if (t.whole && t.w == w && t.h == h && t.cx == cx && t.cz == cz && t.range == range) return t.texture;
 
   int before = 0, view[4];
@@ -325,9 +347,9 @@ unsigned MapShapes::draw(int target, float cx, float cz, float range, int w, int
   glDisable(GL_CULL_FACE);
   glDisable(GL_BLEND);
   glUseProgram(picture_);
-  glUniform2f(glGetUniformLocation(picture_, "uFrom"), (cx - halfW - under.x0) * under.scale / float(under.w), (cz - halfH - under.z0) * under.scale / float(under.h));
-  glUniform2f(glGetUniformLocation(picture_, "uSpan"), range * under.scale / float(under.w), 2 * halfH * under.scale / float(under.h));
-  glUniform1i(glGetUniformLocation(picture_, "uMap"), 0);
+  glUniform2f(place(picture_, "uFrom"), (cx - halfW - under.x0) * under.scale / float(under.w), (cz - halfH - under.z0) * under.scale / float(under.h));
+  glUniform2f(place(picture_, "uSpan"), range * under.scale / float(under.w), 2 * halfH * under.scale / float(under.h));
+  glUniform1i(place(picture_, "uMap"), 0);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, under.texture);
   glBindVertexArray(empty_);
@@ -336,14 +358,14 @@ unsigned MapShapes::draw(int target, float cx, float cz, float range, int w, int
   glEnable(GL_BLEND);
   glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
   const float step = level->cell / 16384;
-  const auto colour = [](unsigned p, int hex) { glUniform3f(glGetUniformLocation(p, "uColour"), float(hex >> 16 & 255) / 255, float(hex >> 8 & 255) / 255, float(hex & 255) / 255); };
-  const auto middle = [&](unsigned p, const Entry* e) { glUniform2f(glGetUniformLocation(p, "uMid"), (float(e->cx) + 0.5f) * level->cell - cx, (float(e->cz) + 0.5f) * level->cell - cz); };
+  const auto colour = [this](unsigned p, int hex) { glUniform3f(place(p, "uColour"), float(hex >> 16 & 255) / 255, float(hex >> 8 & 255) / 255, float(hex & 255) / 255); };
+  const auto middle = [&](unsigned p, const Entry* e) { glUniform2f(place(p, "uMid"), (float(e->cx) + 0.5f) * level->cell - cx, (float(e->cz) + 0.5f) * level->cell - cz); };
   for (unsigned p : {fill_, line_}) {
     glUseProgram(p);
-    glUniform1f(glGetUniformLocation(p, "uStep"), step);
-    glUniform2f(glGetUniformLocation(p, "uHalf"), halfW, halfH);
+    glUniform1f(place(p, "uStep"), step);
+    glUniform2f(place(p, "uHalf"), halfW, halfH);
   }
-  glUniform1f(glGetUniformLocation(line_, "uPixel"), pixel);
+  glUniform1f(place(line_, "uPixel"), pixel);
   const auto fills = [&](int layer, int hex) {
     glUseProgram(fill_);
     colour(fill_, hex);
@@ -359,8 +381,8 @@ unsigned MapShapes::draw(int target, float cx, float cz, float range, int w, int
   const auto lines = [&](int layer, int hex, float least, float more = 0) {
     glUseProgram(line_);
     colour(line_, hex);
-    glUniform1f(glGetUniformLocation(line_, "uLeast"), least * s * pixel / 2);
-    glUniform1f(glGetUniformLocation(line_, "uMore"), more * s * pixel);
+    glUniform1f(place(line_, "uLeast"), least * s * pixel / 2);
+    glUniform1f(place(line_, "uMore"), more * s * pixel);
     for (const Entry* e : cells) {
       const uint32_t n = e->lineAt[layer + 1] - e->lineAt[layer];
       if (!n) continue;
