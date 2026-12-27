@@ -1,0 +1,35 @@
+# Made by python -m ardudwy_pipeline.island: nothing here is downloaded (docs/data-sources.md).
+
+[[source]]
+name = "island-dtm"
+kind = "dtm"
+url = "made:regions/afallon/osm/osm.json"
+window = [197440, 317952, 202560, 322048]
+sha256 = "2f61995814a0a9d1072cce77ce5d1fc23bb7f1e000f3beb71730c59636729733"
+licence = "Made for this game"
+attribution = "Ynys Afallon is made up."
+
+[[source]]
+name = "island-dsm"
+kind = "dsm"
+url = "made:regions/afallon/osm/osm.json"
+window = [197440, 317952, 202560, 322048]
+sha256 = "79fd7f5ec301b91175a1f420cd5ec226f301ba7063d126e4b6ba026d29dba464"
+licence = "Made for this game"
+attribution = "Ynys Afallon is made up."
+
+[[source]]
+name = "island-far"
+kind = "terrain50"
+url = "made:regions/afallon/osm/osm.json"
+sha256 = "b6996dc8db00ad165e2a82d6c8c239a3ed170b63db71b08d9d5b6ae997570b9e"
+licence = "Made for this game"
+attribution = "Ynys Afallon is made up."
+
+[[source]]
+name = "island-osm"
+kind = "osm"
+url = "regions/afallon/osm/osm.json"
+sha256 = "712a79c9e41526d50b2b2257b39e8459cc351d7692dcc0d65a5d0f8aac163c76"
+licence = "Made for this game"
+attribution = "Ynys Afallon is made up."

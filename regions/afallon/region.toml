@@ -1,0 +1,19 @@
+# Ynys Afallon: a made-up island, small enough to come with the game. Its ground, roads, houses and railway are worked
+# out by pipeline/ardudwy_pipeline/island.py (python -m ardudwy_pipeline.island); the grid has it in open sea.
+origin_e = 200000
+origin_n = 320000
+tile_size = 256
+bounds_e = [197440, 202560]
+bounds_n = [317952, 322048]
+backdrop_spacing = 100
+backdrop_samples = 801
+areas = [
+  [197440, 317952, 202560, 322048],
+]
+
+[region]
+id = "afallon"
+name_en = "Afallon Island"
+name_cy = "Ynys Afallon"
+languages = ["en", "cy"]
+sea_level = 0.0

@@ -300,6 +300,10 @@ def cached_path(source: Source, cache_dir: Path) -> Path:
 
 def fetch(source: Source, cache_dir: Path) -> Path:
     """Return the cached file for `source`, downloading it if needed."""
+    if source.url.startswith("made:"):
+        from .made import make
+
+        return make(source, cache_dir)  # (a made-up region's ground: worked out, not downloaded)
     if "://" not in source.url and source.window is None:
         # A file kept in the repository: verify it where it is, never delete it.
         local = Path(source.url)
