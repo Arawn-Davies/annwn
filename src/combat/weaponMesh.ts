@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { outline, type Grip } from "../npc/hands";
+import { WEAPONS } from "./weapons";
 
 /**
  * A model of each weapon to hold in the hand. Built in the hand's frame: the
@@ -21,6 +23,14 @@ class Bench {
   matte: G[] = [];
   /** Metres ahead of the grip that the other hand holds it, if it takes two. */
   fore?: number;
+  /** The other hand's on a post under it there, not under the barrel. */
+  post = false;
+  /** Where the first hand goes, if it isn't round the middle: how far forward and up, and how far it leans forward (radians). */
+  held?: [f: number, y: number, lean: number];
+  /** Where a finger pulls it. */
+  pull?: [number, number, number];
+  /** The trigger and its guard: not what a hand closes on. */
+  aside = new Set<G>();
 
   private put(g: G, colour: number, shines: boolean) {
     const own = g.index ? g.toNonIndexed() : g;
@@ -74,12 +84,15 @@ class Bench {
   // --- what guns have in common
   /** The trigger in its guard, `f` ahead of the grip. */
   trigger(f: number, y: number, wide = 0.024, colour = BLUED) {
+    this.pull = [0.002, y - 0.002, -(f + 0.006)];
     this.put(new THREE.TorusGeometry(1, 0.13, 5, 14).rotateY(Math.PI / 2).scale(0.02, 0.02, wide).translate(0, y, -f), colour, true);
+    this.aside.add(this.metal[this.metal.length - 1]);
     return this.plate([[f - 0.004, y + 0.02], [f + 0.004, y + 0.02], [f + 0.003, y - 0.004], [f + 0.009, y - 0.013], [f + 0.004, y - 0.014], [f - 0.002, y - 0.002]], 0.006, BRIGHT, true, { ease: 0 });
   }
   /** A pistol grip: raked back from under `y`. */
   grip(colour: number, { top = 0.035, foot = -0.09, wide = 0.03, long = 0.046, rake = 0.03, f = -0.02 } = {}) {
     this.plate([[f + long / 2, top], [f + long / 2 - rake * 0.4, (top + foot) / 2], [f + long / 2 - rake, foot], [f - long / 2 - rake, foot + 0.006], [f - long / 2 - rake * 0.55, (top + foot) / 2 + 0.01], [f - long / 2, top]], wide, colour, false, { ease: 0.006 });
+    this.held = [f - rake * 0.45, -0.018, Math.atan2(rake, top - foot)];
     // (chequering, where the palm goes)
     for (let k = 0; k < 5; k++) this.box(wide + 0.0016, 0.004, long * 0.62, [0, top - 0.03 - k * 0.0145, f - rake * (0.2 + k * 0.13)], RUBBER);
     return this;
@@ -284,6 +297,7 @@ const MAKE: Record<string, (b: Bench) => unknown> = {
     b.trigger(0.04, 0.008, 0.028, 0x9da1a6).box(0.034, 0.008, 0.056, [0, -0.101, -0.05], STEEL, true);
   },
   revolver: (b) => {
+    b.held = [-0.031, -0.03, 0.27];
     b.plate([[0.002, 0.036], [0.004, 0.0], [-0.018, -0.05], [-0.02, -0.088], [-0.058, -0.094], [-0.062, -0.07], [-0.05, -0.02], [-0.05, 0.03], [-0.038, 0.046]], 0.03, WALNUT, false, { ease: 0.008 });
     b.add(new THREE.CylinderGeometry(0.005, 0.005, 0.032, 8).rotateZ(Math.PI / 2).translate(0, -0.02, 0.024), BRASS, true);
     b.plate([[-0.045, 0.03], [-0.04, 0.074], [-0.02, 0.084], [0.072, 0.084], [0.075, 0.03], [0.02, 0.022]], 0.018, BLUED, true, { holes: [[[0.004, 0.036], [0.054, 0.036], [0.054, 0.078], [0.004, 0.078]]] });
@@ -317,6 +331,7 @@ const MAKE: Record<string, (b: Bench) => unknown> = {
     b.bent([[0.018, 0.045, -0.1], [0.018, 0.04, -0.16], [0, 0.036, -0.175], [-0.018, 0.04, -0.16], [-0.018, 0.045, -0.1]], 0.0035, BLUED, true, 18, 6);
   },
   sawn_off: (b) => {
+    b.held = [-0.049, -0.028, 0.55];
     b.plate([[0.03, 0.03], [0.0, 0.012], [-0.03, -0.04], [-0.045, -0.09], [-0.085, -0.085], [-0.08, -0.05], [-0.06, 0.01], [-0.045, 0.052], [0.02, 0.055]], 0.034, WALNUT, false, { ease: 0.009 });
     for (const x of [-0.0125, 0.0125]) b.tube(0.06, 0.36, 0.058, 0.0125, BLUED, { x, bore: 0.0092 });
     b.plate([[-0.03, 0.03], [-0.035, 0.066], [0.0, 0.076], [0.075, 0.074], [0.08, 0.036], [0.05, 0.026]], 0.044, 0x787c82, true, { ease: 0.004 });
@@ -327,7 +342,8 @@ const MAKE: Record<string, (b: Bench) => unknown> = {
 
   // --- in both
   shotgun: (b) => {
-    b.fore = 0.34;
+    b.held = [-0.062, 0.02, 0.55];
+    b.fore = 0.295;
     b.plate([[0.0, 0.05], [0.0, 0.012], [-0.03, -0.02], [-0.08, -0.03], [-0.16, -0.028], [-0.34, -0.075], [-0.345, 0.045], [-0.2, 0.034], [-0.08, 0.018], [-0.045, 0.05]], 0.036, WALNUT, false, { ease: 0.01 }).plate([[-0.343, -0.077], [-0.358, -0.077], [-0.362, 0.046], [-0.346, 0.046]], 0.036, RUBBER, false, { ease: 0.004 });
     b.plate([[-0.05, 0.03], [-0.045, 0.066], [-0.02, 0.078], [0.14, 0.078], [0.15, 0.07], [0.15, 0.022], [0.0, 0.016]], 0.036, BLUED, true, { ease: 0.005 }).box(0.0368, 0.016, 0.062, [0.0004, 0.06, 0.08], 0x8b9096, true);
     b.tube(0.15, 0.78, 0.066, 0.0112, BLUED, { bore: 0.0088 }).tube(0.15, 0.62, 0.038, 0.0125, BLUED).tube(0.62, 0.636, 0.038, 0.014, STEEL).plate([[0.585, 0.03], [0.605, 0.03], [0.605, 0.074], [0.585, 0.074]], 0.014, BLUED, true).ball([0, 0.079, 0.77], [0.0026, 0.0026, 0.0026], BRASS, true, 6);
@@ -336,7 +352,8 @@ const MAKE: Record<string, (b: Bench) => unknown> = {
     b.trigger(0.04, 0.0);
   },
   double_barrel: (b) => {
-    b.fore = 0.3;
+    b.held = [-0.08, 0.03, 0.7];
+    b.fore = 0.22;
     b.plate([[0.0, 0.05], [0.0, 0.012], [-0.05, -0.006], [-0.12, -0.022], [-0.36, -0.085], [-0.366, 0.04], [-0.2, 0.034], [-0.06, 0.04], [-0.03, 0.055]], 0.036, WALNUT, false, { ease: 0.011 }).plate([[-0.364, -0.087], [-0.376, -0.087], [-0.381, 0.041], [-0.367, 0.041]], 0.036, RUBBER, false, { ease: 0.004 });
     for (const x of [-0.0118, 0.0118]) b.tube(0.07, 0.78, 0.06, 0.0125, BLUED, { r2: 0.0108, x, bore: 0.0088 });
     b.plate([[-0.035, 0.024], [-0.04, 0.062], [0.0, 0.076], [0.075, 0.074], [0.08, 0.034], [0.05, 0.02]], 0.044, 0x9a9ea4, true, { ease: 0.004 }).box(0.0448, 0.018, 0.05, [0, 0.046, 0.03], 0x7c8086, true);
@@ -344,7 +361,7 @@ const MAKE: Record<string, (b: Bench) => unknown> = {
     b.trigger(0.022, 0.0, 0.032).box(0.004, 0.02, 0.004, [0, 0.0, 0.008], BRIGHT, true);
   },
   combat_shotgun: (b) => {
-    b.fore = 0.3;
+    b.fore = 0.25;
     b.grip(POLYMER).plate([[-0.05, 0.03], [-0.09, 0.02], [-0.18, 0.005], [-0.32, -0.055], [-0.325, 0.06], [-0.16, 0.062], [-0.05, 0.066]], 0.034, POLYMER, false, { ease: 0.008 }).plate([[-0.323, -0.056], [-0.34, -0.056], [-0.343, 0.061], [-0.325, 0.061]], 0.036, RUBBER, false, { ease: 0.004 });
     b.plate([[-0.06, 0.032], [-0.055, 0.075], [-0.04, 0.084], [0.17, 0.084], [0.18, 0.076], [0.18, 0.03], [0.0, 0.026]], 0.038, BLUED, true, { ease: 0.005 }).box(0.0388, 0.016, 0.06, [0.0004, 0.066, 0.1], STEEL, true).tube(0.06, 0.075, 0.066, 0.0045, BRIGHT, { x: 0.026 }).box(0.016, 0.005, 0.008, [0.024, 0.066, 0.07], BRIGHT, true);
     b.tube(0.18, 0.68, 0.068, 0.0115, BLUED, { bore: 0.0088 }).tube(0.18, 0.64, 0.04, 0.0135, BLUED).tube(0.64, 0.655, 0.04, 0.0155, STEEL).plate([[0.6, 0.03], [0.62, 0.03], [0.62, 0.078], [0.6, 0.078]], 0.018, BLUED, true);
@@ -375,7 +392,8 @@ const MAKE: Record<string, (b: Bench) => unknown> = {
     b.plate([[-0.35, 0.08], [-0.366, 0.082], [-0.37, -0.03], [-0.356, -0.03]], 0.046, RUBBER, false, { ease: 0.005 }).box(0.0412, 0.014, 0.05, [0.0004, 0.07, 0.04], STEEL, true).trigger(0.036, 0.004);
   },
   rifle: (b) => {
-    b.fore = 0.34;
+    b.held = [-0.062, 0.01, 0.42];
+    b.fore = 0.24;
     b.plate([[0.42, 0.045], [0.43, 0.034], [0.4, 0.018], [0.1, 0.006], [0.02, 0.004], [-0.01, -0.012], [-0.03, -0.045], [-0.07, -0.05], [-0.1, -0.026], [-0.18, -0.03], [-0.36, -0.08], [-0.366, 0.04], [-0.32, 0.046], [-0.15, 0.052], [-0.1, 0.03], [-0.05, 0.03], [-0.03, 0.05]], 0.038, WALNUT, false, { ease: 0.011 });
     b.plate([[-0.364, -0.082], [-0.378, -0.082], [-0.383, 0.041], [-0.367, 0.041]], 0.036, RUBBER, false, { ease: 0.004 }).plate([[0.41, 0.045], [0.434, 0.034], [0.402, 0.017], [0.385, 0.018]], 0.036, 0x1c120b, false, { ease: 0.009 });
     b.tube(-0.05, 0.16, 0.056, 0.0145, BLUED).tube(0.16, 0.72, 0.056, 0.0122, BLUED, { r2: 0.0078, bore: 0.0042 });
@@ -383,14 +401,15 @@ const MAKE: Record<string, (b: Bench) => unknown> = {
     b.scope(-0.08, 0.2, 0.108, 0.015).trigger(0.018, -0.006, 0.024).plate([[0.045, 0.01], [0.13, 0.012], [0.12, -0.012], [0.05, -0.012]], 0.022, BLUED, true);
   },
   air_rifle: (b) => {
-    b.fore = 0.3;
+    b.held = [-0.062, 0.01, 0.42];
+    b.fore = 0.24;
     b.plate([[0.34, 0.042], [0.34, 0.02], [0.1, 0.004], [0.02, 0.002], [-0.02, -0.02], [-0.045, -0.052], [-0.085, -0.05], [-0.1, -0.022], [-0.18, -0.026], [-0.35, -0.07], [-0.355, 0.036], [-0.2, 0.042], [-0.1, 0.026], [-0.05, 0.028], [-0.04, 0.046]], 0.04, BEECH, false, { ease: 0.012 }).plate([[-0.353, -0.072], [-0.364, -0.072], [-0.368, 0.037], [-0.356, 0.037]], 0.036, RUBBER, false, { ease: 0.004 });
     b.tube(-0.06, 0.32, 0.058, 0.0155, BLUED).plate([[0.32, 0.04], [0.37, 0.042], [0.37, 0.072], [0.32, 0.074]], 0.026, BLUED, true).tube(0.37, 0.74, 0.058, 0.0078, BLUED, { bore: 0.003 }).tube(0.72, 0.745, 0.058, 0.011, POLYMER, { shines: false, bore: 0.004 });
     b.plate([[0.715, 0.066], [0.738, 0.066], [0.732, 0.086], [0.724, 0.086]], 0.004, POLYMER).scope(-0.05, 0.16, 0.1, 0.011, BLUED, false).trigger(0.014, -0.006, 0.024);
   },
   assault_rifle: (b) => {
     // (the British Army's: its magazine behind the grip, its sight on top, green furniture)
-    b.fore = 0.2;
+    b.fore = 0.19;
     b.grip(GREEN, { rake: 0.02, wide: 0.032 }).magazine(-0.16, 0.03, -0.135, 0.056, 0.024, 0x3b3f42, 0.02);
     b.plate([[-0.37, -0.03], [-0.375, 0.085], [-0.3, 0.092], [0.06, 0.092], [0.075, 0.08], [0.075, 0.03], [-0.12, 0.022], [-0.24, 0.012]], 0.042, 0x3a3d38, true, { ease: 0.006 }).plate([[-0.368, -0.032], [-0.384, -0.032], [-0.39, 0.086], [-0.373, 0.086]], 0.042, RUBBER, false, { ease: 0.005 }).plate([[-0.34, 0.082], [-0.33, 0.1], [-0.18, 0.1], [-0.17, 0.082]], 0.036, GREEN, false, { ease: 0.007 });
     b.plate([[0.07, 0.086], [0.285, 0.084], [0.295, 0.07], [0.29, 0.03], [0.09, 0.02], [0.07, 0.03]], 0.05, GREEN, false, { ease: 0.011 }).slots(0.1, 0.28, 6, 0.074, 0.05, 0.006, 0.018).slots(0.1, 0.28, 6, 0.04, 0.05, 0.005, 0.018);
@@ -399,7 +418,7 @@ const MAKE: Record<string, (b: Bench) => unknown> = {
     b.add(new THREE.CircleGeometry(0.018, 14).rotateY(Math.PI).translate(0, 0.128, -0.0456), GLASS, true).box(0.0428, 0.018, 0.055, [0.0004, 0.07, -0.13], BLUED, true).tube(-0.1, -0.088, 0.07, 0.004, BRIGHT, { x: 0.027 }).trigger(0.032, 0.006);
   },
   carbine: (b) => {
-    b.fore = 0.26;
+    b.fore = 0.22;
     b.grip(POLYMER, { rake: 0.028 }).magazine(0.075, 0.03, -0.14, 0.056, 0.024, 0x26282b, 0.022);
     b.plate([[-0.08, 0.034], [-0.085, 0.07], [-0.07, 0.09], [0.13, 0.09], [0.13, 0.04], [0.105, 0.012], [0.045, 0.012], [0.03, 0.028]], 0.036, BLUED, true, { ease: 0.005 });
     b.tube(-0.24, -0.08, 0.064, 0.0145, STEEL).plate([[-0.15, 0.084], [-0.31, 0.09], [-0.325, 0.08], [-0.328, -0.035], [-0.3, -0.035], [-0.26, 0.02], [-0.16, 0.044]], 0.034, POLYMER, false, { ease: 0.007 }).plate([[-0.326, -0.037], [-0.34, -0.036], [-0.343, 0.082], [-0.327, 0.082]], 0.036, RUBBER, false, { ease: 0.004 });
@@ -410,7 +429,8 @@ const MAKE: Record<string, (b: Bench) => unknown> = {
     b.plate([[0.355, 0.095], [0.37, 0.095], [0.367, 0.118], [0.358, 0.118]], 0.005, BLUED, true).box(0.0368, 0.014, 0.05, [0.0004, 0.072, 0.05], STEEL, true).trigger(0.022, 0.006);
   },
   sniper: (b) => {
-    b.fore = 0.3;
+    b.held = [-0.033, -0.028, 0.3];
+    b.fore = 0.215;
     b.plate([[0.36, 0.05], [0.36, 0.022], [0.17, 0.01], [0.03, 0.008], [0.0, -0.01], [-0.03, -0.095], [-0.07, -0.09], [-0.075, -0.06], [-0.1, -0.052], [-0.2, -0.05], [-0.36, -0.085], [-0.365, 0.05], [-0.33, 0.066], [-0.19, 0.066], [-0.17, 0.05], [-0.03, 0.05]], 0.044, OLIVE, false, { ease: 0.01, holes: [[[-0.055, 0.024], [-0.13, 0.024], [-0.14, 0.0], [-0.12, -0.024], [-0.075, -0.03], [-0.05, -0.008]]] });
     b.plate([[-0.363, -0.087], [-0.385, -0.087], [-0.39, 0.051], [-0.366, 0.051]], 0.044, RUBBER, false, { ease: 0.006 }).plate([[-0.32, 0.064], [-0.31, 0.084], [-0.2, 0.084], [-0.19, 0.064]], 0.034, OLIVE, false, { ease: 0.008 });
     b.tube(-0.06, 0.18, 0.06, 0.0165, BLUED).tube(0.18, 0.72, 0.06, 0.0142, BLUED, { r2: 0.0115 }).tube(0.72, 0.79, 0.06, 0.0165, STEEL, { bore: 0.0062 }).slots(0.728, 0.782, 3, 0.06, 0.0335, 0.012, 0.009);
@@ -418,7 +438,7 @@ const MAKE: Record<string, (b: Bench) => unknown> = {
     b.magazine(0.09, 0.014, -0.055, 0.082, 0.03, BLUED).bipod(0.33, 0.018, 0.24).trigger(0.02, -0.008, 0.026);
   },
   machine_gun: (b) => {
-    b.fore = 0.26;
+    b.fore = 0.24;
     b.grip(POLYMER, { rake: 0.026 });
     b.plate([[-0.12, 0.03], [-0.125, 0.082], [-0.1, 0.098], [0.17, 0.098], [0.18, 0.088], [0.18, 0.032], [0.04, 0.024]], 0.048, BLUED, true, { ease: 0.005 }).plate([[-0.09, 0.096], [-0.085, 0.108], [0.1, 0.108], [0.11, 0.096]], 0.044, 0x2b2e31, true, { ease: 0.004 });
     b.plate([[-0.12, 0.08], [-0.33, 0.09], [-0.34, 0.08], [-0.345, -0.045], [-0.31, -0.045], [-0.24, 0.02], [-0.12, 0.038]], 0.038, POLYMER, false, { ease: 0.008 }).plate([[-0.343, -0.047], [-0.358, -0.046], [-0.361, 0.082], [-0.343, 0.082]], 0.04, RUBBER, false, { ease: 0.005 });
@@ -430,7 +450,8 @@ const MAKE: Record<string, (b: Bench) => unknown> = {
     b.trigger(0.034, 0.004);
   },
   grenade_launcher: (b) => {
-    b.fore = 0.27;
+    b.fore = 0.265;
+    b.post = true;
     b.grip(POLYMER, { rake: 0.022, wide: 0.032 });
     b.tube(0.045, 0.165, 0.06, 0.053, 0x33363a, { sides: 24 });
     for (let k = 0; k < 6; k++) {
@@ -446,6 +467,7 @@ const MAKE: Record<string, (b: Bench) => unknown> = {
   rocket_launcher: (b) => {
     // (reloaded, not thrown away: a tube on the shoulder, flared behind for its blast)
     b.fore = 0.2;
+    b.post = true;
     b.grip(POLYMER, { rake: 0.014, top: 0.06, foot: -0.075 });
     b.spun([[0.05, -0.56], [0.072, -0.62], [0.066, -0.62], [0.046, -0.56]], 0.115, STEEL, true, 22).spun([[0, -0.555], [0.05, -0.56], [0.052, -0.46], [0.047, -0.44], [0.047, 0.42], [0.052, 0.43], [0.052, 0.47], [0.043, 0.47], [0.043, 0.4], [0, 0.4]], 0.115, OLIVE, false, 22);
     b.add(new THREE.CircleGeometry(0.043, 20).rotateY(Math.PI).translate(0, 0.115, -0.402), HOLE).add(new THREE.CircleGeometry(0.046, 20).translate(0, 0.115, 0.5605), HOLE);
@@ -468,9 +490,27 @@ const MAKE: Record<string, (b: Bench) => unknown> = {
   },
 };
 
+/** What's swung, not aimed. */
+const SWUNG = new Set(WEAPONS.filter((w) => w.slot === "melee").map((w) => w.id));
+/** A grip with its outline: what's cut by three planes across it, as far out as `reach` from its middle. */
+function gripped(all: G[], grip: Omit<Grip, "round">, reach: number, left = false): Grip {
+  const [cx, cy, cz] = grip.at, l = Math.hypot(...grip.along), [ax, ay, az] = grip.along.map((v) => v / l), out: number[] = [];
+  for (const g of all) {
+    const p = g.getAttribute("position").array;
+    for (let i = 0; i < p.length; i += 9) for (const off of [-0.022, 0, 0.022]) for (let k = 0; k < 3; k++) {
+      const a = i + 3 * k, b = i + 3 * ((k + 1) % 3);
+      const da = (p[a] - cx) * ax + (p[a + 1] - cy) * ay + (p[a + 2] - cz) * az - off, db = (p[b] - cx) * ax + (p[b + 1] - cy) * ay + (p[b + 2] - cz) * az - off;
+      if (da > 0 === db > 0) continue;
+      const t = da / (da - db), x = p[a] + (p[b] - p[a]) * t, y = p[a + 1] + (p[b + 1] - p[a + 1]) * t, z = p[a + 2] + (p[b + 2] - p[a + 2]) * t;
+      if (Math.hypot(x - cx - ax * off, y - cy - ay * off, z - cz - az * off) < reach) out.push(x - ax * off, y - ay * off, z - az * off);
+    }
+  }
+  return { ...grip, round: outline(out, grip, left) };
+}
+
 const METAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.55 });
 const MATTE = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 });
-type Made = { metal?: G; matte?: G; fore?: number };
+type Made = { metal?: G; matte?: G; fore?: number; grip: Grip; other?: Grip; butt: number };
 const made = new Map<string, Made>();
 /** Each made once, the first time it's wanted. */
 function make(id: string): Made | undefined {
@@ -480,18 +520,28 @@ function make(id: string): Made | undefined {
     const b = new Bench();
     (MAKE[id] ?? MAKE.crowbar)(b);
     const one = (all: G[]) => (all.length ? mergeGeometries(all) : undefined);
-    made.set(id, (kept = { metal: one(b.metal), matte: one(b.matte), fore: b.fore }));
+    const [f, y, lean] = b.held ?? [0, 0, 0], all = [...b.metal, ...b.matte].filter((g) => !b.aside.has(g)), swung = SWUNG.has(id);
+    // the palm against its right side, turned in a little behind it; the thumb's side up, or towards the business end of what's swung
+    const grip = gripped(all, { at: [0, y, -f], along: swung ? [0, -1, 0] : [0, Math.cos(lean), -Math.sin(lean)], palm: [-1, 0, 0], slant: swung ? 0.3 : 0, trigger: b.pull }, swung ? 0.1 : 0.05);
+    const other = b.fore === undefined ? undefined
+      : b.post ? gripped(all, { at: [0, 0.0, -b.fore], along: [0, 1, 0], palm: [0.8, 0, 0.6] }, 0.04, true)
+      // (from under it: the fingers up its far side and a little forward, the thumb up the near one)
+      : gripped(all, { at: [0, 0.045, -b.fore], along: [0, 0, -1], palm: [-0.55, 0.83, 0], slant: -0.5, seat: 0.86 }, 0.07, true);
+    made.set(id, (kept = { metal: one(b.metal), matte: one(b.matte), fore: b.fore, grip, other, butt: all.reduce((far, g) => { const p = g.getAttribute("position").array; for (let i = 2; i < p.length; i += 3) far = Math.max(far, p[i]); return far; }, 0) }));
   }
   return kept;
 }
 
-/** A model of weapon `id` to hold, or undefined for bare fists. `userData.fore`: where the other hand goes, if it takes two. */
+/** A model of weapon `id` to hold, or undefined for bare fists. `userData.grip` and `other`: how each hand holds it (npc/hands.ts), the other only if it takes two; `fore`: how far along that one is; `butt`: how far back it goes. */
 export function buildWeaponMesh(id: string): THREE.Group | undefined {
   const parts = make(id);
   if (!parts) return undefined;
   const g = new THREE.Group();
   g.name = `weapon:${id}`;
   g.userData.fore = parts.fore;
+  g.userData.grip = parts.grip;
+  g.userData.other = parts.other;
+  g.userData.butt = parts.butt;
   for (const [shape, material] of [[parts.metal, METAL], [parts.matte, MATTE]] as const) {
     if (!shape) continue;
     const mesh = new THREE.Mesh(shape, material);

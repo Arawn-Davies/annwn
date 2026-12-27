@@ -22,7 +22,7 @@ test("every wardrobe choice builds finite indexed geometry and keeps joints and 
   for (let i = 0; i < Math.max(...rows.map(r => r.length)); i++) {
     const look = appearanceFrom(Object.fromEntries(Object.entries(choices).map(([k,r]) => [k,r[i % r.length]])));
     dressFigures(look,figure.group,driver.group);
-    expect(weapon.parent).toBe(figure.group.getObjectByName("rightElbow"));
+    expect(weapon.parent).toBe(figure.group.getObjectByName("rightWrist"));
     expect(driver.group.getObjectByName("leftShin")!.parent).toBe(knee);
     expect(knee.rotation.x).toBeCloseTo(-Math.PI/2);
     let tris = 0;
@@ -120,7 +120,7 @@ test("regular figure keeps metre scale beside the hatchback and gripping hand fo
     figure.group.updateMatrixWorld();
     // (in among the fingers and the palm)
     const grip = figure.group.worldToLocal(weapon.getWorldPosition(new T.Vector3()));
-    const palm = new T.Box3().setFromPoints(bodyPoints(figure.group,["bodySkin"]).filter(p => p.bone === "rightForearm" && Math.hypot(p.x-grip.x,p.y-grip.y,p.z-grip.z)<0.09).map(p => new T.Vector3(p.x,p.y,p.z)));
+    const palm = new T.Box3().setFromPoints(bodyPoints(figure.group,["bodySkin"]).filter(p => /^right(Hand|Thumb|Index|Middle|Ring|Little)/.test(p.bone) && Math.hypot(p.x-grip.x,p.y-grip.y,p.z-grip.z)<0.09).map(p => new T.Vector3(p.x,p.y,p.z)));
     expect(palm.containsPoint(grip),build).toBe(true);
   }
 });
@@ -318,7 +318,7 @@ test("a bare forearm narrows to the hand's own wrist", () => {
   for (const sex of ["Female","Male"] as const) {
     const {group} = buildHumanFigure(4242,true,true);
     dressFigures({...defaults,sex,top:"T-shirt",accessory:"None"},group);
-    const wrist = group.getObjectByName("rightElbow")!.userData.grip as T.Vector3, arm = bodyPoints(group,["bodySkin"]).filter(p => p.bone === "rightForearm");
+    const wrist = group.getObjectByName("rightElbow")!.userData.grip as T.Vector3, arm = bodyPoints(group,["bodySkin"]).filter(p => p.bone === "rightForearm" || p.bone === "rightHand");
     const joint = group.getObjectByName("rightElbow")!, y = joint.position.y+joint.parent!.position.y+wrist.y+0.085;
     const across = (at: number) => { const here = arm.filter(p => Math.abs(p.y-at)<0.012); return most(here,p => p.z)+most(here,p => -p.z); };
     expect(across(y),sex).toBeLessThan(0.066);
@@ -364,13 +364,13 @@ test("seen from the side, a woman's skirt or dress falls flat in front from the 
     }
 });
 
-/** Where a held gun is, in the figure's own frame: its grip, the way its barrel goes, and each palm. */
+/** Where a held gun is, in the figure's own frame: its grip, the way its barrel goes, and the middle of the left palm. */
 const held = (f: ReturnType<typeof buildHumanFigure>, gun: T.Object3D) => {
   f.group.updateMatrixWorld(true);
   const at = (o: T.Object3D, v: T.Vector3) => f.group.worldToLocal(o.localToWorld(v));
   const grip = at(gun, new T.Vector3()), along = at(gun, new T.Vector3(0, 0, -1)).sub(grip).normalize();
-  const left = f.group.getObjectByName("leftElbow")!;
-  return { grip, along, left: at(left, (left.userData.grip as T.Vector3).clone()), butt: at(gun, new T.Vector3(0, 0, 0.36)) };
+  const palm = bodyPoints(f.group, ["bodySkin"]).filter(p => p.bone === "leftHand"), middle = palm.reduce((s, p) => s.add(new T.Vector3(p.x, p.y, p.z)), new T.Vector3()).divideScalar(palm.length);
+  return { grip, along, left: middle, butt: at(gun, new T.Vector3(0, 0, 0.36)) };
 };
 
 test("a long gun's held in both hands, level with where you look, its stock at your shoulder", () => {
@@ -387,7 +387,7 @@ test("a long gun's held in both hands, level with where you look, its stock at y
       // the other hand on the gun, ahead of the first
       const ahead = left.clone().sub(grip).dot(along);
       expect(ahead, `${sex} ${pitch}`).toBeGreaterThan(0.15);
-      expect(left.clone().sub(grip).addScaledVector(along, -ahead).length(), `${sex} ${pitch}`).toBeLessThan(0.05);
+      expect(left.clone().sub(grip).addScaledVector(along, -ahead).length(), `${sex} ${pitch}`).toBeLessThan(0.09);
       if (!pitch) {
         expect(butt.z).toBeLessThan(0.14);
         expect(grip.y).toBeGreaterThan(1.3);

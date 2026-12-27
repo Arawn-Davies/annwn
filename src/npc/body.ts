@@ -13,13 +13,15 @@ export type Build = "Regular" | "Slim" | "Athletic" | "Broad" | "Full";
 export const HIP = 0.9;
 
 /** The bones, then halfway ones at the joints that bend far, each turned half as much: they keep an elbow's or a hip's thickness. */
-export const BONES = ["torso", "head", "rightArm", "rightForearm", "rightThigh", "rightShin", "rightFoot", "leftArm", "leftForearm", "leftThigh", "leftShin", "leftFoot"] as const;
-const HINGES: [number, number][] = [[0, 2], [2, 3], [0, 4], [4, 5], [0, 7], [7, 8], [0, 9], [9, 10]];
+export const BONES = ["torso", "head", "rightArm", "rightForearm", "rightThigh", "rightShin", "rightFoot", "leftArm", "leftForearm", "leftThigh", "leftShin", "leftFoot", "rightHand", "leftHand"] as const;
+const HINGES: [number, number][] = [[0, 2], [2, 3], [0, 4], [4, 5], [0, 7], [7, 8], [0, 9], [9, 10], [3, 12], [8, 13]];
 const CHEST = BONES.length + HINGES.length;
-const COUNT = CHEST + 1;
+/** The fingers' come last: the right hand's fifteen (three to a finger, thumb first), then the left's (hands.ts bends them). */
+export const FINGER_BONES = CHEST + 1;
+const COUNT = FINGER_BONES + 30;
 export const BONE_COUNT = COUNT;
 
-export type At = { shoulder: number[]; elbow: number[]; wrist: number[]; chest: number[]; knee: number[] };
+export type At = { shoulder: number[]; elbow: number[]; wrist: number[]; chest: number[]; knee: number[]; /** The right hand's joints: thumb to little finger, each its knuckle, two more and its tip. */ fingers: number[][][] };
 export type Form = {
   sex: Sex;
   at: At;
@@ -45,9 +47,10 @@ export type Form = {
   full: (y: number) => number;
 };
 
+const words = (s: string) => { const b = bytesOf(s); return new Uint16Array(b.buffer, b.byteOffset, b.length / 2); };
 /** The mesh's quads, whole (the half that's kept, and its mirror image), and how one smoothing pass splits them. */
 function topology() {
-  const half = data.points, words = (s: string) => { const b = bytesOf(s); return new Uint16Array(b.buffer, b.byteOffset, b.length / 2); };
+  const half = data.points;
   const quad = words(data.quad), middle = words(data.middle), weights = bytesOf(data.weight);
   const twin = new Uint16Array(half);
   let n = half;
@@ -139,7 +142,7 @@ function* normalsJob(p: Float32Array, index: Uint32Array | number[], n = p.lengt
 
 /** The four bones each smoothed point goes with, and its share of each: the same whoever it is. */
 function skinning() {
-  const { n, half, twin, weights } = mesh(), J = 7, B = BONES.length;
+  const { n, E, half, twin, weights, ends, quads } = mesh(), J = 7, B = BONES.length;
   const whole = new Float32Array(n * B);
   for (let i = 0; i < half; i++) for (const [at, first] of [[i, 2], [twin[i], 7]] as const) {
     const w = (j: number) => weights[J * i + j] / 255;
@@ -147,22 +150,42 @@ function skinning() {
     whole[at * B + 1] = w(1);
     for (let j = 0; j < 5; j++) whole[at * B + first + j] = w(2 + j);
   }
+  // the hands: how much of the forearm's share is theirs, and which finger bones move each point of them
+  const at = words(data.hand.point), much = bytesOf(data.hand.much), which = bytesOf(data.hand.bone), part = bytesOf(data.hand.share), slot = new Int32Array(n);
+  at.forEach((i, j) => {
+    for (const [p, forearm, hand, side] of [[i, 3, 12, 1], [twin[i], 8, 13, -1]] as const) {
+      whole[p * B + hand] = whole[p * B + forearm] * (much[j] / 255);
+      whole[p * B + forearm] -= whole[p * B + hand];
+      slot[p] = side * (j + 1);
+    }
+  });
   const all = smooth(whole, B), m = all.length / B, bone = new Uint8Array(4 * m), share = new Float32Array(4 * m), arm = new Float32Array(m);
   const w = new Float32Array(COUNT);
   for (let i = 0; i < m; i++) {
     w.fill(0);
     for (let j = 0; j < B; j++) w[j] = all[i * B + j];
-    arm[i] = w[2] + w[3] + w[7] + w[8];
+    arm[i] = w[2] + w[3] + w[7] + w[8] + w[12] + w[13];
     HINGES.forEach(([a, b], h) => {
       const both = Math.min(w[a], w[b]);
       w[B + h] = 2 * both;
       w[a] -= both;
       w[b] -= both;
     });
+    const held = Math.max(w[12], w[13]);
+    if (held > 0) {
+      // (a point the smoothing put between others moves as they do between them)
+      const from = i < n ? [i] : i < n + E ? [ends[2 * (i - n)], ends[2 * (i - n) + 1]] : [0, 1, 2, 3].map((k) => quads[4 * (i - n - E) + k]), hand = w[12] > w[13] ? 12 : 13;
+      for (const p of from) if (slot[p]) for (let k = 0, j = 3 * (Math.abs(slot[p]) - 1); k < 3; k++, j++) if (which[j]) {
+        const one = (held * part[j]) / 255 / from.length;
+        w[FINGER_BONES + (slot[p] > 0 ? 0 : 15) + which[j] - 1] += one;
+        w[hand] -= one;
+      }
+    }
+    const last = held > 0 ? COUNT : FINGER_BONES;
     let sum = 0;
     for (let k = 0; k < 4; k++) {
       let best = 0;
-      for (let j = 1; j < COUNT; j++) if (w[j] > w[best]) best = j;
+      for (let j = 1; j < last; j++) if (w[j] > w[best]) best = j;
       bone[4 * i + k] = best;
       share[4 * i + k] = Math.max(0, w[best]);
       sum += share[4 * i + k];
@@ -680,29 +703,45 @@ const halfway = (turn: number) => {
   return a <= Math.PI ? a / 2 : T.MathUtils.mapLinear(a, Math.PI, (5 * Math.PI) / 3, Math.PI / 2, -Math.PI / 6);
 };
 
+/** The joint each hangs from. */
+const ABOVE = [-1, -1, -1, 2, -1, 4, 5, -1, 7, -1, 9, 10, 3, 8];
+// (kept from one frame to the next: making them anew each time is what costs)
+const at = BONES.map(() => new T.Matrix4()), back = new T.Matrix4(), half = new T.Matrix4(), turned = new T.Matrix4(), here = new T.Vector3(), there = new T.Vector3(), q = new T.Quaternion(), e = new T.Euler();
 /** Each bone's matrix as the figure is posed (16 numbers a bone, in the figure's own space), and the halfway ones'. */
 export function boneMatrices(group: T.Object3D, into = new Float32Array(16 * COUNT)): Float32Array {
   const joints = group.userData.joints as T.Object3D[], rest = group.userData.rest as T.Vector3[];
-  const at = joints.map(() => new T.Matrix4()), turn = joints.map(() => new T.Euler());
-  const above = [-1, -1, -1, 2, -1, 4, 5, -1, 7, -1, 9, 10], back = new T.Matrix4(), here = new T.Vector3(), there = new T.Vector3();
   joints.forEach((joint, k) => {
     joint.updateMatrix();
     at[k].copy(joint.matrix);
-    if (above[k] >= 0) at[k].premultiply(at[above[k]]);
-    turn[k].copy(joint.rotation);
+    if (ABOVE[k] >= 0) at[k].premultiply(at[ABOVE[k]]);
   });
   joints.forEach((_, k) => at[k].multiply(back.makeTranslation(-rest[k].x, -rest[k].y, -rest[k].z)).toArray(into, 16 * k));
   HINGES.forEach(([a, b], h) => {
-    // (an elbow or knee is turned from its own upper half; a shoulder or hip from the body, which has its own turn)
-    const inner = above[b] === a, base = turn[a], joint = turn[b];
-    const e = inner ? new T.Euler(halfway(joint.x), joint.y / 2, joint.z / 2) : new T.Euler(base.x + halfway(joint.x - base.x), (base.y + joint.y) / 2, (base.z + joint.z) / 2);
-    const m = new T.Matrix4().makeRotationFromEuler(e);
-    if (inner) m.premultiply(new T.Matrix4().extractRotation(at[a]));
+    // (an elbow or knee is turned from its own upper half; a shoulder or hip from the body, which has its own turn; a
+    // wrist's turned every way at once)
+    const inner = ABOVE[b] === a, base = joints[a].rotation, joint = joints[b].rotation;
+    if (b >= 12) half.makeRotationFromQuaternion(q.identity().slerp(joints[b].quaternion, 0.5));
+    else half.makeRotationFromEuler(inner ? e.set(halfway(joint.x), joint.y / 2, joint.z / 2) : e.set(base.x + halfway(joint.x - base.x), (base.y + joint.y) / 2, (base.z + joint.z) / 2));
+    if (inner) half.premultiply(turned.extractRotation(at[a]));
     // about the joint itself, where the two halves put it
     here.copy(rest[b]).applyMatrix4(at[a]).add(there.copy(rest[b]).applyMatrix4(at[b])).multiplyScalar(0.5);
-    there.copy(rest[b]).applyMatrix4(m);
-    m.setPosition(here.sub(there)).toArray(into, 16 * (BONES.length + h));
+    there.copy(rest[b]).applyMatrix4(half);
+    half.setPosition(here.sub(there)).toArray(into, 16 * (BONES.length + h));
   });
+  // the fingers, as they're bent in the hand (hands.ts), and the hand where it is
+  const fingers = group.userData.fingers as [Float32Array, Float32Array] | undefined;
+  for (const side of [0, 1]) for (let f = 0, h = 16 * (12 + side), bent = fingers?.[side]; f < 15; f++) {
+    const o = 16 * (FINGER_BONES + 15 * side + f), i = 16 * f;
+    if (!bent) { into.copyWithin(o, h, h + 16); continue; }
+    for (let r = 0; r < 3; r++) {
+      const a = into[h + r], b = into[h + 4 + r], c = into[h + 8 + r];
+      into[o + r] = a * bent[i] + b * bent[i + 1] + c * bent[i + 2];
+      into[o + 4 + r] = a * bent[i + 4] + b * bent[i + 5] + c * bent[i + 6];
+      into[o + 8 + r] = a * bent[i + 8] + b * bent[i + 9] + c * bent[i + 10];
+      into[o + 12 + r] = a * bent[i + 12] + b * bent[i + 13] + c * bent[i + 14] + into[h + 12 + r];
+    }
+    into[o + 15] = 1;
+  }
   const lift = group.userData.chestLift ?? 0;
   at[0].multiply(back.makeTranslation(0, lift, -0.15 * lift)).toArray(into, CHEST * 16);
   return into;

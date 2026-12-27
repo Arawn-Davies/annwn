@@ -306,7 +306,8 @@ Weapons come in six slots: melee, pistols, shotguns, submachine guns, rifles and
   (a frozen leek, a giant love spoon, an inflatable daffodil, a wet fish, a slab of Blaenau slate, a stale bara brith).
 - **Guns.** From a stun gun to a light machine gun, by way of the farmer's shotgun, the police's carbine and the army's
   rifle. Rifles with a telescopic sight look closer as you aim, the sniper rifle closest. A long gun's held in both hands:
-  up at your shoulder as you aim, low across you as you walk.
+  up at your shoulder as you aim, low across you as you walk. Your fingers close round whatever you're holding, the first
+  one on its trigger, and the police and soldiers hold theirs the same way.
 - **Explosives.** A hand grenade bounces and goes off after a few seconds; a petrol bomb breaks where it lands and burns.
   The grenade launcher lobs its rounds, and the rocket launcher's fly nearly straight. All of them hurt you as well.
 - **Ammunition.** Guns carry a magazine and spare rounds, shown as "Pistol 9/36".

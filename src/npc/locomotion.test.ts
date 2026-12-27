@@ -4,6 +4,7 @@ import { createLocomotion } from "./locomotion";
 import { dressFigures } from "./avatar";
 import { defaults } from "./appearance";
 import * as T from "three";
+import { FINGER_BONES } from "./body";
 
 test.each([30,60])("walking keeps a planted shoe level then eases to idle at %i fps",fps=>{
   const f = buildHumanFigure(1,true,true);
@@ -94,7 +95,7 @@ test.each([30, 60])("secondary motion follows the fitted top and settles at %i f
   expect(peak).toBeLessThanOrEqual(0.018);
   const cloth = f.group.getObjectByName("bodyCloth") as T.SkinnedMesh;
   const indices = cloth.geometry.getAttribute("skinIndex");
-  expect(Array.from(indices.array)).toContain(cloth.skeleton.bones.length - 1);
+  expect(Array.from(indices.array)).toContain(FINGER_BONES - 1); // (the chest's own bone)
   for (let i = 0; i < 2*fps; i++) move(0, 0, 1/fps, 0);
   expect(f.group.userData.chestLift).toBe(0);
 });

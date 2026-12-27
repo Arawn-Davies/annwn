@@ -1,7 +1,9 @@
 import { choices, defaultLook, tones, hairDyes, fabric, type Appearance } from "./appearance";
-import { weaponGeometry } from "../combat/weaponMesh";
+import { buildWeaponMesh, weaponGeometry } from "../combat/weaponMesh";
 import { createLocomotion } from "./locomotion";
 import { dressJob, putOn } from "./avatar";
+import type { At } from "./body";
+import { BAR, type Grip, heldHand, looseHand } from "./hands";
 import { type Tailored, madeFrom } from "./tailor";
 import type { Job } from "../shared/slices";
 import { type BodyPose, POSE as HELD } from "../player/poses";
@@ -154,7 +156,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
   /** Both arms up in the air, or back down. */
   cheer: (up: boolean) => void;
   /** Hang its arms from the shoulders, elbows and wrists of a body that's one piece (body.ts). */
-  fit: (at: { shoulder: number[]; elbow: number[]; wrist: number[]; knee: number[] }) => void;
+  fit: (at: At) => void;
   /** Hold `item` in the right hand (undefined for empty), and raise the arm to aim if `aim`. */
   hold: (item: THREE.Object3D | undefined, aim: boolean) => void;
 } {
@@ -164,10 +166,16 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
   let armLength = ARM;
   const knees = new Map<string, THREE.Object3D>(); // each leg's knee: its shin hangs from it
   const elbows: THREE.Group[] = [];
+  const wrists: THREE.Group[] = [];
+  /** The body it's been fitted to, whose hands close on things (hands.ts). */
+  let shape: At | undefined;
   const ankles: THREE.Group[] = [];
   let held = false;
   /** What's held, if it takes both hands, and how far along it the other one goes. */
   let long: { item: THREE.Object3D; fore: number } | undefined;
+  /** What's in the right hand, and how that hand's turned from its forearm to have it as it should be. */
+  let carried: THREE.Object3D | undefined;
+  const turned = new THREE.Quaternion();
   for (const part of PARTS) {
     const joint = new THREE.Group();
     joint.position.set(...part.pivot);
@@ -218,6 +226,11 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
           elbow.add(hand);
           joint.add(elbow);
           elbows.push(elbow);
+          const wrist = new THREE.Group();
+          wrist.name = part.name.replace("Arm","Wrist");
+          wrist.position.set(0,-0.225,0);
+          elbow.add(wrist);
+          wrists.push(wrist);
         } else joint.add(hand);
       }
     }
@@ -228,14 +241,14 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
     // (what bends the one-piece body: body.ts boneMatrices)
     const named = (name: string) => joints.find((j) => j.part.name === name)!.joint;
     group.userData.joints = [named("torso"), named("head"), named("rightArm"), elbows[1], named("rightLeg"), knees.get("rightLeg")!, ankles[1],
-      named("leftArm"), elbows[0], named("leftLeg"), knees.get("leftLeg")!, ankles[0]];
+      named("leftArm"), elbows[0], named("leftLeg"), knees.get("leftLeg")!, ankles[0], wrists[1], wrists[0]];
     const resting = () => (group.userData.joints as THREE.Object3D[]).map((joint) => {
       const at = joint.position.clone();
       for (let o = joint.parent; o && o !== group; o = o.parent) at.add(o.position);
       return at;
     });
     group.userData.rest = resting();
-    group.userData.fit = (at: { shoulder: number[]; elbow: number[]; wrist: number[]; knee: number[] }) => {
+    group.userData.fit = (at: At) => {
       // (whatever it's doing now, it goes on doing)
       const off = joints.map(({ joint, pivot }) => joint.position.clone().sub(pivot));
       for (const one of joints) one.joint.position.copy(one.pivot);
@@ -245,11 +258,14 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
         one.joint.position.copy(one.pivot);
         const elbow = elbows[side < 0 ? 0 : 1];
         elbow.position.set(side * (at.elbow[0] - x), at.elbow[1] - y, at.elbow[2] - z);
+        wrists[side < 0 ? 0 : 1].position.set(side * (at.wrist[0] - at.elbow[0]), at.wrist[1] - at.elbow[1], at.wrist[2] - at.elbow[2]);
         // (in the palm: on past the wrist, the way the forearm goes)
         const grip = new THREE.Vector3(side * at.wrist[0], at.wrist[1], at.wrist[2]), from = new THREE.Vector3(side * at.elbow[0], at.elbow[1], at.elbow[2]);
         elbow.userData.grip = grip.clone().sub(from).add(grip.sub(from).normalize().multiplyScalar(0.085));
-        for (const c of elbow.children) if (c.name.startsWith("weapon:")) c.position.copy(elbow.userData.grip);
       }
+      shape = at;
+      for (const known of out) known.clear();
+      grasp();
       // (its shins hang where they are under its hips)
       for (const [name, knee] of knees) knee.position.set((name.startsWith("left") ? -1 : 1) * (at.knee[0] - 0.1), at.knee[1] - 0.9, at.knee[2]);
       armLength = at.shoulder[1] - at.wrist[1] + 0.085;
@@ -301,8 +317,29 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
   let gliding = false;
   const hips = new THREE.Vector3();
   const showWeapon = (visible: boolean) => {
-    for (const arm of elbows) for (const c of arm.children)
-      if (c.name.startsWith("weapon:")) c.visible = visible;
+    if (carried) carried.visible = visible;
+  };
+  /** Each hand's fingers: on what it holds, closed on a bar, or loose. */
+  const hands = (right: Float32Array | undefined, left: Float32Array | undefined) => {
+    const now = group.userData.fingers as [Float32Array, Float32Array] | undefined;
+    if (right && left && !(now?.[0] === right && now[1] === left)) group.userData.fingers = [right, left];
+  };
+  const fists = () => { if (shape) hands(heldHand(shape, "bar", false, BAR).fingers, heldHand(shape, "bar", true, BAR).fingers); };
+  /** Put what's carried in the right hand, that hand closed on it, and work out how it's turned to hold it along the arm. */
+  const grasp = () => {
+    turned.identity();
+    if (!carried) return;
+    // (a gun's barrel along the raised arm; a club held up and forward)
+    LEVEL.setFromAxisAngle(ACROSS, held ? -Math.PI / 2 : 2.1);
+    if (shape) {
+      const mine = heldHand(shape, carried.name, false, carried.userData.grip ?? BAR);
+      carried.quaternion.copy(mine.turn).invert();
+      carried.position.copy(mine.wrist).negate().applyQuaternion(carried.quaternion);
+      turned.copy(LEVEL).multiply(mine.turn);
+    } else {
+      carried.quaternion.copy(LEVEL);
+      carried.position.copy(PALM).sub(wrists[1].position);
+    }
   };
   const stand = () => {
     if (gliding) { showWeapon(true); gliding = false; }
@@ -314,17 +351,25 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
     }
     for (const k of knees.values()) k.rotation.x = 0;
     for (const elbow of elbows) elbow.rotation.set(0,0,0);
-    if (long) long.item.rotation.set(-Math.PI / 2, 0, 0);
+    if (wrists.length) {
+      wrists[0].quaternion.identity();
+      wrists[1].quaternion.copy(turned);
+      if (carried && !shape) carried.quaternion.copy(LEVEL.setFromAxisAngle(ACROSS, held ? -Math.PI / 2 : 2.1));
+      if (shape) hands(carried ? heldHand(shape, carried.name, false, carried.userData.grip ?? BAR).fingers : looseHand(shape, false), looseHand(shape, true));
+    }
     for (const ankle of ankles) ankle.rotation.set(0,0,0);
   };
   // --- a long gun, in both hands
   const armOf = (k: 0 | 1) => joints.find((j) => j.part.name === (k ? "rightArm" : "leftArm"))!.joint;
   const PALM = new THREE.Vector3(0, -0.31, 0); // (from the elbow, on a figure that's not been fitted to its body)
   const upper = new THREE.Quaternion(), fore = new THREE.Quaternion(), dir = new THREE.Vector3(), off = new THREE.Vector3(), bone = new THREE.Vector3(), at = new THREE.Vector3();
-  const LEVEL = new THREE.Quaternion(), ACROSS = new THREE.Vector3(1, 0, 0), right = new THREE.Vector3(), left = new THREE.Vector3(), pole = new THREE.Vector3();
-  /** Put a palm at `to` (the figure's own frame), the elbow out towards `pole`: the shoulder and the elbow turned to suit. */
-  const reach = (k: 0 | 1, to: THREE.Vector3, pole: THREE.Vector3) => {
-    const joint = armOf(k), elbow = elbows[k], palm: THREE.Vector3 = elbow.userData.grip ?? PALM;
+  const LEVEL = new THREE.Quaternion(), spin = new THREE.Quaternion(), way = new THREE.Quaternion(), ACROSS = new THREE.Vector3(1, 0, 0), right = new THREE.Vector3(), left = new THREE.Vector3(), pole = new THREE.Vector3();
+  /**
+   * Put a wrist (a palm, on a figure that's not been fitted) at `to` in the figure's own frame, the elbow out towards
+   * `pole`: the shoulder and the elbow turned to suit, and the wrist to have the hand turned as `hand` says.
+   */
+  const reach = (k: 0 | 1, to: THREE.Vector3, pole: THREE.Vector3, hand?: THREE.Quaternion): THREE.Quaternion => {
+    const joint = armOf(k), elbow = elbows[k], palm: THREE.Vector3 = hand ? wrists[k].position : PALM;
     const a = elbow.position.length(), b = palm.length();
     dir.copy(to).sub(joint.position);
     const d = THREE.MathUtils.clamp(dir.length(), Math.abs(a - b) + 0.01, a + b - 0.002);
@@ -335,26 +380,75 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
     upper.setFromUnitVectors(bone.copy(elbow.position).divideScalar(a), off.copy(at).divideScalar(a));
     bone.copy(palm).divideScalar(b).applyQuaternion(upper);
     fore.setFromUnitVectors(bone, off.copy(dir).multiplyScalar(d).sub(at).normalize()).multiply(upper);
+    if (hand) {
+      // (as much of the hand's turning as goes round the forearm's own length is shared: the forearm rolls with it)
+      const rel = wrists[k].quaternion.copy(fore).invert().multiply(hand);
+      bone.copy(palm).divideScalar(b);
+      let roll = 2 * Math.atan2(rel.x * bone.x + rel.y * bone.y + rel.z * bone.z, rel.w);
+      roll = Math.atan2(Math.sin(roll), Math.cos(roll));
+      fore.multiply(spin.setFromAxisAngle(bone, 0.6 * roll));
+      rel.copy(fore).invert().multiply(hand);
+    }
     joint.quaternion.copy(upper);
     elbow.quaternion.copy(upper).invert().multiply(fore);
     return fore;
   };
+  /** The same, the elbow out as far as leaves the wrist straightest (found once for each way of holding each thing, every STEP up or down). */
+  const STEP = 0.4;
+  const out = [new Map<string, number>(), new Map<string, number>()];
+  const by = (k: 0 | 1, hand: THREE.Quaternion, to: THREE.Vector3, angle: number) => reach(k, to, pole.set((k ? 1 : -1) * Math.sin(angle), -Math.cos(angle), 0.12), hand);
+  /** `place` puts the wrist and the hand (`right` or `left`, `way`) where they go at a pitch. */
+  const ease = (k: 0 | 1, pitch: number, name: string, place: (pitch: number) => THREE.Vector3) => {
+    const best = (n: number) => {
+      const key = `${name} ${n}`, known = out[k].get(key);
+      if (known !== undefined) return known;
+      const to = place(n * STEP);
+      let least = Infinity, best = 0;
+      for (let angle = -0.2; angle < 1.75; angle += 0.15) {
+        by(k, way, to, angle);
+        bone.copy(wrists[k].position).normalize();
+        const turn = bone.angleTo(off.copy(bone).applyQuaternion(wrists[k].quaternion));
+        // (hanging rather than out to the side, so long as the wrist can: 60 degrees or so)
+        const bent = turn * turn + 8 * Math.max(0, turn - 1.05) + 0.5 * Math.max(0, angle) ** 2;
+        if (bent < least) { least = bent; best = angle; }
+      }
+      out[k].set(key, best);
+      return best;
+    };
+    const n = Math.floor(pitch / STEP), angle = THREE.MathUtils.lerp(best(n), best(n + 1), pitch / STEP - n);
+    by(k, way, place(pitch), angle);
+  };
   /** Half turned, the left shoulder leading, as you'd stand to shoot. */
-  const BLADED = -0.5;
+  const BLADED = -0.62;
   const holdLong = (item: THREE.Object3D, ahead: number, pitch: number, aiming: boolean) => {
     const [l, r] = [armOf(0), armOf(1)], turn = aiming ? BLADED : BLADED * 0.4;
     joints.find((j) => j.part.name === "torso")!.joint.rotation.y = turn;
     for (const arm of [l, r]) arm.position.set(arm.position.x * Math.cos(turn), arm.position.y, arm.position.z - arm.position.x * Math.sin(turn));
     const shoulder = r.position.y;
-    if (aiming) {
-      // raised and lowered from the shoulder, along where you look
-      LEVEL.setFromAxisAngle(ACROSS, pitch);
-      right.set(0.115, 0.005, -0.27).applyQuaternion(LEVEL).add(off.set(0, shoulder, 0));
-    } else {
-      // carried low, across you
-      LEVEL.setFromUnitVectors(off.set(0, 0, -1), bone.set(-0.56, -0.5, -0.66).normalize());
-      right.set(0.2, shoulder - 0.4, -0.17);
+    /** Where the gun is, and which way it points. */
+    const lie = (pitch: number) => {
+      if (aiming) {
+        // raised and lowered from the shoulder, along where you look, its butt against the front of it, whatever its length
+        LEVEL.setFromAxisAngle(ACROSS, pitch);
+        right.set(0.115, 0.005, -THREE.MathUtils.clamp((item.userData.butt ?? 0.33) - 0.04, 0.27, 0.345)).applyQuaternion(LEVEL).add(off.set(0, shoulder, 0));
+      } else {
+        // carried low, across you
+        LEVEL.setFromUnitVectors(off.set(0, 0, -1), bone.set(-0.75, -0.4, -0.53).normalize());
+        right.set(0.06, shoulder - 0.24, -0.22);
+      }
+      return right;
+    };
+    if (shape) {
+      // each wrist where its hand's to be to hold it, as it lies
+      const how = `${item.name} ${aiming}`, at = aiming ? pitch : 0;
+      const mine = heldHand(shape, item.name, false, item.userData.grip ?? BAR), other = item.userData.other ? heldHand(shape, item.name, true, item.userData.other) : undefined;
+      const place = (one: typeof mine) => (pitch: number) => { const gun = lie(pitch); way.copy(LEVEL).multiply(one.turn); return gun.add(off.copy(one.wrist).applyQuaternion(LEVEL)); };
+      ease(1, at, how, place(mine));
+      if (other) ease(0, at, how, place(other));
+      hands(mine.fingers, other ? other.fingers : looseHand(shape, true));
+      return;
     }
+    lie(pitch);
     // (as far along it as the other arm can go)
     left.set(0, -0.005, -Math.min(ahead, aiming ? 0.34 : 0.3)).applyQuaternion(LEVEL).add(right);
     item.quaternion.copy(reach(1, right, pole.set(0.8, -1, 0.1))).invert().multiply(LEVEL);
@@ -377,20 +471,22 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
       else if (held && aiming) joints.find((j) => j.part.name === "rightArm")!.joint.rotation.x = Math.PI / 2 + pitch; // follow the crosshair
     },
     hold(item: THREE.Object3D | undefined, aim: boolean) {
-      const arm = elbows[1] ?? joints.find((j) => j.part.name === "rightArm")!.joint;
+      const arm = wrists[1] ?? joints.find((j) => j.part.name === "rightArm")!.joint;
       for (const c of [...arm.children]) if (c.name.startsWith("weapon:")) arm.remove(c);
+      held = aim;
+      carried = item;
       if (item) {
-        if (arm.userData.grip) item.position.copy(arm.userData.grip);
-        else {
-          item.position.set(arm.userData.gripX ?? 0, -0.62, 0.02);
-          if (elbows.length) item.position.sub(arm.position); // in the hand, at the end of the arm
-        }
+        item.position.set(arm.userData.gripX ?? 0, -0.62, 0.02);
         // models are full size, like the figure's own parts, and scale with it
         item.rotation.set(aim ? -Math.PI / 2 : 2.1, 0, 0); // a gun's barrel along the raised arm; a club held up and forward
         arm.add(item);
       }
       long = item && aim && item.userData.fore ? { item, fore: item.userData.fore as number } : undefined;
-      held = aim;
+      if (wrists.length) {
+        grasp();
+        wrists[1].quaternion.copy(turned);
+        if (shape) hands(item ? heldHand(shape, item.name, false, item.userData.grip ?? BAR).fingers : looseHand(shape, false), looseHand(shape, true));
+      }
     },
     cheer(up: boolean) {
       for (const { joint, part } of joints) {
@@ -447,6 +543,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
       stand();
       gliding = true;
       showWeapon(false);
+      fists();
       const swing = Math.sin(seconds * 1.65);
       for (const {joint, part, pivot} of joints) {
         const side = part.name.startsWith("left") ? -1 : 1;
@@ -477,6 +574,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
     },
     ride({ left, right, bars }) {
       stand();
+      fists();
       // each foot on its pedal: the thigh and shin to it (two equal bones), the knee forward
       for (const [name, pedal] of [["leftLeg", left], ["rightLeg", right]] as const) {
         const { joint, part } = joints.find((j) => j.part.name === name)!;
@@ -513,6 +611,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
     },
     sit() {
       stand();
+      fists();
       for (const { joint, part } of joints) {
         if (part.name.endsWith("Leg")) joint.rotation.x = Math.PI / 2;
         else if (part.name.endsWith("Arm")) joint.rotation.x = 1.1;
@@ -537,6 +636,7 @@ export function strideAfter(phase: number, distance: number): number {
   return (phase + (distance / STRIDE) * Math.PI * 2) % (Math.PI * 2);
 }
 
+const PALM = 0.668; // metres down a simple figure's arm to the middle of its hand (wardrobe.ts)
 const LIE_LIFT = 0.12 * FIGURE_SCALE; // metres: half the body's depth, so a fallen figure lies on the ground
 
 /** Every pedestrian as a figure, one instanced mesh per body part, room for `capacity`. */
@@ -597,10 +697,10 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
     group.add(mesh);
     return { mesh, source: meshes[PARTS.findIndex((p) => p.name === item.joint)], colour: item.colour };
   });
-  // the guns of whoever's armed, each in one piece: their barrel along the arm that holds them
+  // the guns of whoever's armed, each in one piece
   const GUNS_NEAR = 120;
   const armed = (id: NonNullable<Pedestrian["gun"]>) => {
-    const mesh = new THREE.InstancedMesh(weaponGeometry(id)!.rotateX(-Math.PI / 2).translate(0, -0.62, 0.02), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }), cap);
+    const mesh = new THREE.InstancedMesh(weaponGeometry(id)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }), cap);
     mesh.frustumCulled = false;
     mesh.name = `crowd:${id}`;
     mesh.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -609,12 +709,38 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
     return mesh;
   };
   const guns = { pistol: armed("pistol"), carbine: armed("carbine"), assault_rifle: armed("assault_rifle") };
-  const white = new THREE.Color(1, 1, 1), raised = new THREE.Euler(0, 0, 0, "YXZ");
-  /** Each arm of someone with a gun, [turned in, raised]: aiming, or carrying it low; a pistol's in the one hand. */
-  const ARMED = {
-    long: { aims: { leftArm: [-0.85, 1.42], rightArm: [0.12, Math.PI / 2] }, carries: { leftArm: [-0.75, 0.95], rightArm: [0.3, 0.62] } },
-    pistol: { aims: { leftArm: [-0.62, 1.5], rightArm: [0, Math.PI / 2] }, carries: { rightArm: [0, 0.35] } },
+  const white = new THREE.Color(1, 1, 1);
+  /** How someone with a gun has it: where it is (before their size), the way it points, and how far their shoulders are
+   * turned to it; `left`, the hand to a pistol that's aimed. */
+  const HOLDS = {
+    long: {
+      aims: { at: [0.1, 1.5, -0.45], way: [0, 0, -1], turned: -0.62, left: undefined },
+      carries: { at: [0.1, 1.04, -0.28], way: [-0.6, -0.6, -0.53], turned: -0.25, left: undefined },
+    },
+    pistol: {
+      aims: { at: [0.02, 1.54, -0.6], way: [0, 0, -1], turned: 0, left: [-0.05, -0.035, 0.03] },
+      carries: { at: [0.27, 0.86, -0.27], way: [0, -0.85, -0.5], turned: 0, left: undefined },
+    },
   } as const;
+  /** The gun and the parts of whoever holds it that aren't as they'd be without, each from their feet: both hands on it,
+   * their arms (one piece each) as long as that takes. Worked out here for each gun, not when the first officer draws one. */
+  const holding = (id: NonNullable<Pedestrian["gun"]>, aims: boolean) => {
+    const how = HOLDS[id === "pistol" ? "pistol" : "long"][aims ? "aims" : "carries"], { grip, other } = buildWeaponMesh(id)!.userData as { grip: Grip; other?: Grip };
+    const v = (p: readonly number[]) => new THREE.Vector3(p[0], p[1], p[2]), to = v(how.at);
+    const gun = new THREE.Matrix4().lookAt(new THREE.Vector3(), v(how.way), new THREE.Vector3(0, 1, 0)).setPosition(to);
+    const shoulders = new THREE.Matrix4().makeRotationY(how.turned), parts: [number, THREE.Matrix4][] = [];
+    const place = (name: string) => { const k = PARTS.findIndex((p) => p.name === name); return { k, from: v(PARTS[k].pivot).applyMatrix4(shoulders) }; };
+    if (how.turned) { const { k, from } = place("torso"); parts.push([k, shoulders.clone().setPosition(from)]); }
+    const left = other?.at ?? how.left;
+    for (const [name, hand] of [["rightArm", grip.at], ["leftArm", left]] as const) {
+      if (!hand) continue;
+      const { k, from } = place(name), arm = v(hand).applyMatrix4(gun).sub(from), long = arm.length();
+      parts.push([k, new THREE.Matrix4().compose(from, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), arm.normalize()), new THREE.Vector3(1, long / PALM, 1))]);
+    }
+    return { gun, parts };
+  };
+  const both = (id: NonNullable<Pedestrian["gun"]>) => ({ aims: holding(id, true), carries: holding(id, false) });
+  const held = { pistol: both("pistol"), carbine: both("carbine"), assault_rifle: both("assault_rifle") };
   const colour = new THREE.Color();
   // everyone's clothes, a colour per part: only those drawn are packed into the meshes, at the front, so
   // each figure's colours go with them into whichever place they're drawn in
@@ -807,21 +933,15 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
             e[o + 15] = b[3] * px + b[7] * py + b[11] * pz + b[15];
           }
         }
-        // armed: their arms to their gun, and it in their hand
+        // armed: their gun, and their hands on it
         const gun = peds[i].gun;
         if (gun && !rag && pose.fallen === 0) {
-          const to: Partial<Record<string, readonly [number, number]>> = ARMED[gun === "pistol" ? "pistol" : "long"][peds[i].aims ? "aims" : "carries"];
-          PARTS.forEach((part, k) => {
-            const turned = to[part.name];
-            if (!turned) return;
-            joint.makeTranslation(part.pivot[0], part.pivot[1], part.pivot[2]);
-            out.multiplyMatrices(body, joint).multiply(swing.makeRotationFromEuler(raised.set(turned[1], turned[0], 0)));
-            meshes[k].setMatrixAt(slot, out);
-            if (part.name === "rightArm" && Math.hypot(pose.x - viewerX, pose.z - viewerZ) < GUNS_NEAR) {
-              guns[gun].setMatrixAt(guns[gun].count, out);
-              guns[gun].setColorAt(guns[gun].count++, white);
-            }
-          });
+          const { gun: at, parts } = held[gun][peds[i].aims ? "aims" : "carries"];
+          for (const [k, m] of parts) meshes[k].setMatrixAt(slot, out.multiplyMatrices(body, m));
+          if (Math.hypot(pose.x - viewerX, pose.z - viewerZ) < GUNS_NEAR) {
+            guns[gun].setMatrixAt(guns[gun].count, out.multiplyMatrices(body, at));
+            guns[gun].setColorAt(guns[gun].count++, white);
+          }
         }
         // ERYRI: their details, on those near, each where its part is now
         if (trim.length && Math.hypot(pose.x - viewerX, pose.z - viewerZ) < TRIM_NEAR)

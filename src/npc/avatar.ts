@@ -407,7 +407,7 @@ function put(group: T.Group, worn: NonNullable<Made["worn"]>, materials: Record<
   const bones = Array.from({length:BONE_COUNT},() => { const b = new T.Bone(); b.matrixWorldAutoUpdate = b.matrixAutoUpdate = false; return b; });
   const skeleton = new T.Skeleton(bones,bones.map(() => new T.Matrix4()));
   const joints = group.userData.joints as T.Object3D[], last = new Float32Array(joints.length*6).fill(NaN);
-  let lastLift = 0;
+  let lastLift = 0, lastRight: unknown, lastLeft: unknown;
   const bent = { matrices: new Float32Array(16*BONE_COUNT), version: 0, pose: () => {
     let moved = false;
     joints.forEach(({position:p,rotation:q},k) => {
@@ -415,8 +415,11 @@ function put(group: T.Group, worn: NonNullable<Made["worn"]>, materials: Record<
       for (let i=0;i<6;i++) if (!(Math.abs(last[6*k+i]-now[i])<1e-5)) { last[6*k+i] = now[i]; moved = true; }
     });
     const lift = group.userData.chestLift ?? 0;
-    if (!moved && lift === lastLift) return;
+    const [right, left] = group.userData.fingers ?? [];
+    if (!moved && lift === lastLift && right === lastRight && left === lastLeft) return;
     lastLift = lift;
+    lastRight = right;
+    lastLeft = left;
     boneMatrices(group,bent.matrices);
     bones.forEach((b,k) => b.matrixWorld.fromArray(bent.matrices,16*k));
     bent.version++;

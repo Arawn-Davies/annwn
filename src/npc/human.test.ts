@@ -4,6 +4,8 @@ import { SEATED_DROP, buildHumanFigure, createCrowd, pedestrianLook } from "./hu
 import { bodyPoints, most } from "./testPoints";
 import { type Pedestrian, buildWalkGraph } from "./pedestrians";
 import { dressFigures } from "./avatar";
+import type { Grip } from "./hands";
+import { buildWeaponMesh } from "../combat/weaponMesh";
 import { type Appearance, defaultLook, defaults } from "./appearance";
 
 const size = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
@@ -219,18 +221,19 @@ test("under canopy both hands stay on the risers while the legs swing", () => {
   const foot = point("leftShin");
   player.group.updateMatrixWorld(true);
   for (const side of ["left","right"]) {
-    // (the hand itself: the top of the forearm, raised)
-    const arm = bodyPoints(player.group).filter(p => p.bone === side+"Forearm"), top = most(arm, p => p.y);
-    const palm = new THREE.Box3().setFromPoints(arm.filter(p => p.y > top-0.15).map(p => new THREE.Vector3(p.x,p.y,p.z).applyMatrix4(player.group.matrixWorld)));
-    const hand = palm.getCenter(new THREE.Vector3());
-    // (the risers' grips: air/airport.ts buildCanopy)
-    expect(Math.hypot(Math.abs(hand.x)-0.33, hand.y-2.07)).toBeLessThan(0.08);
+    const arm = bodyPoints(player.group).filter(p => new RegExp(`^${side}(Hand|Thumb|Index|Middle|Ring|Little)`).test(p.bone));
+    const palm = new THREE.Box3().setFromPoints(arm.map(p => new THREE.Vector3(p.x,p.y,p.z).applyMatrix4(player.group.matrixWorld)));
+    // (closed on its riser, below where the lines spread from it: air/airport.ts buildCanopy)
+    const riser = new THREE.Line3(new THREE.Vector3(side === "left" ? -0.18 : 0.18, 1.33, 0.05), new THREE.Vector3(side === "left" ? -0.33 : 0.33, 2.07, 0));
+    const hand = palm.getCenter(new THREE.Vector3()), on = riser.closestPointToPoint(hand, true, new THREE.Vector3());
+    expect(on.distanceTo(hand)).toBeLessThan(0.045);
+    expect(on.y).toBeGreaterThan(1.8);
   }
   player.glide(1);
   expect(point("leftShin").distanceTo(foot)).toBeGreaterThan(0.01);
   player.animate(0);
   player.group.updateMatrixWorld(true);
-  expect(-most(bodyPoints(player.group).filter(p => p.bone === "leftForearm"), p => -p.y)).toBeLessThan(1);
+  expect(-most(bodyPoints(player.group).filter(p => p.bone === "leftHand"), p => -p.y)).toBeLessThan(1);
 });
 
 const looks: [string, Appearance][] = [
@@ -294,29 +297,33 @@ test("police are plain to see: a bright jacket and black cap at any distance, PO
   }
 });
 
-test("whoever's armed has a gun to be seen in their hand: along their arm, level when it's raised; none once they're down", () => {
-  const crowd = createCrowd(6), guns = (id: string) => crowd.group.getObjectByName(`crowd:${id}`) as THREE.InstancedMesh;
-  const people = [walker(0.1), { ...walker(0.2), gun: "pistol" as const, aims: true }, { ...walker(0.3), gun: "assault_rifle" as const, aims: true }, { ...walker(0.4), gun: "carbine" as const }];
-  crowd.update(people, g, () => 0, 0, -10, 200, 1 / 60);
-  expect([guns("pistol").count, guns("carbine").count, guns("assault_rifle").count]).toEqual([1, 1, 1]);
-  const along = (id: string) => {
-    const m = new THREE.Matrix4(), geometry = guns(id).geometry;
-    guns(id).getMatrixAt(0, m);
-    geometry.computeBoundingBox();
-    // (its muzzle end, against its middle)
-    const b = geometry.boundingBox!, mid = b.getCenter(new THREE.Vector3()), end = mid.clone().setY(b.min.y);
-    return { at: mid.applyMatrix4(m), way: end.applyMatrix4(m).sub(b.getCenter(new THREE.Vector3()).applyMatrix4(m)).normalize() };
-  };
-  for (const id of ["pistol", "assault_rifle"]) {
-    expect(Math.abs(along(id).way.y), id).toBeLessThan(0.05);
-    expect(along(id).at.y, id).toBeGreaterThan(1.2);
+test("whoever's armed has their gun in their hands: its grip in the right, a long one's fore-end in the left, level when it's raised; none once they're down", () => {
+  const crowd = createCrowd(6), part = (id: string) => crowd.group.getObjectByName(`crowd:${id}`) as THREE.InstancedMesh;
+  const people = [walker(0.1), { ...walker(0.2), gun: "pistol" as const, aims: true }, { ...walker(0.3), gun: "assault_rifle" as const, aims: true }, { ...walker(0.4), gun: "carbine" as const }, { ...walker(0.5), gun: "pistol" as const }];
+  const draw = () => crowd.update(people, g, () => 0, 0, -10, 200, 1 / 60);
+  draw();
+  expect([part("pistol").count, part("carbine").count, part("assault_rifle").count]).toEqual([2, 1, 1]);
+  const at = (id: string, k: number, p: THREE.Vector3) => { const m = new THREE.Matrix4(); part(id).getMatrixAt(k, m); return p.applyMatrix4(m); };
+  const hand = (arm: string, k: number) => at(arm, k, new THREE.Vector3(0, -0.668, 0));
+  for (const [id, nth, k, aims] of [["pistol", 0, 1, true], ["assault_rifle", 0, 2, true], ["carbine", 0, 3, false], ["pistol", 1, 4, false]] as const) {
+    const { grip, other } = buildWeaponMesh(id)!.userData as { grip: Grip; other?: Grip }, what = `${id} ${aims ? "aimed" : "carried"}`;
+    expect(at(id, nth, new THREE.Vector3(...grip.at)).distanceTo(hand("rightArm", k)), what).toBeLessThan(0.03);
+    if (other) expect(at(id, nth, new THREE.Vector3(...other.at)).distanceTo(hand("leftArm", k)), `${what}: fore-end`).toBeLessThan(0.05);
+    const way = at(id, nth, new THREE.Vector3(0, 0, -1)).sub(at(id, nth, new THREE.Vector3())).normalize(), up = at(id, nth, new THREE.Vector3(0, 1, 0)).sub(at(id, nth, new THREE.Vector3()));
+    expect(up.y, `${what}: right way up`).toBeGreaterThan(0.3);
+    if (aims) expect(Math.abs(way.y), what).toBeLessThan(0.05);
+    else expect(way.y, what).toBeLessThan(-0.4);
+    // (their arms are one piece, so they're drawn a little shorter or longer to meet it: never so much as to show)
+    for (const arm of ["rightArm", "leftArm"]) {
+      const long = at(arm, k, new THREE.Vector3(0, -1, 0)).distanceTo(at(arm, k, new THREE.Vector3()));
+      expect(long, `${what}: ${arm}`).toBeGreaterThan(0.8);
+      expect(long, `${what}: ${arm}`).toBeLessThan(1.15);
+    }
   }
-  expect(along("carbine").way.y).toBeLessThan(-0.4);
-  // both hands to a long one: the left arm raised, and turned in to it
-  const arm = new THREE.Matrix4(), way = new THREE.Vector3();
-  (crowd.group.getObjectByName("crowd:leftArm") as THREE.InstancedMesh).getMatrixAt(2, arm);
-  expect(way.set(0, -1, 0).transformDirection(arm).y).toBeGreaterThan(-0.4);
+  // a rifle's butt up at the shoulder, not out in front of the chest
+  const { butt } = buildWeaponMesh("assault_rifle")!.userData as { butt: number };
+  expect(at("assault_rifle", 0, new THREE.Vector3(0, 0, butt)).distanceTo(at("rightArm", 2, new THREE.Vector3()))).toBeLessThan(0.3);
   (people[1] as Pedestrian).down = { x: 0, z: -20, heading: 0, elapsed: 5 };
-  crowd.update(people, g, () => 0, 0, -10, 200, 1 / 60);
-  expect(guns("pistol").count).toBe(0);
+  draw();
+  expect(part("pistol").count).toBe(1);
 });
