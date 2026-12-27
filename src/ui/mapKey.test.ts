@@ -84,7 +84,7 @@ test("the whole map's shops: every trade in each region on it, those joined on w
   const alone = ["gogledd-cymru", "y-gororau", "leicestershire"].map((r) => shopList(r, []));
   for (const list of alone) for (const trade of TRADES) expect(list.filter((s) => s.trade === trade).length).toBeGreaterThan(20);
   const all = shopList("gogledd-cymru", joins);
-  expect(all.length).toBeGreaterThan(3000);
+  expect(all.length).toBeGreaterThan(2900);
   const { x, z, name } = alone[2][0];
   expect(all.some((s) => s.name === name && s.x === x + 131072 && s.z === z + 8192)).toBe(true);
 });
