@@ -1,3 +1,4 @@
+import { type Parts, painted, rounded } from "../items/parts";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildHumanFigure } from "../npc/human";
@@ -231,7 +232,7 @@ export function buildCoach(bus = false): THREE.Group {
   const black = new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.9 });
   const metal = new THREE.MeshStandardMaterial({ color: 0xb4b8bc, roughness: 0.3, metalness: 0.7 });
   const lamp = new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0x605a40 });
-  const tail = new THREE.MeshStandardMaterial({ color: 0xb01010, emissive: 0x400404 });
+  const tail = new THREE.MeshBasicMaterial({ color: 0xc41616 }); // (unlit: a material's glow is a window's warm white in the native games)
   const amber = new THREE.MeshStandardMaterial({ color: 0xffb020, emissive: 0x6a4000 });
   const named = <T extends THREE.Object3D>(o: T, name: string) => ((o.name = name), o);
   // the body: a box with its upright edges rounded (its plan a rounded rectangle, extruded up)
@@ -301,6 +302,38 @@ export function buildCoach(bus = false): THREE.Group {
     b.position.set(0, FLOOR + 0.1, z);
     g.add(b);
   }
+  // the rest of it, one mesh: pillars between the windows, the doors' leaves, panel lines and lockers along the skirt, dark
+  // arches over the wheels, the roof's rounded edge with its pods, wipers, number plates, side lamps, the engine's grille
+  const fine: Parts = [];
+  const bit = (hex: number, w: number, h: number, d: number, x: number, y: number, z: number) => painted(fine, new THREE.BoxGeometry(w, h, d).translate(x, y, z), hex);
+  const PAINT = bus ? 0xb3202a : 0xf4f4f0, LINE = bus ? 0x74141b : 0xb9bab6, DARK = 0x17191c, axles = [-L / 2 + 2.4, L / 2 - 2.8, L / 2 - 1.75];
+  painted(fine, rounded(W - 0.04, 0.34, L - 0.12, 0.28, 18).translate(0, FLOOR + H, 0), PAINT);
+  bit(0xd8dad6, 1.5, 0.22, 2.1, 0, FLOOR + H + 0.2, 2.3);
+  bit(0xd8dad6, 1.1, 0.14, 0.9, 0, FLOOR + H + 0.18, -2.6);
+  for (let k = 0; k < 5; k++) bit(DARK, 1.2, 0.012, 0.09, 0, FLOOR + H + 0.316, 1.6 + k * 0.34);
+  for (const s of [-1, 1]) {
+    for (let z = -3.35; z < 5; z += 1.42) bit(DARK, 0.04, 1.07, 0.075, s * (W / 2 + 0.012), FLOOR + 1.85, z);
+    bit(0x33424f, 0.036, 0.02, L - 2.7, s * (W / 2 + 0.012), FLOOR + 2.1, 0.5); // (the opening lights' sill)
+    for (const z of [-2.6, -1.2, 0.2, 1.5, 5.0]) bit(LINE, 0.012, 0.5, 0.018, s * (W / 2 + 0.003), FLOOR + 0.3, z);
+    bit(LINE, 0.012, 0.016, L - 0.9, s * (W / 2 + 0.003), FLOOR + 0.54, 0);
+    for (const z of axles) painted(fine, new THREE.CircleGeometry(0.62, 16, 0, Math.PI).rotateY((s * Math.PI) / 2).translate(s * (W / 2 + 0.006), 0.5, z), DARK);
+    for (const z of [-3.9, -1.9, 0.6, 5.3]) bit(0xe8891b, 0.02, 0.05, 0.12, s * (W / 2 + 0.008), FLOOR + 0.42, z);
+    bit(DARK, 0.02, 0.62, 0.02, s * 0.35, FLOOR + 1.28, -L / 2 - 0.035);
+    bit(0xe8891b, 0.16, 0.12, 0.03, s * 1.1, FLOOR + 0.45, -L / 2 - 0.014);
+    bit(0xf4efe0, 0.13, 0.13, 0.03, s * 0.62, FLOOR + 0.28, -L / 2 - 0.03);
+  }
+  // the door's two leaves and their rails; the driver's window; the windscreen's middle; the grilles; the plates
+  for (const z of [-L / 2 + 0.6, -L / 2 + 1.1, -L / 2 + 1.6]) bit(PAINT, 0.05, 2.24, 0.05, -W / 2 - 0.018, FLOOR + 1.15, z);
+  bit(PAINT, 0.05, 0.06, 1.05, -W / 2 - 0.018, FLOOR + 0.55, -L / 2 + 1.1);
+  for (const z of [-L / 2 + 0.95, -L / 2 + 1.25]) bit(0xf2c230, 0.06, 0.9, 0.025, -W / 2 - 0.022, FLOOR + 1.2, z);
+  bit(0x1d2a36, 0.035, 0.85, 1.0, W / 2 + 0.012, FLOOR + 1.9, -L / 2 + 1.0);
+  bit(DARK, 0.035, 1.45, 0.02, 0, FLOOR + 1.7, -L / 2 - 0.03);
+  for (let k = 0; k < 4; k++) bit(DARK, 1.0, 0.03, 0.02, 0, FLOOR + 0.42 + k * 0.07, -L / 2 - 0.012);
+  for (let k = 0; k < 8; k++) bit(DARK, 1.5, 0.045, 0.02, 0, FLOOR + 0.62 + k * 0.1, L / 2 + 0.012);
+  bit(0xf4f4f0, 0.52, 0.11, 0.02, 0, FLOOR + 0.1, -L / 2 - 0.02);
+  bit(0xf2d230, 0.52, 0.11, 0.02, 0, FLOOR + 0.1, L / 2 + 0.02);
+  for (const q of fine) q.deleteAttribute("uv");
+  g.add(named(new THREE.Mesh(mergeGeometries(fine)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 })), "fittings"));
   // six wheels: the front axle, and the two at the back (a tag axle)
   const tyreG = new THREE.CylinderGeometry(0.5, 0.5, 0.32, 16).rotateZ(Math.PI / 2);
   const hubG = mergeGeometries([
@@ -311,7 +344,7 @@ export function buildCoach(bus = false): THREE.Group {
   for (const z of [-L / 2 + 2.4, L / 2 - 2.8, L / 2 - 1.75]) {
     for (const s of [-1, 1]) {
       const w = named(new THREE.Mesh(tyreG, black), "wheel");
-      w.position.set(s * (W / 2 - 0.18), 0.5, z);
+      w.position.set(s * (W / 2 - 0.13), 0.5, z);
       const h = new THREE.Mesh(hubG, metal);
       h.position.copy(w.position);
       g.add(w, h);

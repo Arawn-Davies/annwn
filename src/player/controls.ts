@@ -581,7 +581,7 @@ export function attachControls(
     },
     mph: () => (car ? Math.abs(car.speed) * MPH : 0),
     enterCar: () => {
-      if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH + 2) {
+      if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH + 2 + (car.ends ?? 0)) {
         mode = "drive";
         driveView.reset();
         pitch = -0.15;
@@ -633,11 +633,11 @@ export function attachControls(
             dt,
             carFloor,
             solidAt,
-            CAR_RADIUS,
+            car.radius ?? CAR_RADIUS,
             surfaceAt,
           );
         } else {
-          coast(car, dt, carFloor, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
+          coast(car, dt, carFloor, solidAt, car.radius ?? CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
         }
         carMesh.position.set(car.x, car.y, car.z);
         carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean)); // the body on its springs
@@ -669,7 +669,7 @@ export function attachControls(
           carMesh.updateMatrixWorld();
           p.copy(carMesh.localToWorld(seatEye!.clone()));
         } else {
-          p.copy(chaseCamera(behind, yaw, pitch + tilt, CHASE_DISTANCE * zoomed * view.back, CHASE_LIFT));
+          p.copy(chaseCamera(behind, yaw, pitch + tilt, CHASE_DISTANCE * zoomed * view.back * (car.back ?? 1), CHASE_LIFT));
           keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
           clearOut({ x: car.x, y: behind.y + 1.2, z: car.z }, p, dt); // (not through a wall, a bank or a bus behind)
         }

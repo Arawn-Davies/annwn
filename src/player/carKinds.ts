@@ -1,17 +1,87 @@
+import type { Car } from "./car";
+
 /**
- * Road cars: a small city hatchback (a Micra's size, 3.8 x 1.67 x 1.5 m: modest power, light, short)
+ * Road vehicles. The cars: a small city hatchback (a Micra's size, 3.8 x 1.67 x 1.5 m: modest power, light, short)
  * and a compact SUV (a CR-V's, 4.6 x 1.85 x 1.68 m: more power, bigger all round). `power` multiplies the engine (top speed rises with
  * its cube root: about 84 and 98 mph); `scale` is the body's width, height and length against the
- * hatchback's.
+ * hatchback's. The rest have a body of their own (vehicleMesh.ts), life-size, and handle as `drive` says.
  */
-export type CarKind = "hatchback" | "suv" | "touring" | "gt";
+export type CarKind = "hatchback" | "suv" | "touring" | "gt" | "police" | "ambulance" | "fireengine" | "bus" | "coach" | "tug" | "tank";
 
-export const CAR_KINDS: Record<CarKind, { name: string; slots: number; power: number; scale: [number, number, number] }> = {
+/** How a vehicle that isn't a car handles: what's unset is as a car. */
+type Handling = Partial<Pick<Car, "wheelbase" | "track" | "radius" | "ends" | "tracked" | "armour" | "back" | "topSpeed">>;
+export type CarSpec = {
+  name: string;
+  slots: number;
+  power: number;
+  scale: [number, number, number];
+  drive?: Handling;
+  /** The paint it comes in, for one with the car's own body. */
+  paint?: number;
+  /** A body of its own: its length and width, metres; and where your eyes are in it (you aren't seen in it). */
+  own?: { length: number; width: number; eye: [number, number, number] };
+};
+
+const MPH = 0.44704;
+export const CAR_KINDS: Record<CarKind, CarSpec> = {
   hatchback: { name: "hatchback", slots: 24, power: 0.8, scale: [1, 1, 1] },
   suv: { name: "SUV 4x4", slots: 48, power: 1.3, scale: [1.11, 1.12, 1.21] },
   touring: { name: "Touring racer", slots: 8, power: 2.25, scale: [1.09,0.93,1.14] },
   gt: { name: "GT racer", slots: 4, power: 3.1, scale: [1.17,0.86,1.22] },
+  police: { name: "police car", slots: 24, power: 2.5, scale: [1.09, 1.03, 1.19], paint: 0xf1f3f4 },
+  ambulance: {
+    name: "ambulance", slots: 48, power: 1.6, scale: [1, 1, 1],
+    own: { length: 6, width: 2.1, eye: [0.45, 1.95, -1.35] },
+    drive: { wheelbase: 3.6, track: 1.75, radius: 1.25, ends: 1.75, back: 1.15, topSpeed: 92 * MPH },
+  },
+  fireengine: {
+    name: "fire engine", slots: 48, power: 1.25, scale: [1, 1, 1],
+    own: { length: 7.9, width: 2.5, eye: [0.6, 2.3, -3.3] },
+    drive: { wheelbase: 4.2, track: 2.05, radius: 1.4, ends: 2.5, back: 1.35, armour: 0.5, topSpeed: 70 * MPH },
+  },
+  bus: {
+    name: "bus", slots: 48, power: 1, scale: [1, 1, 1],
+    own: { length: 11.5, width: 2.5, eye: [0.7, 2.25, -5.2] },
+    drive: { wheelbase: 6, track: 2.1, radius: 1.35, ends: 4.4, back: 1.7, armour: 0.6, topSpeed: 56 * MPH },
+  },
+  coach: {
+    name: "coach", slots: 48, power: 1.2, scale: [1, 1, 1],
+    own: { length: 11.5, width: 2.5, eye: [0.7, 2.25, -5.2] },
+    drive: { wheelbase: 6, track: 2.1, radius: 1.35, ends: 4.4, back: 1.7, armour: 0.6, topSpeed: 65 * MPH },
+  },
+  tug: {
+    name: "aircraft tug", slots: 4, power: 1, scale: [1, 1, 1],
+    own: { length: 4.2, width: 2.3, eye: [0.35, 1.72, 0.85] },
+    drive: { wheelbase: 2.6, track: 1.9, radius: 1.25, ends: 0.8, armour: 0.5, topSpeed: 16 * MPH },
+  },
+  tank: {
+    name: "tank", slots: 24, power: 1.2, scale: [1, 1, 1],
+    own: { length: 7.8, width: 3.5, eye: [0.55, 2.85, 0.5] },
+    drive: { wheelbase: 4.6, track: 2.7, radius: 1.8, ends: 2.1, back: 1.35, tracked: true, armour: 0.03, topSpeed: 37 * MPH },
+  },
 };
+
+/** The cars the garage offers. */
+export const ROAD_KINDS: CarKind[] = ["hatchback", "suv", "touring", "gt"];
 
 /** A kind for a new car: a little under half are SUVs. */
 export const carKindFor = (r: number): CarKind => (r < 0.45 ? "suv" : "hatchback");
+
+/** A vehicle's length and width, metres. */
+export function sizeOf(kind: CarKind): { length: number; width: number } {
+  const { own, scale } = CAR_KINDS[kind];
+  return own ?? { length: 3.8 * scale[2], width: 1.67 * scale[0] };
+}
+
+/** `car` handling as its kind does (undefined: a bicycle or a motorbike, which set their own top speed). */
+export function fitCar(car: Car, kind: CarKind | undefined): void {
+  const d = kind && CAR_KINDS[kind].drive;
+  car.wheelbase = d?.wheelbase;
+  car.track = d?.track;
+  car.radius = d?.radius;
+  car.ends = d?.ends;
+  car.tracked = d?.tracked;
+  car.armour = d?.armour;
+  car.back = d?.back;
+  if (kind) car.topSpeed = d?.topSpeed;
+}

@@ -1,3 +1,4 @@
+import { BOATS, type BoatKind } from "./boats/boat";
 import { readGarage, type Garage } from "./player/garage";
 import { appearanceFrom, type Appearance } from "./npc/appearance";
 import { DEFAULT_REGION, PACKS } from "./region/active";
@@ -46,8 +47,8 @@ export type SaveState = {
   weather?: "clear" | "cloudy" | "rain" | "fog" | "snow" | "thunderstorm";
   /** Saved while down (the Wasted screen up): you come round at a health centre, not where you fell. */
   down?: boolean;
-  /** Saved in a boat: which mooring's boat (boats/moorings.json), and where it lay. */
-  boat?: { mooring: number; x: number; z: number; heading: number; fuel?: number };
+  /** Saved in a boat: which mooring's boat (boats/moorings.json), or past them one you'd spawned, of this kind; and where it lay. */
+  boat?: { mooring: number; kind?: BoatKind; x: number; z: number; heading: number; fuel?: number };
 };
 
 /** Where games were kept when each region had its own (localStorage, or a file natively). One of them goes on as the
@@ -114,8 +115,8 @@ export function parseSave(text: string | null): SaveState | undefined {
   if (o.garage) s.garage = readGarage(o.garage as Garage);
   if (o.appearance) s.appearance = appearanceFrom(o.appearance);
   if (point(o.boat, ["mooring", "x", "z", "heading"])) {
-    const b = o.boat as { mooring: number; x: number; z: number; heading: number; fuel?: number };
-    s.boat = { mooring: Math.trunc(b.mooring), x: b.x, z: b.z, heading: b.heading, ...(finite(b.fuel)?{fuel:Math.max(0,Math.min(1,b.fuel))}:{}) }; // (a damaged one: left out, the rest loads)
+    const b = o.boat as { mooring: number; kind?: BoatKind; x: number; z: number; heading: number; fuel?: number };
+    s.boat = { mooring: Math.trunc(b.mooring), ...(b.kind && Object.hasOwn(BOATS, b.kind) ? { kind: b.kind } : {}), x: b.x, z: b.z, heading: b.heading, ...(finite(b.fuel)?{fuel:Math.max(0,Math.min(1,b.fuel))}:{}) }; // (a damaged one: left out, the rest loads)
   }
   if (o.car !== undefined) s.car = readCar(o.car as SavedCar);
   if (o.ammo && typeof o.ammo === "object") {

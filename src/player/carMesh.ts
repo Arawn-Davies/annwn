@@ -4,12 +4,16 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { TRACK, WHEELBASE } from "./car";
 import { SEATED_DROP } from "../npc/human";
 import { buildNitroFlames } from "./nitroFx";
-import { BODY_HALF_LENGTH, Builder, END, SIDE_K, SHOULDER_K, bodyGeometry, glassGeometry, inAt, lowerGrid, patch } from "./carShape";
+import { BODY_HALF_LENGTH, BODY_HALF_WIDTH, Builder, END, SIDE_K, SHOULDER_K, bodyGeometry, glassGeometry, inAt, lowerGrid, patch } from "./carShape";
 import { SEAT, buildInterior } from "./carInterior";
+import { CAR_KINDS, type CarKind, sizeOf } from "./carKinds";
+import { OWN_BODIES, blueLights, lettering, onEnd, onSide } from "./vehicleMesh";
+import { buildCoach } from "../world/busService";
 
 // The hatchback, life-size: a Micra's 3.8 x 1.67 x 1.5 m. The body and the glasshouse are lofted surfaces
 // (carShape.ts); the lamps, grille and bumpers are cut from the same surface and stood off it; the inside is its
-// own (carInterior.ts). Its origin on the ground under the middle of the car, its nose along -Z.
+// own (carInterior.ts). Its origin on the ground under the middle of the car, its nose along -Z. The other vehicles you
+// can drive are shown in its place (setCarKind; vehicleMesh.ts).
 
 const TYRE = 0.29; // the tyres' radius (life size: a 175/65 R14)
 const TYRE_WIDTH = 0.175;
@@ -120,7 +124,7 @@ export function buildCarMesh(): THREE.Group {
   const root = new THREE.Group();
   root.name = "car";
   root.rotation.order = "YXZ";
-  // the bodywork, in a group of its own so it can be sized for the kind of car (setCarShape)
+  // the bodywork, in a group of its own so it can be sized for the kind of car (setCarKind)
   const car = new THREE.Group();
   car.name = "shell";
   root.add(car);
@@ -294,12 +298,21 @@ export function buildCarMesh(): THREE.Group {
   return root;
 }
 
-const wheelSets = new WeakMap<THREE.Group, { wheels: THREE.Mesh[]; roll: number; car: THREE.Group }>();
+type WheelSet = { wheels: THREE.Mesh[]; roll: number; car: THREE.Group; body?: THREE.Object3D };
+const wheelSets = new WeakMap<THREE.Object3D, WheelSet>();
 
 /** Wheel rotations in the shell's frame. The offside wheel is mirrored by a half turn. */
 export function turnCarWheels(root: THREE.Group, metres: number, steer: number) {
   const set = wheelSets.get(root);
   if (!set) return;
+  if (set.body?.userData.wheels) {
+    // a body of its own: each of its wheels by its own size (vehicleMesh.ts)
+    for (const w of set.body.userData.wheels as THREE.Object3D[]) {
+      const roll = (w.rotation.x - metres / ((w.userData.radius as number | undefined) ?? 0.5)) % (2 * Math.PI);
+      w.rotation.set(roll, w.userData.steers ? steer : 0, 0, "YXZ");
+    }
+    return;
+  }
   set.roll = (set.roll - metres / (TYRE * set.car.scale.y)) % (2 * Math.PI);
   for (const wheel of set.wheels) {
     const right = wheel.position.x > 0;
@@ -308,11 +321,85 @@ export function turnCarWheels(root: THREE.Group, metres: number, steer: number) 
   }
 }
 
-/** Size the car's body for its kind (a hatchback as built; an SUV bigger all round). */
-export function setCarShape(root: THREE.Object3D, scale: [number, number, number]): void {
-  const aero = root.getObjectByName("raceAero");
-  if (aero) aero.visible = scale[1]<1;
-  root.getObjectByName("shell")?.scale.set(...scale);
+/** The police car's markings, on the car's own body: blue and yellow squares along its sides, POLICE over them, a light bar. */
+function buildPoliceLivery(): THREE.Group {
+  const g = new THREE.Group(), grid = lowerGrid(), b = new Builder();
+  const row = (z: number) => grid.z.reduce((best, v, i) => (Math.abs(v - z) < Math.abs(grid.z[best] - z) ? i : best), 0);
+  const blue = new THREE.Color(0x0a3aa0), yellow = new THREE.Color(0xdfe81c);
+  const edges = [-0.8, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.845].map(row);
+  for (let i = 0; i + 1 < edges.length; i++)
+    for (const [k, from] of [SIDE_K + 2, SIDE_K + 4].entries()) {
+      b.colour = (i + k) % 2 ? yellow : blue;
+      patch(b, grid, edges[i], edges[i + 1], from, from + 2, 0.006);
+    }
+  // letters over them, on the side as it leans
+  b.colour = blue;
+  const at = (y: number) => BODY_HALF_WIDTH * (1 - 0.26 * (y - 0.6) ** 2) + 0.007;
+  for (const s of [-1, 1]) {
+    const lay = onSide(s, 0.785, -0.32);
+    b.add(lettering("POLICE", 0.105, (x, y) => { const p = lay(x, y); p.x = s * at(p.y); return p; }));
+  }
+  g.add(new THREE.Mesh(b.geometry(true), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 })));
+  blueLights(g, [{ y: 1.475, z: 0.28, half: 0.52, middle: 0xeef0f2 }]);
+  const word: THREE.BufferGeometry[] = [];
+  for (const way of [-1, 1]) word.push(lettering("POLICE", 0.075, onEnd(0.28 + way * 0.113, 1.567, way)));
+  g.add(new THREE.Mesh(mergeGeometries(word), new THREE.MeshStandardMaterial({ color: 0x0a3aa0, roughness: 0.5 })));
+  return g;
+}
+
+/** What each kind has besides the car's own bodywork, or in place of it; made the first time it's wanted. */
+const BODIES: Partial<Record<CarKind, () => THREE.Group>> = {
+  ...OWN_BODIES, police: buildPoliceLivery, bus: () => buildCoach(true), coach: () => buildCoach(false),
+};
+
+/** The car shown as its kind: sized (an SUV bigger all round), marked, or another body altogether. */
+export function setCarKind(root: THREE.Object3D, kind: CarKind): void {
+  const set = wheelSets.get(root);
+  if (!set) return;
+  const { scale, own } = CAR_KINDS[kind], shell = set.car, name = `vehicle:${kind}`;
+  let body = shell.children.find((c) => c.name === name);
+  if (!body && BODIES[kind]) {
+    body = BODIES[kind]!();
+    body.name = name;
+    const wheels: THREE.Object3D[] = [];
+    body.traverse((o) => {
+      o.castShadow = true;
+      if (o.name === "wheel") wheels.push(o);
+    });
+    if (own) body.userData.wheels = wheels;
+    body.userData.blues = ["blueLeftLit", "blueRightLit"].map((n) => body!.getObjectByName(n)).filter((o) => o !== undefined);
+    shell.add(body);
+  }
+  set.body = body;
+  shell.scale.set(...scale);
+  for (const c of shell.children) {
+    if (c.name.startsWith("vehicle:")) c.visible = c === body;
+    else if (c.name === "raceAero") c.visible = !own && scale[1] < 1;
+    else if (c.name !== "nitro") c.visible = !own; // (the flames show themselves: nitroFx.ts)
+  }
+}
+
+/** The blue lights, if it has them: flashing, one side then the other, while it's `on` (someone's driving it), at `seconds`. */
+export function flashBlues(root: THREE.Object3D, on: boolean, seconds: number): void {
+  const blues = wheelSets.get(root)?.body?.userData.blues as THREE.Mesh[] | undefined;
+  blues?.forEach((m, side) => {
+    const beat = (seconds * 2.2) % 1; // (two quick flashes a side)
+    m.visible = on && Math.floor(beat * 2) === side && (beat * 2) % 1 < 0.75 && Math.abs(((beat * 2) % 1) - 0.36) > 0.07;
+  });
+}
+
+/** Where the driver goes in this kind: `driverPlace`, or in a body of its own, where your eyes are at its `eye`. */
+export function seatOf(kind: CarKind): [number, number, number] {
+  const { own, scale } = CAR_KINDS[kind];
+  return own ? [own.eye[0], own.eye[1] - EYES, own.eye[2] + 0.12] : driverPlace(scale);
+}
+const EYES = 1.69; // from the driver's place up to their eyes (and 12 cm on)
+
+const shades = new Map<CarKind, THREE.Vector3>();
+/** The size of the shade under this kind, against the hatchback's (render/contactShade.ts). */
+export function shadeOf(kind: CarKind): THREE.Vector3 {
+  const { length, width } = sizeOf(kind);
+  return shades.get(kind) ?? shades.set(kind, new THREE.Vector3(width / 1.67, 1, length / 3.8)).get(kind)!;
 }
 
 /** Repaint the car's bodywork (its bumpers and mirrors share the body's paint). */

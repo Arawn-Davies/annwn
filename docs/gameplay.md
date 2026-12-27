@@ -125,6 +125,10 @@ touring racer and a GT racer, faster again.
   £10 to collect it yourself from the beach car park.
 - **Garage and boot.** Stopped in your car or standing beside it, the pause menu's Garage & boot changes which vehicle
   it is and keeps things in its boot. Each kind has a boot of its own.
+- **Anything else.** `/spawn` in the console brings any other vehicle to drive in place of your car: a tank (37 mph, turns on
+  the spot, hardly marked by what it hits), a police car, ambulance or fire engine (their blue lights flash while you drive), a
+  bus, a coach or the airfield's tug. The big ones need the room they look like they need: they don't fit through gaps a
+  car does. The tank's gun doesn't fire. `/spawn hatchback` gives you a car again.
 - **Jumping out.** E gets you out at any speed: moving, you're thrown clear and tumble, and the car rolls on.
 - **Taking one.** E next to a car in the traffic hauls the driver out and takes it, which is a crime
   if anyone sees. You get the kind of car it was.

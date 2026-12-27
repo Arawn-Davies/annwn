@@ -39,7 +39,7 @@ import { createFloodlights } from "../world/floodlights";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint, wayDue } from "../ui/waypoint";
 import { routeJob } from "../npc/busroute";
 import { BOATS, stepAshore } from "../boats/boat";
-import { createBoats, type Boats } from "../boats/boatSystem";
+import { createBoats, type Boats, launched } from "../boats/boatSystem";
 import { wastedWord } from "../ui/wasted";
 import * as look from "./look";
 import { clockText, holdWeather, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
@@ -137,9 +137,10 @@ import { buildMotorbikeMesh, turnMotorbike } from "../items/motorbikeMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "../items/bikeMesh";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, crashDamage, newCar, nitrousText, stepCar } from "../player/car";
 import { coast, driveStep } from "../player/drive";
-import { buildCarMesh, driverPlace, turnCarWheels, setCarPaint, setCarShape } from "../player/carMesh";
+import { buildCarMesh, flashBlues, seatOf, setCarKind, setCarPaint, shadeOf, turnCarWheels } from "../player/carMesh";
 import { nitroFov, showNitro } from "../player/nitroFx";
-import { CAR_KINDS, type CarKind, carKindFor } from "../player/carKinds";
+import { CAR_KINDS, type CarKind, carKindFor, fitCar, sizeOf } from "../player/carKinds";
+import { BOAT_SPAWNS, CAR_SPAWNS } from "../game/spawnKinds";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "../world/roadIndex";
 import { PACKS, region, walkingStart } from "../region/active";
 
@@ -1452,8 +1453,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   // the web game's own car: a kind at random, red; a car you take keeps its kind and paint
   let kind: CarKind = garage.kind = carKindFor(Math.random());
   let carYear = 1996 + Math.floor(Math.random() * 29);
-  setCarShape(carMesh, CAR_KINDS[kind].scale);
-  const seat = () => driver.group.position.set(...driverPlace(CAR_KINDS[kind].scale));
+  setCarKind(carMesh, kind);
+  const seat = () => driver.group.position.set(...seatOf(kind));
   seat();
   const ground = (px: number, pz: number, py?: number) => Math.max(floorAt(px, pz, py), look.SEA_LEVEL);
   // (the floor under the car at its own height: on a bridge's deck it stays on it, over a lane passing under)
@@ -1533,6 +1534,22 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
         return "Car ready";
       }
+      if (Object.hasOwn(CAR_SPAWNS, what)) {
+        // any other road vehicle, in place of your car: ahead of you, as far off as it's long
+        if (cycling) getOffBike();
+        selectCar(garage.kind = CAR_SPAWNS[what]);
+        if (CAR_KINDS[kind].paint === undefined) setCarPaint(carMesh, paint);
+        const { name } = CAR_KINDS[kind], d = 3 + sizeOf(kind).length / 2;
+        const at = carSpot(me.x - Math.sin(yaw) * d, me.z - Math.cos(yaw) * d, yaw);
+        car = newCar(at.x, at.z, yaw);
+        fitCar(car, kind);
+        stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+        return `${name[0].toUpperCase()}${name.slice(1)} ready`;
+      }
+      if (Object.hasOwn(BOAT_SPAWNS, what)) {
+        const i = theBoats().launch(BOAT_SPAWNS[what], me.x, me.z, yaw, (px, pz) => surfaceOver(floorAt, px, pz));
+        return i === undefined ? "No water near here" : launched(theBoats().list[i].boat, me);
+      }
       // an aircraft wheeled out ahead of you, as the web game's (the airport's own fleet, so it flies the same)
       if (airport) return spawnPlane(airport.wheelOut, me.x, me.z, yaw, what) ?? "";
       return "No airfield here";
@@ -1559,7 +1576,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         jetFuel: onFoot.pack.fuel, jetNitrous: onFoot.pack.nitrous,
         car: { x: at.x, z: at.z, heading: at.heading, speed: cycling ? 0 : car.speed, damage: at.damage, fuel: at.fuel },
         // in a boat: the boat and where it lies (as the web game's)
-        ...(boating >= 0 ? { boat: { mooring: boating, fuel:theBoats().list[boating].boat.fuel, x: theBoats().list[boating].boat.x, z: theBoats().list[boating].boat.z, heading: theBoats().list[boating].boat.heading } } : {}),
+        ...(boating >= 0 ? { boat: { mooring: boating, kind: theBoats().list[boating].boat.kind, fuel:theBoats().list[boating].boat.fuel, x: theBoats().list[boating].boat.x, z: theBoats().list[boating].boat.z, heading: theBoats().list[boating].boat.heading } } : {}),
       };
     },
     face: (heading: number) => {
@@ -1619,13 +1636,13 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // saved in a boat: back in it, where it was
       boating = -1;
       boatSeat = undefined;
-      const saved = sv.boat && theBoats().list[sv.boat.mooring];
+      const saved = sv.boat && theBoats().list[theBoats().saved(sv.boat)];
       if (saved && sv.boat) {
         saved.boat.x = sv.boat.x;
         saved.boat.z = sv.boat.z;
         saved.boat.heading = sv.boat.heading;
         saved.boat.fuel = sv.boat.fuel;
-        boating = sv.boat.mooring;
+        boating = theBoats().list.indexOf(saved);
         mode = "walk";
       }
     },
@@ -1736,7 +1753,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let cycling: { carAt: { x: number; z: number; heading: number; damage: number; fuel?: number }; colour: number; motor?: boolean } | undefined;
   parked = () => !cycling && Math.abs(car.speed)<0.5 && (mode==="drive" ||
     (mode==="walk" && Math.hypot(walker.pos.x-car.x,walker.pos.z-car.z)<5));
-  selectCar = k => { kind=k; setCarShape(carMesh,CAR_KINDS[k].scale); seat(); };
+  selectCar = k => { kind=k; setCarKind(carMesh,k); if (CAR_KINDS[k].paint !== undefined) setCarPaint(carMesh, CAR_KINDS[k].paint!); seat(); };
   const showBikeBody = (on: boolean) => {
     const paint = riderBikes.get(cycling?.colour ?? BIKE_COLOURS[0]) ?? riderBikes.get(BIKE_COLOURS[0]);
     for (const c of carMesh.children) c.visible = isRider(c) ? on && c === paint : c === driver.group ? c.visible : !on;
@@ -1920,7 +1937,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     // indestructible (God Mode): the traffic shoved aside slowly, blown up fast, and you drive on (as the web game's)
     ramming = driving && god.on && god.noCarDamage && !!town;
     if (ramming && town) {
-      for (const i of ramTraffic(town.traffic.vehicles, town.traffic.driveGraph, car, CAR_RADIUS)) {
+      for (const i of ramTraffic(town.traffic.vehicles, town.traffic.driveGraph, car, car.radius ?? CAR_RADIUS)) {
         const p = town.traffic.poses()[i] ?? { x: car.x, z: car.z };
         explode(p.x, floorAt(p.x, p.z) + 1, p.z, clockNow);
         town.traffic.remove(i);
@@ -2234,7 +2251,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       paint = v.colour;
       kind = garage.kind = v.kind ?? "hatchback";
       carYear = 1996 + Math.floor(Math.random() * 29);
-      setCarShape(carMesh, CAR_KINDS[kind].scale);
+      setCarKind(carMesh, kind);
       seat();
       setCarPaint(carMesh, paint);
       town.traffic.remove(best);
@@ -2270,7 +2287,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         return;
       }
     }
-    if (own < REACH) {
+    if (own < REACH + (car.ends ?? 0)) {
       mode = "drive";
       driveView.reset();
     }
@@ -2483,6 +2500,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // the car's pull (a bicycle's pedals), and God Mode's
       car.tune = (cycling ? (cycling.motor ? MOTORBIKE_POWER : BIKE_POWER) : CAR_KINDS[kind].power) * (god.on ? god.carPower : 1);
+      fitCar(car, cycling ? undefined : kind);
       keepIntact(god, car);
       fuelRules(car,god);
       keepNitrous(god, car);
@@ -2705,7 +2723,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           dt,
           carGround,
           solidAt,
-          CAR_RADIUS,
+          car.radius ?? CAR_RADIUS,
           surfaceAt,
         );
         knocks(true);
@@ -2717,7 +2735,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         yaw = view.yaw;
         tilt = view.tilt;
         driveWide = view.wide;
-        const distance = CHASE_DISTANCE * zoom.car.step(dt) * view.back;
+        const distance = CHASE_DISTANCE * zoom.car.step(dt) * view.back * (car.back ?? 1);
         const behind = driveBehind.step(car, dt); // (over the bumps)
         if (inside) {
           const seat = driver.group.position;
@@ -2743,7 +2761,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       } else {
         planeRoll = 0; planeUp = undefined;
         const c0 = Date.now();
-        coast(car, dt, carGround, solidAt, CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
+        coast(car, dt, carGround, solidAt, car.radius ?? CAR_RADIUS, surfaceAt); // nobody at the wheel: it rolls on
         knocks(false);
         prof.coast += Date.now() - c0;
         const w0 = Date.now();
@@ -2821,7 +2839,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const dir = lookDirection(yaw, pitch);
         target = { x: c.x + dir.x, y: c.y + dir.y, z: c.z + dir.z };
         // what you could do here
-        const near = Math.hypot(car.x - me.x, car.z - me.z) < REACH;
+        const near = Math.hypot(car.x - me.x, car.z - me.z) < REACH + (car.ends ?? 0);
         const dealer = street ? nearestDealer(street, me.x, me.z) : undefined;
         const dealerLine =
           dealer === undefined ? "" : t(`E: buy ${substance(dealerOffer(dealer)).name} · ${wallet.cash === 0 ? "free" : `£${PRICES[dealerOffer(dealer)]}`}`).replace(/^E:/, "Y:");
@@ -2897,8 +2915,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       carMesh.position.set(car.x, car.y, car.z);
       if (!cycling) turnCarWheels(carMesh, car.speed * dt, car.steerAngle);
+      flashBlues(carMesh, mode === "drive" && !cycling && car.damage < 100, clockNow);
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
-      carShade(carMesh,floorAt,!cycling,underfoot,carBody.scale);
+      carShade(carMesh,floorAt,!cycling,underfoot,shadeOf(kind));
       footShade(figure.group,floorAt,!swimming && !riding && !boatSeat && !canopyUp(),underfoot);
       // your back to a wall, the camera's where you are: it looks out as from your own eyes (as the web game's)
       inYou = !downed && figure.group.visible && insideYou(cam, me, inYou);
@@ -2934,7 +2953,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         nitroZoom = nitroFov(nitroZoom, burning, dt);
       }
       if (mode==="drive") showCabin!(!cycling);
-      driver.group.visible = mode === "drive" && !inside;
+      driver.group.visible = mode === "drive" && !inside && (!!cycling || !CAR_KINDS[kind].own);
       lastCam = cam;
       // the shakes, and down on the ground for a moment after a trip
       {

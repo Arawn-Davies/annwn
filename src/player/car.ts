@@ -49,6 +49,17 @@ export type Car = {
   tune?: number;
   /** A hard limit on speed (a bicycle's legs), metres a second. */
   topSpeed?: number;
+  /** How a vehicle that isn't a car handles (carKinds.ts fitCar): its wheels' spacing along and across, metres; how wide
+   * it is among solid things, and how far before and behind its middle its ends are, as wide (car.ts CAR_RADIUS, one
+   * circle, unset); on tracks, so it turns on the spot; the share of a knock's damage it takes; and how much
+   * further back than a car's the camera rides. */
+  wheelbase?: number;
+  track?: number;
+  radius?: number;
+  ends?: number;
+  tracked?: boolean;
+  armour?: number;
+  back?: number;
   /** The nitrous tank, 0 (empty) to 1 (full; unset is full). */
   fuel?: number;
   pedal?: boolean;
@@ -125,6 +136,7 @@ const DRAG = 0.00086; // air drag per (m/s) squared: with POWER, top speed is ab
 const GRAVITY = 9.81;
 const MAX_STEER = 0.6; // radians at a standstill
 const STEER_FADE = 14; // metres per second at which the lock has halved
+const TRACK_TURN = 0.75; // radians per second a tracked vehicle turns at a standstill
 const STEER_RATE = 5; // radians per second the wheels can turn
 const TYRES = 1.35; // the tyres hold this much better sideways than the ground alone would: it turns in when asked
 const STILL = 1e-3;
@@ -148,8 +160,8 @@ function groundUnder(car: Car, ground: (x: number, z: number) => number): number
   const fz = -Math.cos(car.heading);
   const rx = Math.cos(car.heading);
   const rz = -Math.sin(car.heading);
-  const hw = WHEELBASE / 2;
-  const ht = TRACK / 2;
+  const hw = (car.wheelbase ?? WHEELBASE) / 2;
+  const ht = (car.track ?? TRACK) / 2;
   let sum = 0;
   for (const [a, b] of [[hw, -ht], [hw, ht], [-hw, -ht], [-hw, ht]]) sum += ground(car.x + fx * a + rx * b, car.z + fz * a + rz * b);
   return sum / 4;
@@ -160,16 +172,16 @@ function settle(car: Car, ground: (x: number, z: number) => number): void {
   const fz = -Math.cos(car.heading);
   const rx = Math.cos(car.heading);
   const rz = -Math.sin(car.heading);
-  const hw = WHEELBASE / 2;
-  const ht = TRACK / 2;
+  const hw = (car.wheelbase ?? WHEELBASE) / 2;
+  const ht = (car.track ?? TRACK) / 2;
   const at = (a: number, b: number) => ground(car.x + fx * a + rx * b, car.z + fz * a + rz * b);
   const fl = at(hw, -ht);
   const fr = at(hw, ht);
   const rl = at(-hw, -ht);
   const rr = at(-hw, ht);
   car.y = (fl + fr + rl + rr) / 4;
-  car.pitch = Math.atan2((fl + fr - rl - rr) / 2, WHEELBASE);
-  car.roll = Math.atan2((fl + rl - fr - rr) / 2, TRACK);
+  car.pitch = Math.atan2((fl + fr - rl - rr) / 2, hw * 2);
+  car.roll = Math.atan2((fl + rl - fr - rr) / 2, ht * 2);
 }
 
 export function stepCar(
@@ -245,7 +257,9 @@ export function stepCar(
   // the car rotates more freely (oversteer).
   const u = car.speed;
   const lateralGrip = surface.grip * GRAVITY * TYRES;
-  let yawRate = (u / WHEELBASE) * Math.tan(car.steerAngle);
+  let yawRate = (u / (car.wheelbase ?? WHEELBASE)) * Math.tan(car.steerAngle);
+  // on tracks: one driven against the other, standing still too, and the same way round in reverse
+  if (car.tracked) yawRate = (car.steerAngle / MAX_STEER) * TRACK_TURN * (car.fuel === 0 && !car.unlimitedFuel ? 0 : enginePower(car.damage));
   const frontLimit = lateralGrip / Math.max(Math.abs(u), 1);
   const limit = input.handbrake ? frontLimit * 2.6 : frontLimit;
   yawRate = Math.max(-limit, Math.min(limit, yawRate));
@@ -328,7 +342,7 @@ function fly(car: Car, dt: number, ground: (x: number, z: number) => number): vo
   if (car.y > groundUnder(car, ground)) return;
   // down: the bump takes some speed off, more the harder it lands, and bends things
   car.impact = Math.max(car.impact, -car.vy);
-  car.damage = Math.min(WRECKED, car.damage + crashDamage(-car.vy * 0.7));
+  car.damage = Math.min(WRECKED, car.damage + crashDamage(-car.vy * 0.7) * (car.armour ?? 1));
   car.airborne = false;
   car.vy = 0;
   car.lift = undefined;

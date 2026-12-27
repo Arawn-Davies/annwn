@@ -1,13 +1,14 @@
 /** The command console's commands (cheats included): what they're called, how to use them, what they do. */
 
 import { destinations } from "../region/active";
+import { SPAWNS } from "./spawnKinds";
 
 export type Command = { name: string; usage: string; help: string };
 
 export const COMMANDS: Command[] = [
   { name: "help", usage: "help", help: "this list" },
   { name: "tp", usage: "tp <place> | tp <x> <z>", help: `go to a place or coordinates. Region shortcuts: ${destinations.map(p=>"/tp "+p.shortcut).join(", ")}` },
-  { name: "spawn", usage: "spawn car|plane|jet|widebody|fighter|vtol|jumpjet|helicopter|bike|motorbike|jetpack", help: "a vehicle beside you (plane: light aircraft; jet: twin-jet airliner; widebody: tri-jet; fighter: fighter jet; vtol or jumpjet: a jump jet that hovers; helicopter: a military one)" },
+  { name: "spawn", usage: `spawn ${SPAWNS.join("|")}`, help: "a vehicle beside you: yours from the garage (car), any other by name (plane: light aircraft; jet: twin-jet airliner; widebody: tri-jet; vtol or jumpjet: a jump jet that hovers), or a boat on the water nearby" },
   { name: "give", usage: "give <weapon>|all|ammo|<drug> [n]|drugs", help: "a weapon (all: every one; ammo: full ammunition), or a substance (n of it, default 5; drugs: five of each)" },
   { name: "money", usage: "money <pounds>", help: "set the cash in your pocket" },
   { name: "health", usage: "health <0-100>", help: "set your health" },
@@ -43,6 +44,11 @@ export function parseCommand(line: string): { name: string; args: string[] } | {
 /** Tab: finish the command name when what's typed picks out just one. */
 export function complete(typed: string): string {
   const prefix = typed.startsWith("/") ? "/" : "";
+  const spawning = /^(\/?spawn\s+)(\S+)$/i.exec(typed); // (a vehicle's name, the same)
+  if (spawning) {
+    const named = SPAWNS.filter((s) => s.startsWith(spawning[2].toLowerCase()));
+    return named.length === 1 ? `${spawning[1]}${named[0]} ` : typed;
+  }
   if (typed.includes(" ")) return typed;
   const hits = COMMANDS.filter((c) => c.name.startsWith(typed.slice(prefix.length).toLowerCase()));
   return hits.length === 1 ? `${prefix}${hits[0].name} ` : typed;

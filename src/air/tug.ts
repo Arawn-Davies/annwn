@@ -3,6 +3,7 @@
  * lined up for take-off: turned on the spot towards it, pulled straight there at a tug's pace, and turned along
  * the runway. Shared by the web game and the native ports; each moves the aircraft and draws the tug ahead of it.
  */
+import { buildTug } from "../player/vehicleMesh";
 import * as THREE from "three";
 import { type Parts, painted } from "../items/parts";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -60,22 +61,12 @@ export function tugAt(a: Pose, length: number): Pose {
   return { x: a.x - Math.sin(a.heading) * ahead, z: a.z - Math.cos(a.heading) * ahead, heading: a.heading + Math.PI };
 }
 
-/** A tug: a low yellow body, a cab at its back, four wheels, a towbar out of its front. Faces -z (north). */
+/** The airfield's tug (player/vehicleMesh.ts), its towbar out in front. Faces -z (north). */
 export function buildTugMesh(): THREE.Group {
-  const parts: Parts = [];
-  const YELLOW = 0xe0b020, DARK = 0x26282b, GLASS = 0x6f8fa8;
-  painted(parts, new THREE.BoxGeometry(2.2, 0.7, 4).translate(0, 0.65, 0), YELLOW);
-  painted(parts, new THREE.BoxGeometry(1.6, 0.9, 1.3).translate(0, 1.45, 1.1), YELLOW);
-  painted(parts, new THREE.BoxGeometry(1.5, 0.55, 1.32).translate(0, 1.55, 1.1), GLASS);
-  painted(parts, new THREE.BoxGeometry(0.12, 0.12, 3.5).translate(0, 0.45, -3.6), DARK); // (the towbar)
-  painted(parts, new THREE.BoxGeometry(2.3, 0.12, 4.1).translate(0, 0.3, 0), DARK); // (the bumper all round)
-  const body = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
-  const wheels: Parts = [];
-  for (const [x, z] of [[-1.05, -1.3], [1.05, -1.3], [-1.05, 1.3], [1.05, 1.3]]) painted(wheels, new THREE.CylinderGeometry(0.42, 0.42, 0.35, 12).rotateZ(Math.PI / 2).translate(x, 0.42, z), DARK);
-  const tyres = new THREE.Mesh(mergeGeometries(wheels), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
-  const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.15, 0.25).translate(0, 2.0, 1.1), new THREE.MeshStandardMaterial({ color: 0xff9020, emissive: 0xff7010, emissiveIntensity: 1 }));
-  const g = new THREE.Group();
-  g.add(body, tyres, beacon);
+  const g = buildTug(), bar: Parts = [];
+  painted(bar, new THREE.BoxGeometry(0.12, 0.12, 3.3).translate(0, 0.45, -3.7), 0x26282b);
+  painted(bar, new THREE.BoxGeometry(0.7, 0.1, 0.12).translate(0, 0.45, -5.2), 0x26282b);
+  g.add(new THREE.Mesh(mergeGeometries(bar), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 })));
   g.name = "tug";
   return g;
 }

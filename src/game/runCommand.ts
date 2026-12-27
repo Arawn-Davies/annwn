@@ -1,3 +1,4 @@
+import { SPAWNS, spawnNamed } from "./spawnKinds";
 import { debugCommand, type DebugControls } from "./debugCommand";
 import { destinations } from "../region/active";
 import { WEAPONS } from "../combat/weapons";
@@ -6,7 +7,8 @@ import { clockText } from "../world/sky";
 import { COMMANDS, parseCommand } from "./commands";
 
 /** What `spawn` (and God Mode) puts beside you, or, the jetpack, on you. */
-export type SpawnKind = "car" | "plane" | "jet" | "widebody" | "fighter" | "jumpjet" | "vtol" | "helicopter" | "bike" | "motorbike" | "jetpack";
+/** One of SPAWNS (spawnKinds.ts). */
+export type SpawnKind = string;
 export type DisasterKind = "surge" | "earthquake" | "gale";
 type Spot = { name: string; x: number; z: number };
 
@@ -100,7 +102,10 @@ export function runCommand(line: string, d: CommandDeps): string[] {
     }
     case "spawn":
       if (!d.spawn) return ["! Nothing to spawn here."];
-      return a0 === "car" || a0 === "plane" || a0 === "jet" || a0 === "widebody" || a0 === "fighter" || a0 === "jumpjet" || a0 === "vtol" || a0 === "helicopter" || a0 === "bike" || a0 === "motorbike" || a0 === "jetpack" ? [d.spawn(a0)] : ["! /spawn car|plane|jet|widebody|fighter|vtol|jumpjet|helicopter|bike|motorbike|jetpack"];
+      {
+        const what = spawnNamed(c.args);
+        return what ? [d.spawn(what)] : [`! /spawn ${SPAWNS.join("|")}`];
+      }
     case "give": {
       if (!a0) return ["! /give <weapon>|all|ammo|<drug> [n]|drugs"]; // (an empty name matches every weapon)
       // substances: give drugs (five of each), or give <substance> [how many]

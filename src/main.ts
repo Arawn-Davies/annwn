@@ -43,7 +43,7 @@ import { alarm, damage } from "./npc/behaviour";
 import { vehiclePose } from "./npc/traffic";
 import { createDryKeeper } from "./world/keepDry";
 import { stepAshore } from "./boats/boat";
-import { createBoats } from "./boats/boatSystem";
+import { createBoats, launched } from "./boats/boatSystem";
 import { type GroundWindow, WATER, addWaterLook, groundWindow, setGroundWindow, windowStale } from "./world/waterLook";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
@@ -74,9 +74,11 @@ import {
 } from "./npc/pedestrians";
 import { CAR_RADIUS, GROUND_SURFACE, ROAD_SURFACE, crashDamage, nitrousText } from "./player/car";
 import { ramTraffic } from "./npc/traffic";
-import { buildCarMesh, driverPlace, turnCarWheels, setCarPaint, setCarShape } from "./player/carMesh";
+import { buildCarMesh, flashBlues, seatOf, setCarKind, setCarPaint, shadeOf, turnCarWheels } from "./player/carMesh";
 import { nitroFov, showNitro } from "./player/nitroFx";
-import { CAR_KINDS, type CarKind, carKindFor } from "./player/carKinds";
+import { CAR_KINDS, type CarKind, carKindFor, fitCar, sizeOf } from "./player/carKinds";
+import { OWN_BODIES } from "./player/vehicleMesh";
+import { BOAT_SPAWNS, CAR_SPAWNS } from "./game/spawnKinds";
 import { PAD_KEY, attachControls } from "./player/controls";
 import { freeze, streamChunks } from "./world/chunks";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "./world/fares";
@@ -419,7 +421,7 @@ async function start(): Promise<void> {
   const driver = buildHumanFigure(4242, true, true);
   let showCabin: (enclosed:boolean)=>void;
   driver.sit();
-  driver.group.position.set(...driverPlace([1, 1, 1]));
+  driver.group.position.set(...seatOf("hatchback"));
   driver.group.visible = false;
   // your eyes, seated, over where the figure's put (the top of its head, less 10 cm), a little ahead of its face:
   // the first-person view from your seat (controls.ts)
@@ -1171,22 +1173,15 @@ async function start(): Promise<void> {
   // A few people working there, and the airfield's fire engine and ambulance, by the hangars
   {
     const by = airport.parkingSlots.slice(-2);
-    const truck = (colour: number, stripe: number, len: number, x: number, z: number, heading: number) => {
-      const g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.8, len), new THREE.MeshStandardMaterial({ color: colour, roughness: 0.5 }));
-      body.position.y = 1.6;
-      const band = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.4, len + 0.02), new THREE.MeshStandardMaterial({ color: stripe, roughness: 0.5 }));
-      band.position.y = 1.2;
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.2, 0.3), new THREE.MeshStandardMaterial({ color: 0x2060ff, emissive: 0x1040ff, emissiveIntensity: 0.8 }));
-      lamp.position.set(0, 3.1, -len / 2 + 0.6);
-      g.add(body, band, lamp);
+    const standing = (kind: "fireengine" | "ambulance", x: number, z: number, heading: number) => {
+      const g = OWN_BODIES[kind]!();
       g.traverse((o) => (o.castShadow = true));
       g.position.set(x, airGround(x, z), z);
       g.rotation.y = heading;
       scene.add(g);
     };
-    if (by[0]) truck(0xc8102e, 0xf2d21a, 7.5, by[0].x + 18, by[0].z + 6, by[0].heading); // the fire engine
-    if (by[1]) truck(0xf4f4f0, 0x2a8a3a, 5.6, by[1].x - 16, by[1].z + 6, by[1].heading); // the ambulance
+    if (by[0]) standing("fireengine", by[0].x + 18, by[0].z + 6, by[0].heading);
+    if (by[1]) standing("ambulance", by[1].x - 16, by[1].z + 6, by[1].heading);
     airport.parkingSlots.slice(0, 4).forEach((sp, i) => {
       const f = buildHumanFigure(7700 + i);
       f.group.position.set(sp.x + 6, airGround(sp.x + 6, sp.z + 3), sp.z + 3);
@@ -2009,13 +2004,13 @@ async function start(): Promise<void> {
     if (saved.day !== undefined) clock.day = saved.day;
     if (saved.weather) weather.kind = weather.next = saved.weather;
     // saved in a boat: back in it, where it was
-    if (saved.boat && boats.list[saved.boat.mooring]) {
-      const b = boats.list[saved.boat.mooring].boat;
+    if (saved.boat) boating = boats.saved(saved.boat);
+    if (saved.boat && boating >= 0) {
+      const b = boats.list[boating].boat;
       b.x = saved.boat.x;
       b.z = saved.boat.z;
       b.heading = saved.boat.heading;
       b.fuel = saved.boat.fuel;
-      boating = saved.boat.mooring;
     }
     // saved while you were down (closed or reloaded on the Wasted screen): come round at a health centre, clean,
     // as the screen would have had you, not where you fell (the health centres come with the place names)
@@ -2134,7 +2129,7 @@ async function start(): Promise<void> {
     const c=controls.car(), p=controls.player();
     return !!c && !cycling && Math.abs(c.speed)<0.5 && (controls.mode()==="drive" ||
       (controls.mode()==="walk" && Math.hypot(p.x-c.x,p.z-c.z)<5));
-  }, k=>{ carKind=k; setCarShape(carMesh,CAR_KINDS[k].scale); });
+  }, k=>{ carKind=k; setCarKind(carMesh,k); });
   const portrait = characterMenu(menu.model, () => appearance, next => {
     appearance = next;
     redrawOutfit();
@@ -2529,6 +2524,19 @@ async function start(): Promise<void> {
       controls.parkCarAt(at.x, at.z, at.heading);
       return "Car ready";
     }
+    if (Object.hasOwn(CAR_SPAWNS, kind)) {
+      // any other road vehicle, in place of your car: as far off as it's long
+      if (cycling) getOffBike();
+      const own = CAR_SPAWNS[kind], { name, paint } = CAR_KINDS[own];
+      nextCar = { kind: own, colour: paint ?? 0xb4202a };
+      const at = ahead(3 + sizeOf(own).length / 2);
+      controls.parkCarAt(at.x, at.z, at.heading);
+      return `${name[0].toUpperCase()}${name.slice(1)} ready`;
+    }
+    if (Object.hasOwn(BOAT_SPAWNS, kind)) {
+      const i = boats.launch(BOAT_SPAWNS[kind], me.x, me.z, h, surfaceOver);
+      return i === undefined ? "No water near here" : launched(boats.list[i].boat, me);
+    }
     const plane = spawnPlane(wheelOut, me.x, me.z, h, kind);
     if (plane) return plane;
     const at = ahead(2);
@@ -2736,7 +2744,7 @@ async function start(): Promise<void> {
     }
     if (boating >= 0) {
       const b = boats.list[boating].boat; // (saved in a boat: the boat and where it is)
-      return { ...snap, boat: { mooring: boating, fuel:b.fuel, x: b.x, z: b.z, heading: b.heading } };
+      return { ...snap, boat: { mooring: boating, kind: b.kind, fuel:b.fuel, x: b.x, z: b.z, heading: b.heading } };
     }
     return snap;
   };
@@ -3225,7 +3233,7 @@ async function start(): Promise<void> {
     roadsideDetail.update(propFocus.x, propFocus.z, gfx.distance);
     wildlife(propFocus.x,propFocus.z,dt);
     if (controls.mode()==="drive") showCabin!(!cycling);
-    driver.group.visible = controls.mode() === "drive" && !controls.firstPerson(); // (from your seat, not your own head)
+    driver.group.visible = controls.mode() === "drive" && !controls.firstPerson() && (!!cycling || !CAR_KINDS[carKind].own); // (from your seat, not your own head)
     // A close front orbit can place the face inside the normal near plane.
     const closeWalk = controls.mode()==="walk" &&
       Math.hypot(camera.position.x-figure.position.x,camera.position.z-figure.position.z)<1.7;
@@ -3264,7 +3272,8 @@ async function start(): Promise<void> {
     } else {
       const driven = controls.car();
       if (driven) turnCarWheels(carMesh, driven.speed * dt, driven.steerAngle);
-      driver.group.position.set(...driverPlace(CAR_KINDS[carKind].scale));
+      flashBlues(carMesh, controls.mode() === "drive" && !!driven && driven.damage < 100, performance.now() / 1000);
+      driver.group.position.set(...seatOf(carKind));
       driver.sit();
       const at = driver.group.position;
       controls.setSeatEye(seatEye.set(at.x, at.y + EYES_UP, at.z - 0.12));
@@ -3283,7 +3292,7 @@ async function start(): Promise<void> {
       // indestructible (God Mode): the traffic shoved aside slowly, blown up fast, and you drive on
       ramming = !!car && controls.mode() === "drive" && god.on && god.noCarDamage;
       if (ramming && car) {
-        for (const i of ramTraffic(traffic, trafficSystem.driveGraph, car, CAR_RADIUS)) {
+        for (const i of ramTraffic(traffic, trafficSystem.driveGraph, car, car.radius ?? CAR_RADIUS)) {
           const p = trafficPoses[i] ?? { x: car.x, z: car.z };
           explode(p.x, world.groundHeight(p.x, p.z) + 1, p.z, now / 1000);
           trafficSystem.remove(i);
@@ -3394,6 +3403,7 @@ async function start(): Promise<void> {
     {
       const car = controls.car();
       if (car) {
+        fitCar(car, cycling ? undefined : carKind);
         car.tune = (cycling ? (cycling.motor ? MOTORBIKE_POWER : BIKE_POWER) : CAR_KINDS[carKind].power) * (god.on ? god.carPower : 1); // a bicycle has pedal power
         keepIntact(god, car);
         keepNitrous(god, car);
@@ -3697,8 +3707,8 @@ async function start(): Promise<void> {
       carYear = 1996 + Math.floor(Math.random() * 29);
       // the kind of car (and its paint): the one you took, or one of the two kinds at random
       carKind = garage.kind = nextCar?.kind ?? garage.kind;
-      setCarShape(carMesh, CAR_KINDS[carKind].scale);
-      setCarPaint(carMesh, nextCar?.colour ?? 0xb4202a);
+      setCarKind(carMesh, carKind);
+      setCarPaint(carMesh, nextCar?.colour ?? CAR_KINDS[carKind].paint ?? 0xb4202a);
       nextCar = undefined;
     }
     const carLine = controls.mode() === "pilot"
@@ -4130,7 +4140,7 @@ async function start(): Promise<void> {
     );
     renderer.info.reset();
     const carY=carMesh.position.y, footY=figure.position.y;
-    carShade(carMesh,world.floorHeight,!cycling,underfoot,carBody.scale);
+    carShade(carMesh,world.floorHeight,!cycling,underfoot,shadeOf(carKind));
     footShade(figure,world.floorHeight,controls.mode()==="walk" && !controls.swimming(),underfoot);
     // your back to a wall, the camera's where you are: it looks out as from your own eyes, for this picture
     inYou = !controls.onFoot.limp && figure.visible && controls.mode() === "walk" && insideYou(camera.position, figure.position, inYou);

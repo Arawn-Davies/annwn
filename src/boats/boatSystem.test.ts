@@ -51,3 +51,27 @@ test("the yacht's sail comes down and goes up again (Space, or A on a controller
   boats.step(1 / 60, 3, 12 * 60, everywhereWet, y, { throttle: 0, steer: 0 });
   expect(sail!.visible).toBe(true);
 });
+
+test("a boat put on the water ahead of you: on water deep enough, near, yours to board; none where there's no water", () => {
+  const boats = createBoats(() => {});
+  const before = boats.list.length;
+  // a lake east of x = 20
+  const water = (x: number) => (x > 20 ? 0 : undefined);
+  const i = boats.launch("jetski", 0, 0, 0, water);
+  expect(i).toBe(before);
+  const { boat } = boats.list[i!];
+  expect(boat.kind).toBe("jetski");
+  expect(boat.x).toBeGreaterThan(20);
+  expect(Math.hypot(boat.x, boat.z)).toBeLessThan(60);
+  expect(boats.near(boat.x + 1, boat.z)).toBe(i);
+  expect(boats.launch("yacht", 0, 0, 0, () => undefined)).toBeUndefined();
+  expect(boats.list.length).toBe(before + 1);
+});
+
+test("a save in a boat you'd spawned puts one of its kind back; in a moored one, that one", () => {
+  const boats = createBoats(() => {}), n = boats.list.length;
+  expect(boats.saved({ mooring: 1, kind: "yacht", x: 5, z: 6, heading: 1 })).toBe(1);
+  expect(boats.saved({ mooring: n + 3, kind: "jetski", x: 5, z: 6, heading: 1 })).toBe(n);
+  expect(boats.list[n].boat).toMatchObject({ kind: "jetski", x: 5, z: 6, heading: 1 });
+  expect(boats.saved({ mooring: n + 9, x: 5, z: 6, heading: 1 })).toBe(-1);
+});

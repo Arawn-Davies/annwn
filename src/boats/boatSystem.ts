@@ -7,6 +7,8 @@ import { moorings } from "./moorings";
 /** How far from a boat's middle, beyond half its length, you can board it, metres (from a quay or the bank, or
  * swimming alongside). */
 export const BOARD_REACH = 4;
+/** How far off a new boat is put on the water, metres. */
+const LAUNCH_REACH = 80;
 /** Where you sit in each kind, in its own frame (z along, aft +; y up from the waterline). */
 const SEAT: Record<BoatKind, { z: number; y: number }> = {
   rowing: { z: 0.05, y: 0.3 },
@@ -16,20 +18,47 @@ const SEAT: Record<BoatKind, { z: number; y: number }> = {
   jetski: { z: 0.12, y: 0.45 },
 };
 
+/** What to say of a boat just put on the water: what it is, and how far off. */
+export const launched = (boat: Boat, me: { x: number; z: number }): string => {
+  const { name } = BOATS[boat.kind];
+  return `${name[0].toUpperCase()}${name.slice(1)} · ${Math.round(Math.hypot(boat.x - me.x, boat.z - me.z))} m away`;
+};
+
 /**
  * The boats at their moorings, the web game's and the port's alike: drawn (added by `add`: the scene, or the
  * port's movers), each stepped every frame (the one you're in by your input, the rest lying where they are,
  * bobbing), their sails trimmed to the wind and their oars rowing.
  */
 export function createBoats(add: (o: THREE.Object3D) => void) {
-  const list = moorings.map((m, mooring) => {
-    const mesh = buildBoat(m.kind);
+  const put = (kind: BoatKind, x: number, z: number, heading: number, mooring: number) => {
+    const mesh = buildBoat(kind);
     add(mesh);
-    return { mooring, boat: newBoat(m.kind, m.x, m.z, m.heading) as Boat, mesh };
-  });
+    return { mooring, boat: newBoat(kind, x, z, heading) as Boat, mesh };
+  };
+  const list = moorings.map((m, mooring) => put(m.kind, m.x, m.z, m.heading, mooring));
   let stroke = 0;
   return {
     list,
+    /**
+     * Another boat, on the nearest water to (x, z) with room for it, looked for ahead of you first (`heading`): which it
+     * is, or undefined with no water within LAUNCH_REACH. `surface`: the water's level, undefined on land.
+     */
+    launch(kind: BoatKind, x: number, z: number, heading: number, surface: (x: number, z: number) => number | undefined): number | undefined {
+      const half = BOATS[kind].length / 2 + 0.5;
+      const afloat = (px: number, pz: number) => [[0, 0], [half, 0], [-half, 0], [0, half], [0, -half]].every(([a, b]) => surface(px + a, pz + b) !== undefined);
+      for (let r = half + 1; r <= LAUNCH_REACH; r += 2)
+        for (let k = 0; k < 24; k++) {
+          const a = heading + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 12); // (ahead, then to either side, then behind)
+          const px = x - Math.sin(a) * r, pz = z - Math.cos(a) * r;
+          if (afloat(px, pz)) return list.push(put(kind, px, pz, heading, -1)) - 1;
+        }
+      return undefined;
+    },
+    /** Which boat a save's is: its mooring's, or one of its kind made again (one you'd spawned isn't at a mooring); -1, none. */
+    saved({ mooring, kind, x, z, heading }: { mooring: number; kind?: BoatKind; x: number; z: number; heading: number }): number {
+      if (list[mooring]) return mooring;
+      return kind ? list.push(put(kind, x, z, heading, -1)) - 1 : -1;
+    },
     /** The boat within reach of (x, z), or -1. */
     near(x: number, z: number): number {
       let best = -1, bestD = Infinity;
