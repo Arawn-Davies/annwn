@@ -357,7 +357,8 @@ Weapons come in six slots: melee, pistols, shotguns, submachine guns, rifles and
   second, so you see it coming. Everyone and every animal it reaches is dead and every vehicle wrecked, and none come
   back; buildings and walls are pressed to rubble, trees blown over away from the middle, and the ground is burnt black.
   Roads, railways and bridges are left standing, but nothing runs on them. It kills you too, unless God Mode's infinite
-  health is on. A line at the end says how many it was. It stays like that in your saved game, until you start a new one.
+  health is on. The maps show it: the land burnt black out to where it's got to, with a glowing line round the edge.
+  A line at the end says how many it was. It stays like that in your saved game, until you start a new one.
 - **Ammunition.** Guns carry a magazine and spare rounds, shown as "Pistol 9/36".
 - **Aiming up.** You can look nearly straight up, and shots carry over the roofs: a helicopter comes down to a gun, given
   enough rounds.

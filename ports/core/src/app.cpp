@@ -244,7 +244,7 @@ App::App(const AppConfig& cfg) {
   sea_.upload(seaMesh(45000, seaLevel_));
   text_ = std::make_unique<Text>(cfg.fontFile);
   script_->wooded = [this](float x, float z, bool bare) { return (map_ && map_->wooded(x,z,bare)) || (bare && !grassy(x, z)); };
-  map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); });
+  map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); }, script_->text("WASTED_MAP_GLSL"));
 
   // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
   // start, read before play so you never stand in an empty world
@@ -1362,6 +1362,7 @@ void App::hud(int width, int height) {
     text_->end();
   }
   drawBoards(width, height);  // (first: in the world, under the HUD, each in a draw of its own)
+  map_->waste = view_.waste;
   if (cornerShown_) map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
   text_->begin(width, height);
   if (cornerShown_ && map_->ready()) {
