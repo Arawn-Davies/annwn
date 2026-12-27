@@ -42,6 +42,7 @@ function door(of: string, x: number, y: number, z: number, nx: number): boolean 
   if (of === "body" || of.startsWith("vehicle:")) return x > 0.66 && y > DOOR.sill && y < DOOR.waist;
   return false;
 }
+const SOCKET = new THREE.MeshStandardMaterial({ color: 0x141517, roughness: 0.8 });
 /** What's glass or a lamp breaks up; the rest comes off whole. */
 const BREAKS = (p: Part) => p.startsWith("glass") || p.startsWith("lamps");
 
@@ -51,8 +52,9 @@ type Skin = {
   out: THREE.Matrix4; back: THREE.Matrix4;
   /** What each run of its triangles is. */
   runs: Run[];
-  /** The shape it was made in, once it has one of its own. */
+  /** The shape it was made in, once it has one of its own; and what it was made of, if that's been changed. */
   made?: THREE.BufferGeometry;
+  of?: THREE.Mesh["material"];
 };
 /** Some of a vehicle made in one piece (plainVehicle.ts), and what it was: its triangles, as places in the index, and its points. */
 export type Run = { name: string; from: number; to: number; first: number; last: number };
@@ -156,6 +158,19 @@ export function createBattered(shell: THREE.Object3D, family: () => boolean, on:
       const g = own(s), idx = g.getIndex()!, pos = g.getAttribute("position"), n = g.getAttribute("normal"), colours = g.getAttribute("color");
       const m = (Array.isArray(s.mesh.material) ? s.mesh.material[0] : s.mesh.material) as THREE.MeshStandardMaterial;
       N.getNormalMatrix(s.out);
+      if (part.startsWith("lamps")) {
+        // (broken where they are: dark sockets, not bare paint)
+        for (const k of picked) for (let i = 0; i < 3; i++) {
+          const v = idx.getX(k + i);
+          V.fromBufferAttribute(pos, v).applyMatrix4(s.out).multiply(shell.scale);
+          at.push(V.x, V.y, V.z);
+          if (m.vertexColors && colours) colours.setXYZ(v, 0.012, 0.013, 0.015);
+        }
+        if (m.vertexColors && colours) colours.needsUpdate = true;
+        else (s.of ??= s.mesh.material), (s.mesh.material = SOCKET);
+        changed(s);
+        return;
+      }
       for (const k of picked) {
         if (idx.getX(k) === idx.getX(k + 1)) continue; // (gone with something else)
         for (let i = 0; i < 3; i++) {
@@ -178,8 +193,7 @@ export function createBattered(shell: THREE.Object3D, family: () => boolean, on:
     if (!at.length) return undefined;
     const piece = new THREE.BufferGeometry();
     piece.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
-    piece.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-    piece.setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3));
+    if (nor.length) piece.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)).setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3));
     piece.computeBoundingBox();
     const mid = piece.boundingBox!.getCenter(new THREE.Vector3());
     return { piece, at: { x: mid.x, y: mid.y, z: mid.z } };
@@ -221,24 +235,24 @@ export function createBattered(shell: THREE.Object3D, family: () => boolean, on:
       pressed({ at: a, into, depth, reach });
       if (into.z > 0.6) {
         front += depth;
-        if (front > 0.09) off("lamps:front");
-        if (front > 0.17) off("bumper:front");
-        if (front > 0.34) off("glass:front");
+        if (front > 0.11) off("lamps:front");
+        if (front > 0.21) off("bumper:front");
+        if (front > 0.42) off("glass:front");
       } else if (into.z < -0.6) {
         rear += depth;
-        if (rear > 0.09) off("lamps:rear");
-        if (rear > 0.17) off("bumper:rear");
-        if (rear > 0.3) off("glass:rear");
+        if (rear > 0.11) off("lamps:rear");
+        if (rear > 0.21) off("bumper:rear");
+        if (rear > 0.37) off("glass:rear");
       }
       if (Math.abs(into.x) > 0.6) {
         const side = into.x > 0 ? "left" : "right";
         sides[side] += depth;
-        if (sides[side] > 0.06 && a.z < 0.6) off(`mirror:${side}`);
-        if (sides[side] > 0.13) off(`glass:${side}`);
-        if (sides[side] > 0.24 && a.z < 1.2) off(`door:${side}`);
+        if (sides[side] > 0.075 && a.z < 0.6) off(`mirror:${side}`);
+        if (sides[side] > 0.16) off(`glass:${side}`);
+        if (sides[side] > 0.3 && a.z < 1.2) off(`door:${side}`);
       }
       // a corner hit hard enough takes the tyre there with it
-      if (depth > 0.24 && Math.abs(a.x) > 0.5 && Math.abs(a.z) > 0.7) this.burst((a.x > 0 ? 1 : 0) + (a.z > 0 ? 2 : 0));
+      if (depth > 0.3 && Math.abs(a.x) > 0.5 && Math.abs(a.z) > 0.7) this.burst((a.x > 0 ? 1 : 0) + (a.z > 0 ? 2 : 0));
     },
     /** A bullet at `at`, going `dir` (its own frame, life-size): a tyre let down, a pane or a lamp broken, or a small dent. What it met. */
     shot(at: V3, dir: V3): "tyre" | "glass" | "body" {
@@ -281,6 +295,8 @@ export function createBattered(shell: THREE.Object3D, family: () => boolean, on:
         const worn = s.mesh.geometry;
         s.mesh.geometry = s.made;
         s.made = undefined;
+        if (s.of) s.mesh.material = s.of;
+        s.of = undefined;
         s.mesh.userData.reshaped = true;
         worn.dispose();
       }

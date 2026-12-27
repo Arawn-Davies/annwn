@@ -59,7 +59,7 @@ export function press(points: Float32Array, normals: Float32Array, rest: ArrayLi
 }
 
 /** How deep a hit at `speed` (m/s, into it) goes: nothing for a bump, a foot at 35 mph, no more than MOST. */
-export const depthOf = (speed: number): number => Math.min(MOST, Math.max(0, speed - 2.5) * 0.024);
+export const depthOf = (speed: number): number => Math.min(MOST, Math.max(0, speed - 2.5) * 0.03);
 
 /** Where a vehicle `width` by `length` is hit by something flat coming at it along (ix, iz) in its own frame: the middle of
  * its side that meets it, or its corner; and how far across that reaches. */

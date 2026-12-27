@@ -25,7 +25,7 @@ export function policePosts(roads: Road[], places: readonly Named[]): Post[] {
   const towns = places.filter((p) => TOWNS[p.kind] && (p.kind !== "village" || hash(p.name) < 1 / VILLAGES));
   if (!towns.length) return [];
   const found = towns.map(() => [] as (Post & { order: number })[]);
-  for (const b of bikesByRoad(roads.filter((r) => !r.bridge && r.width >= 5), 1.6, 71, KERB)) {
+  for (const b of bikesByRoad(roads.filter((r) => !r.bridge && r.width >= 5), 4, 71, KERB)) {
     let best = -1, bestD = Infinity;
     towns.forEach((t, k) => {
       const d = Math.hypot(t.x - b.x, t.z - b.z);
@@ -69,7 +69,7 @@ export function armyPosts(aprons: readonly number[][], places: readonly Named[],
   const fields = places.filter((p) => p.kind === "aerodrome");
   const civil = (p: number[]) => {
     const m = middle(p), near = fields.map((f) => ({ f, d: Math.hypot(f.x - m.x, f.z - m.z) })).filter((n) => n.d < BASE).sort((a, b) => a.d - b.d)[0];
-    return !!near && /airport/i.test(near.f.name);
+    return !!near && /airport|maes awyr/i.test(near.f.name) && !/\bRAF\b/.test(near.f.name); // (RAF y Fali is Maes Awyr Môn too)
   };
   const big = aprons.filter((a) => areaOf(a) > 2500), forces = big.filter((a) => !civil(a));
   const bases: { x: number; z: number; count: number }[] = [], out: Post[] = [];

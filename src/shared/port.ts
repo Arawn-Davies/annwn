@@ -120,6 +120,7 @@ import { type Building, isCanopy, parseBuildings, parseBuildingsJob, settleCanop
 import { landmarkBlocks } from "../world/landmarks";
 import { matchRoofs, setRoof } from "../world/roofs";
 import { type DrawnTop, liftOnto } from "../world/underfoot";
+import { withAirfields } from "../world/airfieldTop";
 import { clearToWalls } from "../world/fitout";
 import { doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
@@ -3666,6 +3667,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   const roads = given ?? townRoads;
   const floorAt = onDecks(hostFloor);
   bareGround = hostFloor;
+  hostTop = withAirfields(hostTop, airfieldData, (x, z) => Math.max(hostFloor(x, z), look.SEA_LEVEL)); // (read after you're made)
   townRoads = roads;
   buildReservoirZone(); // (now the public lanes are known: the zone keeps clear of them, as the web game's)
   const people = createPeople(roads, floorAt);
@@ -3790,7 +3792,10 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     const road = (wrecks = createRoadDamage({
       add: (m) => movers.add(m),
       remove: (m) => movers.remove(m),
-      ground,
+      ground: (px, pz, near) => {
+        const y = Math.max(floorAt(px, pz, near), look.SEA_LEVEL);
+        return y + underfoot(px, pz, y);
+      },
       clear: clearAt,
       sound: (name, at) => hearing.play(name, at),
       shards: (at) => scenery.burst("glass", at.x, at.y, at.z),

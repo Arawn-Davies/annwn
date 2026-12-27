@@ -28,6 +28,9 @@ bool Mesh::refill(const Geometry& g) {
   if (!ready() || g.v.size() * sizeof(Vertex) + g.i.size() * sizeof(uint32_t) != bytes) return false;
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
   glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(g.v.size() * sizeof(Vertex)), g.v.data());
+  // (its triangles too: a car that's lost its bumper has fewer. Not bound as the elements': that's the vertex array's)
+  glBindBuffer(GL_ARRAY_BUFFER, ibo);
+  glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(g.i.size() * sizeof(uint32_t)), g.i.data());
   glBindBuffer(GL_ARRAY_BUFFER, 0);
   return true;
 }

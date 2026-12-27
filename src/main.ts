@@ -104,6 +104,7 @@ import { useOf } from "./world/usage";
 import { buildInterior, doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "./world/roadIndex";
 import { liftOnto } from "./world/underfoot";
+import { FIELD_LIFT, withAirfields } from "./world/airfieldTop";
 import { type Job, batches, finish } from "./shared/slices";
 import { spreadJob } from "./world/layoutRun";
 import { type Building, isShopName } from "./world/buildings";
@@ -493,7 +494,8 @@ async function start(): Promise<void> {
   let leaveIndoors: () => void = () => {};
   let roadIndex: RoadIndex | undefined;
   /** How far over the floor (at a height) what's drawn underfoot is: feet go on top of it (underfoot.ts). */
-  const underfoot = (x: number, z: number, floor: number) => liftOnto(world.drawnTop, x, z, floor);
+  let groundTop: ReturnType<typeof withAirfields>;
+  const underfoot = (x: number, z: number, floor: number) => liftOnto((groundTop ??= withAirfields(world.drawnTop, world.airfield, (px, pz) => Math.max(world.groundHeight(px, pz), SEA_LEVEL))), x, z, floor);
   /** What's to be seen of the ground: people stand and lie on that. */
   const drawnFloor = (x: number, z: number) => { const y = Math.max(world.groundHeight(x, z), SEA_LEVEL); return y + underfoot(x, z, y); };
   let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
@@ -1247,11 +1249,11 @@ async function start(): Promise<void> {
       scene.add(m);
     };
     for (const r of field.runways) {
-      ribbon(r.points, r.width, 0.12, tarmac);
+      ribbon(r.points, r.width, FIELD_LIFT.runway, tarmac);
       ribbon(r.points, 0.9, 0.16, paint, [24, 16]); // the centre line
     }
-    for (const t of field.taxiways) ribbon(t.points, t.width, 0.1, tarmac);
-    for (const a of field.aprons) area(a, 0.11, apronMat);
+    for (const t of field.taxiways) ribbon(t.points, t.width, FIELD_LIFT.taxiway, tarmac);
+    for (const a of field.aprons) area(a, FIELD_LIFT.apron, apronMat);
   }
   // A few people working there, and the airfield's fire engine and ambulance, by the hangars
   {
@@ -1760,7 +1762,10 @@ async function start(): Promise<void> {
   const road = (wrecks = createRoadDamage({
     add: (m) => scene.add(m),
     remove: (m) => scene.remove(m),
-    ground: (x, z, near) => Math.max(floorAt(x, z, near), SEA_LEVEL),
+    ground: (x, z, near) => {
+      const y = Math.max(floorAt(x, z, near), SEA_LEVEL);
+      return y + underfoot(x, z, y);
+    },
     clear: clearAt,
     sound: (name, at) => hearing.play(name, at),
     shards: (at) => scenery.burst("glass", at.x, at.y, at.z),
