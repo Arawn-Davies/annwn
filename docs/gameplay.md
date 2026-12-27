@@ -90,6 +90,15 @@ from OpenStreetMap. The hills beyond come from OS Terrain 50.
 - **Natural disasters.** Once in a while (a chance in a hundred each game hour) a storm surge, an
   earthquake or a gale hits the coast, one at a time (starting another from God Mode or the console
   waits for the first to end). A gale brings the rain in over a minute or so.
+- **Earthquakes.** How bad one is goes by its magnitude: one that comes of itself is anything from 4 to 8.5, more
+  often small than great, and `/earthquake 1` to `10` sets one off. Under 5 it's a shaking, broken windows and
+  fallen bins. From 5 up the ground splits open in cracks that run across fields, roads and tracks, buildings come
+  down in heaps you can climb on, bricks and slates fall off the ones still standing, and gas mains and cars go up.
+  What's burning burns for a minute or so, and burns you if you stand in it. From 6.5 there are aftershocks. People
+  run for it, and are killed by all of this; so are you, unless God Mode's on. None of it counts as your crime. At
+  the end you're told how many were hurt or killed and how many buildings are down. The building you're in, and the
+  landmarks, are always left standing. At most 12 are down at once; the first is up again for a 13th, and all of
+  them are when the game's next started.
 
 ## You
 
@@ -429,7 +438,7 @@ quick actions come first, at the top: the spawns, every weapon, five of everythi
   health, £1,000, a repaired car, and teleporting to any town, station or pub.
 - **Spawning.** A car, a bicycle, any of the five aircraft, or the jetpack.
 
-The command console (`` ` ``) does much of the same from the keyboard. See
+The chat (T, or `/` to start a command) does much of the same from the keyboard. See
 [controls.md](controls.md#the-command-console).
 
 ## Graphics
@@ -438,6 +447,9 @@ The pause menu's Video Settings have five presets: ultra low, low, medium, high 
 
 - **ERYRI.** An experimental second renderer with finer ground, trees and grass, slower than the Classic one
   ([eryri.md](eryri.md)).
+- **What things are made of.** In both renderers platforms have paving, edges and white lines, the track has
+  sleepers, chairs and ballast, and walls, fences and hedges are stone, timber and leaf. In ERYRI trees and bushes
+  have leaves and bark as well; Classic's keep their simple shapes.
 - **Every setting on its own.** Render resolution, render distance, shadows, anti-aliasing, the
   night glow, sky lighting, how many buildings show their rooms, surfaces (plain, made-up detail or
   photographed) and tree detail.

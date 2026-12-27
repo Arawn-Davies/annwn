@@ -38,6 +38,12 @@ The fork changed 71 files (+1396/−225). Only its rendering was ported, and Ard
   gameplay.
 - **Region-agnostic.** The scans key on the engine's looks (`ground`, `road-paved`, `wall`, `castle`, `roof`), which
   every region uses, so Leicestershire gets the same as Gogledd Cymru.
+- **Plants.** Trees and bushes are leaf cards on branches near you and lumps of leaves further off
+  (`foliage.ts`, `leaves.ts`, sorted by distance as you move in `grove.ts`; natively `plants.cpp`). The leaf picture
+  is drawn by the code, not a photo. How far leaves are drawn shrinks when frames run long.
+- **Platforms, track, walls, fences and hedges** are dressed in both renderers from the baked shapes as they're
+  read in (`dress.ts`, natively `dress.cpp`), so no map has to be baked again. Ballast, timber, hedge, rail and rust
+  are worked out in the shader (`matter.ts`); stone, concrete and felt are the scans.
 - **Native ports.** They have their own switch (Video Settings → Rendering Engine, and Texture quality (ERYRI)),
   kept in `ardudwy-native-video` and read by the C++ through `nativeVideo()` in `port.ts`. See "Natively" below.
 
@@ -52,8 +58,8 @@ On the next start the player is told that ERYRI couldn't start. The reason is wr
 
 ## Natively
 
-Phases 1 and 2 are ported: the switch and the scanned surfaces. Shadow maps, clouds and wet roads (phase 3), ERYRI's
-geometry (walls, hedges, trees, people; phase 4) and the GPU ground cover (phase 5) aren't.
+Phases 1 and 2 are ported, the switch and the scanned surfaces, and from phase 4 the leafy trees, bushes and
+hedges. Shadow maps, clouds and wet roads (phase 3), ERYRI's people (phase 4) and the GPU ground cover (phase 5) aren't.
 
 - **The bake** writes `looks-eryri.json` and the six scan sets (colour, normal, packed AO/roughness) into
   `textures/` beside the world, plus `rock_face_03` for the cliffs. `ARDUDWY_BAKE_LOOKS_ONLY=1` adds them to a world
@@ -117,7 +123,7 @@ ERYRI's commit didn't have these, so they aren't here either:
 - photographic materials of its own beyond the six scans. (buildings and streets have since got scanned brick, stone,
   render and roofs in both renderers: `src/world/skins.ts`);
 - grass that moves in the wind beyond the near ring of tufts;
-- improved ferns and hedgerows (hedges only change material);
+- improved ferns;
 - cinematic exposure or tone mapping (both renderers use ACES at 0.9);
 - atmospheric perspective beyond the existing fog;
 - better weather, rain, sunsets, ocean reflections, wet surfaces other than paved roads, or night lighting;

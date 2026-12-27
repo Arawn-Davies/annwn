@@ -165,6 +165,7 @@ and Down recall lines.
 | `/time <hh:mm>` | use a 24-hour clock or a name such as dawn, morning, noon, afternoon, evening, dusk, night or midnight |
 | `/weather clear\|cloudy\|rain\|fog` | change the weather |
 | `/disaster surge\|earthquake\|gale` | start a natural disaster |
+| `/earthquake [1-10]` | an earthquake of that magnitude (6 if you don't say) |
 | `/god on\|off` | God Mode (its settings are in the pause menu) |
 | `/fly` | the free camera |
 | `/clear` | clear the chat |
