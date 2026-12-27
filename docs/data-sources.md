@@ -97,6 +97,10 @@ from them: what was taken and how is in [LICENSES/OS-OpenMap-Local.md](../LICENS
 - The player's body, head and hands: MakeHuman's HM08 mesh, CC0. See [LICENSES/MakeHuman.md](../LICENSES/MakeHuman.md).
 - Harlech castle's plan: published measurements and public-domain plans. See [castle-reference.md](castle-reference.md).
 
+- Ynys Afallon (`regions/ynys-afallon`): made up. Its ground, roads, houses, fields and railway are worked out by
+  `pipeline/ardudwy_pipeline/island.py` (`python -m ardudwy_pipeline.island` writes its snapshots again after a change),
+  and its rasters are made in the build, not downloaded (`made.py`). None of the sources above are in it.
+
 No map imagery, street photography or 3D tiles from Google or anyone else are used.
 
 ## LiDAR coverage
