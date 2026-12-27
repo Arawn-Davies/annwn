@@ -61,7 +61,7 @@ export const BUTTONS: Record<number, { does: string; key?: string; label: string
   2: { does: "landing gear / take what RB chose / reload", key: "KeyG", label: "X" },
   3: { does: "use: doors, car, dealer, train", key: "KeyE", label: "Y" },
   4: { does: "weapon wheel (hold)", key: "KeyQ", label: "LB" },
-  5: { does: "choose what to take", key: "KeyT", label: "RB" },
+  5: { does: "choose what to take", key: "KeyU", label: "RB" },
   8: { does: "walk or fly", key: "KeyF", label: "View" },
   9: { does: "menu", key: "Escape", label: "Menu" },
   10: { does: "run", key: "ShiftLeft", label: "L3" },

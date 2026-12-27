@@ -22,7 +22,7 @@ On desktop, press **F11** to toggle fullscreen on the current display. On Mac yo
 | Weapon wheel (time slows; scroll to change the weapon in a slot) | hold Q | hold LB |
 | Weapon slot | 1 to 6 | D-pad left / right |
 | Reload | R | X (with a gun in hand) |
-| Choose what to take / take it (on foot or driving) | T / G | RB / X (for five seconds after RB chooses, X takes it even with a gun in hand) |
+| Choose what to take / take it (on foot or driving) | U / G | RB / X (for five seconds after RB chooses, X takes it even with a gun in hand) |
 | Order at the bar | C | B |
 | Timetable for the nearest station or bus stop | J | |
 | On a train or bus: skip to the next stop (£100) | G | X |
@@ -82,7 +82,7 @@ ring fills, gold, as the next round is loaded.
 | Look round the aircraft: behind, over, under | mouse | right stick |
 | Rudder | Z / X | |
 | Landing gear up or down (not the light aircraft's) | G | X |
-| The jump jet: hover mode or jet mode | T | RB |
+| The jump jet: hover mode or jet mode | U | RB |
 | Fire rockets (the fighter, the jump jet and the military helicopter) | click | B |
 | Brakes, then back up slowly once stopped (on the ground, throttle closed) | hold S | hold LT |
 | Climb out, or bail out if it's moving, on the ground or in the air | E | Y |
@@ -135,8 +135,14 @@ presses.
 
 ## Chat and commands
 
-Press `` ` `` to chat locally or **/** to start a command. The world keeps moving while you type.
-Press Enter to submit or Esc to close. Up and Down recall lines and Tab completes command names.
+Press **T** (or `` ` ``) to open the chat, or **/** to open it with a command begun. It shows everything said and every
+command's answer so far: Page Up and Page Down or the mouse wheel scroll back through it. The world keeps moving while
+you type. Enter says the line, or runs it if it starts with a slash, and closes the chat; the last few lines stay on
+the screen for ten seconds. Esc closes it without.
+
+What a command could be finished with is listed as you type. Tab puts in the first, and pressed again goes on to the next
+(Shift+Tab goes back): commands, vehicles, weapons, substances, weather, times of day, debug settings and place names. Up
+and Down recall lines.
 
 | Command | What it does |
 |---|---|
@@ -157,7 +163,7 @@ Press Enter to submit or Esc to close. Up and Down recall lines and Tab complete
 | `/disaster surge\|earthquake\|gale` | start a natural disaster |
 | `/god on\|off` | God Mode (its settings are in the pause menu) |
 | `/fly` | the free camera |
-| `/clear` | clear the console |
+| `/clear` | clear the chat |
 
 ## Starting somewhere else
 

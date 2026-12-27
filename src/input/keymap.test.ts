@@ -158,8 +158,8 @@ test("every documented held key does what the controls doc says, in each mode", 
   for (const [mode, action, read, want] of DOCUMENTED) expect([mode, action, read(applyKeys(still, held(action), held(), mode as "walk"))]).toEqual([mode, action, want]);
 });
 
-test("the documented button keys press their controller buttons (Space A, C B, G X, E Y, Q LB, T RB, Shift L3, V R3, Esc Menu, M map)", () => {
-  const want: Record<string, number> = { Space: 0, KeyC: 1, KeyG: 2, KeyE: 3, KeyQ: 4, KeyT: 5, ShiftLeft: 10, KeyV: 11, Escape: 9, KeyM: 12, KeyF: 8 };
+test("the documented button keys press their controller buttons (Space A, C B, G X, E Y, Q LB, U RB, Shift L3, V R3, Esc Menu, M map)", () => {
+  const want: Record<string, number> = { Space: 0, KeyC: 1, KeyG: 2, KeyE: 3, KeyQ: 4, KeyU: 5, ShiftLeft: 10, KeyV: 11, Escape: 9, KeyM: 12, KeyF: 8 };
   for (const [code, button] of Object.entries(want)) expect(KEYMAP.find((k) => k.code === code)).toEqual({ code, button });
 });
 

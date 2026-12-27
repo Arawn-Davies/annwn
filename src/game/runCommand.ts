@@ -55,7 +55,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
   if ("error" in c) return [`! ${c.error}`];
   const [a0, a1] = c.args;
   const n = (v: string | undefined) => (v === undefined ? NaN : Number(v));
-  const keys = d.keys ?? { take: "T to choose it, G to take it", walk: "F to walk again" };
+  const keys = d.keys ?? { take: "U to choose it, G to take it", walk: "F to walk again" };
   switch (c.name) {
     case "debug":
     case "superjump":
@@ -75,7 +75,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       d.debug.drunk.units = n(a0);
       return [a0 + " units"];
     case "help":
-      return COMMANDS.map((x) => `/${x.usage.replace(" | tp ", " | /tp ").padEnd(34)} ${x.help}`);
+      return COMMANDS.map((x) => `/${x.name === "spawn" ? "spawn <vehicle>" : x.usage.replace(" | tp ", " | /tp ")}: ${x.help}`);
     case "clear":
       d.clear?.();
       return [];
@@ -104,7 +104,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       if (!d.spawn) return ["! Nothing to spawn here."];
       {
         const what = spawnNamed(c.args);
-        return what ? [d.spawn(what)] : [`! /spawn ${SPAWNS.join("|")}`];
+        return what ? [d.spawn(what)] : [`! /spawn <vehicle>: ${SPAWNS.join(", ")}`];
       }
     case "give": {
       if (!a0) return ["! /give <weapon>|all|ammo|<drug> [n]|drugs"]; // (an empty name matches every weapon)

@@ -892,7 +892,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       for (const auto& c : pendingCommands_) runConsole(c);
       pendingCommands_.clear();
     }
-    consoleFor_ = std::max(0.0f, consoleFor_ - dt);
+    for (auto& l : chatLog_) l.age += dt;
+    caretBlink_ += dt;
     saveAge_ += dt;
     if (saveAge_ > 2) {
       script_->saveGame();
@@ -1379,36 +1380,7 @@ void App::hud(int width, int height) {
     text_->rect(cx - 60 * s, cy - 18 * s, 120 * s, 36 * s, glm::vec3(0.04f), 0.85f);
     text_->write(view_.wheelCurrent, cx, cy + 5 * s, 13 * s, glm::vec3(1), 0.5f);
   }
-  if (!chatDraft.empty()) {
-    text_->rect(0, height - 84*s, float(width), 84*s, glm::vec3(0.05f), 0.92f);
-    text_->write("Local chat    /help for commands    Esc to close", 20*s, height - 54*s, 15*s, glm::vec3(0.75f));
-    text_->write(chatDraft, 20*s, height - 20*s, 21*s);
-  }
-  // the console's answer, top left under the HUD, as the web game's console lines (! in red: it went wrong)
-  if (consoleFor_ > 0 && !consoleOut_.empty()) {
-    std::vector<std::string> lines;
-    std::string cur;
-    for (char c : consoleOut_) {
-      if (c == '\n') {
-        lines.push_back(cur);
-        cur.clear();
-      } else
-        cur += c;
-    }
-    lines.push_back(cur);
-    if (lines.size() > 22) lines.resize(22);
-    const float fs = 13 * s, line = 17 * s;
-    float w = 0;
-    for (const auto& l : lines) w = std::max(w, text_->width(l, fs));
-    w = std::min(w + 24 * s, width * 0.7f);
-    const float a = std::min(1.0f, consoleFor_);
-    text_->rect(12 * s, 52 * s, w, 12 * s + line * float(lines.size()), glm::vec3(0.03f, 0.05f, 0.07f), 0.85f * a);
-    for (size_t k = 0; k < lines.size(); k++) {
-      const bool err = !lines[k].empty() && lines[k][0] == '!';
-      const glm::vec3 c = k == 0 ? rgb(0x7fd4ff) : err ? rgb(0xff6b4a) : glm::vec3(1);
-      text_->write(lines[k], 24 * s, 52 * s + 6 * s + fs + line * float(k), fs, c);
-    }
-  }
+  drawChat(width, height, s);
   // a panel of text (the timetable), bottom centre, as the web game's dialogue box
   if (!view_.panel.empty()) {
     std::vector<std::string> lines;
@@ -2095,27 +2067,155 @@ void App::drawBoards(int width, int height) {
   }
 }
 
-std::string App::completeLine(const std::string& line) {
-  return !line.empty() && line.front() == '/' ? script_->command(line,true) : line;
+namespace {
+constexpr float CHAT_STAYS = 10;  // seconds a line's left on the screen, the chat closed (ui/console.ts STAYS)
+constexpr int CHAT_RECENT = 12;   // and how many rows of them
+
+std::vector<std::string> linesOf(const std::string& text) {
+  std::vector<std::string> out(1);
+  for (char c : text)
+    if (c == '\n') out.emplace_back();
+    else out.back() += c;
+  return out;
+}
+
+/** `text` in rows no wider than `width`: broken at its spaces, or in the middle of a word that's wider than a row by itself. */
+std::vector<std::string> wrapped(const Text& font, const std::string& text, float size, float width) {
+  std::vector<std::string> rows;
+  std::string row;
+  size_t at = 0;
+  while (at < text.size()) {
+    // the next word, and the spaces before it
+    size_t end = at;
+    while (end < text.size() && text[end] == ' ') end++;
+    while (end < text.size() && text[end] != ' ') end++;
+    std::string word = text.substr(at, end - at);
+    at = end;
+    if (font.width(row + word, size) <= width) {
+      row += word;
+      continue;
+    }
+    if (!row.empty()) {
+      rows.push_back(row);
+      row.clear();
+      word.erase(0, std::min(word.find_first_not_of(' '), word.size()));
+    }
+    while (font.width(word, size) > width) {
+      size_t n = 0;
+      for (;;) {
+        size_t next = n + 1;
+        while (next < word.size() && (static_cast<unsigned char>(word[next]) & 0xc0) == 0x80) next++;
+        if (n && font.width(word.substr(0, next), size) > width) break;
+        n = next;
+        if (n >= word.size()) break;
+      }
+      rows.push_back(word.substr(0, n));
+      word.erase(0, n);
+    }
+    row = word;
+  }
+  if (!row.empty() || rows.empty()) rows.push_back(row);
+  return rows;
+}
+}  // namespace
+
+void App::say(const std::string& text, const glm::vec3& colour) {
+  for (const auto& l : linesOf(text)) chatLog_.push_back({l, colour});
+  if (chatLog_.size() > 500) chatLog_.erase(chatLog_.begin(), chatLog_.end() - 500);
+}
+
+void App::chatTab(bool back) {
+  chat.line = script_->chatTab(chat.line, back);
+  chat.caret = chat.line.size();
+  chatOffers_ = linesOf(script_->chatOffers(chat.line));
+}
+
+void App::chatTyped() {
+  script_->chatTyping();
+  chatOffers_ = linesOf(script_->chatOffers(chat.line));
+}
+
+void App::drawChat(int width, int height, float s) {
+  // bottom left, as the web game's (ui/console.ts): open, all of it, to scroll back through; closed, the last of it a while
+  const float fs = 14 * s, line = 19 * s, left = 10 * s, pad = 8 * s, w = std::min(width * 0.62f, 860 * s);
+  if (chatWidth_ != w) {
+    chatWidth_ = w;
+    for (auto& l : chatLog_) l.rows.clear();
+  }
+  std::vector<std::pair<const std::string*, const ChatLine*>> rows;
+  for (auto& l : chatLog_) {
+    if (l.rows.empty()) l.rows = wrapped(*text_, l.text, fs, w - 2 * pad);
+    if (!chat.open && l.age > CHAT_STAYS) continue;
+    for (const auto& r : l.rows) rows.push_back({&r, &l});
+  }
+  const float entry = chat.open ? 32 * s : 0, foot = height - 10 * s - entry - (chat.open ? 4 * s : 0);
+  const int fit = chat.open ? std::max(4, int((foot - height * 0.32f) / line)) : CHAT_RECENT;
+  chat.scroll = std::clamp(chat.scroll, 0, std::max(0, int(rows.size()) - fit));
+  const int last = int(rows.size()) - (chat.open ? chat.scroll : 0), first = std::max(0, last - fit);
+  if (last > first) {
+    const float h = line * float(last - first) + 8 * s;
+    float shown = chat.open ? 1.0f : 0.0f;  // (going out as the newest of it does)
+    for (int k = first; k < last; k++) shown = std::max(shown, std::min(1.0f, CHAT_STAYS - rows[size_t(k)].second->age));
+    text_->rect(left, foot - h, w, h, glm::vec3(0), (chat.open ? 0.62f : 0.42f) * shown);
+    for (int k = first; k < last; k++) {
+      const auto& [text, from] = rows[size_t(k)];
+      const float a = chat.open ? 1.0f : std::clamp(CHAT_STAYS - from->age, 0.0f, 1.0f);
+      text_->write(*text, left + pad, foot - 4 * s - line * float(last - 1 - k) - 5 * s, fs, from->colour, 0, a);
+    }
+    if (chat.open && int(rows.size()) > fit) {
+      // how far back you are
+      const float part = float(fit) / float(rows.size()), bar = h * part, at = (h - bar) * float(first) / float(std::max(1, int(rows.size()) - fit));
+      text_->rect(left + w - 4 * s, foot - h + at, 3 * s, bar, glm::vec3(1), 0.45f);
+    }
+  }
+  if (!chat.open) return;
+  const float y = height - 10 * s;
+  text_->rect(left, y - entry, w, entry, glm::vec3(0), 0.7f);
+  if (chat.line.empty()) text_->write("Say something, or / for a command (Tab finishes it)", left + pad, y - 11 * s, fs, glm::vec3(0.6f));
+  // (a line longer than the box: slid along to keep the caret in it)
+  size_t from = 0;
+  while (from < chat.caret && text_->width(chat.line.substr(from, chat.caret - from), fs) > w - 3 * pad) {
+    from++;
+    while (from < chat.line.size() && (static_cast<unsigned char>(chat.line[from]) & 0xc0) == 0x80) from++;
+  }
+  size_t to = chat.line.size();
+  while (to > from && text_->width(chat.line.substr(from, to - from), fs) > w - 2 * pad) {
+    to--;
+    while (to > from && (static_cast<unsigned char>(chat.line[to]) & 0xc0) == 0x80) to--;
+  }
+  text_->write(chat.line.substr(from, to - from), left + pad, y - 11 * s, fs);
+  const float caretX = left + pad + text_->width(chat.line.substr(from, chat.caret - from), fs);
+  if (std::fmod(caretBlink_, 1.0f) < 0.6f) text_->rect(caretX, y - 25 * s, 1.5f * s, 18 * s, glm::vec3(1), 0.9f);
+  // what the word could be finished as, over it, the one Tab has put in lit
+  if (chatOffers_.size() > 2 || (chatOffers_.size() == 2 && !chatOffers_[1].empty())) {
+    const int at = std::atoi(chatOffers_[0].c_str());
+    std::vector<std::string> list(chatOffers_.begin() + 2, chatOffers_.end());
+    const std::vector<std::string> note = chatOffers_[1].empty() ? std::vector<std::string>{} : wrapped(*text_, chatOffers_[1], fs, w - 4 * pad);
+    float ow = 0;
+    for (const auto& l : list) ow = std::max(ow, text_->width(l, fs));
+    for (const auto& l : note) ow = std::max(ow, text_->width(l, fs));
+    const float h = line * float(list.size() + note.size()) + 8 * s, ox = left + 18 * s, oy = y - entry - 6 * s - h;
+    text_->rect(ox, oy, ow + 2 * pad, h, glm::vec3(0.02f), 0.93f);
+    float ty = oy + 4 * s + fs;
+    for (size_t k = 0; k < list.size(); k++, ty += line) text_->write(list[k], ox + pad, ty, fs, int(k) == at ? rgb(0xffe25c) : glm::vec3(0.8f));
+    for (const auto& l : note) text_->write(l, ox + pad, ty, fs, glm::vec3(0.55f)), ty += line;
+  }
 }
 
 void App::submitLine(const std::string& line) {
   const auto start = line.find_first_not_of(" \t");
   if (start == std::string::npos) return;
-  if (line[start] == '/') {
-    runConsole(line.substr(start));
-    if (line.substr(start) == "/clear") consoleOut_.clear();
-  } else {
-    consoleOut_ = "You · " + line.substr(start);
-    consoleFor_ = 6;
-  }
+  if (line[start] == '/') runConsole(line.substr(start));
+  else say("You: " + line.substr(start), glm::vec3(1));
 }
 
 void App::runConsole(const std::string& line) {
   const std::string said = script_->command(line);
   std::printf("console: %s\n", line.c_str());
-  consoleOut_ = "> " + line + (said.empty() ? "" : "\n" + said);
-  consoleFor_ = said.find('\n') != std::string::npos ? 15.0f : 6.0f;  // a long answer (help) stays longer
+  if (line == "/clear" || line == "clear") return chatLog_.clear();
+  say(line, rgb(0x7fd4ff));
+  if (!said.empty())
+    for (const auto& l : linesOf(said)) say(l, l[0] == '!' ? rgb(0xff8a7a) : glm::vec3(1));  // (! in red: it went wrong)
 }
 
 void App::drawPerf(int width, int height) {

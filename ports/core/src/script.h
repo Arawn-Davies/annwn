@@ -148,7 +148,12 @@ class Script {
    * the menu up; `away`: another window's in front. */
   std::vector<float> soundFrame(float dt, bool paused, bool away);
   /** Run a console line: what it says back (lines split by '\n'). */
-  std::string command(const std::string& line, bool complete = false);
+  std::string command(const std::string& line);
+  /** The chat's Tab (`back`: with Shift): the line with its last word finished, the next that fits each time. */
+  std::string chatTab(const std::string& line, bool back);
+  /** What fits the line as it's typed: which is in it (or -1), a note, and the words, a line each (port.ts chatOffers). */
+  std::string chatOffers(const std::string& line);
+  void chatTyping();
   ~Script();
   Script(const Script&) = delete;
   Script& operator=(const Script&) = delete;

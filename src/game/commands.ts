@@ -2,6 +2,12 @@
 
 import { destinations } from "../region/active";
 import { SPAWNS } from "./spawnKinds";
+import { WEAPONS } from "../combat/weapons";
+import { SUBSTANCE_IDS } from "../items/substances";
+import { GOD_DEFAULTS } from "./god";
+
+/** debug's settings (debugCommand.ts). */
+const DEBUG_WORDS = Object.keys(GOD_DEFAULTS).map((k) => (k === "on" ? "enabled" : k.toLowerCase()));
 
 export type Command = { name: string; usage: string; help: string };
 
@@ -29,7 +35,7 @@ export const COMMANDS: Command[] = [
   { name: "earthquake", usage: "earthquake [1-10]", help: "start a quake of the given magnitude" },
   { name: "god", usage: "god on|off", help: "enable invincibility or disable debug effects" },
   { name: "fly", usage: "fly", help: "the free camera (F to walk again)" },
-  { name: "clear", usage: "clear", help: "clear the console" },
+  { name: "clear", usage: "clear", help: "clear the chat" },
 ];
 
 /** A line split into a command and its arguments (quotes keep spaces together), or why it can't be. */
@@ -41,15 +47,70 @@ export function parseCommand(line: string): { name: string; args: string[] } | {
   return { name, args: parts.slice(1).map((a) => a.replace(/^"|"$/g, "")) };
 }
 
-/** Tab: finish the command name when what's typed picks out just one. */
-export function complete(typed: string): string {
-  const prefix = typed.startsWith("/") ? "/" : "";
-  const spawning = /^(\/?spawn\s+)(\S+)$/i.exec(typed); // (a vehicle's name, the same)
-  if (spawning) {
-    const named = SPAWNS.filter((s) => s.startsWith(spawning[2].toLowerCase()));
-    return named.length === 1 ? `${spawning[1]}${named[0]} ` : typed;
-  }
-  if (typed.includes(" ")) return typed;
-  const hits = COMMANDS.filter((c) => c.name.startsWith(typed.slice(prefix.length).toLowerCase()));
-  return hits.length === 1 ? `${prefix}${hits[0].name} ` : typed;
+/** What each command's first word can be; `debug`'s second as well. */
+const words: Record<string, () => readonly string[]> = {
+  spawn: () => SPAWNS,
+  give: () => ["all", "ammo", "drugs", ...WEAPONS.map((w) => w.id), ...SUBSTANCE_IDS],
+  time: () => ["dawn", "morning", "noon", "afternoon", "evening", "dusk", "night", "midnight"],
+  weather: () => ["clear", "cloudy", "rain", "fog", "snow", "thunderstorm"],
+  disaster: () => ["surge", "earthquake", "gale"],
+  wanted: () => ["0", "1", "2", "3", "4", "5"],
+  superjump: () => ["on", "off"],
+  moongravity: () => ["on", "off"],
+  god: () => ["on", "off"],
+  debug: () => DEBUG_WORDS,
+};
+
+/**
+ * What a command half typed could be finished as, best first: each the word itself and the whole line with it in.
+ * `places`: the names /tp knows. Nothing for ordinary chat (no slash).
+ */
+export function completions(typed: string, places: readonly string[] = []): { word: string; line: string }[] {
+  if (!typed.startsWith("/")) return [];
+  const fits = (of: readonly string[], want: string) => {
+    const w = want.toLowerCase(), all = [...new Set(of)];
+    return [...all.filter((x) => x.toLowerCase().startsWith(w)), ...all.filter((x) => w && !x.toLowerCase().startsWith(w) && x.toLowerCase().includes(w))];
+  };
+  const m = /^\/(\S*)$/.exec(typed);
+  if (m) return fits(COMMANDS.map((c) => c.name), m[1]).filter((n) => n.startsWith(m[1].toLowerCase())).map((word) => ({ word: "/" + word, line: `/${word} ` }));
+  const [, name, rest] = /^\/(\S+)\s+(.*)$/.exec(typed) ?? [];
+  if (name === undefined) return [];
+  const command = name.toLowerCase();
+  // (a place's name can be several words: all that's typed is the one name)
+  if (command === "tp") return /^-?\d/.test(rest) ? [] : fits([...destinations.map((p) => p.shortcut), ...places], rest).map((word) => ({ word, line: `/${name} ${word}` }));
+  const parts = rest.split(/\s+/), last = parts[parts.length - 1];
+  const of = parts.length === 1 ? words[command]?.() : command === "debug" && parts.length === 2 ? (parts[0].toLowerCase() === "weather" ? words.weather() : ["on", "off"]) : undefined;
+  return of ? fits(of, last).map((word) => ({ word, line: `/${[name, ...parts.slice(0, -1), word].join(" ")} ` })) : [];
+}
+
+/** How the command being typed is used, once its name's all there. */
+export function usageOf(typed: string): string {
+  const name = /^\/(\S+)/.exec(typed)?.[1].toLowerCase();
+  const c = COMMANDS.find((x) => x.name === name);
+  if (!c) return "";
+  // (a long list of kinds is what Tab's for)
+  return "/" + (c.name === "spawn" ? "spawn <vehicle>" : c.usage);
+}
+
+/**
+ * Tab in the chat: the first press finishes the word with the best completion, each one after goes on to the next
+ * (Shift: back), as in Minecraft. `typing`: something else was typed.
+ */
+export function createCompleter(places: () => readonly string[]) {
+  let from: string | undefined, given = "", at = 0;
+  return {
+    typing: () => void (from = undefined),
+    /** What fits what was typed, and which of them is in the line now (-1: none yet). */
+    offers: (line: string) => (from === undefined || line !== given ? { all: completions(line, places()), at: -1 } : { all: completions(from, places()), at }),
+    tab(line: string, back = false): string {
+      if (line !== given) from = undefined;
+      const start = from === undefined, all = completions(from ?? line, places());
+      if (!all.length) return line;
+      if (start) (from = line), (at = back ? all.length - 1 : 0);
+      else at = (at + (back ? -1 : 1) + all.length) % all.length;
+      given = all[at].line;
+      if (all.length === 1) from = undefined; // (the only one: Tab again goes on to the next word)
+      return given;
+    },
+  };
 }

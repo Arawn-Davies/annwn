@@ -959,9 +959,31 @@ bool Script::wantsConsole() {
   return b;
 }
 
-std::string Script::command(const std::string& line, bool complete) {
+std::string Script::chatTab(const std::string& line, bool back) {
+  JSValue args[2] = {JS_NewStringLen(impl_->ctx, line.data(), line.size()), JS_NewBool(impl_->ctx, back)};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "chatTab", 2, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const std::string out = s ? s : line;
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  return out;
+}
+
+std::string Script::chatOffers(const std::string& line) {
   JSValue args[1] = {JS_NewStringLen(impl_->ctx, line.data(), line.size())};
-  JSValue r = callMethod(impl_->ctx, impl_->game, complete ? "completeCommand" : "command", 1, args);
+  JSValue r = callMethod(impl_->ctx, impl_->game, "chatOffers", 1, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const std::string out = s ? s : "";
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  return out;
+}
+
+void Script::chatTyping() { JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "chatTyping", 0, nullptr)); }
+
+std::string Script::command(const std::string& line) {
+  JSValue args[1] = {JS_NewStringLen(impl_->ctx, line.data(), line.size())};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "command", 1, args);
   const char* s = JS_ToCString(impl_->ctx, r);
   const std::string out = s ? s : "";
   JS_FreeCString(impl_->ctx, s);

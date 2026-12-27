@@ -1030,7 +1030,7 @@ async function start(): Promise<void> {
       ownPlane = planeInReach()!.craft;
       unpiloted.delete(ownPlane);
       controls.setPiloting();
-      overlay.say(`W/S throttle · arrows steer · A/D roll · G gear${hoversOrFlies(ownPlane) ? " · T hover/jet" : ""}${armedAircraft(ownPlane.kind) ? " · click: rockets" : ""} · E out`);
+      overlay.say(`W/S throttle · arrows steer · A/D roll · G gear${hoversOrFlies(ownPlane) ? " · U hover/jet" : ""}${armedAircraft(ownPlane.kind) ? " · click: rockets" : ""} · E out`);
       return true;
     }
     const me = controls.player();
@@ -1105,7 +1105,7 @@ async function start(): Promise<void> {
     return true;
   });
 
-  // Substances: packets lying about, picked up by walking over them; T chooses, G takes.
+  // Substances: packets lying about, picked up by walking over them; U chooses, G takes.
   const habit = newHabit();
   const pickups = loot.pickups;
   let chosen = 0;
@@ -1981,13 +1981,13 @@ async function start(): Promise<void> {
   );
   const carried = () => SUBSTANCES.filter((s) => habit.stash[s.id] > 0);
   window.addEventListener("keydown", (e) => {
-    if (e.code === "KeyT") chosen += 1;
+    if (e.code === "KeyU") chosen += 1;
     if (e.code === "KeyG" && !e.repeat && (riding || onBus !== undefined)) return skipRide(); // (aboard: skip the ride)
-    // at the controls: G (X) the gear, T (RB) a jump jet's mode; nothing taken while flying
+    // at the controls: G (X) the gear, U (RB) a jump jet's mode; nothing taken while flying
     if (controls.mode() === "pilot") {
       if (e.repeat) return;
       if (e.code === "KeyG") overlay.say(GEAR_SAID[toggleGear(ownPlane)]);
-      const m = e.code === "KeyT" ? toggleVtol(ownPlane) : undefined;
+      const m = e.code === "KeyU" ? toggleVtol(ownPlane) : undefined;
       if (m) overlay.say(VTOL_SAID[m]);
       return;
     }
@@ -2284,7 +2284,12 @@ async function start(): Promise<void> {
     if (minimap.bigOpen()) minimap.toggleBig();
     overlay.say(`Arrived at ${districtAt(places, tx, tz, Math.max(world.groundHeight(tx, tz), SEA_LEVEL))}`);
   }));
-  // The command console: ` or / opens it
+  // The chat and its commands: T (or `) opens it, / with a command begun
+  const spots = () => [
+    ...places.places,
+    ...trainService.stations.map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
+    ...(world.airfield ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
+  ];
   const consoleUi = createConsole((line) =>
     runCommand(line, {
       travelTo: (to) => {
@@ -2306,11 +2311,7 @@ async function start(): Promise<void> {
           leaveEverything();
           controls.respawn(x, z);
         }),
-      spots: () => [
-        ...places.places,
-        ...trainService.stations.map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
-        ...(world.airfield ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
-      ],
+      spots,
       spawn,
       combat,
       habit,
@@ -2336,12 +2337,13 @@ async function start(): Promise<void> {
       refuel: () => refuel(boating >= 0 ? boats.list[boating].boat : controls.mode()==="drive" ? controls.car() : controls.mode()==="pilot" ? ownPlane : controls.mode() === "walk" && controls.onFoot.pack.worn ? controls.onFoot.pack : undefined,wallet,god),
       clear: () => consoleUi.clear(),
     }),
+    () => spots().map((p) => p.name),
   );
   window.addEventListener(
     "keydown",
     (e) => {
       if (consoleUi.isOpen() || menu.isOpen() || e.repeat) return;
-      if (e.code === "Backquote" || e.code === "Slash") {
+      if (e.code === "KeyT" || e.code === "Backquote" || e.code === "Slash") {
         e.preventDefault();
         e.stopImmediatePropagation();
         controls.releaseKeys();
@@ -2368,7 +2370,7 @@ async function start(): Promise<void> {
     "Click to look around · W A S D move · Shift runs · Esc menu\n" +
     "Flying: Space up, Shift down, C fast · Walking: Space jumps · F switches between flying and walking\n" +
     "V brings the car · E gets in and out · Driving: W/S go and brake, A/D steer, Space handbrake\n" +
-    "On foot: click to punch or shoot · 1–6 weapon slots · hold Q weapon wheel · T choose what to take · G take it\n" +
+    "On foot: click to punch or shoot · 1–6 weapon slots · hold Q weapon wheel · U choose what to take · G take it\n" +
     "M large map · N corner map · E next to a dealer to buy · C talk to someone (on foot)";
   const PAD_HELP =
     "Controller: left stick move · right stick look · RT shoot/accelerate · LT brake · A jump/handbrake\n" +
@@ -3656,7 +3658,7 @@ async function start(): Promise<void> {
         : `E: buy ${substance(dealerOffer(nearDealer)).name} · ${wallet.cash === 0 ? "free" : `£${PRICES[dealerOffer(nearDealer)]}`}`;
     const on = habit.active.map((a) => `${substance(a.id).name}${a.down ? " (coming down)" : ""} ${Math.ceil(a.left)}s`);
     overlay.setItems(
-      [have.length ? `${have[chosen % have.length].name} ×${habit.stash[have[chosen % have.length].id]} · T change · G take` : "", on.join(" · ")]
+      [have.length ? `${have[chosen % have.length].name} ×${habit.stash[have[chosen % have.length].id]} · U change · G take` : "", on.join(" · ")]
         .concat(dealerLine)
         .concat(drunk.units >= 0.5 ? `Drink: ${drunk.units.toFixed(1)} units${drunkWobble(drunk) > 0.5 ? " (steaming)" : drunkWobble(drunk) > 0 ? " (merry)" : ""}` : "")
         .concat(atBar() && !ordering ? "C: order" : "")

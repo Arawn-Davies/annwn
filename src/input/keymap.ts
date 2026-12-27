@@ -31,7 +31,7 @@ const OWN: [string, DesktopAction][] = [
   ["Digit1", "digit1"], ["Digit2", "digit2"], ["Digit3", "digit3"], ["Digit4", "digit4"], ["Digit5", "digit5"],
   ["Digit6", "digit6"], ["Digit7", "digit7"], ["Digit8", "digit8"], ["Digit9", "digit9"], ["Digit0", "digit0"],
   ["Equal", "zoomIn"], ["Minus", "zoomOut"],
-  ["Backquote", "console"], ["Slash", "console"],
+  ["KeyT", "console"], ["Backquote", "console"], ["Slash", "console"],
 ];
 
 export const KEYMAP: KeyBinding[] = [

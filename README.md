@@ -90,13 +90,13 @@ for Windows, macOS and Linux are in [docs/building.md](docs/building.md).
 | Run / jump | Shift / Space | L3 / A |
 | Use (doors, cars, bikes, boats, aircraft, trains), and get or bail out | E | Y |
 | Shoot / aim | click / hold right button | RT / LT |
-| Choose what to take / take it (not while flying) | T / G | RB / X (X reloads a gun in hand, unless RB has just chosen) |
+| Choose what to take / take it (not while flying) | U / G | RB / X (X reloads a gun in hand, unless RB has just chosen) |
 | Bring your car | V | R3 |
 | Jetpack on or off | B | God Mode |
 | Map | M | D-pad up |
 | Walk or fly the free camera | F | View |
 | Pause menu | Esc | Menu |
-| Command console | `` ` `` or / | |
+| Chat and commands | T, `` ` `` or / | |
 
 Every control, for each vehicle, is in [docs/controls.md](docs/controls.md) and in the pause menu.
 

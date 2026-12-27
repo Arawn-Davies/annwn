@@ -62,8 +62,17 @@ class App {
   void setRefresh(int hz) { frameBudget_ = 1.f / float(std::clamp(hz, 30, 60)); }
   /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
   void submitLine(const std::string& line);
-  std::string completeLine(const std::string& line);
-  std::string chatDraft;
+  /** The chat, open: the line being typed and where in it the caret is (bytes), and how many lines it's scrolled back. */
+  struct Chat {
+    bool open = false;
+    std::string line;
+    size_t caret = 0;
+    int scroll = 0;
+  } chat;
+  /** Tab in the chat (`back`: with Shift): its line finished, the next that fits each time. */
+  void chatTab(bool back);
+  /** The chat's line changed some other way: what fits it is worked out again. */
+  void chatTyped();
   bool menuOpen() const { return menu_.open; }
   /** The large map's up: the mouse is free on it (its pointer drags it round, its wheel zooms). */
   bool searchingMap() const { return bigOpen_ && searchActive_; }
@@ -270,8 +279,18 @@ class App {
   std::function<std::string(const std::string&)> askText_;
   std::function<void(const float*, size_t)> playVoices_;
   std::vector<std::string> pendingCommands_;
-  std::string consoleOut_;  // what the last console line said back, shown a while
-  float consoleFor_ = 0;
+  /** Everything said in the chat and by its commands, oldest first: `age`, seconds since; and it wrapped to `wrapped_` px. */
+  struct ChatLine {
+    std::string text;
+    glm::vec3 colour;
+    float age = 0;
+    std::vector<std::string> rows;
+  };
+  std::vector<ChatLine> chatLog_;
+  float chatWidth_ = 0, caretBlink_ = 0;
+  std::vector<std::string> chatOffers_;  // (Script::chatOffers, a line each)
+  void say(const std::string& text, const glm::vec3& colour);
+  void drawChat(int width, int height, float s);
   void runConsole(const std::string& line);  // the game is saved every two seconds, as the web game's
   float uiScale_ = 1.0f;
   int screenH_ = 720;

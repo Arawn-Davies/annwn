@@ -514,14 +514,15 @@ int main(int argc, char** argv) {
   }
   SDL_GL_SetSwapInterval(1);
 #ifndef __SWITCH__
-  bool chatting = false, slashPressed = false;
-  std::string draft, unsent;
+  bool slashPressed = false;
+  std::string unsent;
+  App* talker = nullptr;  // (the game, once it's made: whose chat it is)
   std::vector<std::string> history;
   size_t historyAt = 0;
   cfg.askText = [&](const std::string&) -> std::string {
     if (const char* given = std::getenv("ARDUDWY_CONSOLE_LINE")) return given;
-    chatting = true;
-    draft = slashPressed ? "/" : "";
+    talker->chat = {true, slashPressed ? "/" : "", slashPressed ? 1u : 0u, 0};
+    talker->chatTyped();
     historyAt = history.size();
     SDL_StartTextInput();
     return {};
@@ -594,6 +595,9 @@ int main(int argc, char** argv) {
     }
     App& app = *made;
 #ifndef __SWITCH__
+    talker = made.get();
+#endif
+#ifndef __SWITCH__
     if (!bench.empty()) return runBench(app, win, bench, benchOut);
 #endif
     SDL_GameController* pad = nullptr;
@@ -662,7 +666,7 @@ int main(int argc, char** argv) {
       bool screenshot = false;
 #ifndef __SWITCH__
       slashPressed = false;
-      bool typing = chatting;
+      bool typing = app.chat.open;
 #endif
       const bool editingMap = app.searchingMap();
       while (SDL_PollEvent(&e)) {
@@ -713,32 +717,62 @@ int main(int argc, char** argv) {
           continue;
         }
 #ifndef __SWITCH__
-        if (chatting) {
-          if (e.type == SDL_TEXTINPUT && draft.size() < 256) draft += e.text.text;
+        if (app.chat.open) {
+          auto& c = app.chat;
+          // (from one letter to the next, whichever way: a letter can be several bytes)
+          auto step = [&](size_t at, int way) {
+            if (way < 0 ? at == 0 : at >= c.line.size()) return at;
+            do at += size_t(way);
+            while (at > 0 && at < c.line.size() && (static_cast<unsigned char>(c.line[at]) & 0xc0) == 0x80);
+            return at;
+          };
+          auto put = [&](const std::string& text) {
+            for (const char ch : text)
+              if (static_cast<unsigned char>(ch) >= 32 && c.line.size() < 256) c.line.insert(c.caret++, 1, ch);
+            app.chatTyped();
+          };
+          if (e.type == SDL_TEXTINPUT) put(e.text.text);
+          if (e.type == SDL_MOUSEWHEEL) c.scroll += e.wheel.y * 3;
           if (e.type == SDL_KEYDOWN) {
             const auto key = e.key.keysym.scancode;
-            if (key == SDL_SCANCODE_TAB) draft = app.completeLine(draft);
+            const bool shortcut = e.key.keysym.mod & (KMOD_CTRL | KMOD_GUI);
+            if (key == SDL_SCANCODE_TAB) app.chatTab(e.key.keysym.mod & KMOD_SHIFT);
+            if (key == SDL_SCANCODE_V && shortcut)
+              if (char* text = SDL_GetClipboardText()) {
+                put(text);
+                SDL_free(text);
+              }
+            const size_t was = historyAt;
             if (key == SDL_SCANCODE_UP && historyAt > 0) {
-              if (historyAt == history.size()) unsent = draft;
-              draft = history[--historyAt];
+              if (historyAt == history.size()) unsent = c.line;
+              --historyAt;
             }
-            if (key == SDL_SCANCODE_DOWN && historyAt < history.size()) {
-              ++historyAt;
-              draft = historyAt == history.size() ? unsent : history[historyAt];
+            if (key == SDL_SCANCODE_DOWN && historyAt < history.size()) ++historyAt;
+            if (historyAt != was) {
+              c.line = historyAt == history.size() ? unsent : history[historyAt];
+              c.caret = c.line.size();
+              app.chatTyped();
             }
-            if (key == SDL_SCANCODE_BACKSPACE && !draft.empty()) {
-              size_t i = draft.size()-1;
-              while (i && (static_cast<unsigned char>(draft[i]) & 0xc0) == 0x80) --i;
-              draft.resize(i);
+            if (key == SDL_SCANCODE_PAGEUP) c.scroll += 10;
+            if (key == SDL_SCANCODE_PAGEDOWN) c.scroll -= 10;
+            if (key == SDL_SCANCODE_LEFT) c.caret = step(c.caret, -1);
+            if (key == SDL_SCANCODE_RIGHT) c.caret = step(c.caret, 1);
+            if (key == SDL_SCANCODE_HOME) c.caret = 0;
+            if (key == SDL_SCANCODE_END) c.caret = c.line.size();
+            if ((key == SDL_SCANCODE_BACKSPACE && c.caret > 0) || (key == SDL_SCANCODE_DELETE && c.caret < c.line.size())) {
+              const size_t to = step(c.caret, key == SDL_SCANCODE_DELETE ? 1 : -1), from = std::min(to, c.caret);
+              c.line.erase(from, std::max(to, c.caret) - from);
+              c.caret = from;
+              app.chatTyped();
             }
             const bool send = key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER;
-            if (send || key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_GRAVE) {
-              if (send && !draft.empty()) {
-                app.submitLine(draft);
-                history.push_back(draft);
+            if (send || key == SDL_SCANCODE_ESCAPE || (key == SDL_SCANCODE_GRAVE && c.line.empty())) {
+              if (send && !c.line.empty()) {
+                app.submitLine(c.line);
+                if (history.empty() || history.back() != c.line) history.push_back(c.line);
                 if (history.size() > 100) history.erase(history.begin());
               }
-              chatting = false;
+              c = {};
               SDL_StopTextInput();
             }
           }
@@ -872,6 +906,18 @@ int main(int argc, char** argv) {
           scriptedPoint = {m.motion.x, m.motion.y};
           SDL_PushEvent(&m);
         }
+        if (p.rfind("type:", 0) == 0) {  // letters typed, as from a real keyboard: type:/spawn
+          SDL_Event t{};
+          t.type = SDL_TEXTINPUT;
+          std::snprintf(t.text.text, sizeof t.text.text, "%s", p.c_str() + 5);
+          SDL_PushEvent(&t);
+        }
+        if (p.rfind("tap:", 0) == 0) {  // a key gone down, through the same events as a real one: tap:Tab
+          SDL_Event k{};
+          k.type = SDL_KEYDOWN;
+          k.key.keysym.scancode = scancodeOf(p.substr(4));
+          SDL_PushEvent(&k);
+        }
         if (p == "click" || p == "dblclick" || p == "release") {  // the left mouse button, through the same events as a real one
           SDL_Event m{};
           m.type = p == "release" ? SDL_MOUSEBUTTONUP : SDL_MOUSEBUTTONDOWN;
@@ -949,7 +995,6 @@ int main(int argc, char** argv) {
         in.keyboard = true;
         fireDown = aimDown = captureClick = false;
       }
-      app.chatDraft = chatting ? "> " + draft + "_" : "";
 #endif
       app.frame(in, dt, w, h);
       if (screenshot) {

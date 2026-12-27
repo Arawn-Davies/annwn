@@ -179,7 +179,7 @@ test("the hints name the keyboard's keys after the keyboard's used, the controll
   expect(keyedHint("Y: fly", true)).toBe("E: fly");
   expect(keyedHint("Y: fly", false)).toBe("Y: fly");
   expect(keyedHint("Y: get in", true)).toBe("E: get in");
-  expect(keyedHint("RB to choose it, X to take it", true)).toBe("T to choose it, G to take it");
+  expect(keyedHint("RB to choose it, X to take it", true)).toBe("U to choose it, G to take it");
   expect(keyedHint("Yr Hebog", true)).toBe("Yr Hebog"); // (a name, not a button)
 });
 

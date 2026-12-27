@@ -5,7 +5,7 @@ import { AIRCRAFT } from "../air/types";
 import { PLANE_SPAWNS } from "../air/airport";
 import { BOAT_SPAWNS, CAR_SPAWNS, SPAWNS, spawnNamed } from "./spawnKinds";
 import { runCommand } from "./runCommand";
-import { COMMANDS, complete } from "./commands";
+import { COMMANDS, completions } from "./commands";
 
 test("every vehicle in the game has a name to spawn it by", () => {
   expect(new Set(Object.values(CAR_SPAWNS))).toEqual(new Set(Object.keys(CAR_KINDS)));
@@ -30,6 +30,6 @@ test("/spawn makes each of them, and lists them all when it doesn't know one", (
   const said = run("/spawn hovercraft").join(" ");
   for (const s of SPAWNS) expect(said).toContain(s);
   expect(COMMANDS.find((c) => c.name === "spawn")!.usage).toContain("tank");
-  expect(complete("/spawn ta")).toBe("/spawn tank ");
-  expect(complete("/spawn j")).toBe("/spawn j"); // (more than one)
+  expect(completions("/spawn ta")[0].line).toBe("/spawn tank ");
+  expect(completions("/spawn j").length).toBeGreaterThan(1);
 });

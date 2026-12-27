@@ -217,7 +217,7 @@ Those top speeds are with God Mode off. Its vehicle power goes for aircraft too,
 times, which takes the light aircraft past 300 knots.
 
 There's also a **fighter jet**, the quickest thing to turn or roll, which lifts off at about 145 knots; and a **jump
-jet**. T (RB) switches it between hover mode, where it rises, hangs and lands straight up and down, and jet mode, where
+jet**. U (RB) switches it between hover mode, where it rises, hangs and lands straight up and down, and jet mode, where
 it flies like the others and lifts off a runway at about 115 knots.
 
 The **military helicopter** rises, hangs and lands straight up and down, and has no gear to raise.
@@ -376,7 +376,7 @@ Survival starts you with £100. Cash lies about the streets (£1 to £100, mostl
 Packets lie about the streets and on the floor in about one house in three, and about one person
 in thirty is a dealer (dark hoodie, grey
 joggers) working a street corner. E next to a dealer buys what they sell (£10 to £50), and with no
-cash they give you one free every two minutes. T chooses what to take and G takes it.
+cash they give you one free every two minutes. U chooses what to take and G takes it.
 
 - **The effects.** Each substance has stylised effects of its kind on speed, damage, healing, aim
   and the view, and many wear off into a come-down. Doubling up or mixing costs health, and too much at once is an

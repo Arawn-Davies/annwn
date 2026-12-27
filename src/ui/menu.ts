@@ -25,11 +25,11 @@ const KEYBOARD: [string, string][] = [
   ["B", "jetpack on or off (Space: rise)"],
   ["Q (hold)", "weapon wheel"],
   ["1-6", "weapon slots"],
-  ["T / G", "choose / take what you're holding"],
+  ["U / G", "choose / take what you're holding"],
   ["R", "reload"],
   ["M / N", "large map / corner map"],
   ["Esc", "this menu / back"],
-  ["` or /", "the command console (help lists the commands)"],
+  ["T, ` or /", "the chat and its commands (/help lists them; Tab finishes a word)"],
 ];
 
 const CSS = `

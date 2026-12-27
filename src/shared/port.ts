@@ -123,7 +123,7 @@ import { gameWallet, saveGames, gameMenu } from "../game/saveGames";
 import { GOD_DEFAULTS, keepIntact, keepNitrous, type GodState } from "../game/god";
 import { savedIn, serialiseSave, type SaveState } from "../save";
 import { buildGodMode } from "../game/godMenu";
-export { complete as completeCommand } from "../game/commands";
+import { createCompleter, usageOf } from "../game/commands";
 import { type SpawnKind, runCommand } from "../game/runCommand";
 import { STEP_OUT, createOnFoot, thrownFrom } from "../player/onFoot";
 import { buildJetpack, showJetpack } from "../items/jetpack";
@@ -255,7 +255,7 @@ export type PadInput = {
 };
 
 /** A hint's controller buttons as the keys that do the same on a keyboard (gamepad.ts: Y is E, X is G...). */
-const KEY_FOR: Record<string, string> = { Y: "E", X: "G", A: "Space", B: "C", RB: "T", LB: "Q" };
+const KEY_FOR: Record<string, string> = { Y: "E", X: "G", A: "Space", B: "C", RB: "U", LB: "Q" };
 export const keyedHint = (hint: string, keyboard: boolean) =>
   keyboard ? hint.replace(/^(RB|LB|[XYAB])(?=[:\s])/, (b) => KEY_FOR[b] ?? b).replace(/ (RB|LB|[XYAB]) to /g, (_, b: string) => ` ${KEY_FOR[b] ?? b} to `) : hint;
 
@@ -2156,7 +2156,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // (the keys you're flying with: the keyboard's, as the web game's, or the controller's)
         const vt = hoversOrFlies(ownPlane);
         const armed = armedAircraft(ownPlane.kind);
-        say(keyboardLast ? t(`W/S throttle · arrows steer · A/D roll · G gear${vt ? " · T hover/jet" : ""}${armed ? " · click: rockets" : ""} · E out`) : t(`ZR/ZL throttle · left stick steers · X gear${vt ? " · RB hover/jet" : ""}${armed ? " · B: rockets" : ""} · Y out`));
+        say(keyboardLast ? t(`W/S throttle · arrows steer · A/D roll · G gear${vt ? " · U hover/jet" : ""}${armed ? " · click: rockets" : ""} · E out`) : t(`ZR/ZL throttle · left stick steers · X gear${vt ? " · RB hover/jet" : ""}${armed ? " · B: rockets" : ""} · Y out`));
         return;
       }
     }
@@ -3269,6 +3269,25 @@ export function wantsConsole(): boolean {
   return asked;
 }
 
+/** The places /tp knows by name. */
+const spots = (): { name: string; x: number; z: number }[] => !you ? [] : [
+  ...you.places.places,
+  ...(trainService?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
+  ...(airport && airfieldData ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
+];
+const completer = createCompleter(() => spots().map((p) => p.name));
+/** Tab in the chat (`back`: with Shift): the line with its last word finished, the next that fits each time. */
+export const chatTab = (line: string, back: boolean): string => completer.tab(line, back);
+/** Something else was typed. */
+export const chatTyping = (): void => completer.typing();
+/** What fits the chat's line as it's typed: the words round the one Tab has put in (`at`, or -1), how many more there
+ * are, and how the command's used; a line each. */
+export function chatOffers(line: string): string {
+  const { all, at } = completer.offers(line), first = Math.max(0, Math.min(at - 4, all.length - 10));
+  const note = [all.length > 10 ? `${all.length - 10} more` : "", usageOf(line)].filter(Boolean).join(" · ");
+  return [at - first, note, ...all.slice(first, first + 10).map((c) => c.word)].join("\n");
+}
+
 /** Run a console line (the web game's commands, game/runCommand.ts): what it says back, a line each. */
 export function command(line: string): string {
   if (!you || !combat) return "";
@@ -3290,11 +3309,7 @@ export function command(line: string): string {
       return setOff(to, { kind: "walk", out: 0, height: 0 }, label);
     },
     teleport: (x, z) => me.controls.respawn(x, z),
-    spots: () => [
-      ...me.places.places,
-      ...(trainService?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
-      ...(airport && airfieldData ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
-    ],
+    spots,
     spawn: (kind) => me.spawn(kind),
     combat: fight,
     habit,
@@ -3313,7 +3328,7 @@ export function command(line: string): string {
     god: { on: () => god.on, set: (on) => (on && setGod("infiniteHealth")(true), setGod("on")(on)) }, // (as the web's: nothing hurts you)
     refuel: me.refuel,
     fly: () => me.fly(),
-    keys: consoleKeys ? { take: "T to choose it, G to take it", walk: "F to walk again" } : { take: "RB to choose it, X to take it", walk: "− to walk again" },
+    keys: consoleKeys ? { take: "U to choose it, G to take it", walk: "F to walk again" } : { take: "RB to choose it, X to take it", walk: "− to walk again" },
   })
     .map((l) => t(l))
     .join("\n");
