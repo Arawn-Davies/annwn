@@ -23,6 +23,8 @@ export type SaveState = {
   car?: SavedCar;
   health: number;
   wanted: number;
+  /** There's violence in what you're wanted for. */
+  violent?: boolean;
   /** 1-based weapon number. */
   weapon: number;
   /** What you carry, by substance id. */
@@ -107,6 +109,7 @@ export function parseSave(text: string | null): SaveState | undefined {
     wanted: Math.min(5, Math.max(0, Math.round(o.wanted as number))),
     weapon: o.weapon as number,
   };
+  if (o.violent === true && s.wanted > 0) s.violent = true;
   if (isRegion(o.region)) s.region = o.region;
   if (typeof o.elsewhere === "object" && o.elsewhere !== null) {
     s.elsewhere = {};

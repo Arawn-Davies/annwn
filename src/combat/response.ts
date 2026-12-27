@@ -1,17 +1,18 @@
 import * as THREE from "three";
 import { buildPlaneMesh, showGear, spinPropeller } from "../air/planeMesh";
 import type { MapMarker } from "../ui/minimap";
+import { ARMY, SHOOT } from "./wanted";
 
 type Point = { x: number; z: number };
 type Position = Point & { y: number };
 type Kind = "helicopter" | "fighter" | "jumpjet";
 
-/** What the armed forces send after you: aircraft only (on the ground it's the police's business), and only kinds you
- * can fly yourself (air/types.ts). */
+/** What's sent up after you: the police's helicopter from three stars, and at five the armed forces' too; only kinds
+ * you can fly yourself (air/types.ts). By road: pursuit.ts. */
 export function dispatch(stars: number, airborne: boolean): Kind[] {
-  if (stars < 3) return [];
-  const all: Kind[] = airborne ? ["fighter", "jumpjet", "fighter"] : ["helicopter", "fighter", "jumpjet"];
-  return all.slice(0, stars - 2);
+  if (stars < SHOOT) return [];
+  if (stars < ARMY) return airborne && stars > SHOOT ? ["helicopter", "helicopter"] : ["helicopter"];
+  return airborne ? ["fighter", "jumpjet", "fighter"] : ["helicopter", "fighter", "jumpjet"];
 }
 
 function vehicle(kind: Kind) {

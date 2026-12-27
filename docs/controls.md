@@ -143,7 +143,7 @@ Press Enter to submit or Esc to close. Up and Down recall lines and Tab complete
 | `/help` | the list of commands |
 | `/tp harlech` or `/tp leics` | go to Harlech or Leicester on foot, opening the other map if you're in a browser |
 | `/tp <place>` or `/tp <x> <z>` | go to a town, village or station by name, or to world x, z |
-| `/spawn <vehicle>` | any vehicle, in front of you: `tank`, `police`, `ambulance`, `fireengine`, `bus`, `coach`, `tug`; `car` (the one in your garage), `hatchback`, `suv`, `touring`, `gt`; `bike`, `motorbike`; `plane` (light aircraft), `jet` (twin-jet), `widebody` (tri-jet), `fighter`, `vtol` or `jumpjet` (the jump jet), `helicopter`; `jetpack` (on your back). "police car" and "fire engine" work too, and Tab finishes the name |
+| `/spawn <vehicle>` | any vehicle, in front of you: `tank`, `police`, `swat` (the armed police's van), `jeep`, `apc` (the army's), `ambulance`, `fireengine`, `bus`, `coach`, `tug`; `car` (the one in your garage), `hatchback`, `suv`, `touring`, `gt`; `bike`, `motorbike`; `plane` (light aircraft), `jet` (twin-jet), `widebody` (tri-jet), `fighter`, `vtol` or `jumpjet` (the jump jet), `helicopter`; `jetpack` (on your back). "police car" and "fire engine" work too, and Tab finishes the name |
 | `/spawn rowing\|dinghy\|motorboat\|yacht\|jetski` | a boat on the nearest water, up to 80 m away |
 | `/give <weapon>\|all\|ammo` | a weapon, every weapon, or full ammunition |
 | `/give <drug> [n]`, `/give drugs` | a substance (n of it, default 5; by name or street name: `/give coke 3`, `/give shrooms`), or five of each |

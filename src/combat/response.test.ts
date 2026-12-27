@@ -6,11 +6,12 @@ import { clearAbove } from "./rays";
 import { dispatch, response } from "./response";
 
 
-test("the armed forces send aircraft, each a kind you can fly, more of them the more you're wanted", () => {
+test("the police's helicopter comes at three stars, the armed forces' aircraft at five, each a kind you can fly", () => {
   expect(dispatch(2, false)).toEqual([]);
   expect(dispatch(3, false)).toEqual(["helicopter"]);
   for (const aloft of [false, true]) {
-    for (let stars = 3; stars < 5; stars++) expect(dispatch(stars + 1, aloft).length).toBeGreaterThan(dispatch(stars, aloft).length);
+    for (const stars of [3, 4]) expect(new Set(dispatch(stars, aloft))).toEqual(new Set(["helicopter"]));
+    expect(dispatch(5, aloft).length).toBe(3);
     for (const kind of dispatch(5, aloft)) expect(AIRCRAFT[kind]).toBeDefined();
   }
   expect(new Set([...dispatch(5, false), ...dispatch(5, true)])).toEqual(new Set(["helicopter", "fighter", "jumpjet"]));

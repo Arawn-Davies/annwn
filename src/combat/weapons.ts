@@ -76,6 +76,11 @@ export type Arsenal = {
 const SPARE_MAGS = 3; // you start with the pistol's magazine and three more
 const PICKUP_MAGS = 2; // a gun picked up comes with two magazines' worth
 
+/** Everything taken off you: your bare hands again. */
+export function strip(a: Arsenal): void {
+  Object.assign(a, { ...newArsenal(), owned: new Set(["fists"]), picked: { melee: "fists" }, ammo: {} });
+}
+
 export function newArsenal(): Arsenal {
   const pistol = weapon("pistol").magazine!;
   return {

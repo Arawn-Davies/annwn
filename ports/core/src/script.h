@@ -54,6 +54,7 @@ struct HudView {
   bool flightAlert = false;
   float health = 100, sanity = 100;
   int wanted = 0, maxWanted = 5;
+  bool violent = false;  // the stars red, not blue
   double cash = 0;  // pounds and pence (as an int, a £4.20 pint left £95 showing for £95.80)
   std::string weapon, word, cause;
   std::string waypoint;  // "Waypoint 1.2 km" (empty: none set), under the place name

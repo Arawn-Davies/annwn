@@ -72,7 +72,7 @@ const CARRIED = 90, PUT = 15, PUT_FLYING = 250;
  * games' does, and a bang close by, which would be past full, is held down by whatever plays it (each has a limiter). */
 const LOUDER = 2.2;
 /** How high each car's engine sings: the bigger the lower. */
-const PITCH: Record<CarKind, number> = { hatchback: 1, suv: 0.86, touring: 1.1, gt: 0.94, police: 0.98, ambulance: 0.72, fireengine: 0.55, bus: 0.55, coach: 0.55, tug: 0.7, tank: 0.42 };
+const PITCH: Record<CarKind, number> = { hatchback: 1, suv: 0.86, touring: 1.1, gt: 0.94, police: 0.98, ambulance: 0.72, fireengine: 0.55, bus: 0.55, coach: 0.55, tug: 0.7, tank: 0.42, swat: 0.66, jeep: 0.82, apc: 0.5 };
 
 export function createHearing(o: { max?: number; rand?: () => number } = {}) {
   const rand = o.rand ?? Math.random;

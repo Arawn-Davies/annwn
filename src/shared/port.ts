@@ -43,7 +43,7 @@ import { arrived, distanceText, routePoints, strayed, toggleWaypoint, wayDue } f
 import { routeJob } from "../npc/busroute";
 import { BOATS, stepAshore } from "../boats/boat";
 import { createBoats, type Boats, launched } from "../boats/boatSystem";
-import { wastedWord } from "../ui/wasted";
+import { bustedWord, wastedWord } from "../ui/wasted";
 import * as look from "./look";
 import { clockText, holdWeather, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
 import { dateText, moonPhase, today } from "../world/calendar";
@@ -82,7 +82,7 @@ import { MAX_POLICE, createCombat } from "../combat/session";
 import { MAX_LEVEL as MAX_WANTED } from "../combat/wanted";
 import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
-import { nearbyStreet, nearestOf, wakeHospitals } from "../game/wakeUp";
+import { nearbyStreet, nearestOf, releasedAt, wakeHospitals } from "../game/wakeUp";
 import { PACKET_COLOURS, createLoot } from "../game/loot";
 import { SLOTS, WEAPONS, wheelPick } from "../combat/weapons";
 import { mapMarkers } from "../ui/mapMarkers";
@@ -115,7 +115,7 @@ import { clearToWalls } from "../world/fitout";
 import { doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "../world/rooms";
-import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "../game/talk";
+import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, stopTalk, streetAct, talkOver } from "../game/talk";
 import { PRICES, dealerOffer } from "../items/dealers";
 import { type Tree, choose as chooseLine } from "../npc/dialogue";
 import { gameWallet, saveGames, gameMenu } from "../game/saveGames";
@@ -127,7 +127,7 @@ import { type SpawnKind, runCommand } from "../game/runCommand";
 import { STEP_OUT, createOnFoot, thrownFrom } from "../player/onFoot";
 import { buildJetpack, showJetpack } from "../items/jetpack";
 import { dropCash } from "../items/cash";
-import { type Effects, SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
+import { type Effects, SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
 import { type ColourFilter, cssFilter } from "./cssFilter";
 import { buildWeaponMesh } from "../combat/weaponMesh";
 import { parseRailway, type Railway } from "../world/railway";
@@ -397,6 +397,10 @@ let you:
       spawn: (kind: SpawnKind) => string;
       /** Wearing the jetpack. */
       jetpack: () => boolean;
+      /** It's taken off you (an arrest). */
+      takeJetpack: () => void;
+      /** Hailed by an officer, on foot or at the wheel: whether you're free to be spoken to (the timetable put away). */
+      hailed: () => boolean;
       repairCar: () => void;
       /** Where you are and what you're in, as the web game saves it (indoors: on the doorstep). */
       snapshot: () => Pick<SaveState, "mode" | "camera" | "yaw" | "pitch" | "walker" | "car" | "boat" | "jetFuel" | "jetNitrous">;
@@ -469,7 +473,7 @@ export function setBuildings(json: unknown): number {
 
 /** Talking to someone in the street (the web game's own, game/talk.ts), once the town's made. */
 let street: StreetTalk | undefined;
-let talking: { who: number; tree: Tree; node: string; pick: number; indoor?: Occupant } | undefined;
+let talking: { who: number; tree: Tree; node: string; pick: number; indoor?: Occupant; stop?: boolean } | undefined;
 const endTalking = () => {
   if (talking && street && !talking.indoor) endStreetTalk(street, talking.who);
   talking = undefined;
@@ -687,6 +691,7 @@ export function hud() {
     health: v?.health ?? 100,
     sanity: Math.round(habit.sanity),
     wanted: v?.wanted ?? 0,
+    violent: v?.violent ?? false,
     maxWanted: MAX_WANTED,
     cash: wallet.cash,
     weapon: v ? t(v.weapon) : t("Fists"),
@@ -1631,6 +1636,12 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       water: (px, pz) => surfaceOver(floorAt, px, pz),
     }),
     jetpack: () => onFoot.pack.worn,
+    takeJetpack: () => void (onFoot.pack.worn = false),
+    hailed: () => {
+      if ((mode !== "walk" && mode !== "drive") || cycling || indoors || ordering || recovering || riding || onBus !== undefined || boating >= 0 || downed) return false;
+      timetable = undefined;
+      return true;
+    },
     fly: () => {
       if (mode !== "walk") return; // as − does: from on foot
       mode = "fly";
@@ -1676,6 +1687,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   /** What's stood about that an aircraft can run into: the others parked, your car, the traffic. */
   const inWayOf = (a: Aircraft): Body[] => [
     ...(airport?.solids(a.x, a.z, a) ?? []),
+    ...(combat?.pursuers.solids(a.x, a.z) ?? []),
     ...(cycling ? [] : [carSolid(car, CAR_RADIUS)]),
     ...(town?.traffic.poses() ?? []).map((p, i) => ({ x: p.x, z: p.z, r: TRAFFIC_RADIUS, top: (town!.traffic.vehicles[i]?.y ?? floorAt(p.x, p.z)) + 1.5 })),
   ];
@@ -1710,7 +1722,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (d < need && d > 1e-6) clear = { x: p.x + (dx / d) * need, z: p.z + (dz / d) * need };
     }
     // and the parked aircraft, and to you on foot your parked car (only the free camera goes through things)
-    clear = clearOfBodies(clear, radius, feet, [...(airport?.solids(clear.x, clear.z) ?? []), ...(radius < 0.5 && mode === "walk" && !indoors ? [carSolid(car, CAR_RADIUS)] : [])]);
+    clear = clearOfBodies(clear, radius, feet, [...(airport?.solids(clear.x, clear.z) ?? []), ...(combat?.pursuers.solids(clear.x, clear.z) ?? []), ...(radius < 0.5 && mode === "walk" && !indoors ? [carSolid(car, CAR_RADIUS)] : [])]);
     if (asking) {
       // a parking spot: not in water, and on the same side of the reservoir's fence as whoever asks
       const me = walker.pos;
@@ -2000,6 +2012,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         v.parked = Math.max(v.parked ?? 0, 8);
         driven = true;
       }
+      driven ||= !!combat?.pursuers.list().some((u) => Math.hypot(u.x - car.x, u.z - car.z) < 6);
       combat?.smash(crashDamage(car.crash), car.x, car.z, driven);
       if (car.contact && hitPane(car.contact, car.crash, buildings, ground) === "shatter") hearing.play("smash", car.contact);
       if (!streetProps?.trees.wood(car.contact)) hearing.knock(car.crash, car);
@@ -2483,10 +2496,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (talking?.indoor) {
         const f = talking.indoor.figure.group.position;
         if (!indoors || Math.hypot(f.x - walker.pos.x, f.z - walker.pos.z) > 4) endTalking();
-      } else if (talking && street) {
-        const at = pedestrianPose(street.people[talking.who], street.graph);
-        if (mode !== "walk" || street.people[talking.who].down || Math.hypot(at.x - walker.pos.x, at.z - walker.pos.z) > 4) endTalking();
-      }
+      } else if (talking && street && talkOver(street, talking, mode, mode === "drive" ? car : walker.pos)) endTalking();
       // −: fly the camera freely; again, walk from exactly where the camera is (mid-air too: you fall)
       if (pad.fly && (mode === "walk" || mode === "fly")) {
         if (mode === "fly") {
@@ -2826,7 +2836,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
             say(t("Parachute caught · cut away to drop"));
           const chute = onFoot.chute();
           onFoot.fastLanding = god.on;
-          onFoot.limp = !!downed;
+          onFoot.limp = !!downed && !combat?.isArrested();
           onFoot.vehicleRules(god);
           onFoot.step(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, superJump: god.on && god.superJump, moonGravity: god.on && god.moonGravity, indoors: !!indoors, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere,
             (x, z, over) => (indoors ? keepInRoom(x, z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls) : solidAt(x, z, WALKER_RADIUS, over ? "hop" : false)));
@@ -2928,7 +2938,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       showJetpack(jetpack, onFoot.pack.worn, onFoot.pack.lit, clockNow);
       for (const b of bikes) if (b.slide) slideBike(b, dt, floorAt, (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }));
       figure.group.rotation.y = yaw;
-      if (downed && mode === "walk") {
+      if (downed && mode === "walk" && !combat?.isArrested()) {
         onFoot.limp = true;
         figure.group.position.set(me.x, me.y, me.z);
         figure.animate(0);
@@ -3215,7 +3225,7 @@ export function soundFrame(dt: number, paused: boolean, away: boolean): Float32A
     health: v?.health ?? 100,
     down: !!downed,
     cash: wallet.cash,
-    police: v?.wanted ? officers() : [],
+    police: v?.wanted ? [...combat!.pursuers.list().filter((u) => !u.leaving), ...officers()] : [],
     fires: airport?.fires ?? [],
     rain: skyWeather?.kind === "snow" ? 0 : light?.rain ?? 0, // (snow falls without a sound)
     storm: skyWeather?.kind === "thunderstorm",
@@ -3591,13 +3601,28 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       respawnAt: () => wakePoint!(),
       message: (text) => me.say(t(text)),
       sound: (name, at) => hearing.play(name, at),
-      wasted: (cause, comeRound) => {
+      wasted: (cause, comeRound, busted) => {
         // down: out of the car, the train, the room, the talk, straight away (as the web game's)
         if (you) {
           const here = you.controls.mode() === "drive" ? you.controls.car()! : you.controls.player(); // (where you went down)
           you.controls.respawn(here.x, here.z);
         }
-        downed = { word: wastedWord(Math.random(), lang()), cause: t(cause), until: clockNow + WASTED_FOR, comeRound };
+        downed = { word: busted ? bustedWord(lang()) : wastedWord(Math.random(), lang()), cause: t(cause), until: clockNow + WASTED_FOR, comeRound };
+      },
+      releasedAt: () => releasedAt(me.places, people.graph, me.controls.player()),
+      stopped: (who) => {
+        if (!street || talking || !me.hailed()) return false;
+        talking = { ...stopTalk(street, who), pick: 0 };
+        return true;
+      },
+      confiscate: () => {
+        for (const id of SUBSTANCE_IDS) habit.stash[id] = 0;
+        me.takeJetpack();
+      },
+      roads: () => ({ graph: traffic.driveGraph, nearest: traffic.nearest }),
+      wrecked: (at) => {
+        explode(at.x, at.y + 1, at.z, clockNow);
+        airport?.fires.push({ ...at, until: clockNow + 30 });
       },
       onKnockOut: (x, z) => dropCash(loot!.cashDrops, x, z, dropSeed++),
     });
@@ -3612,7 +3637,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         if (p) airport?.fires.push({ x: p.x, y: ground(p.x, p.z), z: p.z, until: clockNow + 30 });
         traffic.remove(i);
       },
-      parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...me.wreckable()],
+      parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...me.wreckable(), ...fight.pursuers.targets()],
       combat: fight,
       explode: (x, y, z) => explode(x, y, z, clockNow),
       sound: (name, at) => hearing.play(name, at),
@@ -3734,7 +3759,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         camera: { x: camX, z: camZ },
         minutes,
         scale: god.on ? god.traffic : 1,
-        inTheWay: [...people.positions(), { x, z }],
+        inTheWay: [...people.positions(), { x, z }, ...(combat?.pursuers.list() ?? [])],
         dt,
         now: clockSeconds,
         lampsOn,

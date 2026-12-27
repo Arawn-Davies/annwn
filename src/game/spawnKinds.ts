@@ -5,7 +5,7 @@ import type { CarKind } from "../player/carKinds";
 /** What /spawn calls each road vehicle, and each boat (the aircraft: air/airport.ts PLANE_SPAWNS). */
 export const CAR_SPAWNS: Record<string, CarKind> = {
   hatchback: "hatchback", suv: "suv", touring: "touring", gt: "gt", police: "police", ambulance: "ambulance", fireengine: "fireengine",
-  bus: "bus", coach: "coach", tug: "tug", tank: "tank",
+  bus: "bus", coach: "coach", tug: "tug", tank: "tank", swat: "swat", jeep: "jeep", apc: "apc",
 };
 export const BOAT_SPAWNS: Record<string, BoatKind> = { rowing: "rowing", dinghy: "dinghy", motorboat: "motor", yacht: "yacht", jetski: "jetski" };
 
@@ -14,7 +14,7 @@ export const SPAWNS: readonly string[] = ["car", ...Object.keys(CAR_SPAWNS), "bi
 
 /** Other names for them (their spaces left out). */
 const ALSO: Record<string, string> = {
-  policecar: "police", fire: "fireengine", firetruck: "fireengine", bicycle: "bike", "4x4": "suv", speedboat: "motorboat", boat: "motorboat",
+  policecar: "police", swatvan: "swat", bearcat: "swat", armyjeep: "jeep", personnelcarrier: "apc", carrier: "apc", armouredcar: "apc", fire: "fireengine", firetruck: "fireengine", bicycle: "bike", "4x4": "suv", speedboat: "motorboat", boat: "motorboat",
   rowingboat: "rowing", airliner: "jet", airplane: "plane", aeroplane: "plane", fighterjet: "fighter", heli: "helicopter", chopper: "helicopter", hatch: "hatchback", car4x4: "suv",
 };
 

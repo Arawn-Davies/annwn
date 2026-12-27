@@ -61,3 +61,18 @@ export function nearbyStreet(graph: WalkGraph, me: { x: number; z: number }, nam
   const z = graph.z(n);
   return { x, z, name: nameAt(x, z) };
 }
+
+/** Where you're let out after an arrest: the nearest town (its police station isn't on the map), on the path nearest its middle. */
+export function releasedAt(places: Places, graph: WalkGraph, me: { x: number; z: number }): WakePlace | undefined {
+  const towns = places.places.filter((p) => p.kind === "town" || p.kind === "city").sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z));
+  for (const { name, x, z } of towns) {
+    let best = -1, bestD = 400;
+    for (let k = 0; k < graph.count; k++) {
+      const d = Math.hypot(graph.x(k) - x, graph.z(k) - z);
+      if (d < bestD && graph.neighbours(k).length) (best = k), (bestD = d);
+    }
+    if (best >= 0) return { name, x: graph.x(best), z: graph.z(best) };
+    if (Math.hypot(x - me.x, z - me.z) > 6000) return undefined; // (none with its streets here)
+  }
+  return undefined;
+}

@@ -67,13 +67,15 @@ test("once you're wanted only the police fight you: anyone coming at you runs in
   expect(events).toEqual([]);
 });
 
-test("soldiers on guard stand their watch and leave you to the police, however wanted you are", () => {
+test("soldiers on guard stand their watch and leave you to the police, till you're wanted enough for the army", () => {
   const player = newPlayer(0, -30);
-  player.wantedLevel = 5;
+  player.wantedLevel = 4;
   const guard: Actor = { ...person(), police: true, service: "army", post: { x: 0, z: -25 }, free: { x: 0, z: -25, heading: 0 } };
   expect(run([guard], player, 20)).toEqual([]);
   expect(player.health).toBe(100);
   expect(Math.hypot(guard.free!.x, guard.free!.z + 25)).toBeLessThan(6);
+  player.wantedLevel = 5;
+  expect(run([guard], player, 20)).toContain("shot");
 });
 
 test("people out of earshot are not alarmed", () => {
@@ -91,9 +93,9 @@ test("frightened people calm down after a while and go back to walking", () => {
   expect(p.free).toBeUndefined();
 });
 
-test("police come for you and, from two stars, shoot", () => {
+test("police come for you and, from three stars, shoot", () => {
   const player = newPlayer(0, -50);
-  player.wantedLevel = 2;
+  player.wantedLevel = 3;
   const police = spawnPolice(g, 0, -50, 2, 5);
   expect(police).toHaveLength(2);
   for (const c of police) {

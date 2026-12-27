@@ -1,3 +1,4 @@
+import { ARMY, SHOOT } from "../combat/wanted";
 import { newRagdoll } from "./ragdoll";
 import { type Pedestrian, type WalkGraph, draw, nearestNode, pedestrianPose } from "./pedestrians";
 
@@ -9,8 +10,9 @@ export type Actor = Pedestrian & {
   /** Seconds until a frightened or angry pedestrian calms down. */
   moodLeft?: number;
   police?: boolean;
-  /** A soldier or airman on guard at a base, not of the police: he sees you as they do, but never fights you. */
-  service?: "army" | "raf";
+  /** Not of the ordinary police: armed police, who come at SWAT stars; or a soldier or airman, at a base or sent after
+   * you, who sees you as they do, but fights you only at ARMY stars. */
+  service?: "swat" | "army" | "raf";
   post?: {x:number;z:number};
   /** Time (s) when they can next punch or shoot. */
   readyAt?: number;
@@ -27,11 +29,14 @@ const POLICE_RUN = 5;
 const PUNCH_REACH = 1.3;
 const PUNCH_DAMAGE = 8;
 const PUNCH_EVERY = 1;
-const SHOT_RANGE = 35;
-const SHOT_EVERY = 1.2;
-const SHOT_DAMAGE = 12;
-const SHOT_ACCURACY = 0.45;
-const POLICE_STANDOFF = 12; // metres police keep when they can shoot
+/** How each shoots: how far, how often (s), the harm and how many hit; and the distance they keep when they can. */
+const ARMS = {
+  police: { range: 35, every: 1.2, damage: 12, hits: 0.45, keep: 12 },
+  swat: { range: 45, every: 0.9, damage: 10, hits: 0.55, keep: 10 },
+  soldier: { range: 55, every: 0.8, damage: 10, hits: 0.5, keep: 16 },
+};
+/** Metres within which an officer can take hold of you. */
+export const HOLD = 1.8;
 const SIGHT_RANGE = 80; // metres: further off, an officer can't see you whatever's between
 const FLEE_TIME = 20;
 const FIGHT_TIME = 25;
@@ -207,7 +212,8 @@ function stepPolice(
   emit: (e: CombatEvent) => void,
 ): void {
   const f = p.free!;
-  if (player.wantedLevel === 0 || p.service) {
+  const soldier = p.service === "army" || p.service === "raf";
+  if (player.wantedLevel === 0 || (soldier && player.wantedLevel < ARMY)) {
     // (a soldier stands guard, and leaves you to the police)
     if (p.post) {
       const x = p.post.x + Math.sin(now * .28 + p.seed) * 5;
@@ -221,24 +227,18 @@ function stepPolice(
     moveTowards(p, f.x + (dx / d) * 10, f.z + (dz / d) * 10, 1.4, 0, dt, clear);
     return;
   }
-  const armed = player.wantedLevel >= 2;
+  // up to SHOOT stars they want you alive: up to you, to stop you or take you in (combat/session.ts)
+  const armed = player.wantedLevel >= SHOOT, arms = ARMS[soldier ? "soldier" : p.service === "swat" ? "swat" : "police"];
   // only near enough to see you is worth the (costly) line-of-sight check
-  const sees = Math.hypot(f.x - player.x, f.z - player.z) <= SIGHT_RANGE && canSee(f.x, f.z, player.x, player.z);
-  const stop = armed && sees ? POLICE_STANDOFF : PUNCH_REACH * 0.8;
-  const d = moveTowards(p, player.x, player.z, POLICE_RUN, stop, dt, clear);
-  if (now < (p.readyAt ?? 0)) return;
-  if (armed && sees && d <= SHOT_RANGE) {
-    p.readyAt = now + SHOT_EVERY;
-    let r: number;
-    [r, p.seed] = draw(p.seed);
-    const hit = r < SHOT_ACCURACY;
-    if (hit) player.health = Math.max(0, player.health - SHOT_DAMAGE);
-    emit({ kind: "shot", x: f.x, z: f.z, toX: player.x, toZ: player.z, hit });
-  } else if (!armed && d <= PUNCH_REACH) {
-    p.readyAt = now + PUNCH_EVERY;
-    player.health = Math.max(0, player.health - PUNCH_DAMAGE / 2);
-    emit({ kind: "punch", x: f.x, z: f.z, toX: player.x, toZ: player.z, hit: true });
-  }
+  const sees = armed && Math.hypot(f.x - player.x, f.z - player.z) <= SIGHT_RANGE && canSee(f.x, f.z, player.x, player.z);
+  const d = moveTowards(p, player.x, player.z, POLICE_RUN, sees ? arms.keep : HOLD * 0.6, dt, clear);
+  if (!sees || d > arms.range || now < (p.readyAt ?? 0)) return;
+  p.readyAt = now + arms.every;
+  let r: number;
+  [r, p.seed] = draw(p.seed);
+  const hit = r < arms.hits;
+  if (hit) player.health = Math.max(0, player.health - arms.damage);
+  emit({ kind: "shot", x: f.x, z: f.z, toX: player.x, toZ: player.z, hit });
 }
 
 function calmDown(p: Actor, graph: WalkGraph): void {

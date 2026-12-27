@@ -64,6 +64,13 @@ const LOOKS = {
 /** A police officer from any distance, in either engine: a high-visibility jacket, dark trousers and a black cap (what
  * hair shows of it), whatever else they've on close to (wardrobe.ts). */
 const POLICE: Partial<Record<Part["look"], number>> = { coat: 0xc9de1e, trousers: 0x141a2b, hair: 0x0d1016 };
+/** Of armed police (black from the helmet down), a soldier and an airman. */
+type Service = "swat" | "army" | "raf";
+const UNIFORM: Record<Service, Partial<Record<Part["look"], number>>> = {
+  swat: { coat: 0x15181d, trousers: 0x101216, hair: 0x0b0c0f },
+  army: { coat: 0x656847, trousers: 0x42482f },
+  raf: { coat: 0x506779, trousers: 0x27394c },
+};
 const DEALER = { coat: 0x101010, trousers: 0x4a4a4a }; // dark hoodie, grey joggers
 
 /** A repeatable pick from a list for person `seed` and part of the outfit `salt`. */
@@ -546,7 +553,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
   // each figure's colours go with them into whichever place they're drawn in
   const clothes = new Float32Array(cap * PARTS.length * 3);
   /** Dress figure `i`: as police, a dealer, Dewi (`hairy`), or in clothes chosen by `seed` (by default its number). */
-  const dress = (i: number, police: boolean, dealer = false, seed = i, hairy = false, service?: "army" | "raf") => {
+  const dress = (i: number, police: boolean, dealer = false, seed = i, hairy = false, service?: Service) => {
     const id = addClose && !police && !service && !hairy && !dealer ? Math.abs(seed) % profiles.length : -1;
     identity[i] = id;
     const profile = profiles[id];
@@ -556,8 +563,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
         if (look === "hair") return hairDyes[profile.dye];
         return fabric[look === "coat" ? profile.topColour : profile.legColour];
       }
-      if (service && (look === "coat" || look === "trousers"))
-        return service === "army" ? (look === "coat" ? 0x656847 : 0x42482f) : (look === "coat" ? 0x506779 : 0x27394c);
+      if (service && UNIFORM[service][look] !== undefined) return UNIFORM[service][look]!;
       return colourFor(look, seed, police, dealer, hairy);
     };
     PARTS.forEach((part, k) => {

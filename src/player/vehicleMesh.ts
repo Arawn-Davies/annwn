@@ -5,7 +5,7 @@ import { closeDetail } from "../render/closeDetail";
 import type { CarKind } from "./carKinds";
 
 // The vehicles with a body of their own, life-size, their origin on the ground under the middle, their nose along -Z:
-// a main battle tank, a fire engine, an ambulance and an airfield's tug. Each is a few merged meshes coloured by vertex
+// a main battle tank, a fire engine, an ambulance, an airfield's tug, and what armed police and the army come in. Each is a few merged meshes coloured by vertex
 // (the bodywork, the glass, the lamps) and its wheels, named "wheel", which carMesh.ts turns.
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -136,6 +136,7 @@ const FONT: Record<string, string[]> = {
   F: ["111", "100", "110", "100", "100"], I: ["1", "1", "1", "1", "1"], L: ["100", "100", "100", "100", "111"], M: ["10001", "11011", "10101", "10001", "10001"],
   N: ["1001", "1101", "1011", "1001", "1001"], O: ["010", "101", "101", "101", "010"], P: ["110", "101", "110", "100", "100"], R: ["110", "101", "110", "101", "101"], U: ["101", "101", "101", "101", "111"],
   Y: ["101", "101", "010", "010", "010"],
+  S: ["011", "100", "010", "001", "110"], T: ["111", "010", "010", "010", "010"], W: ["10001", "10001", "10101", "11011", "10001"],
 };
 /**
  * A word in letters `h` high, its middle at (0, 0), facing +z: each run of a letter's squares a flat strip, put where
@@ -521,5 +522,120 @@ export function buildTug(): THREE.Group {
   return root;
 }
 
+// ---- armed police and the army
+
+/** An armoured truck: a sloped bonnet, a slab-sided body with slit windows and gun ports, a hatch on its roof; black, marked as the police's. */
+function buildSwatVan(): THREE.Group {
+  const root = new THREE.Group(), k = new Kit();
+  const NAVY = 0x14181f, DARK = 0x0c0e11, TRIM = 0x23282f, WHITE = 0xe9edf0;
+  // (the lower hull, the bonnet, the cab and body: its sides leaning in from the waist up)
+  k.add(NAVY, prism([[-2.95, 0.62], [-3.0, 1.02], [-2.88, 1.32], [-1.72, 1.5], [-1.72, 0.62]], 1.86));
+  k.add(NAVY, bare(between(plan(2.3, 4.7, 0.06, 0.62), 0.6, plan(2.34, 4.74, 0.06, 0.62), 1.42)), bare(between(plan(2.34, 4.74, 0.06, 0.62), 1.42, plan(1.94, 4.2, 0.06, 0.72), 2.5)));
+  k.add(TRIM, bare(between(plan(1.94, 4.2, 0.06, 0.72), 2.5, plan(1.86, 4.1, 0.06, 0.72), 2.56)), box(2.36, 0.07, 4.76, 0, 1.42, 0.62));
+  k.add(DARK, box(1.9, 0.3, 5.6, 0, 0.5, 0), box(2.2, 0.3, 0.24, 0, 0.72, -3.02), box(1.5, 0.12, 0.3, 0, 1.0, -3.06), box(0.12, 0.62, 0.12, -0.62, 0.98, -3.1), box(0.12, 0.62, 0.12, 0.62, 0.98, -3.1), box(2.2, 0.16, 0.26, 0, 0.62, 3.04));
+  for (let i = 0; i < 6; i++) k.add(DARK, box(1.1, 0.03, 0.02, 0, 1.0 + i * 0.06, -2.985 + i * 0.012));
+  // the windscreen in two, thick-framed; the slits down its sides, a port under each, the doors and their steps
+  for (const s of [-1, 1]) {
+    k.add(DARK, screen(-1.72, 1.52, -1.44, 2.3, 0.84).translate(s * 0.45, 0, -0.012));
+    k.pane(screen(-1.72, 1.6, -1.46, 2.22, 0.7).translate(s * 0.45, 0, -0.035));
+    const lean = (y: number) => 1.17 - ((y - 1.42) / 1.08) * 0.2; // (how far out the side is at a height)
+    for (const [z, l] of [[-0.95, 0.72], [0.25, 0.5], [1.15, 0.5], [2.05, 0.5]] as const) {
+      const pane = (h: number, len: number, out: number) => new THREE.BoxGeometry(0.02, h, len).rotateZ(s * 0.183).translate(s * (lean(1.92) + out), 1.92, z);
+      k.add(DARK, pane(0.46, l + 0.12, 0.004));
+      k.pane(pane(0.34, l, 0.012));
+      if (z > 0) k.add(TRIM, drum(0.06, 0.03, s * (lean(1.56) + 0.008), 1.56, z, "x", 10));
+    }
+    k.add(DARK, box(0.014, 1.5, 0.02, s * 1.166, 1.0, -0.42), box(0.014, 0.8, 0.02, s * 1.166, 1.0, -1.5), box(0.3, 0.05, 3.1, s * 1.2, 0.56, -0.1), box(0.03, 0.05, 0.18, s * 1.185, 1.26, -0.62));
+    k.add(DARK, box(0.24, 0.05, 0.05, s * 1.16, 1.72, -1.62), box(0.1, 0.36, 0.2, s * 1.3, 1.72, -1.62));
+    for (const z of [-1.85, 1.75]) k.rubber(0x0d0e10, bare(new THREE.TorusGeometry(0.6, 0.07, 5, 14, Math.PI).rotateY(Math.PI / 2)).translate(s * (z < 0 ? 0.98 : 1.17), 0.52, z), well(s * (z < 0 ? 0.936 : 1.172), 0.6, 0.52, z));
+    k.add(NAVY, box(0.3, 0.06, 1.25, s * 1.02, 1.17, -1.85), box(0.26, 0.42, 0.06, s * 1.02, 0.97, -2.46));
+    k.add(WHITE, lettering("POLICE", 0.24, onSide(s * 1.182, 1.18, 0.1)), lettering("SWAT", 0.24, onSide(s * 1.182, 1.18, 2.35)));
+  }
+  k.add(WHITE, lettering("POLICE", 0.17, onEnd(3.0, 1.6, 1)), lettering("SWAT", 0.2, onEnd(3.0, 1.28, 1)));
+  k.add(DARK, box(0.016, 1.7, 0.02, 0, 1.5, 3.0), box(0.06, 0.2, 0.06, 0.12, 1.1, 3.02));
+  // the hatch and its ring, a grab rail each side, a spotlight
+  k.add(TRIM, drum(0.46, 0.1, 0, 2.6, 0.95, "y", 18), drum(0.36, 0.06, 0, 2.67, 0.95, "y", 18));
+  for (const s of [-1, 1]) k.add(DARK, box(0.04, 0.04, 2.6, s * 0.84, 2.68, 1.2), box(0.04, 0.12, 0.04, s * 0.84, 2.62, 0), box(0.04, 0.12, 0.04, s * 0.84, 2.62, 2.4));
+  for (const s of [-1, 1]) {
+    k.add(DARK, box(0.34, 0.26, 0.04, s * 0.72, 1.12, -2.985));
+    painted(k.heads, drum(0.1, 0.05, s * 0.72, 1.12, -3.01, "z", 14), 0xe8ecef);
+    painted(k.tails, box(0.12, 0.3, 0.03, s * 1.04, 0.98, 3.0), 0x8a0a0a);
+  }
+  k.into(root, 0.42);
+  wheels(root, 0.52, 0.34, [{ x: 0.98, z: -1.85, steers: true }, { x: 0.98, z: 1.75 }], 0x2b3037);
+  blueLights(root, [{ y: 2.56, z: -1.12, half: 0.78, middle: 0x23282f }]);
+  return root;
+}
+
+/** An army four by four: flat-panelled and open at its sides, a canvas tilt over the back, a spare on its bonnet. */
+function buildJeep(): THREE.Group {
+  const root = new THREE.Group(), k = new Kit();
+  const DARK = 0x191b18, CANVAS = 0x4a4d36;
+  // the tub, the bonnet and flat wings, the grille between them
+  camouflaged(k.body, bare(prism([[-0.95, 0.52], [-0.95, 1.12], [2.18, 1.12], [2.18, 0.52]], 1.6)));
+  camouflaged(k.body, bare(prism([[-2.12, 0.62], [-2.12, 1.1], [-0.93, 1.16], [-0.93, 0.62]], 1.08)));
+  for (const s of [-1, 1]) camouflaged(k.body, bare(prism([[-2.2, 0.78], [-2.2, 0.94], [-0.93, 0.98], [-0.93, 0.62], [-1.0, 0.62], [-1.06, 0.8]], 0.3, s * 0.68)));
+  k.add(DARK, box(1.5, 0.16, 4.1, 0, 0.44, 0), box(1.74, 0.15, 0.14, 0, 0.58, -2.27), box(1.66, 0.13, 0.12, 0, 0.56, 2.24), box(0.86, 0.36, 0.03, 0, 0.86, -2.125));
+  for (let i = 0; i < 7; i++) k.add(GREEN, box(0.035, 0.34, 0.03, -0.36 + i * 0.12, 0.86, -2.14));
+  k.rubber(0x17181a, drum(0.36, 0.2, 0, 1.24, -1.52, "y", 18));
+  k.add(GREEN, drum(0.16, 0.22, 0, 1.24, -1.52, "y", 12));
+  // the windscreen and its frame; the tilt on its hoops, its back rolled up over the tailboard
+  k.add(DARK, box(1.56, 0.06, 0.06, 0, 1.17, -0.9), box(1.56, 0.06, 0.06, 0, 1.74, -0.78), box(0.05, 0.56, 0.06, 0, 1.46, -0.84));
+  for (const s of [-1, 1]) k.add(DARK, box(0.06, 0.6, 0.06, s * 0.76, 1.46, -0.84));
+  k.pane(screen(-0.9, 1.2, -0.79, 1.71, 1.46));
+  k.rubber(CANVAS, bare(between(plan(1.6, 1.55, 0.05, 1.4), 1.14, plan(1.52, 1.5, 0.08, 1.4), 1.84)), bare(between(plan(1.52, 2.85, 0.08, 0.72), 1.8, plan(1.3, 2.75, 0.14, 0.72), 1.93)));
+  k.add(DARK, box(1.2, 0.52, 0.012, 0, 1.48, 2.185));
+  for (const s of [-1, 1]) {
+    k.add(DARK, box(0.012, 0.36, 0.7, s * 0.802, 1.62, 1.35), box(0.05, 0.05, 0.05, s * 0.78, 1.78, -0.76));
+    k.add(DARK, box(0.014, 0.5, 0.016, s * 0.803, 0.86, 0.62), box(0.05, 0.2, 0.13, s * 0.98, 1.36, -0.95), box(0.2, 0.03, 0.03, s * 0.88, 1.28, -0.93));
+    k.add(DARK, box(0.44, 0.1, 0.42, s * 0.38, 0.98, 0.12), box(0.44, 0.46, 0.09, s * 0.38, 1.24, 0.36));
+    for (const z of [-1.42, 1.38]) k.rubber(0x121311, well(s * (z < 0 ? 0.836 : 0.804), 0.45, 0.4, z));
+    k.add(0xd9d6c4, lettering("ARMY", 0.13, onSide(s * 0.806, 0.95, -0.22)));
+    painted(k.heads, drum(0.09, 0.04, s * 0.68, 0.86, -2.21, "z", 14), 0xe8ecef);
+    painted(k.tails, box(0.09, 0.14, 0.03, s * 0.72, 0.9, 2.19), 0x8a0a0a);
+  }
+  k.add(DARK, new THREE.TorusGeometry(0.19, 0.018, 6, 16).rotateX(-0.6).translate(0.38, 1.24, -0.42));
+  k.add(0x3d4229, box(0.17, 0.44, 0.32, -0.68, 0.9, 2.3), box(0.17, 0.44, 0.32, -0.47, 0.9, 2.3)); // (jerrycans)
+  k.into(root, 0.85);
+  wheels(root, 0.4, 0.22, [{ x: 0.76, z: -1.42, steers: true }, { x: 0.76, z: 1.38 }], GREEN);
+  return root;
+}
+
+/** An armoured personnel carrier on eight wheels: a boat-shaped hull, a ramp at its back, a machine gun on its roof. */
+function buildCarrier(): THREE.Group {
+  const root = new THREE.Group(), k = new Kit();
+  // the belly, the hull out to its widest over the wheels, the sides leaning in to the roof; the nose a long slope
+  camouflaged(k.body, bare(prism([[-3.3, 0.55], [-3.9, 1.12], [-3.72, 1.28], [3.72, 1.28], [3.8, 0.8], [3.5, 0.52]], 1.98)));
+  const low: [number, number][] = [[-1.45, -3.62], [1.45, -3.62], [1.45, 3.74], [-1.45, 3.74]], high: [number, number][] = [[-1.12, -2.0], [1.12, -2.0], [1.12, 3.6], [-1.12, 3.6]];
+  camouflaged(k.body, bare(between(low, 1.24, high, 2.3)));
+  camouflaged(k.body, bare(between([[-1.45, -3.62], [1.45, -3.62], [1.45, 3.74], [-1.45, 3.74]], 1.06, low, 1.24)));
+  k.add(SHADOW, box(1.9, 0.3, 6.6, 0, 0.6, 0));
+  // the driver's hatch and periscopes, the commander's, the engine's louvres, the trim vane on the nose
+  k.add(BLACK, drum(0.34, 0.08, 0.55, 2.33, -1.55, "y", 16), drum(0.42, 0.1, -0.45, 2.34, 0.7, "y", 16), box(1.0, 0.04, 1.1, -0.45, 2.31, -1.1));
+  for (let i = 0; i < 7; i++) k.add(SHADOW, box(0.94, 0.03, 0.06, -0.45, 2.34, -1.52 + i * 0.14));
+  for (let i = -1; i <= 1; i++) k.pane(box(0.16, 0.09, 0.05, 0.55 + i * 0.22, 2.38, -1.95 + Math.abs(i) * 0.05));
+  k.add(GREEN, box(1.7, 0.05, 0.62, 0, 0, 0).rotateX(0.58).translate(0, 1.72, -2.86));
+  for (const s of [-1, 1]) {
+    // stowage along its sides, a step, smoke dischargers, a towing eye; the wheels' wells
+    k.add(GREEN, box(0.3, 0.36, 1.3, s * 1.32, 1.72, 1.9), box(0.26, 0.3, 0.9, s * 1.33, 1.66, 0.45));
+    k.add(SHADOW, box(0.31, 0.02, 1.32, s * 1.325, 1.78, 1.9), box(0.05, 0.05, 6.6, s * 1.45, 1.15, 0));
+    for (let i = 0; i < 4; i++) k.add(BLACK, drum(0.045, 0.2, 0, 0, 0, "z", 8).rotateX(-0.5).translate(s * (0.8 + i * 0.1), 2.38, -1.9));
+    k.add(STEEL, new THREE.TorusGeometry(0.09, 0.025, 6, 12).translate(s * 0.7, 0.98, -3.8));
+    for (const z of [-2.55, -1.05, 1.0, 2.5]) k.rubber(0x10120f, well(s * 1.456, 0.62, 0.78, z));
+    painted(k.heads, drum(0.09, 0.05, s * 0.98, 1.4, -3.52, "z", 12), 0xe8ecef);
+    k.add(BLACK, box(0.3, 0.05, 0.06, s * 0.98, 1.54, -3.5));
+    painted(k.tails, box(0.14, 0.09, 0.03, s * 1.2, 1.36, 3.75), 0x8a0a0a);
+    k.add(0xd9d6c4, lettering("ARMY", 0.2, (a, b) => V(s * (1.34 - b * 0.31), 1.62 + b * 0.95, -0.9 - s * a)));
+  }
+  k.add(SHADOW, box(1.64, 0.02, 0.02, 0, 2.1, 3.68), box(0.02, 0.9, 0.02, -0.82, 1.65, 3.72), box(0.02, 0.9, 0.02, 0.82, 1.65, 3.72)); // (the ramp's edge)
+  k.add(BLACK, box(0.5, 0.4, 0.2, 0, 1.6, 3.76));
+  // the gun on its ring, a shield before it, its ammunition beside it
+  k.add(GREEN, drum(0.3, 0.16, -0.45, 2.46, 0.7, "y", 14), box(0.7, 0.4, 0.04, -0.45, 2.78, 0.36), box(0.2, 0.18, 0.3, -0.18, 2.7, 0.72));
+  k.add(BLACK, box(0.14, 0.16, 0.62, -0.45, 2.74, 0.66), drum(0.028, 1.1, -0.45, 2.77, -0.18, "z", 8), drum(0.045, 0.14, -0.45, 2.77, -0.7, "z", 8));
+  k.into(root, 0.88);
+  wheels(root, 0.56, 0.36, [{ x: 1.24, z: -2.55, steers: true }, { x: 1.24, z: -1.05, steers: true }, { x: 1.24, z: 1.0 }, { x: 1.24, z: 2.5 }], GREEN);
+  return root;
+}
+
 /** The model of each vehicle here. */
-export const OWN_BODIES: Partial<Record<CarKind, () => THREE.Group>> = { tank: buildTank, fireengine: buildFireEngine, ambulance: buildAmbulance, tug: buildTug };
+export const OWN_BODIES: Partial<Record<CarKind, () => THREE.Group>> = { tank: buildTank, fireengine: buildFireEngine, ambulance: buildAmbulance, tug: buildTug, swat: buildSwatVan, jeep: buildJeep, apc: buildCarrier };

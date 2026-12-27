@@ -1,9 +1,12 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
+import { clearOfBodies } from "../air/contact";
 import type { Actor } from "../npc/behaviour";
 import { buildWalkGraph } from "../npc/pedestrians";
+import { buildDriveGraph } from "../npc/traffic";
 import { type ObstacleIndex, buildObstacleIndex } from "../world/obstacles";
 import { createCombat } from "./session";
+import { CRIME } from "./wanted";
 
 const graph = buildWalkGraph([{ id: "1:0", kind: "footway", width: 1, points: [0, 0, 0, -100] }]);
 
@@ -170,11 +173,11 @@ test("RAF bases have mixed patrols; on alert it's police who turn out, in unifor
   expect(actors.filter(a=>a.service==="raf")).toHaveLength(2);
   expect(actors.filter(a=>a.service==="army")).toHaveLength(2);
   expect(combat.radar()).toHaveLength(0);
-  combat.setWanted(5);
+  combat.setWanted(3);
   combat.update(.01,1);
   expect(actors.filter(a=>a.service==="army")).toHaveLength(2);
   const out=actors.flatMap((a,i)=>a.police && !a.post ? [worn[i]] : []);
-  expect(out.length).toBeGreaterThan(5);
+  expect(out.length).toBe(4);
   expect(new Set(out)).toEqual(new Set(["police"]));
   expect(combat.radar().some(m=>m.shape==="search")).toBe(true);
   combat.setWanted(0);
@@ -277,4 +280,143 @@ test("the whole map's paths aren't searched for more police every frame, with no
   };
   expect(searches(0, 3), "no room").toBe(0);
   expect(searches(-900, 20), "too far off").toBe(1);
+});
+
+/** You at (0, 0) standing (or at `v` m/s), with an officer 1 m off, `stars` wanted. */
+const nicked = (stars: number, o: { v?: number; stopped?: boolean } = {}) => {
+  const officer: Actor = { from: 0, to: 1, t: 0, speed: 1.4, seed: 5, health: 100, police: true, mood: "chase", free: { x: 1, z: 0, heading: 0 } };
+  const me = { x: 0, y: 0, z: 0 }, asked: number[] = [], messages: string[] = [];
+  let down: { cause: string; comeRound: () => void; busted?: boolean } | undefined, taken = 0, at = "";
+  const combat = createCombat({
+    scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), actors: [officer], graph, crowd: { capacity: 1, dress() {} },
+    groundHeight: () => 0, obstacles: () => undefined,
+    controls: { mode: () => "walk", player: () => me, heading: () => 0, car: () => undefined, respawn: (x, z) => (at = `${x},${z}`) },
+    respawnAt: () => ({ x: 9, z: 9, name: "the hospital" }), releasedAt: () => ({ x: 5, z: 5, name: "Harlech" }),
+    message: (t) => messages.push(t),
+    stopped: o.stopped === false ? undefined : (who) => (asked.push(who), true),
+    confiscate: () => taken++,
+    wasted: (cause, comeRound, busted) => (down = { cause, comeRound, busted }),
+  });
+  combat.give("pistol");
+  combat.setWanted(stars);
+  let t = 0;
+  const run = (s: number, v = o.v ?? 0) => {
+    for (let i = 0; i < s * 30; i++) {
+      me.x += v / 30;
+      combat.update(1 / 30, (t += 1 / 30));
+    }
+  };
+  return { combat, officer, me, asked, messages, run, down: () => down, taken: () => taken, at: () => at };
+};
+
+test("at one star an officer stops you, and nobody hits you or shoots", () => {
+  const g = nicked(1);
+  g.run(4);
+  expect(g.asked).toEqual([0]); // (asked the once, not every frame)
+  expect(g.combat.view().health).toBe(100);
+  expect(g.down()).toBeUndefined();
+});
+
+test("pay the fine and it's over; make off and they mean to arrest you", () => {
+  const paid = nicked(1);
+  paid.run(1);
+  paid.combat.letOff();
+  expect(paid.combat.view()).toMatchObject({ wanted: 0, violent: false });
+  const off = nicked(1);
+  off.run(1);
+  off.run(5, 4);
+  expect(off.combat.view().wanted).toBe(2);
+});
+
+test("at two stars, stand by an officer and you're arrested: weapons and pickups gone, let out in the nearest town", () => {
+  const g = nicked(2);
+  g.run(4);
+  expect(g.asked).toEqual([]); // (no fine to pay)
+  expect(g.down()).toMatchObject({ busted: true });
+  expect(g.combat.view().health).toBe(100);
+  expect(g.combat.snapshot()).toMatchObject({ wanted: 0, health: 100, owned: ["fists"] }); // (saved now, they're gone already)
+  expect(g.taken()).toBe(1);
+  g.down()!.comeRound();
+  expect(g.at()).toBe("5,5");
+  expect(g.combat.view().wanted).toBe(0);
+});
+
+test("keep moving and they can't take hold of you; God Mode's infinite health is no help against an arrest", () => {
+  const g = nicked(2);
+  g.run(6, 5);
+  expect(g.down()).toBeUndefined();
+  const god = nicked(2);
+  god.combat.setInvincible(true);
+  expect(god.combat.isArrested()).toBe(false);
+  god.run(6);
+  expect(god.down()?.busted).toBe(true);
+  expect(god.combat.isArrested()).toBe(true);
+});
+
+test("from three stars they shoot", () => {
+  const g = nicked(3);
+  g.run(20);
+  expect(g.combat.view().health).toBeLessThan(100);
+  expect(g.down()?.busted).toBeFalsy();
+});
+
+test("the stars are blue for petty crime, and red once there's violence in it", () => {
+  const { combat } = setup();
+  combat.report(CRIME.carTheft, 0, 0);
+  expect(combat.view()).toMatchObject({ wanted: 1, violent: false });
+  combat.report(CRIME.assault, 0, 0);
+  expect(combat.view()).toMatchObject({ wanted: 1, violent: true });
+});
+
+test("the army comes on foot at five stars, armed police at four, only the police before", () => {
+  const sorts = (stars: number) => {
+    const actors: Actor[] = [];
+    const combat = createCombat({
+      scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), actors, graph, crowd: { capacity: 20, dress() {} }, groundHeight: () => 0, obstacles: () => undefined,
+      controls: { mode: () => "walk", player: () => ({ x: 0, y: 0, z: 0 }), heading: () => 0, car: () => undefined, respawn() {} },
+      respawnAt: () => ({ x: 0, z: 0, name: "Harlech" }), message() {},
+    });
+    combat.setInvincible(true);
+    for (let i = 0; i < 40 * 20; i++) {
+      combat.setWanted(stars);
+      combat.update(1 / 20, i / 20);
+    }
+    return new Set(actors.map((a) => a.service ?? "police"));
+  };
+  expect(sorts(3)).toEqual(new Set(["police"]));
+  expect(sorts(4)).toEqual(new Set(["police", "swat"]));
+  expect(sorts(5)).toEqual(new Set(["police", "swat", "army"]));
+});
+
+test("armed police get out of their vans, near you, not out of nowhere; and with no roads for a van they come on foot", () => {
+  const points = (at: number) => Array.from({ length: 51 }, (_, k) => [-500 + k * 20, at]).flat();
+  const road = buildDriveGraph([{ id: "r", kind: "residential", width: 7, points: points(0) }]);
+  const turnOut = (roads: boolean) => {
+    const actors: Actor[] = [], when: { t: number; d: number }[] = [];
+    const combat = createCombat({
+      scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), actors, graph, crowd: { capacity: 20, dress() {} }, groundHeight: () => 0, obstacles: () => undefined,
+      controls: { mode: () => "walk", player: () => ({ x: 0, y: 0, z: 0 }), heading: () => 0, car: () => undefined, respawn() {} },
+      respawnAt: () => ({ x: 0, z: 0, name: "Harlech" }), message() {},
+      roads: () => (roads ? { graph: road, nearest: (x) => road.find(Math.round(x / 20) * 20, 0) } : undefined),
+    });
+    combat.setInvincible(true);
+    for (let i = 0; i < 40 * 20; i++) {
+      combat.setWanted(4);
+      combat.update(1 / 20, i / 20);
+      for (const a of actors.filter((a) => a.service === "swat").slice(when.length)) when.push({ t: i / 20, d: Math.hypot(a.free!.x, a.free!.z) });
+    }
+    // (and nobody's stood in one)
+    for (const { free: at } of actors) if (at) {
+      const off = clearOfBodies(at, 0.3, 0, combat.pursuers.solids(at.x, at.z));
+      expect(Math.hypot(off.x - at.x, off.z - at.z)).toBeLessThan(0.01);
+    }
+    return when;
+  };
+  const byRoad = turnOut(true);
+  expect(byRoad.length).toBe(3);
+  for (const { t, d } of byRoad) {
+    expect(t).toBeGreaterThan(3); // (once a van's got here)
+    expect(d).toBeLessThan(90);
+  }
+  expect(turnOut(false)[0].t).toBeLessThan(1);
 });

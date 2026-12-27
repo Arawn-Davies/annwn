@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { WalkGraph } from "../npc/pedestrians";
-import { hospitalsOf, wakeHospitals } from "./wakeUp";
+import { hospitalsOf, releasedAt, wakeHospitals } from "./wakeUp";
 
 const graph = (pts: [number, number][]): WalkGraph =>
   ({ count: pts.length, find: () => undefined, neighbours: () => [1], x: (k: number) => pts[k][0], z: (k: number) => pts[k][1], streets: [] }) as unknown as WalkGraph;
@@ -33,4 +33,11 @@ test("the hospitals to wake at are worked out again when the roads change (a sec
   expect(held.list(), "cached until the roads change").toHaveLength(1);
   held.reset();
   expect(held.list()).toEqual([]);
+});
+
+test("after an arrest you're let out on a path in the nearest town; not a village, nor a town with none of its streets here", () => {
+  const place = (name: string, kind: string, x: number) => ({ name, kind, x, z: 0 });
+  const places = { places: [place("Village", "village", 50), place("Bare", "town", 900), place("Town", "town", 2000)], areas: [] } as unknown as Parameters<typeof releasedAt>[0];
+  expect(releasedAt(places, graph([[60, 0], [2050, 10]]), { x: 0, z: 0 })).toEqual({ name: "Town", x: 2050, z: 10 });
+  expect(releasedAt(places, graph([[60, 0]]), { x: 0, z: 0 })).toBeUndefined();
 });

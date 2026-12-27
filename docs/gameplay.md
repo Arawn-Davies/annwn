@@ -311,21 +311,32 @@ Weapons come in five slots: melee, pistols, shotguns, submachine guns and rifles
 
 ### The police
 
-Witnessed crimes raise your wanted level, up to five stars (Police, on the HUD). The police turn out in
-proportion: at one star they come to grab you, from two they shoot. Stay out of sight for 20
-seconds to drop a level. One shotgun blast is one crime, however many pellets hit.
+Witnessed crimes raise your wanted level, up to five stars (Police, on the HUD). The stars are **blue** while it's
+nothing violent: theft, damage, drugs, abuse, making off. That alone never passes two. Hurt anyone, or fire a gun, and they
+turn **red**, and the more violence there is the higher it goes. One shotgun blast is one crime, however many pellets hit.
 
-Once you're wanted, only the police fight you on the ground: bright yellow jackets with POLICE front and back, and a
-chequered cap. Everyone else runs, and soldiers and airmen keep to their posts. From three stars the armed forces come by
-air, and shoot. They see you over the roofs, but not through a building or a hill:
+| Stars | What happens |
+|---|---|
+| 1 | an officer stops you: pay a £1,000 fine, or be arrested. Walk off and it's two |
+| 2 | they come to arrest you, and there's no paying your way out: held for a moment and a half, you're nicked |
+| 3 | they shoot, with a police helicopter overhead |
+| 4 | armed police in SWAT vans as well, and the road ahead of you blocked |
+| 5 | the army too: soldiers in jeeps, a personnel carrier with a gun on it, a fighter and a jump jet |
 
-| Stars | You're on the ground | You're flying |
-|---|---|---|
-| 3 | a helicopter | a fighter |
-| 4 | and a fighter | and a jump jet |
-| 5 | and a jump jet | and a second fighter |
+Arrested, you're **BUSTED**: your weapons, what you're carrying and your jetpack are gone, and you're let out in the
+nearest town.
 
-A shell or a rocket brings one down. Another takes its place after half a minute, if you're still wanted.
+Stay out of sight for 20 seconds and a star goes, then another, until you're clear. Behave yourself in plain sight and they
+lose interest more slowly, but never below two stars: for that you have to get away. Any new crime starts it all again.
+
+They come by road, and get out when they reach you. Their vehicles are solid; a shell or a rocket wrecks one. You can drive
+the same ones yourself (`/spawn swat`, `/spawn jeep`, `/spawn apc`).
+
+Once you're wanted, only the police (and at five stars the army) fight you on the ground: bright yellow jackets with
+POLICE front and back, and a chequered cap; armed police in black. Everyone else runs, and below five stars soldiers and
+airmen keep to their posts. What's in the air sees you over the roofs, but not through a building or a hill. In the air
+yourself, you get two police helicopters at four stars, and two fighters and a jump jet at five. A shell or a rocket brings
+one down. Another takes its place after half a minute, if you're still wanted.
 
 Smashing into other people's cars, walls and buildings counts too. A knock or two is let go; about half a car's
 worth of damage in a minute or so (one crash at 35 mph, three at 22) and someone calls them. A driver you've hit

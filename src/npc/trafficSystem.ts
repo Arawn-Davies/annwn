@@ -162,6 +162,8 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
       }
       poses = vehicles.map((v) => vehiclePose(v, driveGraph));
     },
+    /** The road point nearest (x, z), if there's one within a few hundred metres. */
+    nearest,
     vehicles,
     meshes,
     headlightMat,

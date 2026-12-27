@@ -990,6 +990,7 @@ HudView Script::hud() {
   h.sanity = j.value("sanity", 100.0f);
   h.wanted = j.value("wanted", 0);
   h.maxWanted = j.value("maxWanted", 5);
+  h.violent = j.value("violent", false);
   h.cash = j.value("cash", 0.0);
   h.weapon = j.value("weapon", "");
   h.word = j.value("word", "");

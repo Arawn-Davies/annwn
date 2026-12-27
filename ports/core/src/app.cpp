@@ -1227,7 +1227,7 @@ void App::hud(int width, int height) {
     bx += label(police) + 6 * s;
     for (int k = 0; k < h.maxWanted; k++) {
       const float cx = bx + k * 12 * s + 5 * s, cy = by + bh / 2;
-      const glm::vec3 c = k < h.wanted ? glm::vec3(0.9f, 0.2f, 0.2f) : glm::vec3(1);
+      const glm::vec3 c = k >= h.wanted ? glm::vec3(1) : h.violent ? glm::vec3(0.9f, 0.2f, 0.2f) : glm::vec3(0.25f, 0.55f, 1.0f);
       text_->rect(cx - 4 * s, cy - 4 * s, 8 * s, 8 * s, c, k < h.wanted ? 1.0f : 0.0f);
       // a ring: four thin sides
       text_->rect(cx - 4 * s, cy - 4 * s, 8 * s, 1.2f * s, c);

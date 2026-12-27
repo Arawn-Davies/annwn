@@ -47,10 +47,10 @@ import { stepAshore } from "./boats/boat";
 import { createBoats, launched } from "./boats/boatSystem";
 import { type GroundWindow, WATER, addWaterLook, groundWindow, setGroundWindow, windowStale } from "./world/waterLook";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
-import { SUBSTANCES, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
+import { SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { createConsole } from "./ui/console";
-import { createWastedScreen, wastedWord } from "./ui/wasted";
+import { bustedWord, createWastedScreen, wastedWord } from "./ui/wasted";
 import { lang, t, tLines } from "./ui/lang";
 import { type SpawnKind, runCommand } from "./game/runCommand";
 import { windowDamage } from "./world/impacts";
@@ -161,8 +161,8 @@ import { buildJetpack, showJetpack } from "./items/jetpack";
 import { type Occupant, type PubVisit, furnishRoom, glimpsed, indoorAct, pubNamesOf } from "./world/rooms";
 import { PACKET_COLOURS, createLoot } from "./game/loot";
 import { buildGodMode as buildGodModePage } from "./game/godMenu";
-import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, streetAct } from "./game/talk";
-import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf } from "./game/wakeUp";
+import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, stopTalk, streetAct, talkOver } from "./game/talk";
+import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf, releasedAt } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
 import { PACKS, destinations, opening, region, walkingStart } from "./region/active";
 import { joinedSave } from "./region/joins";
@@ -492,6 +492,7 @@ async function start(): Promise<void> {
   const scenery = streetDamage(o => scene.add(o), (x,z) => Math.max(world.groundHeight(x,z), SEA_LEVEL), true, () => settings.blood, at => hearing.play("timber", at));
   let movingCar: ReturnType<typeof controls.car>;
   let parkedPlanes: (x: number, z: number, me?: Aircraft) => Body[] = () => []; // (the airfield's, once there is one)
+  let pursuing: (x: number, z: number) => Body[] = () => []; // (and what's after you by road)
   const controls = attachControls(
     camera,
     canvas,
@@ -511,7 +512,7 @@ async function start(): Promise<void> {
       if (from && radius >= ON_FOOT && movingCar && index) scenery.trees.car(index, from, { x,z }, radius, movingCar);
       let clear = index ? moveBody(from, { x, z }, radius, index, spans, feet ?? floorAt(x, z), probe === "hop" && feet !== undefined ? feet-floorAt(x,z) : 0) : { x, z };
       // and the parked aircraft, and to you on foot your parked car (only the free camera goes through things)
-      clear = clearOfBodies(clear, radius, feet ?? floorAt(x, z), [...parkedPlanes(clear.x, clear.z),
+      clear = clearOfBodies(clear, radius, feet ?? floorAt(x, z), [...parkedPlanes(clear.x, clear.z), ...pursuing(clear.x, clear.z),
         ...(movingCar && radius < ON_FOOT && !cycling && controls.mode() === "walk" ? [carSolid(movingCar, CAR_RADIUS)] : [])]);
       // only asking (a parking spot, a place to put you): walls and the traffic, nothing moved on, no boundary
       // (a jump is a move, not asking)
@@ -814,6 +815,8 @@ async function start(): Promise<void> {
   // anything that puts you somewhere new (waking up after dying, a blackout, a teleport) first takes you
   // out of whatever you were in: a building, a train, off a bicycle, out of the aircraft, a conversation
   let leaveEverything: () => void = () => {};
+  /** An officer's stopped you: he says his piece (the talk, below), if you can be spoken to. */
+  let stoppedBy: (who: number) => boolean = () => false;
   /** A street within a mile or so of you, chosen at random (where you come round): the coast is long. */
   const nearbyStreet = () =>
     nearbyStreetOf(walkGraph, controls.player(), (x, z) => districtAt(places, x, z, Math.max(world.groundHeight(x, z), SEA_LEVEL)));
@@ -844,18 +847,30 @@ async function start(): Promise<void> {
     controls: { ...controls, respawn: (x: number, z: number) => (leaveEverything(), controls.respawn(x, z)) },
     respawnAt: () => hospitalWake() ?? nearbyStreet(),
     message: (text) => overlay.say(text),
-    wasted: (cause, comeRound) => {
+    wasted: (cause, comeRound, busted) => {
       leaveEverything();
       // out of the car where you went down, as the Switch's (the screen's slow motion isn't for driving on)
       if (controls.mode() === "drive") {
         const c = controls.car()!;
         controls.respawn(c.x, c.z);
       }
-      wastedScreen.show(wastedWord(Math.random(), lang()), t(cause), comeRound);
+      wastedScreen.show(busted ? bustedWord(lang()) : wastedWord(Math.random(), lang()), t(cause), comeRound);
+    },
+    releasedAt: () => releasedAt(places, walkGraph, controls.player()),
+    stopped: (who) => stoppedBy(who),
+    confiscate: () => {
+      for (const id of SUBSTANCE_IDS) habit.stash[id] = 0;
+      controls.onFoot.pack.worn = false;
+    },
+    roads: () => ({ graph: trafficSystem.driveGraph, nearest: trafficSystem.nearest }),
+    wrecked: (at) => {
+      explode(at.x, at.y + 1, at.z, performance.now() / 1000);
+      airport.fires.push({ ...at, until: performance.now() / 1000 + 30 });
     },
     onKnockOut: (x, z) => dropCash(cashDrops, x, z, dropSeed++),
     sound: (name, at) => hearing.play(name, at),
   });
+  pursuing = combat.pursuers.solids;
   // Doors: E within reach of one goes in, and E at it from inside comes out.
   controls.setUse(() => {
     // under a parachute: cut it away, as in GTA (and fall)
@@ -1211,6 +1226,7 @@ async function start(): Promise<void> {
   /** What's stood about that an aircraft can run into: the others parked, your car, the traffic. */
   const inWayOf = (a: Aircraft): Body[] => [
     ...airport.solids(a.x, a.z, a),
+    ...combat.pursuers.solids(a.x, a.z),
     ...(movingCar && !cycling ? [carSolid(movingCar, CAR_RADIUS)] : []),
     ...trafficPoses.map((p) => ({ x: p.x, z: p.z, r: TRAFFIC_RADIUS, top: airGround(p.x, p.z) + 1.5 })),
   ];
@@ -1703,7 +1719,7 @@ async function start(): Promise<void> {
     parked: () => {
       const car = controls.car();
       const yours = car && controls.mode() !== "drive" && !cycling && car.damage < 100 ? [{ x: car.x, y: car.y + 1, z: car.z, r: 2 + (car.ends ?? 0), wreck: () => void (car.damage = 100) }] : [];
-      return [...airport.targets(controls.mode() === "pilot" ? ownPlane : undefined, performance.now() / 1000), ...yours];
+      return [...airport.targets(controls.mode() === "pilot" ? ownPlane : undefined, performance.now() / 1000), ...yours, ...combat.pursuers.targets()];
     },
     combat,
     explode: (x, y, z) => explode(x, y, z, performance.now() / 1000),
@@ -2711,7 +2727,7 @@ async function start(): Promise<void> {
     "background:radial-gradient(circle at 50% 50%, transparent 0 32vh, rgba(0,0,0,.55) 34vh, rgba(0,0,0,.92) 48vh);";
   document.body.appendChild(scope);
   // Talking: C next to someone on foot; 1 to 4 to reply; C or Escape to stop.
-  let talk: { who: number; tree: Tree; node: string; indoor?: Occupant } | undefined;
+  let talk: { who: number; tree: Tree; node: string; indoor?: Occupant; stop?: boolean } | undefined;
   let timetableOpen = false;
   const showTalk = () => {
     if (!talk) return overlay.setDialogue(undefined);
@@ -2760,6 +2776,14 @@ async function start(): Promise<void> {
     }
     talk = startStreetTalk(street, me.x, me.z);
     showTalk();
+  };
+  stoppedBy = (who) => {
+    const mode = controls.mode();
+    if (talk || ordering || recovering || indoors || riding || onBus !== undefined || boating >= 0 || wheel.isOpen() || (mode !== "walk" && mode !== "drive")) return false;
+    if (timetableOpen) timetableOpen = false;
+    talk = stopTalk(street, who);
+    showTalk();
+    return true;
   };
   const act = (action: string) => {
     if (!talk) return;
@@ -3238,7 +3262,7 @@ async function start(): Promise<void> {
       flights: airport.flights.filter((f) => f.mesh.visible).map((f) => f.plane),
       sheep: nearSheep,
       wanted, health: v.health, down: wastedScreen.active(), cash: wallet.cash,
-      police: wanted ? pedestrians.filter((p) => (p as Actor).police && !p.down).map((p) => ({ ...pedestrianPose(p, walkGraph), y: me.y })) : [],
+      police: wanted ? [...combat.pursuers.list()].filter((u) => !u.leaving).map((u) => ({ x: u.x, y: u.y, z: u.z })).concat(pedestrians.filter((p) => (p as Actor).police && !p.down).map((p) => ({ ...pedestrianPose(p, walkGraph), y: me.y }))) : [],
       fires, rain: weather.kind === "snow" ? 0 : light.rain /* (snow falls without a sound) */, storm: weather.kind === "thunderstorm", lightning: performance.now() < lightningUntil,
     };
   };
@@ -3357,6 +3381,7 @@ async function start(): Promise<void> {
           traffic[i].parked = Math.max(traffic[i].parked, 8);
           driven = true;
         }
+        driven ||= combat.pursuers.list().some((u) => Math.hypot(u.x - car.x, u.z - car.z) < 6);
         combat.smash(crashDamage(car.crash), car.x, car.z, driven);
         if (car.contact && hitPane(car.contact, car.crash, world.buildings, world.groundHeight) === "shatter") hearing.play("smash", car.contact);
         if (!scenery.trees.wood(car.contact)) hearing.knock(car.crash, car);
@@ -3844,6 +3869,7 @@ async function start(): Promise<void> {
       if (controls.mode() === "walk") inTheWay.push(me);
       const car = controls.car();
       if (car) inTheWay.push({ x: car.x, z: car.z });
+      inTheWay.push(...combat.pursuers.list());
       trafficPoses = trafficSystem.step({
         me,
         camera: camera.position,
@@ -4133,10 +4159,7 @@ async function start(): Promise<void> {
         // someone indoors: the talk ends if you walk off or leave
         const f = talk.indoor.figure.group.position;
         if (controls.mode() !== "walk" || !indoors || Math.hypot(f.x - me.x, f.z - me.z) > 4) endTalk();
-      } else {
-        const at = pedestrianPose(pedestrians[talk.who], walkGraph);
-        if (controls.mode() !== "walk" || pedestrians[talk.who].down || Math.hypot(at.x - me.x, at.z - me.z) > 4) endTalk();
-      }
+      } else if (talkOver(street, talk, controls.mode(), me)) endTalk();
     }
 
     // the guns of what you drive and fly, and the crosshairs
@@ -4172,7 +4195,7 @@ async function start(): Promise<void> {
     const dx = figure.position.x-lastFigure.x, dz = figure.position.z-lastFigure.z;
     const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(dx,dz);
     lastFigure.copy(figure.position);
-    controls.onFoot.limp = wastedScreen.down();
+    controls.onFoot.limp = wastedScreen.down() && !combat.isArrested();
     if (controls.onFoot.limp && controls.mode() === "walk") {
       figure.visible = true;
       figure.position.copy(controls.player());

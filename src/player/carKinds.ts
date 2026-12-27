@@ -7,7 +7,7 @@ import type { Car } from "./car";
  * its cube root: about 84 and 98 mph); `scale` is the body's width, height and length against the
  * hatchback's. The rest have a body of their own (vehicleMesh.ts), life-size, and handle as `drive` says.
  */
-export type CarKind = "hatchback" | "suv" | "touring" | "gt" | "police" | "ambulance" | "fireengine" | "bus" | "coach" | "tug" | "tank";
+export type CarKind = "hatchback" | "suv" | "touring" | "gt" | "police" | "ambulance" | "fireengine" | "bus" | "coach" | "tug" | "tank" | "swat" | "jeep" | "apc";
 
 /** How a vehicle that isn't a car handles: what's unset is as a car. */
 type Handling = Partial<Pick<Car, "wheelbase" | "track" | "radius" | "ends" | "tracked" | "armour" | "back" | "topSpeed">>;
@@ -59,6 +59,21 @@ export const CAR_KINDS: Record<CarKind, CarSpec> = {
     name: "tank", slots: 24, power: 1.2, scale: [1, 1, 1],
     own: { length: 7.8, width: 3.5, eye: [0.55, 2.85, 0.5] },
     drive: { wheelbase: 4.6, track: 2.7, radius: 1.8, ends: 2.1, back: 1.35, tracked: true, armour: 0.03, topSpeed: 37 * MPH },
+  },
+  swat: {
+    name: "SWAT van", slots: 48, power: 1.7, scale: [1, 1, 1],
+    own: { length: 6.1, width: 2.35, eye: [0.45, 2.02, -1.0] },
+    drive: { wheelbase: 3.6, track: 1.95, radius: 1.3, ends: 1.75, back: 1.25, armour: 0.12, topSpeed: 80 * MPH },
+  },
+  jeep: {
+    name: "army jeep", slots: 24, power: 1.3, scale: [1, 1, 1],
+    own: { length: 4.5, width: 1.7, eye: [0.38, 1.6, 0.1] },
+    drive: { wheelbase: 2.8, track: 1.52, radius: 1, ends: 1.2, armour: 0.6, topSpeed: 75 * MPH },
+  },
+  apc: {
+    name: "personnel carrier", slots: 48, power: 1.4, scale: [1, 1, 1],
+    own: { length: 7.7, width: 2.95, eye: [0.55, 2.52, -1.6] },
+    drive: { wheelbase: 4.6, track: 2.48, radius: 1.55, ends: 2.3, back: 1.4, armour: 0.05, topSpeed: 62 * MPH },
   },
 };
 

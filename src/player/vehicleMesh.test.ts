@@ -28,7 +28,7 @@ test("each kind of road vehicle is its own size, stands on the ground, and chang
   setCarKind(root, "hatchback");
   const car = shown(root);
   // [width, height, length], metres
-  const real: Partial<Record<CarKind, [number, number, number]>> = { tank: [3.5, 2.7, 8], bus: [2.9, 3.7, 11.6], coach: [2.9, 3.7, 11.6], fireengine: [2.9, 3.3, 8], ambulance: [2.6, 2.9, 6.2], tug: [2.4, 2.1, 4.3], police: [2, 1.8, 4.6] };
+  const real: Partial<Record<CarKind, [number, number, number]>> = { swat: [2.7, 2.75, 6.1], jeep: [2, 1.95, 4.6], apc: [2.95, 3, 7.7], tank: [3.5, 2.7, 8], bus: [2.9, 3.7, 11.6], coach: [2.9, 3.7, 11.6], fireengine: [2.9, 3.3, 8], ambulance: [2.6, 2.9, 6.2], tug: [2.4, 2.1, 4.3], police: [2, 1.8, 4.6] };
   for (const [kind, [w, h, l]] of Object.entries(real) as [CarKind, [number, number, number]][]) {
     setCarKind(root, kind);
     const s = shown(root);

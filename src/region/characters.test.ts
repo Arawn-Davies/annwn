@@ -59,7 +59,7 @@ test("talking to Dewi in the street: a gift goes in your stash, or he comes for 
     const habit = newHabit();
     const d = {
       people: [dewi], graph: g, dealers: new Set<number>(), corners: new Map(), wallet: { cash: 0 }, habit,
-      combat: { offend() {}, view: () => ({ wanted: 0 }) }, say: (t: string) => said.push(t),
+      combat: { offend() {}, view: () => ({ wanted: 0 }), letOff() {}, arrest() {} }, say: (t: string) => said.push(t),
       mind: () => ({ drunk: 0, on: [] }), now: () => 0, books: new Map(), named: new Map([[0, DEWI]]), rand: () => roll,
     };
     return { out: startStreetTalk(d, 0, 0), dewi, said, habit };

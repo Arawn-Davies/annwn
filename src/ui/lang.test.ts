@@ -22,6 +22,9 @@ test("in Welsh, exact text and text with names or numbers in it are translated",
   expect(t("Harlech · Upper Town")).toBe("Harlech · Y Dref Uchaf");
   expect(t("Sun 13 Dec 2026")).toBe("Sul 13 Rhag 2026");
   expect(t("Woke up at Ysbyty Alltwen")).toBe("Deffro yn Ysbyty Alltwen");
+  expect(t("Let out in Porthmadog")).toBe("Wedi'ch rhyddhau yn Porthmadog");
+  expect(t("Fined £1000")).toBe("Dirwy o £1000");
+  expect(t("Arrested")).toBe("Wedi'ch arestio");
   expect(t("2009 SUV · damage 12%")).toBe("SUV 2009 · difrod 12%");
   expect(t("Your twin-jet airliner · 220 kn · 898 ft · throttle 100%")).toBe("Eich awyren jet ddwy injan · 220 not · 898 tr · sbardun 100%");
 });

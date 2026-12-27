@@ -16,6 +16,11 @@ const state: SaveState = {
 
 test("a saved game reads back the same", () => expect(parseSave(serialiseSave(state))).toEqual(state));
 
+test("whether there was violence in what you're wanted for is kept, and an old save without it still loads", () => {
+  expect(parseSave(serialiseSave({ ...state, violent: true }))).toEqual({ ...state, violent: true });
+  expect(parseSave(serialiseSave({ ...state, wanted: 0, violent: true }))!.violent).toBeUndefined();
+});
+
 test("a save with no car is fine", () => {
   const noCar = { ...state, car: undefined, mode: "walk" as const };
   expect(parseSave(serialiseSave(noCar))).toEqual(noCar);
