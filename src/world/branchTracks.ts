@@ -4,6 +4,7 @@ import * as T from "three";
 import { closeDetail } from "../render/closeDetail";
 import { trackOf } from "./railway";
 import { trackGeometry } from "./trackMesh";
+import { dressBallast, dressRails, dressedMaterial, dressing, sleeperShape } from "./dress";
 
 // Keep only source coordinates county-wide. Build one nearby mesh per
 // frame, evicting behind the camera with a one-cell margin. `ready`: whether
@@ -31,12 +32,12 @@ export function branchTracks(parent: T.Object3D, data: unknown, ground: (x:numbe
       }
     }
   }
-  const sleeper = new T.BoxGeometry(2.6,0.14,0.26);
-  const wood = new T.MeshStandardMaterial({color:0x4a3a2c});
+  const dressed = dressing(); // (the native ports dress them as they take them in: dress.cpp, by their name and colour)
+  const sleeper = dressed ? sleeperShape() : new T.BoxGeometry(2.6,0.14,0.26);
+  const wood = dressed ? dressedMaterial() : new T.MeshStandardMaterial({color:0x4a3a2c});
   const rock = new T.MeshStandardMaterial({color:0x6f6a62,side:T.DoubleSide});
   const steel = new T.MeshStandardMaterial({color:0x8c8f93,side:T.DoubleSide,metalness:0.8,roughness:0.3});
-  closeDetail(rock,"ballast");
-  closeDetail(wood,"sleeper");
+  if (!dressed) closeDetail(wood,"sleeper");
   let prevX = Infinity, prevZ = Infinity, scale = 1;
   return (x:number,z:number,distance=1) => {
     if (distance!==scale) { scale=distance; prevX=Infinity; }
@@ -64,16 +65,19 @@ export function branchTracks(parent: T.Object3D, data: unknown, ground: (x:numbe
     const g = new T.Group();
     g.position.set(cx,0,cz);
     g.name = "branchTracks";
-    function strip(points:Float32Array, material:T.Material) {
+    function strip(points:Float32Array, material:T.Material, dress:(points:Float32Array)=>T.BufferGeometry) {
       if (!points.length) return;
+      if (dressed) { const m = new T.Mesh(dress(points).translate(-cx,0,-cz),dressedMaterial()); m.receiveShadow = true; g.add(m); return; }
       const geo = new T.BufferGeometry();
       geo.setAttribute("position",new T.BufferAttribute(points,3));
       geo.translate(-cx,0,-cz);
       geo.computeVertexNormals();
-      g.add(new T.Mesh(geo,material));
+      const m = new T.Mesh(geo,material);
+      m.name = "railway";
+      g.add(m);
     }
-    strip(tracks.ballast,rock);
-    strip(tracks.rails,steel);
+    strip(tracks.ballast,rock,dressBallast);
+    strip(tracks.rails,steel,dressRails);
     if (tracks.sleepers.length) {
       const ties = new T.InstancedMesh(sleeper,wood,tracks.sleepers.length);
       const m = new T.Matrix4();

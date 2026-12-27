@@ -229,6 +229,15 @@ class Script {
     bool twoSided = false;  // seen from either face (three.js's DoubleSide): not culled
   };
   std::vector<Shape> townShapes();
+  /** The trees and bushes (src/world/foliage.ts): each kind's shapes, near to far, and their leaves' picture. */
+  struct Foliage {
+    std::vector<Arrays> shapes;
+    std::vector<uint8_t> leaves;
+    int size = 0;
+    std::vector<float> reach;
+    std::vector<uint32_t> greens;
+  };
+  Foliage foliage();
   struct Instances {
     std::vector<float> matrices, colours;
   };
@@ -238,7 +247,7 @@ class Script {
   struct MoverShape {
     int id;
     Shape shape;
-    std::string look;
+    std::string look, name;
     std::vector<uint8_t> bone;  // a body's (body.h): the bones its points go with
     std::vector<float> share;
   };

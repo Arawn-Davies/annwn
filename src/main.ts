@@ -1,5 +1,4 @@
 import { gardens, gardenSolids } from "./world/gardens";
-import { closeDetail } from "./render/closeDetail";
 import { setFurnished } from "./world/glass";
 import { contactShade } from "./render/contactShade";
 import { branchTracks } from "./world/branchTracks";
@@ -114,7 +113,7 @@ import { eryri, eryriFailed } from "./render/eryri";
 import { ERYRI_SHADOW, cloudsFor, skyLightScale } from "./render/atmosphere";
 import { meadow } from "./world/meadow";
 import { photoMemory } from "./world/photo";
-import { windTime } from "./world/grove";
+import { windTime } from "./world/leaves";
 import { type Engine, GRAPHICS_KEY, type Graphics, takeFallbackNote, PRESET_NAMES, type PresetName, SHADOW_SIZE, type Shadows, type Surfaces, graphicsWanted, lighterThan, presetOf, withPreset } from "./ui/graphics";
 import { CAR_POUND, COLLECT_COST, DELIVER_COST, recover, recoveryLines } from "./game/recovery";
 import { type GodState, keepIntact, keepNitrous } from "./game/god";
@@ -135,6 +134,7 @@ import { postSolid } from "./world/solids";
 import { swingGate } from "./world/reservoirGate";
 import { regionZone } from "./region/zones";
 import { type Railway, hasRailway, parseRailway, trimRailway } from "./world/railway";
+import { dressBallast, dressRails, dressedMaterial, sleeperShape } from "./world/dress";
 import { type AwayRailway, awayRailway, platformMesh, stationThings } from "./world/stations";
 import { trackGeometry } from "./world/trackMesh";
 import { CAR_LENGTH, besideCar, carBeside } from "./world/trainService";
@@ -1585,19 +1585,13 @@ async function start(): Promise<void> {
       // the track (trackMesh.ts): ballast, sleepers and two rails along every road: the line, each passing
       // loop's other road, the sidings
       const track = trackGeometry([r, ...r.loops, ...r.sidings], ground);
-      const mesh = (pos: Float32Array, colour: number, rough: number, metal = 0) => {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-        g.computeVertexNormals();
-        const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: colour, roughness: rough, metalness: metal, side: THREE.DoubleSide }));
+      for (const g of [dressBallast(track.ballast), dressRails(track.rails)]) {
+        const m = new THREE.Mesh(g, dressedMaterial());
         m.receiveShadow = true;
-        if (pos === track.ballast) closeDetail(m.material,"ballast");
         m.name = "railway";
         scene.add(m);
-      };
-      mesh(track.ballast, 0x6f6a62, 1);
-      mesh(track.rails, 0x8c8f93, 0.3, 0.8);
-      const sleepers = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 0.14, 0.26), new THREE.MeshStandardMaterial({ color: 0x4a3a2c, roughness: 0.9 }), track.sleepers.length);
+      }
+      const sleepers = new THREE.InstancedMesh(sleeperShape(), dressedMaterial(), track.sleepers.length);
       const m4 = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       const up = new THREE.Vector3(0, 1, 0);
@@ -1606,7 +1600,6 @@ async function start(): Promise<void> {
         q.setFromAxisAngle(up, sl.heading);
         sleepers.setMatrixAt(i, m4.compose(new THREE.Vector3(sl.x, sl.y, sl.z), q, one));
       });
-      closeDetail(sleepers.material,"sleeper");
       sleepers.receiveShadow = true;
       scene.add(sleepers);
       // platforms and stations: a raised slab, a shelter and the name on a sign (stations.ts)

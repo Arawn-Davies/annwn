@@ -1,13 +1,14 @@
 import * as THREE from "three";
 import { applyLook } from "./applyLook";
 import { graphicsWanted } from "../ui/graphics";
+import { plantAt, plantTint } from "./foliage";
 
 export type PlantKind = "tree" | "bush";
 
-const SHAPES: Record<PlantKind, { colour: number; width: number; detail: number }> = {
+const SHAPES: Record<PlantKind, { width: number; detail: number }> = {
   // width is the crown's width as a fraction of the plant's height
-  tree: { colour: 0x2f4f2a, width: 0.4, detail: 1 },
-  bush: { colour: 0x55703a, width: 1.3, detail: 0 },
+  tree: { width: 0.4, detail: 1 },
+  bush: { width: 1.3, detail: 0 },
 };
 
 /** Decode little-endian float32 x, z, height triples. */
@@ -60,7 +61,6 @@ export function plantTransforms(
   const quat = new THREE.Quaternion();
   const scale = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
-  const tint = new THREE.Color();
   for (let k = 0; k < count; k++) {
     const i = first + k;
     const x = plants[k * 3];
@@ -74,10 +74,7 @@ export function plantTransforms(
     m.compose(pos, quat, scale).toArray(matrices, k * 16);
     // no two trees quite the same green
     const vary2 = ((i * 1597334677) >>> 0) / 4294967296;
-    tint.set(shape.colour).offsetHSL((vary2 - 0.5) * 0.05, (vary - 0.5) * 0.15, (vary2 - 0.5) * 0.12);
-    colours[k * 3] = tint.r;
-    colours[k * 3 + 1] = tint.g;
-    colours[k * 3 + 2] = tint.b;
+    colours.set(plantTint(kind === "bush" ? "bush" : plantAt(x, z, h), vary, vary2), k * 3);
   }
   return { matrices, colours };
 }

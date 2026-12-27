@@ -90,6 +90,8 @@ class Renderer {
   /** The ground heights round the camera, for the water's depth (waterLook.ts groundWindow): `size` by `size`,
    * `step` metres apart from (x0, z0). */
   void setGround(const std::vector<float>& heights, int size, float x0, float z0, float step);
+  /** The sprays the trees' leaves are cut from (plants.h), kept by whoever painted it. */
+  void setLeaves(unsigned texture) { leaves_ = texture; }
   /** The street lamps round (x, z), a matrix each at its foot: what's near one is lit by it (world/lampPools.ts). */
   void setLamps(const std::vector<float>& matrices, float x, float z);
   void drawSky();
@@ -135,6 +137,7 @@ class Renderer {
   bool cutOn_ = false;           // indoors: the ground cut from the room (setCut)
   float cut_[7] = {0, 0, 1, 0, 0, 0, 0};
   int cutting_ = -1;             // what the programs have been told (0, 1; -1: not yet)
+  unsigned leaves_ = 0;           // the trees' leaves (unit 12)
   unsigned lampMap_ = 0;         // the lamps' map (unit 11), and the lamps in it
   std::vector<float> lamps_, lampPixels_;
   float lampsK_[3] = {0, 0, 1};  // its west and north edges, 1/width

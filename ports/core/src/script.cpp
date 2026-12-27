@@ -544,7 +544,7 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
   JSValue a = JS_GetPropertyStr(ctx, r, "added");
   for (int k = 0, n = int(num(ctx, a, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, a, uint32_t(k));
-    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5}, str(ctx, m, "look"), typedArray<uint8_t>(ctx, m, "bone"), typedArray<float>(ctx, m, "share")});
+    added.push_back({int(num(ctx, m, "id")), {readArrays(ctx, m), uint32_t(num(ctx, m, "hex")), float(num(ctx, m, "glow")), surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m), num(ctx, m, "twoSided") > 0.5}, str(ctx, m, "look"), str(ctx, m, "name"), typedArray<uint8_t>(ctx, m, "bone"), typedArray<float>(ctx, m, "share")});
     JS_FreeValue(ctx, m);
   }
   JS_FreeValue(ctx, a);
@@ -805,6 +805,36 @@ void Script::createTown(const std::string& roadsJson) {
   JSValue args[3] = {roads, JS_NewCFunction(ctx, floorAtJs, "floorAt", 2), JS_NewCFunction(ctx, wooded, "wooded", 2)};
   JS_FreeValue(ctx, impl_->town);
   impl_->town = callMethod(ctx, impl_->game, "createTown", 3, args);
+}
+
+Script::Foliage Script::foliage() {
+  JSContext* ctx = impl_->ctx;
+  Foliage out;
+  JSValue r = callMethod(ctx, impl_->game, "plantShapes", 0, nullptr);
+  const int n = int(num(ctx, r, "length"));
+  for (int k = 0; k < n; k++) {
+    JSValue m = JS_GetPropertyUint32(ctx, r, uint32_t(k));
+    out.shapes.push_back(readArrays(ctx, m));
+    JS_FreeValue(ctx, m);
+  }
+  JS_FreeValue(ctx, r);
+  JSValue greens = callMethod(ctx, impl_->game, "plantGreens", 0, nullptr);
+  out.greens = typedArrayOf<uint32_t>(ctx, greens);
+  JS_FreeValue(ctx, greens);
+  JSValue leaves = callMethod(ctx, impl_->game, "leafAtlas", 0, nullptr);
+  out.leaves = typedArrayOf<uint8_t>(ctx, leaves);
+  JS_FreeValue(ctx, leaves);
+  out.size = int(num(ctx, impl_->game, "LEAF_ATLAS"));
+  JSValue reach = JS_GetPropertyStr(ctx, impl_->game, "PLANT_REACH");
+  for (uint32_t k = 0; k < 3; k++) {
+    JSValue v = JS_GetPropertyUint32(ctx, reach, k);
+    double d = 0;
+    JS_ToFloat64(ctx, &d, v);
+    JS_FreeValue(ctx, v);
+    out.reach.push_back(float(d));
+  }
+  JS_FreeValue(ctx, reach);
+  return out;
 }
 
 std::vector<Script::Shape> Script::townShapes() {

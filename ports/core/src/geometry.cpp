@@ -30,7 +30,7 @@ Geometry fromArrays(const Arrays& a, uint32_t hex, float glow) {
   for (size_t k = 0; k < n; k++) {
     // vertex colours are multiplied by the material's colour, as three.js does
     const glm::vec3 c = own ? glm::vec3(a.colour[k * 3], a.colour[k * 3 + 1], a.colour[k * 3 + 2]) * base : base;
-    g.v.push_back({a.position[k * 3], a.position[k * 3 + 1], a.position[k * 3 + 2], a.normal[k * 3], a.normal[k * 3 + 1], a.normal[k * 3 + 2], c.r, c.g, c.b, codes && a.code[k] > 0 ? a.code[k] : glow});
+    g.v.push_back({a.position[k * 3], a.position[k * 3 + 1], a.position[k * 3 + 2], a.normal[k * 3], a.normal[k * 3 + 1], a.normal[k * 3 + 2], c.r, c.g, c.b, codes && a.code[k] != 0 ? a.code[k] : glow});
   }
   if (!a.index.empty()) g.i = a.index;
   else

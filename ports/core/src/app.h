@@ -4,6 +4,7 @@
 // A port's shell (ports/sdl/) gives it a GL context, the controller and the time, and calls frame().
 #pragma once
 
+#include <map>
 #include <set>
 #include <chrono>
 #include <functional>
@@ -20,6 +21,7 @@
 #include "geometry.h"
 #include "map.h"
 #include "pack.h"
+#include "plants.h"
 #include "postfx.h"
 #include "render.h"
 #include "body.h"
@@ -103,6 +105,7 @@ class App {
     Instanced instanced;
     Mesh farMesh;          // trees: a cheap shape for far off
     Instanced farInstanced;
+    std::unique_ptr<Grove> grove;  // ERYRI: its trees or its bushes, in leaf near you (plants.h)
   };
   struct Unit {
     enum State { Out, Loading, In } state = Out;
@@ -115,6 +118,9 @@ class App {
   float cutBed(float x, float z, float terrain) const;
   /** The tiles with ground under a bridge: their roads laid on it as they come in (underfoot.h layUnderBridges). */
   std::set<std::pair<int, int>> bridged_;
+  /** Where the ground is grassy, by the colours it's drawn in: a square of 2 m to a bit, a tile to an entry. */
+  std::map<std::pair<int, int>, std::vector<bool>> grassy_;
+  bool grassy(float x, float z) const;
   std::set<std::pair<int, int>> piersInRoads_;  // (by half metre)
   float floorAt(float x, float z) const;
   /** A world in sectors: hold those round (x, z) (read the new ones, let the far ones go, and the script merges them). */
@@ -192,6 +198,8 @@ class App {
   // ERYRI (docs/eryri.md): its looks (the scans, at the texture quality chosen) while it's the renderer
   std::unique_ptr<Looks> eryriLooks_;
   bool eryriOn_ = false;
+  Plants plants_;
+  float leafScale_ = 1;  // how far the leaves are drawn, times the usual: less when frames run long
   int eryriTextures_ = 0;
   /** The renderer as the menu has it now (Script::nativeVideo): ERYRI's scans and shaders, or Classic's; ERYRI
    * that can't start (a scan that won't load, a shader that won't compile) back to Classic, and the menu told. */

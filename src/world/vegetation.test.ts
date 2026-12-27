@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { buildVegetationMesh, decodePlants } from "./vegetation";
+import { buildVegetationMesh, decodePlants, plantTransforms } from "./vegetation";
 
 const bytes = (v: number[]) => new Float32Array(v).buffer;
 
@@ -61,5 +61,17 @@ test("tree crowns are slender: no wider than half their height", () => {
     mesh.getMatrixAt(i, m);
     m.decompose(new THREE.Vector3(), new THREE.Quaternion(), s);
     expect(s.x / s.y).toBeLessThanOrEqual(0.5);
+  }
+});
+
+test("no plant is black: every one has a green to it", () => {
+  const points = new Float32Array(300).map((_, i) => (i % 3 === 2 ? 8 : i * 7));
+  for (const kind of ["tree", "bush"] as const) {
+    const { colours } = plantTransforms(points, () => 0, kind);
+    for (let i = 0; i < colours.length; i += 3) {
+      expect(colours[i + 1]).toBeGreaterThan(0.03);
+      expect(colours[i + 1]).toBeGreaterThan(colours[i]);
+      expect(colours[i + 2]).toBeGreaterThan(0);
+    }
   }
 });

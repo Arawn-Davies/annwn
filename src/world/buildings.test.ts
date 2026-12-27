@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { RECESS, buildBuildingGeometries, canopySolids, parseBuildings } from "./buildings";
+import { RECESS, buildBuildingGeometries, canopySolids, parseBuildings, settleCanopies } from "./buildings";
 import { facadeLayout } from "./facades";
 import { HEADROOM, inTheWay } from "./obstacles";
 
@@ -238,6 +238,13 @@ test("a canopy measured too low for a car is raised to clear one", () => {
   expect(slab.top).toBeGreaterThan(slab.bottom);
 });
 
+test("a canopy measured by the tree over it is no higher than one that size stands", () => {
+  const shelter = { id: 1, base: 7, top: 20.5, kind: "roof", points: [0, 0, 24, 0, 24, 1.4, 0, 1.4] };
+  const [slab, post] = canopySolids(shelter);
+  expect(slab.top - shelter.base).toBeLessThan(6);
+  expect(post.top).toBe(slab.bottom);
+});
+
 test("a canopy has no windows or door", () => {
   expect(facadeLayout({ ...canopy, door: [10, 0] }, () => canopy.base)).toEqual({ windows: [] });
 });
@@ -258,4 +265,13 @@ test("every vertex of a building says what it's faced with and how high it stand
     for (let i = 0; i < s.count; i++) expect(s.getY(i)).toBeCloseTo(p.getY(i) - 40, 4);
     expect(SKIN_NAMES[s.getX(0)]).toBe(skin);
   }
+});
+
+test("a map baked with a canopy up at a tree's height has its blocks brought down to where it's drawn", () => {
+  const shelter = { id: 1, base: 7, top: 20.5, kind: "roof", points: [0, 0, 24, 0, 24, 1.4, 0, 1.4] };
+  const tops = [9, 20.5, 19.9, 19.9, 19.9, 19.9, 12], bottoms = [-Infinity, 19.9, ...Array(5).fill(-Infinity)];
+  settleCanopies([shelter], () => 1, tops, bottoms);
+  const [slab] = canopySolids(shelter);
+  expect(tops).toEqual([9, slab.top, slab.bottom, slab.bottom, slab.bottom, slab.bottom, 12]);
+  expect(bottoms[1]).toBe(slab.bottom);
 });

@@ -22,6 +22,8 @@ import { type CastleGrid, archOver, carveWalks, layStairs, refine } from "./cast
 import { dressCastle } from "./castleDrawing";
 import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWaysJob, doorsOf, buildFacadeGeometries, facadeLayout, wallHoles } from "./facades";
 import { addSkins } from "./skins";
+import { dressBridges, dressHedges, dressTimber, dressWalls, dressedMaterial, dressing, hedgeMaterial, skinScans } from "./dress";
+import { hedgeSprays } from "./leaves";
 import { addToIndex, buildObstacleIndex, insideAny } from "./obstacles";
 import { buildStreets, streetGroundJob } from "./streets";
 import { type DrawnTop, drawnTop } from "./underfoot";
@@ -1141,7 +1143,7 @@ export async function loadWorld(
       bridgeMesh = undefined;
     }
     if (bridges) {
-      bridgeMesh = new THREE.Mesh(bridgeGeometry(bridges, terrainHeight, levelWays), bridgeMaterial);
+      bridgeMesh = dressing() ? new THREE.Mesh(dressBridges(bridgeGeometry(bridges, terrainHeight, levelWays)), dressedMaterial()) : new THREE.Mesh(bridgeGeometry(bridges, terrainHeight, levelWays), bridgeMaterial);
       bridgeMesh.name = "bridges";
       bridgeMesh.castShadow = true;
       bridgeMesh.receiveShadow = true;
@@ -1353,8 +1355,7 @@ export async function loadWorld(
 
   // the groups and materials, made once
   // the scans the buildings and streets are drawn in (skins.ts), pixels a side; 0 on the plain settings
-  const surfaces = typeof document !== "undefined" && detailWanted() ? graphicsWanted().surfaces : "plain";
-  const skinSize = eryri() ? 1024 / graphicsWanted().eryriTextures : photos() ? 512 : surfaces === "detail" ? 256 : 0;
+  const skinSize = skinScans();
   const roadGroup = new THREE.Group();
   roadGroup.name = "roads";
   const roadMaterials = Object.fromEntries((["paved", "track", "path"] as const).map((surface) => {
@@ -1396,11 +1397,6 @@ export async function loadWorld(
   // (grove.ts: ERYRI's near trees, within its range: Video Settings, Detailed trees)
   const nearTrees = typeof document !== "undefined" && eryri() ? graphicsWanted().eryriTrees : 0;
   const detailedPlants = nearTrees > 0;
-  if (eryri()) {
-    // ERYRI: the field walls in their stone scan, the hedges in leaves (Classic's are plain colour)
-    applyLook(barrierMaterials.get("wall")!, "wall", photos(), true, graphicsWanted().eryriTextures);
-    applyLook(barrierMaterials.get("hedge")!, "leaves", false);
-  }
   // barbed-wire fences: wooden posts and three strands of wire; ordinary fences: wooden posts and two rails
   const postMaterial = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 });
   const wireMaterial = new THREE.LineBasicMaterial({ color: 0x7d8286 });
@@ -1498,7 +1494,7 @@ export async function loadWorld(
             for (const [key, some] of yield* pointsByChunkJob(plants, tileSize)) {
               const list = { length: some.length / 3 };
               const build = () => {
-                const mesh = buildVegetationMesh(some, laidHeight, kind);
+                const mesh = detailedPlants ? grove(some, laidHeight, kind, false) : buildVegetationMesh(some, laidHeight, kind);
                 mesh.name = `vegetation:${name}:${key}`;
                 return shade(mesh);
               };
@@ -1507,7 +1503,7 @@ export async function loadWorld(
               const range = kind === "tree" ? TREE_RANGE : BUSH_RANGE;
               // ERYRI: within 310 m each tree and bush in detail, branches and leaves (grove.ts), the usual beyond
               const near = () => {
-                const group = grove(some, laidHeight, kind, Math.floor(Math.abs(some[0])) % 11);
+                const group = grove(some, laidHeight, kind);
                 group.name = `vegetation:${name}:${key}`;
                 return shade(group);
               };
@@ -1666,8 +1662,15 @@ export async function loadWorld(
             const some = all.filter((b) => b.kind === kind);
             for (const [key, list] of yield* byTile(some)) {
               const build = () => {
-                const mesh = new THREE.Mesh(buildBarrierGeometry(list, kind, groundHeight), material);
-                mesh.name = `barriers:${kind}:${key}`;
+                const plain = buildBarrierGeometry(list, kind, groundHeight), name = `barriers:${kind}:${key}`;
+                if (dressing() && kind === "hedge") {
+                  const { mass, sprays } = dressHedges(plain), hedge = new THREE.Group();
+                  hedge.name = name;
+                  hedge.add(new THREE.Mesh(mass, hedgeMaterial()), new THREE.Mesh(sprays, hedgeSprays()));
+                  return shade(hedge);
+                }
+                const mesh = dressing() ? new THREE.Mesh(dressWalls(plain), dressedMaterial()) : new THREE.Mesh(plain, material);
+                mesh.name = name;
                 return shade(mesh);
               };
               put("barriers", `${kind}:${key}`, sigOf(list), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
@@ -1678,14 +1681,15 @@ export async function loadWorld(
               const { posts, wire } = buildBarbedWire(list, groundHeight);
               const fence = new THREE.Group();
               fence.name = `barriers:barbed:${key}`;
-              fence.add(new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
+              fence.add(dressing() ? new THREE.Mesh(dressTimber(posts), dressedMaterial()) : new THREE.Mesh(posts, postMaterial), new THREE.LineSegments(wire, wireMaterial));
               return shade(fence);
             };
             put("barriers", `barbed-wire:${key}`, sigOf(list), { build: recentred(build, chunkCentre(key).x, chunkCentre(key).z), parent: barrierGroup, ...chunkCentre(key), range: BARRIER_RANGE, ready: groundReady(key), tile: key });
           }
           for (const [key, list] of yield* byTile(all.filter((b) => b.kind === "fence"))) {
             const build = () => {
-              const mesh = new THREE.Mesh(buildPostAndRail(list, groundHeight), fenceMaterial);
+              const plain = buildPostAndRail(list, groundHeight);
+              const mesh = dressing() ? new THREE.Mesh(dressTimber(plain), dressedMaterial()) : new THREE.Mesh(plain, fenceMaterial);
               mesh.name = `barriers:fence:${key}`;
               return shade(mesh);
             };

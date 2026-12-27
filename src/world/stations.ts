@@ -8,6 +8,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { PLATFORM_HEIGHT, PLATFORM_RAMP, PLATFORM_WIDTH, type Railway, type Station, hasRailway, parseRailway, platformEnds, stationSpot, trimRailway } from "./railway";
 import { signBoard } from "./signBoard";
 import { postSolid } from "./solids";
+import { dressPlatforms, dressedMaterial, dressing, shelterShape } from "./dress";
 
 type Height = (x: number, z: number) => number;
 
@@ -46,7 +47,7 @@ let slabMaterial: THREE.MeshStandardMaterial | undefined;
 export function platformMesh(platforms: number[][], widths: number[], under: Height): THREE.Mesh | undefined {
   const g = platformSlabs(platforms, widths, under);
   if (!g) return undefined;
-  const m = new THREE.Mesh(g, (slabMaterial ??= new THREE.MeshStandardMaterial({ color: 0x9a968c, roughness: 0.9 })));
+  const m = dressing() ? new THREE.Mesh(dressPlatforms(g), dressedMaterial()) : new THREE.Mesh(g, (slabMaterial ??= new THREE.MeshStandardMaterial({ color: 0x9a968c, roughness: 0.9 })));
   m.name = "platforms";
   m.receiveShadow = true;
   return m;
@@ -78,7 +79,8 @@ export function stationThings(r: Railway, st: Station, stand: Height, sign: type
   const rx = Math.cos(p.heading), rz = -Math.sin(p.heading), side = p.side;
   const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading); // (along the platform)
   const sx = p.x + rx * side * (PLATFORM_WIDTH / 2 - 1.2) + fx * 4, sz = p.z + rz * side * (PLATFORM_WIDTH / 2 - 1.2) + fz * 4;
-  const shelter = new THREE.Mesh(new THREE.BoxGeometry(3, 2.4, 1.4), new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.6, transparent: true, opacity: 0.85 }));
+  // (in the native ports a plain box, made this shape as it's read in: dress.cpp)
+  const shelter = dressing() ? new THREE.Mesh(shelterShape(), dressedMaterial()) : new THREE.Mesh(new THREE.BoxGeometry(3, 2.4, 1.4), new THREE.MeshStandardMaterial({ color: 0x2f4a3a, roughness: 0.6 }));
   shelter.position.set(sx, stand(sx, sz) + 1.2, sz);
   shelter.rotation.y = p.heading;
   shelter.castShadow = true;
@@ -127,7 +129,7 @@ export function awayRailway(
       group.traverse((v) => {
         const m = v as THREE.Mesh;
         m.geometry?.dispose();
-        if (m.material && m.material !== slabMaterial) {
+        if (m.material && m.material !== slabMaterial && !(dressing() && m.material === dressedMaterial())) {
           (m.material as THREE.MeshBasicMaterial).map?.dispose();
           (m.material as THREE.Material).dispose();
         }

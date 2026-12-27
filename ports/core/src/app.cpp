@@ -1,4 +1,5 @@
 #include "app.h"
+#include "dress.h"
 #include "gl.h"
 #include "files.h"
 #include "json.hpp"
@@ -207,7 +208,7 @@ App::App(const AppConfig& cfg) {
 #endif
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
-  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL") + "\n" + script_->text("SURFACE_GLSL"));
+  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL") + "\n" + script_->text("FOLIAGE_GLSL") + "\n" + script_->text("SURFACE_GLSL"));
 #ifdef ARDUDWY_LOOKS
   // what the surfaces are made of (the web game's photos and details), where this build draws them
   looks_ = std::make_unique<Looks>(cfg.worldDir);
@@ -222,11 +223,27 @@ App::App(const AppConfig& cfg) {
   looks_->setSkins(skins_.get());
   renderer_->setLooks(looks_.get());
 #endif
+  {
+    // the trees and bushes in leaf (src/world/foliage.ts)
+    const Script::Foliage f = script_->foliage();
+    if (f.shapes.size() == size_t(Plants::KINDS) * Plants::STRENGTHS) {
+      for (int k = 0; k < Plants::KINDS * Plants::STRENGTHS; k++) {
+        Mesh& m = plants_.shapes[k / Plants::STRENGTHS][k % Plants::STRENGTHS];
+        m.upload(fromArrays(f.shapes[size_t(k)], 0xffffff));
+        m.twoSided = true;
+        m.surface = {0.9f, 0, 0};
+      }
+      for (size_t k = 0; k < f.reach.size() && k < 3; k++) plants_.reach[k] = f.reach[k];
+      for (size_t k = 0; k < f.greens.size() && k < size_t(Plants::KINDS); k++) plants_.greens[k] = f.greens[k];
+      plants_.paint(f.leaves, f.size);
+    }
+    renderer_->setLeaves(plants_.leaves);
+  }
   applyVideo();  // Restore streaming distance before choosing the initial units.
   stage(0.89f);
   sea_.upload(seaMesh(45000, seaLevel_));
   text_ = std::make_unique<Text>(cfg.fontFile);
-  script_->wooded = [this](float x, float z, bool bare) { return map_ && map_->wooded(x,z,bare); };
+  script_->wooded = [this](float x, float z, bool bare) { return (map_ && map_->wooded(x,z,bare)) || (bare && !grassy(x, z)); };
   map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); });
 
   // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
@@ -278,7 +295,9 @@ App::~App() {
       d.mesh.free();
       d.farInstanced.free();
       d.farMesh.free();
+      if (d.grove) d.grove->free();
     }
+  plants_.free();
   for (auto& [id, m] : movers_) m.free();
   for (auto& [id, m] : moverShapes_) m.free();
   for (Instanced& m : town_) m.free();
@@ -503,6 +522,13 @@ int App::lookOf(const PackMesh& pm) const {
   return pm.lookId;
 }
 
+bool App::grassy(float x, float z) const {
+  const auto tile = grassy_.find({int(std::floor(x / 256)), int(std::floor(z / 256))});
+  if (tile == grassy_.end()) return true;  // (not known yet)
+  const int i = std::clamp(int((x - 256 * std::floor(x / 256)) / 2 + 0.5f), 0, 128), j = std::clamp(int((z - 256 * std::floor(z / 256)) / 2 + 0.5f), 0, 128);
+  return tile->second[size_t(j) * 129 + i];
+}
+
 void App::upload(LoadedUnit& l) {
   pack_->adopt(l);  // (its meshes, read with it, kept with it while it's loaded)
   Unit& u = units_[size_t(l.unit)];
@@ -559,6 +585,18 @@ void App::upload(LoadedUnit& l) {
       if (!bridged_.empty())
         thinSlabs(vertices, glm::vec3(mesh.matrix[3]), [this](float x, float z) { const float h = pack_->floorAt(x, z); return std::isnan(h) ? h : cutBed(x, z, h); });
     }
+    // (what's grass and what's gravel, sand or a yard, by the colours of the ground at its finest: grass grew in them all)
+    if (mesh.name.rfind("tile:", 0) == 0 && vertices.size() >= 129 * 129) {
+      const glm::vec3 at(mesh.matrix[3]);
+      const float x0 = std::floor((mesh.lo.x + mesh.hi.x) / 512) * 256, z0 = std::floor((mesh.lo.z + mesh.hi.z) / 512) * 256;
+      std::vector<bool> green(129 * 129, true);
+      for (const auto& v : vertices) {
+        const int i = int(std::lround((v.x + at.x - x0) / 2)), j = int(std::lround((v.z + at.z - z0) / 2));
+        if (i >= 0 && j >= 0 && i < 129 && j < 129) green[size_t(j) * 129 + i] = v.b < 0.62f * v.g;
+      }
+      if (grassy_.size() > 900) grassy_.clear();  // (a long way gone)
+      grassy_[{int(x0 / 256), int(z0 / 256)}] = std::move(green);
+    }
     // (what you walk on, kept to stand on as it's drawn: the roads, the paths, the streets' pavements)
     if (mesh.name.rfind("roads:", 0) == 0) {
       const glm::vec3 at(mesh.matrix[3]);
@@ -573,6 +611,8 @@ void App::upload(LoadedUnit& l) {
       for (const auto& v : vertices) points.push_back(glm::vec3(mesh.matrix * glm::vec4(v.x, v.y, v.z, 1)));
       underfoot_.add(l.unit, std::move(points), l.geometry[k].i);
     }
+    const bool bushes = mesh.name.rfind("vegetation:bushes", 0) == 0;
+    if (plants_.ready() && mesh.name.rfind("vegetation:", 0) == 0) tintPlants(plants_, l.instances[k], l.tints[k], bushes, mesh.matrix[3].x, mesh.matrix[3].z);
     u.drawn[k].mesh.upload(l.geometry[k]);
     u.drawn[k].mesh.twoSided = pu.meshes[k].twoSided;
     if (!l.instances[k].empty()) u.drawn[k].instanced.upload(u.drawn[k].mesh, l.instances[k], l.tints[k]);
@@ -580,6 +620,8 @@ void App::upload(LoadedUnit& l) {
       u.drawn[k].farMesh.upload(l.far[k]);
       u.drawn[k].farInstanced.upload(u.drawn[k].farMesh, l.instances[k], l.tints[k]);
     }
+    if (plants_.ready() && !l.instances[k].empty() && mesh.name.rfind("vegetation:", 0) == 0)
+      u.drawn[k].grove = std::make_unique<Grove>(std::move(l.instances[k]), std::move(l.tints[k]), bushes, mesh.matrix[3].x, mesh.matrix[3].z);
   }
   u.state = Unit::In;
 }
@@ -664,6 +706,7 @@ void App::stream(float x, float z) {
           dr.mesh.free();
           dr.farInstanced.free();
           dr.farMesh.free();
+          if (dr.grove) dr.grove->free();
         }
         u.drawn.clear();
         underfoot_.remove(int(k));
@@ -1053,6 +1096,12 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   const auto& units = pack_->units();
   // what's there from the start and what's near (the stream's), in the pack's order: never every unit of the map
   drawOrder_.clear();
+  {
+    // (in steps, so it isn't for ever sorting them again)
+    const float want = std::clamp(renderDistance_, 0.5f, 1.5f) * (1 - 0.55f * detailPressure_) * (1 - 0.5f * flightLod_);
+    if (std::abs(want - leafScale_) > 0.2f) leafScale_ = want;
+  }
+  int sorts = missingNear_ > 0 ? 12 : 3;
   std::merge(fixedUnits_.begin(), fixedUnits_.end(), activeUnits_.begin(), activeUnits_.end(), std::back_inserter(drawOrder_));
   for (int ki : drawOrder_) {
     const size_t k = size_t(ki);
@@ -1095,7 +1144,13 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
             if (x >= pm.lo.x - 1 && x <= pm.hi.x + 1 && z >= pm.lo.z - 1 && z <= pm.hi.z + 1) { trees = true; break; }
           }
         }
-        if (dr.farInstanced.count && std::hypot(dx, dz) > (300 - 170 * flightLod_) * renderDistance_) renderer_->draw(dr.farInstanced, pm.matrix, 1, false, lookOf(pm), trees);
+        if (dr.grove && eryriOn_) {
+          // (a tile or two sorted a frame: all of them at once is a hitch)
+          if (sorts > 0 && dr.grove->sort(plants_, eye.x - pm.matrix[3].x, eye.z - pm.matrix[3].z, leafScale_)) sorts--;
+          for (int kind = 0; kind < Plants::KINDS; kind++)
+            for (int s = 0; s < Plants::STRENGTHS; s++)
+              if (dr.grove->batch(kind, s).count) renderer_->draw(dr.grove->batch(kind, s), pm.matrix, 1, false, -1, trees);
+        } else if (dr.farInstanced.count && std::hypot(dx, dz) > (300 - 170 * flightLod_) * renderDistance_) renderer_->draw(dr.farInstanced, pm.matrix, 1, false, lookOf(pm), trees);
         else renderer_->draw(dr.instanced, pm.matrix, 1, false, lookOf(pm), trees);
       }
       else {
@@ -1145,6 +1200,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     }
     for (auto& a : added) {
       Geometry shape = fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow);
+      dress(shape, a.name, a.shape.hex);  // (a branch's track, a joined region's platforms)
       // (one that's changed its form, a skirt in a stride: into the buffers it has, which its copies draw from)
       if (moverShapes_[a.id].refill(shape)) continue;
       moverShapes_[a.id].upload(shape);

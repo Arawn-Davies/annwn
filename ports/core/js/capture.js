@@ -32,6 +32,7 @@
       position: b64(new Float32Array(pos.array)),
       normal: ni ? b64(new Float32Array(ni.array)) : "",
       colour: col ? b64(new Float32Array(col.array)) : "",
+      skin: g.getAttribute("skin") ? b64(new Float32Array(g.getAttribute("skin").array)) : "", // (its materials: dress.ts)
       index: g.index ? b64(new Uint32Array(g.index.array)) : "",
       matrix: Array.from(m.matrixWorld.elements),
       hex: mat.color ? mat.color.getHex() : 0xffffff,

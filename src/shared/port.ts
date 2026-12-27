@@ -110,7 +110,7 @@ import { usableAirfield } from "../world/usableAirfield";
 import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pubs";
 import { CRIME } from "../combat/wanted";
 import { type Mind, treeFor } from "../npc/dialogue";
-import { type Building, isCanopy, parseBuildings, parseBuildingsJob } from "../world/buildings";
+import { type Building, isCanopy, parseBuildings, parseBuildingsJob, settleCanopies } from "../world/buildings";
 import { landmarkBlocks } from "../world/landmarks";
 import { matchRoofs, setRoof } from "../world/roofs";
 import { type DrawnTop, liftOnto } from "../world/underfoot";
@@ -157,6 +157,7 @@ export const RAIL_PROFILE = JSON.stringify(region().railProfile ?? []);
 export const RAIL_CUTTINGS = JSON.stringify(region().railCuttings ?? []);
 export { GRASS_LIGHT_GLSL } from "../render/grassLight";
 import { SKIN_GLSL, skinTable, vertexCodes } from "../world/skins";
+import { MATTER_GLSL } from "../world/matter";
 import type { Tailored } from "../npc/tailor";
 /** For the second engine, which makes the crowd's clothes (ports/core/src/tailor.cpp). */
 export { tailorFor } from "../npc/tailor";
@@ -164,10 +165,21 @@ export { CROWD_LOOKS } from "../npc/human";
 import { GLASS_GLSL, damagedPanes } from "../world/glass";
 import { CLOSE_DETAIL_GLSL as patterns } from "../render/closeDetail";
 import { CONTACT_GLSL } from "../render/contactShade";
+import { PLANTS, PLANT_GREENS, plantShape } from "../world/foliage";
 /** The buildings' and streets' scans and the rooms behind their windows, for the native renderer (skins.ts, glass.ts). */
-export const SURFACE_GLSL = SKIN_GLSL + GLASS_GLSL;
+export const SURFACE_GLSL = "uniform sampler2D uLeaves;\n#define SKIN_LEAVES uLeaves\n" + MATTER_GLSL + SKIN_GLSL + GLASS_GLSL;
 export const SKIN_TABLE = JSON.stringify(skinTable());
 export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL + LAMPLIGHT_GLSL;
+/** The trees and bushes for the native renderer (foliage.ts): their leaves' picture, and every kind's shape near to far. */
+export { FOLIAGE_GLSL, LEAF_ATLAS, PLANT_REACH, leafAtlas } from "../world/foliage";
+export const plantGreens = () => new Uint32Array(PLANTS.map((p) => PLANT_GREENS[p]));
+export const plantShapes = () =>
+  PLANTS.flatMap((plant) =>
+    [0, 1, 2, 3].map((strength) => {
+      const s = plantShape(plant, strength);
+      return { position: new Float32Array(s.position), normal: new Float32Array(s.normal), colour: new Float32Array(s.colour), code: new Float32Array(s.code), index: new Uint32Array(s.index) };
+    }),
+  );
 export { FOG_GLSL } from "../world/fog";
 export { WATER_GLSL } from "../world/waterLook";
 export { loadingLine } from "../ui/loading";
@@ -1231,6 +1243,7 @@ function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string
   }
   const read = yield* parseBuildingsJob({ buildings });
   buildings = read;
+  if (geometry.tops) settleCanopies(read, (b) => under.get(b.points) ?? -1, geometry.tops, geometry.bottoms);
   yield* roofsJob(blocks, read.map((b) => under.get(b.points) ?? -1), read);
   return { ...geometry, decks, roads, buildings };
 }

@@ -1,5 +1,8 @@
 import { fetchAgain } from "./fetchAgain";
 import * as THREE from "three";
+import { CLOSE_DETAIL_GLSL } from "../render/closeDetail";
+import { FOLIAGE_GLSL } from "./foliage";
+import { MATTER_GLSL } from "./matter";
 
 /**
  * What buildings are faced with: real scans (CC0, public/textures/README.md), held as the layers of one texture
@@ -102,6 +105,10 @@ float skinNoise(vec2 p) {
 void laySkin(vec3 p, vec3 facing, float skin, float up, float dist, inout vec3 base, inout vec3 n, inout float rough) {
   int k = int(skin + 0.5);
   if (k <= 0) return;
+  if (k >= 60) {
+    layMatter(k, p, normalize(facing), dist, base, n, rough); // (matter.ts)
+    return;
+  }
   vec3 N = normalize(facing);
   bool flatTop = abs(N.y) > 0.995;
   bool street = up < 0.6 && N.y > 0.55; // (a road or a pavement, its slope changing from step to step: laid from above)
@@ -226,7 +233,7 @@ export const skinMeans = (): THREE.Vector4[] => SKIN_NAMES.map((n) => new THREE.
 export const skinDepths = (): THREE.Vector2[] => SKIN_NAMES.map((n) => new THREE.Vector2(SKINS[n].relief, SKINS[n].tone ?? 1));
 
 /** Draw `material` in the skins its vertices name (geometry with a `skin` attribute), the scans `size` pixels a side. */
-export function addSkins(material: THREE.MeshStandardMaterial, size: number): void {
+export function addSkins(material: THREE.MeshStandardMaterial, size: number, leaves?: () => THREE.Texture): void {
   const maps = skinArrays(size);
   const means = skinMeans(), depths = skinDepths();
   const before = material.onBeforeCompile;
@@ -236,11 +243,18 @@ export function addSkins(material: THREE.MeshStandardMaterial, size: number): vo
     shader.uniforms.skinSurface = maps.surface;
     shader.uniforms.skinMean = { value: means };
     shader.uniforms.skinDepth = { value: depths };
+    if (leaves) shader.uniforms.skinLeaves = { value: leaves() };
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec2 skin;\nvarying vec2 vSkin;\nvarying vec3 vSkinPos;\nvarying vec3 vSkinNormal;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSkin = skin;\nvSkinPos = position;\nvSkinNormal = normal;");
+      .replace("#include <common>", "#include <common>\nattribute vec2 skin;\nvarying vec2 vSkin;\nvarying vec3 vSkinPos;\nvarying vec3 vSkinNormal;\nvarying vec2 vSkinTurn;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvSkin = skin;\nvSkinPos = position;\nvSkinNormal = normal;
+        // (which way it's been turned, about the vertical)
+        mat4 skinTurn = modelMatrix;
+        #ifdef USE_INSTANCING
+          skinTurn = modelMatrix * instanceMatrix;
+        #endif
+        vSkinTurn = normalize(skinTurn[0].xz);`);
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nvarying vec2 vSkin;\nvarying vec3 vSkinPos;\nvarying vec3 vSkinNormal;\nvec3 skinN;\nfloat skinRough;\n${SKIN_GLSL}`)
+      .replace("#include <common>", `#include <common>\nvarying vec2 vSkin;\nvarying vec3 vSkinPos;\nvarying vec3 vSkinNormal;\nvarying vec2 vSkinTurn;\nvec3 skinN;\nfloat skinRough;\n${CLOSE_DETAIL_GLSL}${leaves ? `uniform sampler2D skinLeaves;\n#define SKIN_LEAVES skinLeaves\n${FOLIAGE_GLSL}` : ""}${MATTER_GLSL}${SKIN_GLSL}`)
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
@@ -249,10 +263,9 @@ export function addSkins(material: THREE.MeshStandardMaterial, size: number): vo
         laySkin(vSkinPos, vSkinNormal, vSkin.x, vSkin.y, length(vViewPosition), diffuseColor.rgb, skinN, skinRough);`,
       )
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = skinRough;")
-      // (the meshes are only ever moved, never turned: their normals are the world's)
-      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mat3(viewMatrix) * skinN);");
+      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mat3(viewMatrix) * vec3(vSkinTurn.x * skinN.x - vSkinTurn.y * skinN.z, skinN.y, vSkinTurn.y * skinN.x + vSkinTurn.x * skinN.z));");
   };
   const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|skins`;
+  material.customProgramCacheKey = () => `${key()}|skins${leaves ? "+leaves" : ""}`;
   material.needsUpdate = true;
 }

@@ -93,8 +93,10 @@ uniform mat4 uViewProj;
 uniform mat4 uModel;
 uniform vec3 uEye;
 out vec3 vNormal;
+out vec3 vLeaf;  // a plant (world/foliage.ts): 1 a leafy card (u, v), 2 the leaves behind them, 3 bark; else 0
 #ifdef INSTANCED
 out vec3 vDetailPosition;
+uniform float uTime;
 #endif
 out vec3 vColour;
 out vec3 vWorld;
@@ -127,6 +129,28 @@ void main() {
   vWorld = w.xyz + uEye;
   vNormal = mat3(m) * aNormal;
   vGlow = aGlow;
+  vLeaf = vec3(0.0);
+#ifndef INSTANCED
+  if (aGlow < -0.5) {
+    // (a hedge's leaves: dress.cpp)
+    vGlow = 0.0;
+    vLeaf = vec3(aColour.xy, 1.0);
+    vColour = vec3(0.055, 0.1, 0.028) * aColour.z;
+  }
+#endif
+#ifdef INSTANCED
+  if (aGlow < -0.5) {
+    vGlow = 0.0;
+    vLeaf = aGlow > -1.5 ? vec3(aColour.xy, 1.0) : vec3(aGlow < -2.2 ? 1.0 : 0.0, 0.0, aGlow > -2.5 ? 2.0 : 3.0);
+    vColour = aGlow > -1.5 ? aTint * aColour.z : aGlow > -2.5 ? aTint * aColour : aColour;
+    // (wider than they're tall, or the other way about: the light falls by the shape as it stands)
+    vNormal = mat3(m[0].xyz / dot(m[0].xyz, m[0].xyz), m[1].xyz / dot(m[1].xyz, m[1].xyz), m[2].xyz / dot(m[2].xyz, m[2].xyz)) * aNormal;
+    vDetailPosition = w.xyz - m[3].xyz;  // (metres from its foot)
+    float gust = sin(dot(m[3].xz + uEye.xz, vec2(0.57, 0.27)) + uTime * 1.6);
+    w.xz += vec2(1.0, 0.45) * aPos.y * aPos.y * length(m[1].xyz) * 0.006 * (gust + 0.5 * sin(uTime * 4.3 + dot(aPos, vec3(17.0, 9.0, 13.0))));
+    vWorld = w.xyz + uEye;
+  }
+#endif
   gl_Position = uViewProj * w;
 }
 )";
@@ -136,6 +160,7 @@ in vec3 vNormal;
 #ifdef INSTANCED
 in vec3 vDetailPosition;
 #endif
+in vec3 vLeaf;
 in vec3 vColour;
 in vec3 vWorld;
 in vec3 vLocal;
@@ -195,6 +220,24 @@ void main() {
   vec3 n = normalize(vNormal);
   if (!gl_FrontFacing) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it)
   vec3 base = vColour;
+  bool leafy = vLeaf.z > 0.5 && vLeaf.z < 2.5;
+  if (vLeaf.z > 0.5) {
+    float off = length(vWorld - uEye);
+    if (vLeaf.z < 1.5) {
+      // (the further, the more of its edge is kept: made smaller, the picture's leaves thin out to nothing)
+      vec4 leaf = texture(uLeaves, vLeaf.xy);
+      if (leaf.a < mix(0.5, 0.2, smoothstep(6.0, 70.0, off))) discard;
+      base *= leaf.rgb * 2.9;
+    }
+#ifdef INSTANCED
+    else if (vLeaf.z < 2.5) {
+      base *= 1.25 * leafMass(uLeaves, vLeaf.x, vDetailPosition, normalize(vNormal), off);
+    } else {
+      base *= 0.8 + 0.7 * stoneGrain(vec2((vDetailPosition.x + vDetailPosition.z) * 34.0, vDetailPosition.y * 5.0));
+    }
+#endif
+    if (leafy) n = normalize(vNormal);
+  }
 #ifdef INSTANCED
   if (uSurface.z > 7.5 && uSurface.z < 8.5) {
     outColour = vec4(pow(vColour,vec3(1.0/2.2)),uMat.x*contactOpacity(vDetailPosition.xz));
@@ -219,7 +262,7 @@ void main() {
   if (skinned) {
     emission = 0.0;
     float code = vGlow - 2.0, skin = floor(code / 128.0);
-    if (uSkins == 1) {
+    if (uSkins == 1 || skin > 59.5) {
       laySkin(vLocal, vNormal, skin, (code - skin * 128.0 - 0.5) * SKIN_UP_STEP + SKIN_UP_LOW, dist, base, n, rough);
       if (!gl_FrontFacing) n = -n;
     }
@@ -324,6 +367,7 @@ void main() {
   fill += vec3(0.103, 0.081, 0.060) * uLight.y * (0.5 - 0.5 * n.y);
 #endif
   vec3 lit = base * (direct * sun + fill);
+  if (leafy) lit = leafLight(base, n, normalize(uEye - vWorld), uSun, direct * uLight.x * 0.45, fill);
 #ifdef ERYRI
   // the sun's highlight off the surface, by its roughness (GGX, Schlick's Fresnel on a dielectric's 4%): the wet
   // sheen on slate and tarmac, none on grass
@@ -583,6 +627,7 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     glUniform1i(glGetUniformLocation(p.id, "uDetailMap"), 3);
     glUniform1i(glGetUniformLocation(p.id, "uGround"), 4);
     glUniform1i(glGetUniformLocation(p.id, "uLamps"), 11);
+    glUniform1i(glGetUniformLocation(p.id, "uLeaves"), 12);
     glUniform1i(p.water, 0);
     // the skins (looks.h): their arrays on units 9 and 10, whether or not there are any
     p.origin = glGetUniformLocation(p.id, "uOrigin");
@@ -753,6 +798,8 @@ void Renderer::use(const Program& p) {
   glUniform4f(p.lampsK, lampsK_[0], lampsK_[1], lampsK_[2], frame_.lamps && lampMap_ && !(cutOn_ && &p == instancedP_) ? 1.f : 0.f);
   glActiveTexture(GL_TEXTURE11);
   glBindTexture(GL_TEXTURE_2D, lampMap_);
+  glActiveTexture(GL_TEXTURE12);
+  glBindTexture(GL_TEXTURE_2D, leaves_);
   glActiveTexture(GL_TEXTURE4);
   glBindTexture(GL_TEXTURE_2D, ground_);
   const Skins* skins = looks_ ? looks_->skins() : nullptr;
