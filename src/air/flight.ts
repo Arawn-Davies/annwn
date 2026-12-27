@@ -8,6 +8,7 @@ import { powered } from "../game/fuel";
 import * as THREE from "three";
 import { burnNitrous } from "../player/car";
 import { engineCount } from "./birds";
+import type { Contact } from "./contact";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
 export type Aircraft = {
@@ -355,17 +356,19 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
 }
 
 /**
- * What a step met besides the ground, the same in both games: `into` where it's pushed clear to, if it was
- * flown into a building or the castle below its top; `wet` if it's over water. Into a building is a crash,
- * except slowly on the ground (it stops against it); touching down on water, or rolling onto it, is ditching. An indestructible one
- * stops against the wall and floats. Returns the step's event, "crash" if this wrecked it.
+ * What a step met besides the ground, the same in both games: `into` where it's stopped (contact.ts airContact), if it
+ * was flown into a building, the castle or something parked; `wet` if it's over water. Into a building is a crash,
+ * except slowly on the ground (it stops against it); touching down on water, or rolling onto it, is ditching. An
+ * indestructible one stops against the wall, sits on the roof and floats. Returns the step's event, "crash" if this
+ * wrecked it.
  */
-export function meetObstacles(a: Aircraft, ev: ReturnType<typeof stepAircraft>, into: { x: number; z: number } | undefined, wet: boolean): ReturnType<typeof stepAircraft> {
+export function meetObstacles(a: Aircraft, ev: ReturnType<typeof stepAircraft>, into: Contact | undefined, wet: boolean): ReturnType<typeof stepAircraft> {
   if (into && !a.wrecked) {
-    if ((a.grounded && a.speed < 12) || a.unbreakable) {
-      a.x = into.x;
-      a.z = into.z;
-      a.speed = 0;
+    const { kept, flat, ...stopped } = into, gently = a.grounded && a.speed < 12;
+    Object.assign(a, stopped); // (a wreck too: against the wall, not inside it)
+    if (gently || a.unbreakable) {
+      a.speed *= kept;
+      if (flat) a.climb = a.jetborne = a.fall = 0;
     } else {
       a.wrecked = true;
       return "crash";

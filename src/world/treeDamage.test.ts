@@ -49,12 +49,16 @@ test("parachute catches at crown level but not above the tree", () => {
 });
 
 test("flight only hits solid spans at the current altitude", async () => {
-  const {airContact,moveBody} = await import("./obstacles");
+  const {moveBody} = await import("./obstacles"), {airContact} = await import("../air/contact"), {newAircraft} = await import("../air/flight");
   const roof = postSolid(0,0,3), pole = postSolid(1,0,.12);
   const index = buildObstacleIndex([roof,pole],32);
   const spans = new Map([[roof,{bottom:4,top:8}]]);
-  expect(airContact({x:1,y:3,z:0},index,spans)).toBeUndefined();
-  expect(airContact({x:1,y:6,z:0},index,spans)).toBeDefined();
-  expect(airContact({x:1,y:8.1,z:0},index,spans)).toBeUndefined();
+  const past = (y: number) => {
+    const a = {...newAircraft(20,0,0,flat,Math.PI/2),y}; // (flown west, over the pole and the roof)
+    return airContact({...a,x:-20},a,index,spans);
+  };
+  expect(past(2)).toBeUndefined();
+  expect(past(6)).toBeDefined();
+  expect(past(9)).toBeUndefined();
   expect(moveBody(undefined,{x:1,z:0},0.3,index,spans,13,13)).toEqual({x:1,z:0});
 });

@@ -32,7 +32,8 @@ import { besidePlane, buildCanopy, buildEjectionSeat, createAirport, planeInReac
 import { homeField } from "./air/homeField";
 import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
-import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, hoversOrFlies, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "./air/flight";
+import { type Body, airClear, airContact, carSolid, clearOfBodies, flown } from "./air/contact";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, toggleGear, toggleVtol } from "./air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
 import { AIRFIELD } from "./air/planes";
 import { BIKE_COLOURS, BIKES_PER_KM, BIKE_POWER, BIKE_REACH, BIKE_TOP, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "./items/bikes";
@@ -90,7 +91,7 @@ import { createExplosions } from "./world/explosions";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
-import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, addTops, buildTopIndex, insideAny, moveBody, resolve, airContact, topUnder } from "./world/obstacles";
+import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, addTops, buildTopIndex, insideAny, moveBody, resolve, topUnder } from "./world/obstacles";
 import { useOf } from "./world/usage";
 import { buildInterior, doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "./world/roadIndex";
@@ -490,6 +491,7 @@ async function start(): Promise<void> {
   const tiltTrees = fallenTrees();
   const scenery = streetDamage(o => scene.add(o), (x,z) => Math.max(world.groundHeight(x,z), SEA_LEVEL), true, () => settings.blood, at => hearing.play("timber", at));
   let movingCar: ReturnType<typeof controls.car>;
+  let parkedPlanes: (x: number, z: number, me?: Aircraft) => Body[] = () => []; // (the airfield's, once there is one)
   const controls = attachControls(
     camera,
     canvas,
@@ -508,6 +510,9 @@ async function start(): Promise<void> {
       if (from && radius >= ON_FOOT && movingCar) scenery.strike(x,z,radius,movingCar,index);
       if (from && radius >= ON_FOOT && movingCar && index) scenery.trees.car(index, from, { x,z }, radius, movingCar);
       let clear = index ? moveBody(from, { x, z }, radius, index, spans, feet ?? floorAt(x, z), probe === "hop" && feet !== undefined ? feet-floorAt(x,z) : 0) : { x, z };
+      // and the parked aircraft, and to you on foot your parked car (only the free camera goes through things)
+      clear = clearOfBodies(clear, radius, feet ?? floorAt(x, z), [...parkedPlanes(clear.x, clear.z),
+        ...(movingCar && radius < ON_FOOT && !cycling && controls.mode() === "walk" ? [carSolid(movingCar, CAR_RADIUS)] : [])]);
       // only asking (a parking spot, a place to put you): walls and the traffic, nothing moved on, no boundary
       // (a jump is a move, not asking)
       if (probe === true) {
@@ -1202,6 +1207,13 @@ async function start(): Promise<void> {
   /** The jetpack on or off (B, God Mode, the console). */
   const wearJetpack = () => (controls.onFoot.wear() ? "Jetpack · hold Space" : "Jetpack off");
   const besideOwnPlane = () => besidePlane(ownPlane);
+  parkedPlanes = airport.solids;
+  /** What's stood about that an aircraft can run into: the others parked, your car, the traffic. */
+  const inWayOf = (a: Aircraft): Body[] => [
+    ...airport.solids(a.x, a.z, a),
+    ...(movingCar && !cycling ? [carSolid(movingCar, CAR_RADIUS)] : []),
+    ...trafficPoses.map((p) => ({ x: p.x, z: p.z, r: TRAFFIC_RADIUS, top: airGround(p.x, p.z) + 1.5 })),
+  ];
   /** A grounded, sound aircraft within reach on foot, if any. */
   const planeInReach = () => {
     if (controls.mode() !== "walk") return undefined;
@@ -1209,6 +1221,10 @@ async function start(): Promise<void> {
     return planeInReachOf(fleet, me.x, me.y, me.z);
   };
   const nearOwnPlane = () => planeInReach() !== undefined;
+  const fitsAt = (s: { x: number; z: number; heading: number; kind: Aircraft["kind"] }): boolean => {
+    const a = newAircraft(s.x, 0, s.z, airGround, s.heading, s.kind);
+    return airClear(a, obstacles, spans, inWayOf(a)) && !(groundAt && waterSurface(s.x, s.z, groundAt(s.x, s.z), SEA_LEVEL, waterIndex) !== undefined);
+  };
   // Bicycles about the towns: E to ride one (it goes where you leave it); your car waits where it was
   // (each road's own, by its id: a sector come or gone moves none of them; one ridden and left, or ordered, is kept
   // wherever it is: `key` and `home` say which were placed, and where)
@@ -2566,7 +2582,7 @@ async function start(): Promise<void> {
       const i = boats.launch(BOAT_SPAWNS[kind], me.x, me.z, h, surfaceOver);
       return i === undefined ? "No water near here" : launched(boats.list[i].boat, me);
     }
-    const plane = spawnPlane(wheelOut, me.x, me.z, h, kind);
+    const plane = spawnPlane(wheelOut, me.x, me.z, h, kind, fitsAt);
     if (plane) return plane;
     const at = ahead(2);
     if (kind === "motorbike") {
@@ -4016,17 +4032,17 @@ async function start(): Promise<void> {
             overlay.say("Ready for take-off");
           }
         }
-        const previousFlight = { x: ownPlane.x, y: ownPlane.y, z: ownPlane.z, stalled: ownPlane.stalled, caught: ownPlane.caught };
+        const previousFlight = { ...flown(ownPlane), stalled: ownPlane.stalled, caught: ownPlane.caught };
         let ev = stepAircraft(ownPlane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : controls.flightInput(dt), dt, airGround);
         const strike = wildlife.strike(ownPlane, previousFlight);
         if (strike) overlay.say(strike);
         if (obstacles) scenery.trees.aircraft(obstacles, previousFlight, ownPlane);
         if (ownPlane.caught && !previousFlight.caught) overlay.say("Caught in trees");
         else if (ownPlane.stalled && !previousFlight.stalled) overlay.say("Stall · lower nose and level wings");
-        // flying into a building or the castle, below its top, is a crash too; on the ground it stops you (a
-        // crash if fast)
+        // flying into a building or the castle, below its top, is a crash too, or into something parked; on the
+        // ground it stops you (a crash if fast)
         // (touching down on water isn't a landing: it's ditching; flight.ts meetObstacles, as the ports')
-        const into = !ownPlane.caught && !ownPlane.wrecked && obstacles ? airContact(ownPlane, obstacles, spans) : undefined;
+        const into = !ownPlane.caught && !ownPlane.wrecked ? airContact(ownPlane, previousFlight, obstacles, spans, inWayOf(ownPlane)) : undefined;
         // (the sea at its usual level: a storm surge over the runway doesn't ditch it, it rolls through the flood)
         ev = meetObstacles(ownPlane, ev, into, (ev === "landed" || ownPlane.grounded) && !onDeck(ownPlane.x, ownPlane.z) && !!groundAt && waterSurface(ownPlane.x, ownPlane.z, groundAt(ownPlane.x, ownPlane.z), SEA_LEVEL, waterIndex) !== undefined);
         if (ev === "takeoff") overlay.say("Airborne");
@@ -4072,7 +4088,7 @@ async function start(): Promise<void> {
           continue;
         }
         const ev = stepUnpiloted(a, dt, airGround,
-            () => obstacles ? airContact(a, obstacles, spans) : undefined,
+            (was) => airContact(a, was, obstacles, spans, parkedPlanes(a.x, a.z, a)),
           () => a.grounded && !onDeck(a.x, a.z) && !!groundAt && waterSurface(a.x, a.z, groundAt(a.x, a.z), SEA_LEVEL, waterIndex) !== undefined,
             from => { if (obstacles) scenery.trees.aircraft(obstacles,from,a); });
         if (ev === "stopped") unpiloted.delete(a);

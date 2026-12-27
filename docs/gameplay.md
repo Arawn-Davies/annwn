@@ -39,7 +39,8 @@ from OpenStreetMap. The hills beyond come from OS Terrain 50.
   that top you're stopped, from a step under it you stand on it, and under an arch you walk through.
   Come down onto a wall or a roof (out of the free camera) and you can walk along it, and off its end. A pitched roof is
   walked as it slopes: up from the eaves, over the ridge and down the other side.
-  A small closed ring of wall (a plinth, a bin store) is one solid block.
+  A small closed ring of wall (a plinth, a bin store) is one solid block. Parked aircraft and your own parked car are
+  solid too. Only the free camera goes through things: no car or aircraft does, in God Mode or out of it.
 - **Ways through.** Walls and fences always have a gap where a road or path crosses them. Every
   field and yard has at least one gateway.
 - **Harlech castle.** Built to its real plan: G.T. Clark's measured description (1884), the old plans,
@@ -234,9 +235,9 @@ belly.
   One in a hundred dives on wherever you are.
 - **Stalling.** Pull up too steeply or fly too slowly and the wings let go: the nose drops and you fall until you've
   speed again. More engine doesn't hold you up. The height is yours to lose.
-- **Landing and crashing.** Land gently with the wings level. Flying into a building or the castle
-  below its top is a crash; skimming low over fences, walls, hedges and trees isn't. A crash leaves
-  a burnt, broken wreck where it came down.
+- **Landing and crashing.** Land gently with the wings level. Flying any of it (nose, tail or a wingtip) into a
+  building or the castle below its top is a crash, and so is running into a parked aircraft or a car at speed; skimming
+  low over fences, walls, hedges and trees isn't. A crash leaves a burnt, broken wreck where it came down.
 - **Bailing out.** E gets you out, in the air or rolling along the ground. From more than about 25 m up you've a
   parachute on: you fall free until Space (A) opens it, and it opens itself in the end, 130 m up. E again cuts it away,
   and you fall. The aircraft flies on, nose dropping, until it comes down, and goes up in a fireball.
@@ -395,7 +396,7 @@ God Mode, in the pause menu, bends the rules while it's switched on. It's kept b
 quick actions come first, at the top: the spawns, every weapon, five of everything, full health,
 £1,000, sobering up, mending the car and starting a disaster.
 - **Rules you can switch off.** Infinite health, sanity, money, ammo or nitrous, rapid fire, indestructible vehicles (cars, bikes
-  and aircraft: they bump down, stop at a wall and float, and never wreck), and the
+  and aircraft: they bump down, stop at a wall, sit on a roof and float, and never wreck), and the
   wanted level held at any number of stars. Infinite health is on to start with, and `god on` in the
   console turns it on: then nothing hurts you at all, not a fall, a train or a burning car.
 - **What you can tune.** The speed of time, walking speed, the free camera's speed, vehicle power, traffic, fixed

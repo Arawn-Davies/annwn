@@ -19,7 +19,7 @@ import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
-import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, airContact, topUnder } from "../world/obstacles";
+import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topUnder } from "../world/obstacles";
 import { batches, finish, type Job } from "./slices";
 import { type Decks, deckFloor, decksFromJson, decksJob } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
@@ -89,7 +89,8 @@ import { mapMarkers } from "../ui/mapMarkers";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { besidePlane, buildCanopy, buildEjectionSeat, createAirport, planeInReach, spawnPlane, stepUnpiloted, velocityOf } from "../air/airport";
 import { homeField } from "../air/homeField";
-import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, hoversOrFlies, meetObstacles, stepAircraft, toggleGear, toggleVtol } from "../air/flight";
+import { type Body, airClear, airContact, carSolid, clearOfBodies, flown } from "../air/contact";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, toggleGear, toggleVtol } from "../air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
 import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
@@ -1576,7 +1577,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         return i === undefined ? "No water near here" : launched(theBoats().list[i].boat, me);
       }
       // an aircraft wheeled out ahead of you, as the web game's (the airport's own fleet, so it flies the same)
-      if (airport) return spawnPlane(airport.wheelOut, me.x, me.z, yaw, what) ?? "";
+      if (airport) return spawnPlane(airport.wheelOut, me.x, me.z, yaw, what, fitsAt) ?? "";
       return "No airfield here";
     },
     repairCar: () => {
@@ -1672,6 +1673,16 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
     },
   };
+  /** What's stood about that an aircraft can run into: the others parked, your car, the traffic. */
+  const inWayOf = (a: Aircraft): Body[] => [
+    ...(airport?.solids(a.x, a.z, a) ?? []),
+    ...(cycling ? [] : [carSolid(car, CAR_RADIUS)]),
+    ...(town?.traffic.poses() ?? []).map((p, i) => ({ x: p.x, z: p.z, r: TRAFFIC_RADIUS, top: (town!.traffic.vehicles[i]?.y ?? floorAt(p.x, p.z)) + 1.5 })),
+  ];
+  const fitsAt = (s: { x: number; z: number; heading: number; kind: Aircraft["kind"] }): boolean => {
+    const a = newAircraft(s.x, 0, s.z, floorAt, s.heading, s.kind);
+    return airClear(a, obstacles, spans, inWayOf(a)) && !wetAt(floorAt, s.x, s.z);
+  };
   const keepDry = createDryKeeper();
   let lastCarAt = { x, z }, lastWalkerAt = { x, z };
   let carRef: Car | undefined; // the car lastCarAt belongs to: a new car (stolen, brought, loaded) starts afresh (its last dry spot too: keepDry)
@@ -1698,6 +1709,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const need = radius + TRAFFIC_RADIUS;
       if (d < need && d > 1e-6) clear = { x: p.x + (dx / d) * need, z: p.z + (dz / d) * need };
     }
+    // and the parked aircraft, and to you on foot your parked car (only the free camera goes through things)
+    clear = clearOfBodies(clear, radius, feet, [...(airport?.solids(clear.x, clear.z) ?? []), ...(radius < 0.5 && mode === "walk" && !indoors ? [carSolid(car, CAR_RADIUS)] : [])]);
     if (asking) {
       // a parking spot: not in water, and on the same side of the reservoir's fence as whoever asks
       const me = walker.pos;
@@ -2689,7 +2702,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
             say(t("Can't fly on from here"));
           }
         }
-        const previousFlight = { x: plane.x, y: plane.y, z: plane.z, stalled: plane.stalled, caught: plane.caught };
+        const previousFlight = { ...flown(plane), stalled: plane.stalled, caught: plane.caught };
         let ev = stepAircraft(plane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0), nitro: pad.run, turn: pad.keyLookX ?? 0, tilt: pad.keyLookY ?? 0 }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
         tug.visible = !!tow;
         if (tow) {
@@ -2702,10 +2715,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         if (obstacles) streetProps?.trees.aircraft(obstacles, previousFlight, plane);
         if (plane.caught && !previousFlight.caught) say(t("Caught in trees"));
         else if (plane.stalled && !previousFlight.stalled) say(t("Stall · lower nose and level wings"));
-        // flying into a building or the castle, below its top, is a crash too; on the ground it stops you (a
-        // crash if fast)
+        // flying into a building or the castle, below its top, is a crash too, or into something parked; on the
+        // ground it stops you (a crash if fast)
         // (touching down on water isn't a landing: it's ditching; flight.ts meetObstacles, as the web game's)
-        const into = !plane.caught && !plane.wrecked && obstacles ? airContact(plane, obstacles, spans) : undefined;
+        const into = !plane.caught && !plane.wrecked ? airContact(plane, previousFlight, obstacles, spans, inWayOf(plane)) : undefined;
         // (the sea at its usual level: a storm surge over the runway doesn't ditch it, it rolls through the flood)
         ev = meetObstacles(plane, ev, into, (ev === "landed" || plane.grounded) && waterSurface(plane.x, plane.z, floorAt(plane.x, plane.z), look.SEA_LEVEL, waterBoxes) !== undefined);
         if (ev === "takeoff") say(t("Airborne"));
@@ -3821,7 +3834,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
             continue;
           }
           const ev = stepUnpiloted(a, dt, ground,
-            () => obstacles ? airContact(a, obstacles, spans) : undefined,
+            (was) => airContact(a, was, obstacles, spans, airport?.solids(a.x, a.z, a)),
             () => a.grounded && waterSurface(a.x, a.z, ground(a.x, a.z), look.SEA_LEVEL, waterBoxes) !== undefined,
             from => { if (obstacles) scenery.trees.aircraft(obstacles,from,a); });
           if (ev === "stopped") unpiloted.delete(a);

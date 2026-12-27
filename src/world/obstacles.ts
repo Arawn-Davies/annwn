@@ -140,7 +140,7 @@ function clearOf(x: number, z: number, radius: number, f: number[]): boolean {
 }
 
 /** Push (x, z) out of one footprint if a circle of `radius` there overlaps it. */
-function pushOut(x: number, z: number, radius: number, f: number[]): { x: number; z: number } | undefined {
+export function pushOut(x: number, z: number, radius: number, f: number[]): { x: number; z: number } | undefined {
   const n = f.length / 2;
   let best = Infinity;
   let bx = 0;
@@ -348,14 +348,4 @@ function insideOrNear(f: number[], x: number, z: number, radius: number): boolea
     if (Math.hypot(x - xi - ex * t, z - zi - ez * t) <= radius) return true;
   }
   return inside;
-}
-
-
-/** Only the individual solid whose vertical span contains the aircraft can stop it. */
-export function airContact(p: {x:number;y:number;z:number}, index: ObstacleIndex, spans: Spans) {
-  const clear = resolve(p.x,p.z,2,index,f => {
-    const span = spans.get(f);
-    return !span || p.y >= span.top || p.y < span.bottom;
-  });
-  return Math.hypot(clear.x-p.x,clear.z-p.z) > 0.001 ? clear : undefined;
 }

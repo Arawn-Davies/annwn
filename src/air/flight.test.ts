@@ -173,7 +173,7 @@ test("indestructible (God Mode): diving into the ground, it bumps down on its wh
 
 test("flown into a building: wrecked; slow on the ground, or indestructible, stopped against it instead", async () => {
   const { meetObstacles } = await import("./flight");
-  const out = { x: 5, z: -3 };
+  const out = { x: 5, y: 0, z: -3, heading: 0, pitch: 0, roll: 0, kept: 0, flat: false };
   const fast = newAircraft(0, 10, 0, flat);
   Object.assign(fast, { grounded: false, speed: 60 });
   expect(meetObstacles(fast, undefined, out, false)).toBe("crash");

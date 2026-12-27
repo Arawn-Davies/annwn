@@ -4,6 +4,7 @@ import { releaseWreck, setWrecked } from "../world/wreck";
 import { inPoly } from "../world/publicLand";
 import type { Airfield } from "../world/world";
 import { homeField } from "./homeField";
+import { type Body, type Contact, type Flown, flown, planeSolid } from "./contact";
 import { type Aircraft, meetObstacles, newAircraft, nozzlesDown, stepAircraft } from "./flight";
 import { PLANE_THROWN_OFF, buildPlaneMesh, showGear, spinPropeller, swivelNozzles } from "./planeMesh";
 import { showNitro } from "../player/nitroFx";
@@ -246,6 +247,9 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
         })),
       ];
     },
+    /** The aircraft stood near (x, z) as solid things, but for `me` (the one you're in, or asking for). */
+    solids: (x: number, z: number, me?: Aircraft): Body[] =>
+      fleet.filter(({ craft: c }) => c !== me && c.grounded && !c.wrecked && Math.hypot(c.x - x, c.z - z) < 80).map(({ craft }) => planeSolid(craft)),
     /** Clear wrecks two minutes old, and fires that have burnt out. */
     stepWrecks(secs: number) {
       for (let i = debris.length - 1; i >= 0; i--) {
@@ -291,15 +295,15 @@ const ROLLING = { throttle: -0.5, pitch: 0, roll: 0, yaw: 0 }; // (left on the g
  * it rolls on till it stops ("stopped", as good as parked) or runs into something. `into`: what it has met, if anything
  * (flight.ts meetObstacles), `wet` whether it's over water.
  */
-export function stepUnpiloted(a: Aircraft, dt: number, ground: (x: number, z: number) => number, into: () => { x: number; z: number } | undefined, wet: () => boolean,
+export function stepUnpiloted(a: Aircraft, dt: number, ground: (x: number, z: number) => number, into: (was: Flown) => Contact | undefined, wet: () => boolean,
   trees?: (from: {x:number;y:number;z:number}) => void): "crash" | "stopped" | undefined {
   if (a.caught) return "stopped";
   const rolling = a.grounded;
-  const from = {x:a.x, y:a.y, z:a.z};
+  const from = flown(a);
   let ev = stepAircraft(a, rolling ? ROLLING : UNPILOTED, dt, ground);
   trees?.(from);
   if (a.caught) return "stopped";
-  ev = meetObstacles(a, ev, into(), wet());
+  ev = meetObstacles(a, ev, into(from), wet());
   if (ev === "crash" || a.wrecked || (!rolling && a.grounded)) {
     a.wrecked = true;
     return "crash";
@@ -373,8 +377,9 @@ export function buildCanopy(): THREE.Group {
 export const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet", fighter: "fighter", jumpjet: "jumpjet", vtol: "jumpjet", helicopter: "helicopter" };
 
 /**
- * An aircraft wheeled out ahead of you (at x, z, facing `heading`), far enough off for its size: what to
- * say, or undefined if `what` isn't an aircraft. Shared by the web game and the native ports.
+ * An aircraft wheeled out ahead of you (at x, z, facing `heading`), far enough off for its size, at the nearest place
+ * there it `fits` (else straight ahead whatever's there): what to say, or undefined if `what` isn't an aircraft. Shared
+ * by the web game and the native ports.
  */
 export function spawnPlane(
   wheelOut: (spot: { x: number; z: number; heading: number; kind?: AircraftKind }) => void,
@@ -382,11 +387,20 @@ export function spawnPlane(
   z: number,
   heading: number,
   what: string,
+  fits: (spot: { x: number; z: number; heading: number; kind: AircraftKind }) => boolean = () => true,
 ): string | undefined {
   const kind = PLANE_SPAWNS[what];
   if (!kind) return undefined;
   const type = AIRCRAFT[kind];
-  const d = Math.round(10 + Math.max(type.length, type.span) / 2);
-  wheelOut({ x: x - Math.sin(heading) * d, z: z - Math.cos(heading) * d, heading, kind });
+  const nearest = Math.round(10 + Math.max(type.length, type.span) / 2);
+  const at = (d: number, off: number) => ({ x: x - Math.sin(heading + off) * d, z: z - Math.cos(heading + off) * d, heading, kind });
+  let d = nearest, spot = at(d, 0);
+  search: for (let far = nearest; far <= nearest + 120; far += 4)
+    for (const off of [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8])
+      if (fits(at(far, off))) {
+        (d = far), (spot = at(far, off));
+        break search;
+      }
+  wheelOut(spot);
   return `${type.name[0].toUpperCase()}${type.name.slice(1)} · ${d} m ahead`;
 }
