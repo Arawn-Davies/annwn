@@ -130,5 +130,5 @@ The code is MIT licensed (see [LICENSE](LICENSE)). The data keeps its own licenc
 - Photographed surfaces are CC0, from ambientCG and Poly Haven (see `public/textures/README.md`).
 - The player's body, head and hands are derived from MakeHuman's CC0 mesh (see `LICENSES/MakeHuman.md`).
 
-Sources, licences and checksums for every dataset are in each region's `sources.toml`. The pubs in
-the game have made-up names.
+Sources, licences and checksums for every dataset are in each region's `sources.toml`. A few of the
+pubs have made-up names.

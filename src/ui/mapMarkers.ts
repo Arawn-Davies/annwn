@@ -7,9 +7,8 @@ type At = { x: number; z: number };
 
 /** What the maps mark: each source optional (a version passes what it has). */
 export type MarkerSources = {
-  pubs?: { name: string; door?: [number, number] }[];
   /** The banks, supermarkets, jewellers...: each its trade's colour. */
-  shops?: (At & { colour: string; kind?: string })[];
+  shops?: (At & { colour: string; kind?: string; shape?: "pint"; label?: string })[];
   packets?: (At & { taken?: boolean; colour: string })[];
   weapons?: (At & { taken?: boolean })[];
   cash?: (At & { taken?: boolean })[];
@@ -34,8 +33,7 @@ export type MarkerSources = {
 /** The markers on the corner map and the large map, in the web game's colours and shapes. */
 export function mapMarkers(s: MarkerSources): MapMarker[] {
   const marks: MapMarker[] = [...(s.radar ?? [])];
-  for (const pub of s.pubs ?? []) if (pub.door && !devastated(...pub.door)) marks.push({ kind: "pub", x: pub.door[0], z: pub.door[1], colour: "#e0a020", size: 4, shape: "pint", label: pub.name });
-  for (const shop of s.shops ?? []) if (!devastated(shop.x, shop.z)) marks.push({ kind: shop.kind, x: shop.x, z: shop.z, colour: shop.colour, size: 3.2, shape: "till" });
+  for (const shop of s.shops ?? []) if (!devastated(shop.x, shop.z)) marks.push({ kind: shop.kind, x: shop.x, z: shop.z, colour: shop.colour, size: shop.shape ? 4 : 3.2, shape: shop.shape ?? "till", label: shop.label });
   for (const p of s.packets ?? []) if (!p.taken) marks.push({ kind: "packet", x: p.x, z: p.z, colour: p.colour, size: 2.5 });
   for (const p of s.weapons ?? []) if (!p.taken) marks.push({ kind: "weapon", x: p.x, z: p.z, colour: "#ff3b3b", size: 3, shape: "weapon" });
   for (const d of s.cash ?? []) if (!d.taken) marks.push({ kind: "cash", x: d.x, z: d.z, colour: "#7ee07a", size: 2.5, shape: "square" });

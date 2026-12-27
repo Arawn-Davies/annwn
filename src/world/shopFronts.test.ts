@@ -4,7 +4,7 @@ import type { Building } from "./buildings";
 import { clearDevastation, devastate, stepDevastation } from "./devastation";
 import { buildInterior } from "./interiors";
 import { doorWall, shopFronts, signsNear, tradeMarks } from "./shopFronts";
-import { TRADES, type Trade, calledOf, nameOf, tradeOf, useOf } from "./usage";
+import { TRADES, calledOf, nameOf, tradeOf, useOf } from "./usage";
 
 afterEach(clearDevastation);
 const sq = (w: number, d = w, x = 0, z = 0) => [x, z, x + w, z, x + w, z + d, x, z + d];
@@ -23,32 +23,24 @@ test.each([
 });
 test("a big Tesco's a supermarket", () => expect(useOf({ kind: "retail", name: "Tesco", points: sq(40) })).toBe("supermarket"));
 
-test("the unnamed shops: a steady share of each trade, each the same whenever it's asked, with a made-up name", () => {
-  const all = Array.from({ length: 3000 }, (_, i) => shop(100000 + i * 7919));
-  const n = new Map<Trade | undefined, number>();
-  for (const b of all) n.set(tradeOf(b), (n.get(tradeOf(b)) ?? 0) + 1);
-  for (const [trade, least, most] of [["fastfood", 13, 19], ["offlicence", 10, 16], ["bank", 6, 10], ["jeweller", 6, 10], ["pawn", 6, 10], ["petrol", 2.5, 5.5], [undefined, 38, 48]] as const) {
-    expect((n.get(trade) ?? 0) / 30, String(trade)).toBeGreaterThan(least);
-    expect((n.get(trade) ?? 0) / 30, String(trade)).toBeLessThan(most);
-  }
-  const bank = all.find((b) => tradeOf(b) === "bank")!;
-  expect(nameOf(bank)).toMatch(/^Banc /);
-  expect(calledOf(bank)).toBe(nameOf(bank));
-  expect(nameOf({ ...bank, region: "leicestershire" })).toMatch(/Bank|Building Society/);
-  expect(bank.name, "the building's own is left alone").toBeUndefined();
-  expect(Array.from({ length: 300 }, (_, i) => tradeOf(shop(500 + i, 30))).filter((t) => t === "supermarket").length).toBeGreaterThan(140);
+test("a shop the map says no more about is a shop, and a trade with no name is called what it is", () => {
+  const plain = shop(100000);
+  expect([useOf(plain), tradeOf(plain), nameOf(plain)]).toEqual(["shop", undefined, undefined]);
+  const bank = shop(2, 11, { kind: "bank" });
+  expect(nameOf({ ...bank, region: "gogledd-cymru" })).toBe("Banc");
+  expect(nameOf({ ...bank, region: "leicestershire" })).toBe("Bank");
+  expect(calledOf({ ...bank, region: "leicestershire" })).toBe("Bank");
 });
+test.each([["car_repair", "garage"], ["car", "showroom"], ["hairdresser", "salon"], ["pharmacy", "chemist"], ["bakery", "baker"], ["butcher", "butcher"], ["florist", "florist"], ["doityourself", "hardware"], ["bookmaker", "bookmaker"], ["bar", "pub"], ["convenience", "shop"]] as const)("OpenStreetMap's %s is a %s", (kind, use) => expect(useOf({ kind, points: sq(12) })).toBe(use));
 
-/** One of each trade. */
-const each = (w: number) => TRADES.map((trade) => {
-  for (let id = 1; id < 20000; id++) if (tradeOf(shop(id, w)) === trade) return [trade, shop(id, w)] as const;
-  return [trade, shop(1, w, { kind: trade === "supermarket" ? "supermarket" : "retail", name: { bank: "Barclays", petrol: "Shell", offlicence: "Bargain Booze", fastfood: "KFC", jeweller: "Crown Jewellers", pawn: "Cash Converters", supermarket: "Tesco" }[trade] })] as const;
-});
+/** One of every kind of shop. */
+const each = (w: number) => ([["bank", "bank"], ["supermarket", "supermarket"], ["alcohol", "offlicence"], ["fuel", "petrol"], ["fast_food", "fastfood"], ["jewelry", "jeweller"], ["pawnbroker", "pawn"], ["pub", "pub"], ["cafe", "cafe"], ["convenience", "shop"],
+  ["car_repair", "garage"], ["car", "showroom"], ["hairdresser", "salon"], ["clothes", "clothes"], ["pharmacy", "chemist"], ["bakery", "baker"], ["butcher", "butcher"], ["florist", "florist"], ["hardware", "hardware"], ["furniture", "furniture"], ["bookmaker", "bookmaker"]] as const).map(([kind, use]) => [use, shop(1, w, { kind })] as const);
 test.each([...each(8), ...each(16), ...each(36)])("a %s has somebody at its till, and nothing through its walls", (_trade, b) => {
   const room = buildInterior(b);
   expect((room.userData.people as unknown[]).length).toBeGreaterThan(0);
-  const p = (room.getObjectByName("fitout") as THREE.Mesh).geometry.getAttribute("position"), w = b.points[2];
-  for (let i = 0; i < p.count; i++) expect(p.getX(i) >= 0 && p.getX(i) <= w && p.getZ(i) >= 0 && p.getZ(i) <= w && p.getY(i) >= 0 && p.getY(i) <= b.top).toBe(true);
+  const w = b.points[2];
+  for (const o of room.children as THREE.Mesh[]) if (/^(fitout|roomGlow)/.test(o.name)) for (let i = 0, p = o.geometry.getAttribute("position"); i < p.count; i++) expect(p.getX(i) >= 0 && p.getX(i) <= w && p.getZ(i) >= 0 && p.getZ(i) <= w && p.getY(i) >= 0 && p.getY(i) <= b.top).toBe(true);
 });
 
 test("a sign over its door, out of the wall whichever way round the building's drawn, gone with the building", () => {
@@ -60,7 +52,7 @@ test("a sign over its door, out of the wall whichever way round the building's d
     expect(s.z, "outside").toBeCloseTo(-0.08);
     expect(Math.cos(s.facing)).toBeCloseTo(-1);
   }
-  const fronts = shopFronts([b, { ...b, id: 3, kind: "pub" }, { ...b, id: 4, door: undefined }]);
+  const fronts = shopFronts([b, { ...b, id: 3, kind: "house", name: undefined }, { ...b, id: 4, door: undefined }]);
   expect(fronts).toHaveLength(1);
   expect(tradeMarks(fronts)).toHaveLength(1);
   expect(signsNear(fronts, 500, 0, 50, 5, () => 0)).toHaveLength(0);

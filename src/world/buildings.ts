@@ -3,6 +3,7 @@ import { batches, finish, type Job } from "../shared/slices";
 import * as THREE from "three";
 import { type HouseStyle, styleOf } from "./houseStyle";
 import { type SkinName, skinIndex } from "./skins";
+import { trading } from "./businesses";
 import { isWaitingShelter } from "./usage";
 
 export type Building = {
@@ -63,6 +64,7 @@ export function* parseBuildingsJob(json: unknown): Job<Building[]> {
     if (typeof o.region === "string") building.region = o.region;
     const d = o.door;
     if (Array.isArray(d) && d.length === 2 && d.every((v) => Number.isFinite(v))) building.door = [d[0], d[1]];
+    trading(building);
     if (isWaitingShelter(building.name)) {
       building.kind = "roof";
       delete building.door;

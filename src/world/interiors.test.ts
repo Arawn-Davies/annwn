@@ -73,7 +73,7 @@ test("its walls face into the room", () => {
 
 test.each([
   ["house", "table"],
-  ["pub", "bar"],
+  ["pub", "fitout"],
   ["retail", "fitout"],
   ["chapel", "fitout"],
 ])("a %s is furnished with a %s, all of it inside the walls", (kind, piece) => {

@@ -1,18 +1,19 @@
 // The whole map's shops for the map key (src/world/shopList.ts): regions/<id>/shops.json, from a baked world.
 //   node scripts/shops.mjs WORLD_DIR REGION_ID
-// Read a piece at a time: buildings.json is over 150 MB.
+// (After scripts/businesses.mjs: the businesses are OpenStreetMap's, on the buildings they're in.) Read a piece at a time: buildings.json is over 150 MB.
 import { createReadStream, writeFileSync } from "node:fs";
 import { createServer } from "vite";
 
 const [world, id] = process.argv.slice(2);
 if (!world || !id) throw new Error("node scripts/shops.mjs WORLD_DIR REGION_ID");
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true }, appType: "custom", logLevel: "error" });
-const { TRADES, nameOf, tradeOf } = await vite.ssrLoadModule("/src/world/usage.ts");
-const out = Object.fromEntries(TRADES.map((t) => [t, []]));
+const { LISTED, calledOf, listedAs, nameOf } = await vite.ssrLoadModule("/src/world/usage.ts");
+const { trading } = await vite.ssrLoadModule("/src/world/businesses.ts");
+const out = Object.fromEntries(LISTED.map((t) => [t, []]));
 const take = (text) => {
-  const b = JSON.parse(text);
-  const trade = b.door && b.kind !== "pub" && tradeOf(b);
-  if (trade) out[trade].push([Math.round(b.door[0]), Math.round(b.door[1]), nameOf({ ...b, region: id })]);
+  const b = trading(JSON.parse(text));
+  const trade = b.door && listedAs(b);
+  if (trade) out[trade].push([Math.round(b.door[0]), Math.round(b.door[1]), nameOf({ ...b, region: id }) ?? calledOf({ ...b, region: id }).replace(/^an? /, "").replace(/^./, (c) => c.toUpperCase())]);
 };
 let rest = "", depth = 0, from = -1, quoted = false, at = 0, inside = false;
 for await (const chunk of createReadStream(`${world}/buildings.json`, { encoding: "utf8", highWaterMark: 1 << 20 })) {
@@ -33,9 +34,9 @@ for await (const chunk of createReadStream(`${world}/buildings.json`, { encoding
   at -= cut;
   if (from >= 0) from = 0;
 }
-for (const t of TRADES) out[t].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-const text = `{\n${TRADES.map((t) => `"${t}": [\n${out[t].map((s) => JSON.stringify(s)).join(",\n")}\n]`).join(",\n")}\n}\n`;
+for (const t of LISTED) out[t].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+const text = `{\n${LISTED.map((t) => `"${t}": [\n${out[t].map((s) => JSON.stringify(s)).join(",\n")}\n]`).join(",\n")}\n}\n`;
 JSON.parse(text);
 writeFileSync(`regions/${id}/shops.json`, text);
-console.log(id, TRADES.map((t) => `${t} ${out[t].length}`).join(", "), `${Math.round(text.length / 1024)} KB`);
+console.log(id, LISTED.map((t) => `${t} ${out[t].length}`).join(", "), `${Math.round(text.length / 1024)} KB`);
 await vite.close();

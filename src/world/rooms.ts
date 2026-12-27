@@ -34,6 +34,8 @@ export function pubNamesOf(buildings: Building[]): Map<number, string> {
     b.name = pub.name; // (the game's name for it everywhere: inside, on its sign, on the map)
     names.set(b.id, pub.name);
   }
+  // and every other pub on the map, by its own name
+  for (const b of buildings) if (b.kind === "pub" && b.door && !names.has(b.id)) names.set(b.id, b.name ?? "The pub");
   return names;
 }
 

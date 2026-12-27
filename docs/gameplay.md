@@ -70,10 +70,9 @@ from OpenStreetMap. The hills beyond come from OS Terrain 50.
   in a chapel, a reception and couches in a surgery, tables in a school, a table and sofa in a house. Taller houses
   have stairs to each floor. You can see into buildings through their windows; the glass is clear up close and darkens
   with distance.
-- **Banks, shops and takeaways.** Banks, supermarkets, off-licences, petrol stations, fast food places, jewellers
-  and fast-cash shops each have their own insides, a sign over the door, and a £ on the map in their own colour.
-  What a place is comes from its name on OpenStreetMap; a shop the map leaves unnamed is given a trade and a made-up
-  name, the same one every time you play.
+- **Real businesses.** Every bank, shop, garage, car dealer, café, takeaway and pub that OpenStreetMap has in a building
+  you can go into is in that building, under its own name: about 21,000 of them. Each kind has its own insides, a sign
+  over the door, and its own colour on the map and in the map's key.
 - **Front doors.** About half the houses have something outside. Mostly it's what you'd expect (a
   wheelie bin, plant pots, a bike), sometimes odd (a shopping trolley, a gnome), and now and then
   bizarre (a bathtub of geraniums, a red dragon, a suit of armour).
@@ -328,7 +327,7 @@ small hours.
 - **Dewi.** A big hairy man, twice anyone else's size, runs about Harlech: round the castle for a
   few minutes, then down to the beach, and back. He's on both maps as a big brown footprint. Talk
   to him (C) and it's even odds: he gives you two bags of something, or he comes for you.
-- **Pubs.** There's one wherever OpenStreetMap has one, under made-up names (Yr Hebog, Tafarn y
+- **Pubs.** There's one wherever OpenStreetMap has one, under its own name; a few have the game's (Yr Hebog, Tafarn y
   Graig, Y Llong Lwyd, Bar y Seren). C at the bar orders from ten drinks; drink makes the world
   sway and wears off at a unit an hour. On 44% of visits the barman drops a glass and the whole pub
   cheers.

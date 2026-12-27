@@ -4415,7 +4415,6 @@ export function mapMarks(): string {
   const people = townPeople;
   const marks = mapMarkers({
     radar: combat?.radar(),
-    pubs: [...pubNames].map(([id, name]) => ({ name, door: buildings.find((b) => b.id === id)?.door })),
     shops: tradeMarks(fronts),
     packets: (loot?.pickups ?? []).filter((p) => !p.indoors).map((p) => ({ x: p.x, z: p.z, taken: p.taken, colour: `#${PACKET_COLOURS[p.id].toString(16).padStart(6, "0")}` })),
     weapons: loot?.weaponPickups,

@@ -55,7 +55,7 @@ test("two that overlap don't burn the same ground twice", () => {
 });
 
 test("the pubs and bus stops there are gone from the map", () => {
-  const s = { pubs: [{ name: "Y Llew", door: [10, 10] as [number, number] }, { name: "Yr Afr", door: [900, 0] as [number, number] }], busStops: [{ x: 5, z: 5 }, { x: 900, z: 5 }] };
+  const s = { shops: [{ x: 10, z: 10, colour: "#e0a020", kind: "pub" }, { x: 900, z: 0, colour: "#e0a020", kind: "pub" }], busStops: [{ x: 5, z: 5 }, { x: 900, z: 5 }] };
   expect(mapMarkers(s)).toHaveLength(4);
   restoreDevastation([{ x: 0, z: 0, r: 500, reach: 500 }]);
   expect(mapMarkers(s).map((m) => m.x)).toEqual([900, 900]);
