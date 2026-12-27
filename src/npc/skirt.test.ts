@@ -5,7 +5,7 @@ import { dressFigures } from "./avatar";
 import { buildHumanFigure } from "./human";
 import { createLocomotion } from "./locomotion";
 import { HIP } from "./body";
-import { bodyPoints, most } from "./testPoints";
+import { bodyPoints, inColour, most } from "./testPoints";
 
 const outfit = (top: "Mini dress" | "Ribbed crop", legs: "Mini skirt" | "Pleated skirt") => {
   const figure = buildHumanFigure(4242, true, true);
@@ -69,6 +69,42 @@ test("walking and running, the legs stay inside it", () => {
     }
   }
 }, 30000);
+
+test("running flat out, neither the lining nor any skin comes through the seat of it", () => {
+  for (const [top, legs, build] of [["Mini dress", "Mini skirt", "Regular"], ["Mini dress", "Mini skirt", "Full"], ["Ribbed crop", "Mini skirt", "Slim"]] as const) {
+    const figure = buildHumanFigure(4242, true, true);
+    dressFigures({ ...defaults, sex: "Female", build, top, legs, topColour: "Coral", legColour: "Coral" }, figure.group);
+    const step = createLocomotion(figure), skirt = skirtOf(figure), ray = new T.Raycaster(), at = new T.Vector3(), axis = new T.Vector3();
+    (skirt.material as T.Material).side = T.DoubleSide;
+    const cloth = inColour(0xf35e65), thighs = (["left", "right"] as const).map((s) => figure.group.getObjectByName(s + "Leg")!.parent!);
+    const drawn = Object.fromEntries(["bodySkin", "bodyCloth"].map((s) => [s, new Set((figure.group.getObjectByName(s) as T.Mesh).geometry.index!.array)]));
+    const stood = Object.fromEntries(["bodySkin", "bodyCloth"].map((s) => [s, (figure.group.getObjectByName(s) as T.Mesh).geometry.attributes.position]));
+    let seen = 0;
+    for (const speed of [5, 9]) for (let k = 0; k < 50; k++) {
+      step(0, -speed / 30, 1 / 30, 0);
+      if (k < 20 || k % 3) continue;
+      drape(figure);
+      figure.group.updateMatrixWorld(true);
+      for (const sheet of ["bodySkin", "bodyCloth"]) bodyPoints(figure.group, [sheet]).forEach((p, i) => {
+        // (the bodice is the skirt's own colour; all else drawn under it is what shouldn't be seen)
+        if (i % 3 || !drawn[sheet].has(i) || stood[sheet].getY(i) > HIP + 0.07 || // (the waistband's own edge is tucked in, above that)
+          p.on === "arm" || p.y > HIP + 0.02 || !/Thigh|torso/.test(p.bone) || cloth(p)) return;
+        const thigh = thighs[p.bone.startsWith("left") || (p.bone === "torso" && p.x < 0) ? 0 : 1];
+        figure.group.localToWorld(at.set(p.x, p.y, p.z));
+        thigh.worldToLocal(axis.copy(at));
+        if (axis.y < -0.22) return;
+        thigh.localToWorld(axis.set(0, Math.min(0, axis.y), 0));
+        const reach = axis.distanceTo(at);
+        if (reach < 0.03) return;
+        seen++;
+        ray.set(axis, at.clone().sub(axis).normalize());
+        const hit = ray.intersectObject(skirt)[0];
+        expect(hit ? reach - hit.distance : 0, `${top}, ${build}, ${speed} m/s, frame ${k}: ${p.sheet} ${p.bone} ${p.x.toFixed(3)} ${(p.y - HIP).toFixed(3)} ${p.z.toFixed(3)}`).toBeLessThan(0.0005);
+      });
+    }
+    expect(seen).toBeGreaterThan(1000);
+  }
+}, 60000);
 
 test("it's flush with the bodice above it, whose own lower edge stays in under it", () => {
   for (const build of ["Slim", "Regular", "Full"] as const) {

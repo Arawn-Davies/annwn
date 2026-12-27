@@ -624,8 +624,10 @@ export function* wearJob(base: Appearance, weather: string): Job<Worn> {
   } else {
     // a short lining, so there's cloth under the skirt whichever way it's seen
     // (no higher than where the thighs start: they'd push it out through the skirt over the hips)
-    const lining: Field = (_x, y, _z, r) => (r > 0.4 ? -1 : Math.min(-0.015 - y, y + 0.13));
-    (yield* Garment.make(tailor, form, { part: "hips", cover: lining, ease: () => 0.0015, kind: "cloth", colour: darker(dress ? coat : trousers, 0.45), weave: 0, hem: 0 })).done(); yield;
+    // (and well in from where the skin was, which isn't there above its foot: a leg swung forward swells the seat, and
+    // running, that came out through a tight skirt)
+    const lining: Field = (_x, y, _z, r) => (r > 0.4 ? -1 : Math.min(-0.015 - y, y + 0.142));
+    (yield* Garment.make(tailor, form, { part: "hips", cover: lining, ease: (_x, y) => 0.0008 - 0.026 * smoothstep(y, -0.13, -0.1), kind: "cloth", colour: darker(dress ? coat : trousers, 0.45), weave: 0, hem: 0 })).done(); yield;
     hidden.push((_x, y, _z, r) => (r > 0.4 ? -1 : Math.min(0.09 - y, y + 0.13)));
     const fitted = a.legs === "Mini skirt" || a.legs === "Pencil skirt", skinned = { pool: skinPool, faces: form.index, off: fitted ? 0.0055 : 0.01 };
     const body = dress ? [{ pool: skinPool, faces: form.index, off: plan.ease }, { pool: top.pool, faces: top.faces, off: 0 }] : tucked ? [skinned, { pool: top.pool, faces: top.faces, off: 0.0025 }] : [skinned];
