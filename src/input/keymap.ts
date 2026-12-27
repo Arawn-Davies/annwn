@@ -13,7 +13,7 @@ export type DesktopAction =
   | "forward" | "back" | "left" | "right"
   | "lookUp" | "lookDown" | "lookLeft" | "lookRight"
   | "fire" | "aim"
-  | "reload" | "timetable" | "cornerMap" | "jetpack" | "horn"
+  | "reload" | "timetable" | "cornerMap" | "mapKey" | "jetpack" | "horn"
   | "rudderLeft" | "rudderRight"
   | "turretLeft" | "turretRight"
   | "digit1" | "digit2" | "digit3" | "digit4" | "digit5" | "digit6" | "digit7" | "digit8" | "digit9" | "digit0"
@@ -25,7 +25,7 @@ export type KeyBinding = { code: string; button: number } | { code: string; does
 const OWN: [string, DesktopAction][] = [
   ["KeyW", "forward"], ["KeyS", "back"], ["KeyA", "left"], ["KeyD", "right"],
   ["ArrowUp", "lookUp"], ["ArrowDown", "lookDown"], ["ArrowLeft", "lookLeft"], ["ArrowRight", "lookRight"],
-  ["KeyR", "reload"], ["KeyJ", "timetable"], ["KeyN", "cornerMap"], ["KeyB", "jetpack"], ["KeyH", "horn"],
+  ["KeyR", "reload"], ["KeyJ", "timetable"], ["KeyN", "cornerMap"], ["KeyK", "mapKey"], ["KeyB", "jetpack"], ["KeyH", "horn"],
   ["KeyZ", "rudderLeft"], ["KeyX", "rudderRight"],
   ["KeyQ", "turretLeft"], ["KeyE", "turretRight"], // (in a tank; else these are LB's and Y's keys, above)
   ["Digit1", "digit1"], ["Digit2", "digit2"], ["Digit3", "digit3"], ["Digit4", "digit4"], ["Digit5", "digit5"],

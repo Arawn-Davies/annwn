@@ -93,6 +93,7 @@ import { nearbyStreet, nearestOf, releasedAt, wakeHospitals } from "../game/wake
 import { PACKET_COLOURS, createLoot } from "../game/loot";
 import { SLOTS, WEAPONS, wheelPick } from "../combat/weapons";
 import { mapMarkers } from "../ui/mapMarkers";
+import type { MapMarker } from "../ui/minimap";
 import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { besidePlane, buildCanopy, buildEjectionSeat, createAirport, planeInReach, spawnPlane, stepUnpiloted, velocityOf } from "../air/airport";
 import { homeField } from "../air/homeField";
@@ -132,6 +133,8 @@ import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from
 import { createRobberies } from "../game/robbery";
 import { useOf } from "../world/usage";
 import { createForecourts } from "../world/forecourts";
+import { type KeyCommand, MAP_KEY, createMapKey } from "../ui/mapKey";
+import { type ListedShop, shopList } from "../world/shopList";
 import { type Front, shopFronts, shopFrontsJob, signsNear, tradeMarks } from "../world/shopFronts";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, stopTalk, streetAct, talkOver } from "../game/talk";
 import { PRICES, dealerOffer } from "../items/dealers";
@@ -4422,7 +4425,39 @@ export function mapMarks(): string {
     flights: airport?.flights.filter((f) => f.mesh.visible).map((f) => f.plane),
     car: you?.car(),
   });
-  return JSON.stringify(marks.map((m) => [Math.round(m.x), Math.round(m.z), parseInt(m.colour.slice(1), 16), m.size, m.shape ?? "dot", m.label ?? ""]));
+  allMarks = marks;
+  return marksJson(theMapKey.shown(marks));
+}
+const marksJson = (marks: MapMarker[]) => JSON.stringify(marks.map((m) => [Math.round(m.x), Math.round(m.z), parseInt(m.colour.slice(1), 16), m.size, m.shape ?? "dot", m.label ?? ""]));
+
+/** The map's key (src/ui/mapKey.ts), kept with the settings. */
+let allMarks: MapMarker[] = [];
+let listed: { joins: Join[]; shops: ListedShop[] } | undefined;
+const theMapKey = createMapKey(CHARACTERS, () => kept(MAP_KEY), (text) => keep(MAP_KEY, text), () => {
+  if (listed?.joins !== joins) listed = { joins, shops: shopList(region().id, joins) };
+  return listed.shops;
+});
+/** The whole map's shops, for the large map, as mapMarks. */
+export const shopMarks = (): string => marksJson(theMapKey.shops());
+/** The key as it's drawn: { open, at (the row picked out), title, found (the one last gone to), rows: [text, colour, shape, on] each }. */
+export function mapKey(): string {
+  return JSON.stringify({
+    open: theMapKey.open(),
+    at: theMapKey.at(),
+    title: t("Map key"),
+    found: theMapKey.found(),
+    rows: theMapKey.rows().map((r) => [t(r.text), parseInt((r.colour ?? "#ffffff").slice(1), 16), r.shape ?? "", r.on]),
+  });
+}
+/** A press in the key: a command (KeyCommand), at `row` if it's a click there. */
+export function mapKeyDo(command: string, row: number) {
+  theMapKey.command(command as KeyCommand, row < 0 ? undefined : row);
+}
+/** On to the next (`dir` 1) or back to the last (-1) of the kind picked out: [x, z], or [] if there's none. */
+export function mapKeyNext(dir: number, x: number, z: number): string {
+  mapMarks(); // (those moving about, where they are now)
+  const to = theMapKey.next(dir, { x, z }, allMarks);
+  return JSON.stringify(to ? [to.x, to.z] : []);
 }
 
 /** The large map's "go there" (X): you, at (x, z). */

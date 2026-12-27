@@ -880,16 +880,51 @@ std::string Script::loadingLine(float seconds, int start, const std::string& lan
   return out;
 }
 
-std::vector<Script::Mark> Script::mapMarks() {
-  JSValue r = callMethod(impl_->ctx, impl_->game, "mapMarks", 0, nullptr);
-  const char* s = JS_ToCString(impl_->ctx, r);
-  const nlohmann::json j = nlohmann::json::parse(s ? s : "[]");
-  JS_FreeCString(impl_->ctx, s);
-  JS_FreeValue(impl_->ctx, r);
-  std::vector<Mark> out;
+namespace {
+nlohmann::json jsonFrom(JSContext* ctx, JSValue r, const char* none) {
+  const char* s = JS_ToCString(ctx, r);
+  nlohmann::json j = nlohmann::json::parse(s ? s : none, nullptr, false);
+  JS_FreeCString(ctx, s);
+  JS_FreeValue(ctx, r);
+  return j.is_discarded() ? nlohmann::json::parse(none) : j;
+}
+
+std::vector<Script::Mark> marksFrom(const nlohmann::json& j) {
+  std::vector<Script::Mark> out;
   out.reserve(j.size());
   for (const auto& m : j) out.push_back({m[0].get<float>(), m[1].get<float>(), m[3].get<float>(), m[2].get<uint32_t>(), m[4].get<std::string>(), m[5].get<std::string>()});
   return out;
+}
+}  // namespace
+
+std::vector<Script::Mark> Script::mapMarks() { return marksFrom(jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "mapMarks", 0, nullptr), "[]")); }
+
+std::vector<Script::Mark> Script::shopMarks() { return marksFrom(jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "shopMarks", 0, nullptr), "[]")); }
+
+Script::MapKey Script::mapKey() {
+  const nlohmann::json j = jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "mapKey", 0, nullptr), "{}");
+  MapKey k;
+  k.open = j.value("open", false);
+  k.at = j.value("at", -1);
+  k.title = j.value("title", std::string());
+  k.found = j.value("found", std::string());
+  if (j.contains("rows"))
+    for (const auto& r : j["rows"]) k.rows.push_back({r[0].get<std::string>(), r[2].get<std::string>(), r[1].get<uint32_t>(), r[3].get<bool>()});
+  return k;
+}
+
+void Script::mapKeyDo(const std::string& command, int row) {
+  JSValue args[2] = {JS_NewString(impl_->ctx, command.c_str()), JS_NewInt32(impl_->ctx, row)};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "mapKeyDo", 2, args));
+}
+
+bool Script::mapKeyNext(int dir, float& x, float& z) {
+  JSValue args[3] = {JS_NewInt32(impl_->ctx, dir), JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};
+  const nlohmann::json j = jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "mapKeyNext", 3, args), "[]");
+  if (j.size() != 2) return false;
+  x = j[0].get<float>();
+  z = j[1].get<float>();
+  return true;
 }
 
 Script::Crossing Script::crossingFrame(float t, float width) {

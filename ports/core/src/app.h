@@ -258,6 +258,13 @@ class App {
   bool revealFocus_ = true;
   std::string scrollPage_;
   int focusAbove_ = -1, focusBelow_ = -1, menuColumn_ = 0;
+  // the large map's key (K, or D-pad down on it), where it's drawn, and the whole map's shops
+  bool mapKeyInput(const PadInput& pad);
+  void keyChanged();
+  void drawMapKey(float x0, float y0, float h, float s);
+  Script::MapKey mapKey_;
+  std::vector<Script::Mark> shopMarks_;
+  float shopsAge_ = 0, keyX_ = 0, keyY_ = 0, keyW_ = 0, keyRow_ = 1;
   std::vector<Script::Mark> marks_;  // the maps' markers, refreshed a few times a second
   Script::Way way_;                  // the waypoint and the way there (src/ui/waypoint.ts), with the markers
   float marksAge_ = 1;

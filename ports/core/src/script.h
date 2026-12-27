@@ -45,6 +45,7 @@ struct PadInput {
   bool rightClick = false;   // a right click with the pointer free, this frame (the large map: a waypoint there)
   bool keyboard = false;  // a desktop with no controller connected (the hints name the keys, not the buttons)
   bool cornerMap = false;
+  bool mapKey = false;  // K pressed: the large map's key
 };
 
 /** The HUD: health, sanity, police, cash, what's in your hand; and the screen when you go down. */
@@ -276,6 +277,24 @@ class Script {
     std::string shape, label;
   };
   std::vector<Mark> mapMarks();
+  /** The whole map's shops, for the large map (src/world/shopList.ts). */
+  std::vector<Mark> shopMarks();
+  /** The large map's key (src/ui/mapKey.ts): the row picked out, the one last gone to, and its rows. */
+  struct MapKey {
+    struct Row {
+      std::string text, shape;
+      uint32_t colour;
+      bool on;
+    };
+    bool open = false;
+    int at = -1;
+    std::string title, found;
+    std::vector<Row> rows;
+  };
+  MapKey mapKey();
+  void mapKeyDo(const std::string& command, int row = -1);
+  /** The next (1) or last (-1) of the kind picked out, from (x, z): moved there, if there is one. */
+  bool mapKeyNext(int dir, float& x, float& z);
   /** The waypoint (src/ui/waypoint.ts): set at (x, z), or cleared if one's within `near` metres of it. */
   void waypointAt(float x, float z, float near);
   /** A castle's walls, first drawn, within this box: its floodlights go round them. */

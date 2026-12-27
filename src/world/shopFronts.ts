@@ -102,4 +102,4 @@ export function signsNear(fronts: Front[], x: number, z: number, range: number, 
 
 /** What the maps mark: the trades' doors, those still standing. */
 export const tradeMarks = (fronts: Front[]) =>
-  fronts.flatMap((f) => (f.trade && !isRuined(f.building) ? [{ x: f.door[0], z: f.door[1], colour: TRADE_MARKS[f.trade].colour }] : []));
+  fronts.flatMap((f) => (f.trade && !isRuined(f.building) ? [{ x: f.door[0], z: f.door[1], colour: TRADE_MARKS[f.trade].colour, kind: f.trade as string }] : []));

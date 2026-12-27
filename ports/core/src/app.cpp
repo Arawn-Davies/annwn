@@ -766,7 +766,9 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     kRight |= k == "lookRight" || k == "right";
   }
   float heldX = 0, heldY = 0;
+  const bool picking = bigOpen_ && mapKey_.at >= 0;  // (the arrows are the key's)
   for (const auto& k : pad.keysHeld) {
+    if (picking && k.rfind("look", 0) == 0) continue;
     if (k == "left" || k == "lookLeft") heldX -= 1;
     if (k == "right" || k == "lookRight") heldX += 1;
     if (k == "forward" || k == "lookUp") heldY -= 1;
@@ -849,21 +851,26 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   // the mouse wheel off the large map: the rules' scroll (the weapon in the wheel's slot)
   if (pad.wheel && !bigOpen_ && !menu_.open) in.keysPressed.push_back(pad.wheel > 0 ? "wheelUp" : "wheelDown");
   if (!menu_.open) {
-    if (!bigOpen_ && pad.up && view_.talkPick < 0) {
+    if (!bigOpen_ && (pad.up || pad.mapKey) && view_.talkPick < 0) {
       bigOpen_ = true;
+      mapKey_ = script_->mapKey();
+      if (pad.mapKey && mapKey_.at < 0) script_->mapKeyDo("toggle");
+      keyChanged();
       bigPanned_ = false;
       in.up = false;
       in.throttle = in.brake = 0;
     } else if (bigOpen_) {
-      if (pad.b || pad.up) bigOpen_ = false;
+      const bool overKey = mapKey_.open && pad.pointerX >= keyX_ && pad.pointerX <= keyX_ + keyW_ && pad.pointerY >= keyY_ && pad.pointerY <= keyY_ + keyRow_ * float(mapKey_.rows.size() + 1);
+      const bool taken = mapKeyInput(pad);  // (the key's: the D-pad, A, B and RB while a kind's picked out in it)
+      if (!taken && (pad.b || pad.up)) bigOpen_ = false;
       const float bigMax = std::max(12000.0f, map_->extent());  // (out to the whole world, as the web map: the six counties' 100 km and more)
-      if (pad.left) bigRange_ = std::min(bigMax, bigRange_ * 1.25f);
-      if (pad.right) bigRange_ = std::max(200.0f, bigRange_ * 0.8f);
+      if (!taken && pad.left) bigRange_ = std::min(bigMax, bigRange_ * 1.25f);
+      if (!taken && pad.right) bigRange_ = std::max(200.0f, bigRange_ * 0.8f);
       const float zoom = pad.zoom + pad.wheel + travel * 8.f;
       if (zoom) bigRange_ = std::clamp(bigRange_ * std::pow(0.8f, zoom), 200.0f, bigMax);
-      if (pad.a) bigPanned_ = false;
+      if (!taken && pad.a) bigPanned_ = false;
       // the mouse: drag the map round (the ground follows the pointer)
-      if (pad.drag && pad.pointerX >= 0 && dragFromX_ >= 0) {
+      if (pad.drag && !overKey && pad.pointerX >= 0 && dragFromX_ >= 0) {
         const float perPixel = bigRange_ / std::max(1.0f, bigMapWidth_);
         if (!bigPanned_) {
           bigX_ = view_.x;
@@ -890,12 +897,12 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       // (src/ui/waypoint.ts, as the web game's)
       const float perPx = bigRange_ / std::max(1.0f, bigMapWidth_);
       const float mcx = bigPanned_ ? bigX_ : view_.x, mcz = bigPanned_ ? bigZ_ : view_.z;
-      if (pad.rightClick && pad.pointerX >= bigMapX0_ && pad.pointerX <= bigMapX0_ + bigMapWidth_ && pad.pointerY >= bigMapY0_ && pad.pointerY <= bigMapY0_ + bigMapHeight_)
+      if (pad.rightClick && !overKey && pad.pointerX >= bigMapX0_ && pad.pointerX <= bigMapX0_ + bigMapWidth_ && pad.pointerY >= bigMapY0_ && pad.pointerY <= bigMapY0_ + bigMapHeight_)
         script_->waypointAt(mcx + (pad.pointerX - (bigMapX0_ + bigMapWidth_ / 2)) * perPx, mcz + (pad.pointerY - (bigMapY0_ + bigMapHeight_ / 2)) * perPx, bigRange_ / 40);
       else if (pad.use)  // (Y; E presses it)
         script_->waypointAt(mcx, mcz, bigRange_ / 40);
       // a double-click on the map: you, at the spot under the pointer (the web game's)
-      if (pad.doubleClick && pad.pointerX >= bigMapX0_ && pad.pointerX <= bigMapX0_ + bigMapWidth_ && pad.pointerY >= bigMapY0_ && pad.pointerY <= bigMapY0_ + bigMapHeight_) {
+      if (pad.doubleClick && !overKey && pad.pointerX >= bigMapX0_ && pad.pointerX <= bigMapX0_ + bigMapWidth_ && pad.pointerY >= bigMapY0_ && pad.pointerY <= bigMapY0_ + bigMapHeight_) {
         const float perPixel = bigRange_ / std::max(1.0f, bigMapWidth_);
         const float cx = bigPanned_ ? bigX_ : view_.x, cz = bigPanned_ ? bigZ_ : view_.z;
         script_->teleport(cx + (pad.pointerX - (bigMapX0_ + bigMapWidth_ / 2)) * perPixel, cz + (pad.pointerY - (bigMapY0_ + bigMapHeight_ / 2)) * perPixel);
@@ -963,6 +970,10 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     if (marksAge_ > 0.25f) {
       marks_ = script_->mapMarks();
       way_ = script_->mapWay();
+      if (bigOpen_ && (shopsAge_ += marksAge_) > 3) {  // (some of them may have been blown up)
+        shopMarks_ = script_->shopMarks();
+        shopsAge_ = 0;
+      }
       marksAge_ = 0;
     }
     const auto tp = std::chrono::steady_clock::now();
@@ -1789,7 +1800,9 @@ void App::drawMarks(float cx, float cz, float range, float x0, float y0, float w
   // sized as the web game's (its markers are drawn in CSS pixels on a 220 px corner map): by the screen's height
   const float s = std::max(0.5f, float(screenH_) / 720.0f) * uiScale_ * (round ? 0.75f : 1.0f);
   const float scale = w / range;
-  for (const auto& m : marks_) {
+  // (the whole map's shops on the large map, then what's about you)
+  for (const auto* list : {&shopMarks_, &marks_}) for (const auto& m : *list) {
+    if (round && list == &shopMarks_) break;
     const float px = x0 + w / 2 + (m.x - cx) * scale, py = y0 + h / 2 + (m.z - cz) * scale;
     if (m.shape == "search") {
       const float radius = m.size * scale;
@@ -2017,7 +2030,7 @@ void App::drawRoadLabels(float cx, float cz, float range, float x0, float y0, fl
 void App::drawMarkNames(float cx, float cz, float range, float x0, float y0, float w, float h) {
   if (range >= 6000) return;  // (zoomed right out: the symbols alone)
   const float s = std::max(0.5f, float(screenH_) / 720.0f) * uiScale_, scale = w / range;
-  for (const auto& m : marks_) {
+  for (const auto* list : {&marks_, &shopMarks_}) for (const auto& m : *list) {
     if (m.label.empty() || m.size <= 0.5f) continue;
     const float px = x0 + w / 2 + (m.x - cx) * scale, py = y0 + h / 2 + (m.z - cz) * scale;
     const float r = std::max(1.2f, m.size * s * 0.8f), size = 12 * s, tw = text_->width(m.label, size);
@@ -2099,6 +2112,66 @@ bool App::mapSearch(const PadInput& pad, int width, int height) {
   return true;
 }
 
+void App::keyChanged() {
+  mapKey_ = script_->mapKey();
+  marks_ = script_->mapMarks();
+  shopMarks_ = script_->shopMarks();
+}
+
+bool App::mapKeyInput(const PadInput& pad) {
+  // the large map's key (src/ui/mapKey.ts): K or D-pad down opens it; up and down pick a kind of thing, A shows only
+  // that, left and right go from one to the next, RB (U) has it on or off, B or K puts it away
+  const bool was = mapKey_.at >= 0;
+  auto went = [&pad](const char* k) { return std::find(pad.keysPressed.begin(), pad.keysPressed.end(), k) != pad.keysPressed.end(); };
+  auto run = [this](const char* command, int row = -1) {
+    script_->mapKeyDo(command, row);
+    keyChanged();
+    return true;
+  };
+  if (pad.mapKey) return run("toggle");
+  if (pad.click && !pad.doubleClick && mapKey_.open && pad.pointerX >= keyX_ && pad.pointerX <= keyX_ + keyW_) {
+    const int row = int(std::floor((pad.pointerY - keyY_) / keyRow_)) - 1;
+    if (row >= 0 && row < int(mapKey_.rows.size())) return run(pad.pointerX < keyX_ + keyRow_ * 1.3f ? "tick" : "only", row);
+  }
+  if (!was) return pad.down && run("down");
+  // (with no controller, D-pad up is M's: that still closes the map)
+  if (went("lookUp") || (pad.up && !pad.keyboard)) return run("up");
+  if (went("lookDown") || pad.down) return run("down");
+  if (pad.b) return run("close");
+  if (pad.a) return run("only");
+  if (pad.rb) return run("tick");
+  const int dir = int(pad.right || went("lookRight")) - int(pad.left || went("lookLeft"));
+  if (!dir) return false;
+  float x = view_.x, z = view_.z;
+  if (script_->mapKeyNext(dir, x, z)) {
+    bigX_ = x;
+    bigZ_ = z;
+    bigPanned_ = true;
+  }
+  return run("");
+}
+
+void App::drawMapKey(float x0, float y0, float h, float s) {
+  const auto& k = mapKey_;
+  keyW_ = 250 * s;
+  keyRow_ = std::min(21 * s, (h - 16 * s) / float(k.rows.size() + 1));
+  keyX_ = x0 + 8 * s;
+  keyY_ = y0 + 8 * s;
+  const float u = keyRow_ / 21, size = 13 * u;
+  text_->rect(keyX_, keyY_, keyW_, keyRow_ * float(k.rows.size() + 1), rgb(0x102421), 0.93f);
+  text_->write(k.title, keyX_ + 10 * u, keyY_ + 15 * u, 14 * u, glm::vec3(1));
+  for (size_t i = 0; i < k.rows.size(); ++i) {
+    const auto& r = k.rows[i];
+    const float y = keyY_ + keyRow_ * float(i + 1), mid = y + keyRow_ / 2;
+    if (int(i) == k.at) text_->rect(keyX_, y, keyW_, keyRow_, rgb(0x356a58), 0.98f);
+    text_->rect(keyX_ + 9 * u, mid - 5 * u, 10 * u, 10 * u, glm::vec3(1), r.on ? 0.9f : 0.25f);
+    if (r.on) text_->rect(keyX_ + 11 * u, mid - 3 * u, 6 * u, 6 * u, rgb(0x1f7a55));
+    if (!r.shape.empty()) drawMark(r.shape, keyX_ + 38 * u, mid, 4.6f * u, rgb(r.colour));
+    const float left = r.shape.empty() ? 28 * u : 54 * u, room = keyW_ - left - 8 * u;
+    text_->write(r.text, keyX_ + left, mid + 4.5f * u, size * std::min(1.f, room / std::max(1.f, text_->width(r.text, size))), glm::vec3(r.on ? 1.f : 0.6f));
+  }
+}
+
 void App::drawBigMap(int width, int height) {
   // the large map, as the web game's: most of the screen, north up, with every marker and the places named
   const float s = height / 720.0f * uiScale_, pad = 30 * s;
@@ -2123,6 +2196,8 @@ void App::drawBigMap(int width, int height) {
     text_->rect(x0 + w / 2 - 8 * s, y0 + h / 2 - 1, 16 * s, 2, glm::vec3(1));
     text_->rect(x0 + w / 2 - 1, y0 + h / 2 - 8 * s, 2, 16 * s, glm::vec3(1));
   }
+  if (mapKey_.open) drawMapKey(x0, y0, h, s);
+  if (mapKey_.open && !mapKey_.found.empty()) writeOutlined(mapKey_.found, x0 + w / 2, y0 + h - 16 * s, 19 * s, glm::vec3(1), 0.5f);
   const float left = width - 364*s;
   text_->rect(left, 12*s, 334*s, 32*s, rgb(0x102421), .96f);
   auto label = [&](std::string title, float y, float room) {
@@ -2144,8 +2219,12 @@ void App::drawBigMap(int width, int height) {
   }
   // (along the foot of the screen, clear of the stats box and the HUD)
   // (the keys and mouse named when they were used last, as the web game's; the controller's buttons otherwise)
-  writeOutlined(keyboard_ ? "Map · drag to move · scroll to zoom · double-click to go there · right-click or E: waypoint · Space: back to you · G: go to the middle · M: close"
-                          : "Map · drag or left stick: move · LT/RT or D-pad: zoom · Y: waypoint · A: back to you · X: go there · B: close",
+  if (mapKey_.at >= 0)
+    writeOutlined(keyboard_ ? "Key \xc2\xb7 up / down: pick \xc2\xb7 Space: only these, again for everything \xc2\xb7 left / right: next one \xc2\xb7 U: on or off \xc2\xb7 E: waypoint \xc2\xb7 G: go there \xc2\xb7 K: close the key"
+                            : "Key \xc2\xb7 D-pad up / down: pick \xc2\xb7 A: only these, again for everything \xc2\xb7 left / right: next one \xc2\xb7 RB: on or off \xc2\xb7 Y: waypoint \xc2\xb7 X: go there \xc2\xb7 B: close the key",
+                  width / 2.0f, height - 10 * s, 15 * s, glm::vec3(1), 0.5f);
+  else writeOutlined(keyboard_ ? "Map · drag to move · scroll to zoom · K: key, find shops · double-click to go there · right-click or E: waypoint · Space: back to you · G: go to the middle · M: close"
+                          : "Map · drag or left stick: move · LT/RT or D-pad left / right: zoom · D-pad down: key, find shops · Y: waypoint · A: back to you · X: go there · B: close",
                 width / 2.0f, height - 10 * s, 15 * s, glm::vec3(1), 0.5f);
   text_->end();
 }

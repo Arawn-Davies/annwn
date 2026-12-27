@@ -158,7 +158,9 @@ import { createRailways } from "./world/railways";
 import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear, insideYou } from "./camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
 import { createPassengers } from "./world/passengers";
-import { shopFronts, tradeMarks, TRADE_MARKS } from "./world/shopFronts";
+import { type KeyCommand, MAP_KEY, createMapKey } from "./ui/mapKey";
+import { shopList } from "./world/shopList";
+import { shopFronts, tradeMarks } from "./world/shopFronts";
 import { createForecourts } from "./world/forecourts";
 import { createShopSigns } from "./world/shopSigns";
 import { signBoard } from "./world/signBoard";
@@ -1438,7 +1440,11 @@ async function start(): Promise<void> {
   };
   // The mini-map, toggled with M.
   const span = tileExtent(manifest.tiles); // (not Math.min(...): a whole region's tiles overflow the stack)
+  let mapMarks: MapMarker[] = [];
+  const mapShops = shopList(region().id, joins);
+  const mapKey = createMapKey(CHARACTERS, () => localStorage.getItem(MAP_KEY), (text) => localStorage.setItem(MAP_KEY, text), () => mapShops, true);
   const minimap = createMinimap({
+    mapKey,
     extent: {
       x0: span.tx0 * manifest.tileSize,
       z0: span.tz0 * manifest.tileSize,
@@ -1467,22 +1473,6 @@ async function start(): Promise<void> {
     worldAt: mapGround.at,
     key: [
       ...SUBSTANCES.map((sub) => ({ colour: `#${PACKET_COLOURS[sub.id].toString(16).padStart(6, "0")}`, shape: "dot" as const, text: `${sub.name} (packet)` })),
-      { colour: "#7ee07a", shape: "square" as const, text: "Cash dropped" },
-      { colour: "#c8ff3c", shape: "diamond" as const, text: "Dealer" },
-      { colour: "#1c3fb0", shape: "pig" as const, text: "Police officer" },
-      ...CHARACTERS.map((c) => ({ colour: c.map.colour, shape: "footprint" as const, text: c.map.key })),
-      { colour: "#e0a020", shape: "pint" as const, text: "Pub or bar" },
-      ...Object.values(TRADE_MARKS).map((m) => ({ ...m, shape: "till" as const })),
-      { colour: "#ff3b3b", shape: "weapon" as const, text: "Weapon" },
-      { colour: "#ffffff", shape: "plane" as const, text: "Aircraft (flying)" },
-      { colour: "#9fe3ff", shape: "plane" as const, text: "Aircraft you can take (E)" },
-      { colour: "#5ab0ff", shape: "bike" as const, text: "Bicycle" },
-      { colour: "#ffd23f", shape: "square" as const, text: "Bus stop (J: timetable)" },
-      { colour: "#c8102e", shape: "square" as const, text: "Rail replacement coach" },
-      { colour: "#d02a30", shape: "square" as const, text: "Your car" },
-      { colour: "#c9ccd0", shape: "dot" as const, text: "Traffic" },
-      { colour: "#f2c21a", shape: "diamond" as const, text: "Train" },
-      { colour: "#ffffff", shape: "square" as const, text: "Station" },
       { line: "#2a2a2a", width: 3, text: "Railway" },
       { line: "#d9d6cf", width: 5, text: "Road" },
       { line: ROUTE_COLOUR, width: 4, text: "Your way to the waypoint" },
@@ -1494,6 +1484,10 @@ async function start(): Promise<void> {
   window.addEventListener("keydown", (e) => {
     if (e.code === "KeyM" && !e.repeat) minimap.toggleBig();
     if (e.code === "KeyN" && !e.repeat) minimap.toggle();
+    if (e.code === "KeyK" && !e.repeat) {
+      if (minimap.bigOpen() || mapKey.at() < 0) mapKey.command("toggle"); // (on the map: the key, to find a kind of place)
+      if (!minimap.bigOpen()) minimap.toggleBig();
+    }
     if (e.code === "KeyR" && !e.repeat && (controls.mode() === "walk" || (controls.mode() === "drive" && !inTank()))) combat.reload(combatClock);
     if (e.code === "KeyH" && !e.repeat && controls.mode() === "drive" && (!cycling || cycling.motor) && (controls.car()?.damage ?? 0) < 100) hearing.play("horn", controls.car());
     if (minimap.bigOpen() && (e.code === "Equal" || e.code === "NumpadAdd")) minimap.zoomBig(1);
@@ -2407,13 +2401,28 @@ async function start(): Promise<void> {
   // With the big map open, its keys are the map's: moving it, back to you; nothing reaches the game
   const MAP_PAN = 0.6; // map-widths a second
   const mapKeys = new Set<string>();
-  const MAP_PASS = new Set(["KeyM", "Escape", "Equal", "Minus", "NumpadAdd", "NumpadSubtract"]);
+  /** A press in the map's key; on to the next (or back to the last) of the kind picked out, the map goes there. */
+  const keyPress = (what: KeyCommand | "next" | "last" | undefined): boolean => {
+    if (!what) return false;
+    if (what === "next" || what === "last") {
+      const to = mapKey.next(what === "next" ? 1 : -1, controls.player(), mapMarks);
+      if (to) minimap.lookAt(to);
+    } else mapKey.command(what);
+    return true;
+  };
+  const KEY_KEYS: Record<string, KeyCommand | "next" | "last" | undefined> = { ArrowUp: "up", ArrowDown: "down", Space: "only", Enter: "only", KeyU: "tick", ArrowRight: "next", ArrowLeft: "last" };
+  const MAP_PASS = new Set(["KeyM", "KeyK", "Escape", "Equal", "Minus", "NumpadAdd", "NumpadSubtract"]);
   window.addEventListener(
     "keydown",
     (e) => {
       // (typing in a box, the map's place search: the keys are its letters, stopped there from the game)
       if (!minimap.bigOpen() || MAP_PASS.has(e.code) || e.target instanceof HTMLInputElement) return;
       if (e.code === "Slash" && !e.repeat) minimap.focusSearch();
+      if (mapKey.at() >= 0 && keyPress(KEY_KEYS[e.code])) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       if (e.code === "Space" || e.code === "KeyC") minimap.recentreBig();
       // a waypoint at the map's middle (Enter; E, the pad's Y / triangle, as the native ports'), or cleared if it's
       // there already
@@ -2601,6 +2610,11 @@ async function start(): Promise<void> {
     if (minimap.bigOpen()) {
       // the map open: the left stick moves it, A brings it back to you; the d-pad still zooms, M/Back closes
       if (Math.abs(st.move.x) > 0.15 || Math.abs(st.move.y) > 0.15) minimap.panBig(st.move.x * dt * MAP_PAN, -st.move.y * dt * MAP_PAN);
+      const picking = mapKey.at() >= 0; // (the key has the d-pad, A, B and RB while a kind's picked out in it)
+      const took = new Set<number>();
+      for (const [b, what] of [[12, "up"], [13, "down"], [0, "only"], [1, "close"], [5, "tick"], [15, "next"], [14, "last"]] as const)
+        if ((picking || b === 13) && down.includes(b) && keyPress(what)) took.add(b);
+      if (took.size) return;
       if (down.includes(0)) minimap.recentreBig();
       if (down.includes(2)) minimap.teleportToCentre(); // X: go to the crosshair
     }
@@ -3828,8 +3842,10 @@ async function start(): Promise<void> {
         wayFlown = due === "straight";
       }
       minimap.setWaypoint(waypoint, wayRoute);
-      minimap.draw(me, mapHeading, marks);
-      minimap.drawBig(me, mapHeading, marks);
+      mapMarks = marks;
+      const shown = mapKey.shown(marks);
+      minimap.draw(me, mapHeading, shown);
+      if (minimap.bigOpen()) minimap.drawBig(me, mapHeading, [...mapKey.shops(), ...shown]); // (the whole map's, then those about you)
     }
     const have = carried();
     const nearDealer = controls.mode() === "walk" ? nearestDealer(street, controls.player().x, controls.player().z) : undefined;

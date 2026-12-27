@@ -621,6 +621,7 @@ int main(int argc, char** argv) {
         else if (b.does == "zoomIn") in.zoom++;
         else if (b.does == "zoomOut") in.zoom--;
         else if (b.does == "cornerMap") in.cornerMap = true;
+        else if (b.does == "mapKey") in.mapKey = true;
         else in.keysPressed.push_back(b.does);
       }
       if (key == SDL_SCANCODE_ESCAPE) in.keysPressed.push_back("escape");  // (the app's: back a page, or away)
@@ -948,7 +949,7 @@ int main(int argc, char** argv) {
         if (editingMap) break;
         if (!keys[b.key] && std::find(scriptedHeld.begin(), scriptedHeld.end(), b.key) == scriptedHeld.end()) continue;
         if (b.button >= 0) holdButton(in, b.button);
-        else if (b.does != "zoomIn" && b.does != "zoomOut" && b.does != "cornerMap") in.keysHeld.push_back(b.does);
+        else if (b.does != "zoomIn" && b.does != "zoomOut" && b.does != "cornerMap" && b.does != "mapKey") in.keysHeld.push_back(b.does);
       }
       for (const auto& b : scriptedMouse) in.keysHeld.push_back(b);
       if (mouseHeld && !captureClick) {

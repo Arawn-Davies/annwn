@@ -5,6 +5,7 @@ import { placeRank, placeReach, placeStyle } from "../world/districts";
 import { labelRoads, localRoads } from "./roadLabels";
 import { distanceText, edgePin } from "./waypoint";
 import { searchPlaces } from "./placeSearch";
+import type { MapKey } from "./mapKey";
 import { COAST, LAND, SEA, seaCells } from "./seaMap";
 import { devastation } from "../world/devastation";
 import { WASTED_EDGE, burnMap, wasteOver } from "./wastedMap";
@@ -80,7 +81,7 @@ function searchArea(c:CanvasRenderingContext2D,x:number,y:number,r:number,colour
   c.stroke();
   c.restore();
 }
-export type MapMarker = { x: number; z: number; colour: string; size: number; shape?: Shape; label?: string };
+export type MapMarker = { x: number; z: number; colour: string; size: number; shape?: Shape; label?: string; /** Which line of the key it's under (mapKey.ts). */ kind?: string };
 export type KeyEntry = { colour: string; shape: Shape; text: string } | { line: string; width: number; text: string } | { area: string; text: string };
 
 /** Draw one map symbol centred at (px, py). */
@@ -339,6 +340,8 @@ export function createMinimap(base: {
   /** Llanbedr's runways, taxiways, aprons and hangars. */
   airfield?: Parameters<typeof airfieldMap>[0];
   key: KeyEntry[];
+  /** The kinds of marker, each found or hidden in the key (mapKey.ts). */
+  mapKey: MapKey;
   /** The ground's height (undefined where none is known) and the sea's level: the sea and coast, without a picture. */
   sea?: {
     ground: (x: number, z: number) => number | undefined;
@@ -602,13 +605,51 @@ export function createMinimap(base: {
   title.textContent = t("Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter: waypoint)");
   title.style.cssText = "font-weight:bold;margin-bottom:8px;";
   keyEl.appendChild(title);
-  for (const entry of base.key) {
-    const row = document.createElement("div");
-    row.style.cssText = "display:flex;align-items:center;gap:10px;";
+  const iconBox = () => {
     const icon = document.createElement("canvas");
     icon.width = 26;
     icon.height = 22;
     icon.style.cssText = "width:26px;height:22px;flex:none;";
+    return icon;
+  };
+  // the kinds of thing marked: click one for only that, its box to have it on or off
+  const kindsEl = document.createElement("div");
+  kindsEl.style.cssText = "margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,.25);";
+  keyEl.appendChild(kindsEl);
+  const kindRows = base.mapKey.rows().map((r, i) => {
+    const row = document.createElement("div"), box = document.createElement("span"), icon = iconBox(), label = document.createElement("span");
+    row.style.cssText = "display:flex;align-items:center;gap:6px;cursor:pointer;border-radius:4px;padding:0 4px;";
+    box.style.cssText = "width:16px;flex:none;text-align:center;";
+    if (r.shape && r.colour) drawSymbol(icon.getContext("2d")!, r.shape, r.colour, 13, 11, 5);
+    label.textContent = t(r.text);
+    row.append(box, ...(r.shape ? [icon] : []), label);
+    row.addEventListener("click", (e) => base.mapKey.command(e.target === box ? "tick" : "only", i));
+    kindsEl.appendChild(row);
+    return { row, box };
+  });
+  const keyHint = document.createElement("div");
+  keyHint.style.cssText = "margin-top:6px;color:#cfd8cf;font-size:12px;line-height:1.35;";
+  kindsEl.appendChild(keyHint);
+  const foundEl = document.createElement("div");
+  foundEl.style.cssText = "position:absolute;left:0;right:0;bottom:48px;text-align:center;font:bold 16px ui-monospace,Menlo,monospace;color:#fff;text-shadow:0 0 4px #000,0 0 4px #000;pointer-events:none;";
+  let keyShown = -1;
+  const showKinds = () => {
+    if (keyShown === base.mapKey.version()) return;
+    keyShown = base.mapKey.version();
+    const at = base.mapKey.at();
+    base.mapKey.rows().forEach((r, i) => {
+      kindRows[i].box.textContent = r.on ? "☑" : "☐";
+      kindRows[i].row.style.opacity = r.on ? "1" : ".6";
+      kindRows[i].row.style.background = i === at ? "#356a58" : "";
+      if (i === at) kindRows[i].row.scrollIntoView({ block: "nearest" });
+    });
+    keyHint.textContent = t(at >= 0 ? "↑ ↓ pick · Space: only these · ← → next one · U: on or off · K: close" : "K: find a kind of place");
+    foundEl.textContent = t(base.mapKey.found());
+  };
+  for (const entry of base.key) {
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;align-items:center;gap:10px;";
+    const icon = iconBox();
     const ic = icon.getContext("2d")!;
     if ("shape" in entry) drawSymbol(ic, entry.shape, entry.colour, 13, 11, 5);
     else if ("line" in entry) {
@@ -640,7 +681,7 @@ export function createMinimap(base: {
   recentre.addEventListener("click", () => (panned = undefined));
   const mapBox = document.createElement("div");
   mapBox.style.cssText = "position:relative;flex:none;";
-  mapBox.append(bigCanvas, recentre);
+  mapBox.append(bigCanvas, recentre, foundEl);
   let dragging: { x: number; y: number } | undefined;
   bigCanvas.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
@@ -900,6 +941,10 @@ export function createMinimap(base: {
     focusSearch() {
       if (big) searchInput.focus();
     },
+    /** Look at (x, z): one of a kind gone to from the key. */
+    lookAt(p: { x: number; z: number }) {
+      panned = clampView({ x: p.x, z: p.z });
+    },
     /** Back to following you. */
     recentreBig() {
       panned = undefined;
@@ -914,11 +959,13 @@ export function createMinimap(base: {
       // the key beside it on a wide screen; on a narrow one (a phone upright) the map has the width to itself
       const zoom = Number(document.documentElement.style.getPropertyValue("--hud-scale")) || 1;
       const narrow = window.innerWidth / zoom < 700;
-      keyEl.style.display = narrow ? "none" : "";
+      const keyed = !narrow && base.mapKey.open();
+      keyEl.style.display = keyed ? "" : "none";
+      showKinds();
       // on a touch screen, the key says how it's done there
       const keyTitle = t(document.body.classList.contains("touch") ? "Map key   (Map to close · drag to move · pinch to zoom · double-tap to go there)" : "Map key   (M to close · drag, WASD or arrows to move · scroll or + / - to zoom · Enter: waypoint)");
       if (title.textContent !== keyTitle) title.textContent = keyTitle;
-      const size = Math.floor(Math.max(160, Math.min(window.innerWidth / zoom - (narrow ? 32 : 340), window.innerHeight / zoom - 60, 1100)));
+      const size = Math.floor(Math.max(160, Math.min(window.innerWidth / zoom - (keyed ? 340 : 32), window.innerHeight / zoom - 60, 1100)));
       // drawn at the screen's own resolution (a phone's 3 pixels to the point: soft at 1), in points
       const dpr = Math.min(3, window.devicePixelRatio || 1);
       if (bigCanvas.width !== Math.round(size * dpr)) {

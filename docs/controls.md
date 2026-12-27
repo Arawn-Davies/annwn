@@ -137,6 +137,12 @@ was, even in mid-air (and you fall from there).
 |---|---|---|
 | Large map (pauses the game) | M | D-pad up |
 | Corner map on or off | N | D-pad down |
+| Map key: find one kind of thing | K, or click a line of it | D-pad down on the large map |
+| In the key: pick a kind | up / down arrows | D-pad up / down |
+| Only that kind (again: everything) | Space or Enter, or click it | A |
+| The next or last one of it, nearest first | right / left arrows | D-pad right / left |
+| That kind on or off | U, or click its box | RB |
+| Put the key away | K | B |
 | Move the large map | drag, or W A S D / arrows | left stick |
 | Zoom | scroll, + / - | D-pad left / right (desktop and Switch) |
 | Back to where you are | Space, C or "Back to you" | A |

@@ -272,6 +272,13 @@ const ENGINE_CY: Record<string, string> = {
   Police: "Heddlu",
   Fists: "Dyrnau",
   // the map
+  "Map key": "Allwedd y map",
+  "Show everything": "Dangos popeth",
+  "Shops only": "Siopau yn unig",
+  "Drug packets": "Pecynnau cyffuriau",
+  "None of them about": "Dim un o gwmpas",
+  "↑ ↓ pick · Space: only these · ← → next one · U: on or off · K: close": "↑ ↓ dewis · Bylchwr: y rhain yn unig · ← → yr un nesaf · U: ymlaen neu i ffwrdd · K: cau",
+  "K: find a kind of place": "K: dod o hyd i fath o le",
   "Cash dropped": "Arian ar lawr",
   Dealer: "Deliwr",
   "Police officer": "Heddwas",
