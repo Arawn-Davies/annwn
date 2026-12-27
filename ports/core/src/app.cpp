@@ -253,7 +253,9 @@ App::App(const AppConfig& cfg) {
   for (size_t k = 0; k < units_.size(); k++) {
     const PackUnit& pu = pack_->units()[k];
     if (byDistance(pu)) {
-      distances_.push_back({pu.x, pu.z, pu.range, int(k)});
+      // (by its usual range: the ground's levels go 5 km and more, the buildings' plain blocks 3.5, trees and roads over 1)
+      const auto kind = pu.kind == PackUnit::StandIn ? (pu.range < 5000 ? Reach::Blocks : Reach::Ground) : pu.range >= 1200 ? Reach::Wide : Reach::Near;
+      distances_.push_back({pu.x, pu.z, pu.range, int(k), kind});
     } else {
       units_[k].shown = true;  // (what's always there, and an older pack's stand-ins, until a chunk over one is shown)
       fixedUnits_.push_back(int(k));
@@ -322,8 +324,11 @@ void App::applyVideo() {
   bool want = false;
   int textures = 1;
   float distance = 1.f;
-  script_->nativeVideo(want, textures, distance);
-  if (distance != renderDistance_) {
+  Script::FarReach reach;
+  script_->nativeVideo(want, textures, distance, reach);
+  const bool further = reach.wide != farReach_.wide || reach.blocks != farReach_.blocks;
+  farReach_ = reach;
+  if (distance != renderDistance_ || further) {
     renderDistance_ = distance;
     haveCandidates_ = false;  // Rebuild the search area even when standing still.
   }
@@ -685,7 +690,7 @@ void App::stream(float x, float z) {
     for (const Reach& r : distances_) {
       const bool held = active != activeUnits_.end() && *active == r.id;
       if (held) ++active;
-      const float dx = r.x - x, dz = r.z - z, limit = r.range * renderDistance_ + STREAM_MARGIN + 1;
+      const float dx = r.x - x, dz = r.z - z, limit = reachOf(r) + STREAM_MARGIN + 1;
       if (held || dx * dx + dz * dz <= limit * limit) candidates_.push_back(r);
     }
   }
@@ -696,7 +701,7 @@ void App::stream(float x, float z) {
     const size_t k = size_t(ki);
     Unit& u = units_[k];
     const float dx = pu.x - x, dz = pu.z - z, d2 = dx * dx + dz * dz;
-    float range = pu.range * renderDistance_;
+    float range = reachOf(pu);
     const float release = range * FREE_FACTOR + FREE_MARGIN;
     // Only shorten the range of detail with a coarser terrain replacement.
     // Keep the original eviction radius to avoid churn while banking.
@@ -1011,7 +1016,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     if (dt > frameBudget_ * 1.14f) detailPressure_ = std::min(1.f, detailPressure_ + dt * 0.85f);
     else if (dt < frameBudget_ * 1.05f) detailPressure_ = std::max(0.f, detailPressure_ - dt * 0.15f);
   }
-  const float altitude = view_.flying ? glm::smoothstep(25.f, 180.f, clearance) : 0.f;
+  if (farReach_.everything) detailPressure_ = 0;  // (everything in view, whatever the frame rate)
+  const float altitude = view_.flying && !farReach_.everything ? glm::smoothstep(25.f, 180.f, clearance) : 0.f;
   const float wanted = std::max(altitude, 0.65f * glm::smoothstep(0.12f, 1.f, detailPressure_));
   flightLod_ = glm::mix(flightLod_, wanted, 1.f - std::exp(-3.f * dt));
   if (std::abs(flightLod_ - wanted) < 0.001f) flightLod_ = wanted;

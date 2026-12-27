@@ -226,7 +226,11 @@ class App {
   float flightLod_ = 0, streamedLod_ = 0;
   // In pack order. Recompute the candidate list after moving through its
   // margin. A far terrain range must not force a county-wide sort per frame.
-  struct Reach { float x, z, range; int id; };
+  struct Reach { float x, z, range; int id; enum Kind : int { Near, Wide, Blocks, Ground } kind; };
+  Script::FarReach farReach_;  // (Options, "Draw everything in view": src/ui/nativeVideo.ts)
+  float reachOf(const Reach& r) const {
+    return r.range * renderDistance_ * (r.kind == Reach::Wide ? farReach_.wide : r.kind == Reach::Blocks ? farReach_.blocks : 1.f);
+  }
   float renderDistance_ = 1.f;
   std::vector<Reach> distances_, candidates_;
   float candidatesX_ = 0, candidatesZ_ = 0, streamedX_ = 0, streamedZ_ = 0;

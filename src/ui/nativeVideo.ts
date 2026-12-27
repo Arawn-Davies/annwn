@@ -9,6 +9,8 @@ export type NativeVideo = {
   /** ERYRI's scans loaded at 1/textures their size: full, half or quarter (a quarter or a sixteenth the memory). */
   textures: 1 | 2 | 4;
   distance?: number;
+  /** Draw everything in view: see FAR_REACH. */
+  everything?: boolean;
   target?: 0 | 30 | 60;
 };
 
@@ -27,10 +29,20 @@ export function parseNativeVideo(saved: string | null): NativeVideo {
   return {
     engine: v.engine === "classic" || v.engine === "eryri" ? v.engine : DEFAULT_NATIVE_VIDEO.engine,
     ...(typeof v.distance === "number" && Number.isFinite(v.distance) ? { distance: Math.max(0.5, Math.min(1.5, v.distance)) } : {}),
+    ...(v.everything === true ? { everything: true } : {}),
     ...(v.target === 30 || v.target === 60 ? { target: v.target } : {}),
     textures: v.textures === 2 || v.textures === 4 ? v.textures : 1,
   };
 }
+
+/**
+ * "Draw everything in view": how many times as far as usual trees and roads (1.5 and 1.2 km) and the buildings'
+ * plain blocks (3.5 km) are drawn, and nothing cut back for the frame rate or in the air. Things close by (kerbs,
+ * windows, bushes) stay as "Render distance" has them: too small to see from further off.
+ */
+export const FAR_REACH = { wide: 2.5, blocks: 4 };
+/** The settings as the host reads them (Script::nativeVideo). */
+export const hostVideo = (v: NativeVideo) => ({ ...v, wide: v.everything ? FAR_REACH.wide : 1, blocks: v.everything ? FAR_REACH.blocks : 1 });
 
 /** ERYRI couldn't start (a scan that won't load, a shader the GL won't compile): back on Classic, and why, to say. */
 export function nativeVideoFailed(v: NativeVideo, reason: string): { video: NativeVideo; note: string } {

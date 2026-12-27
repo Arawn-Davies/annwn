@@ -193,7 +193,11 @@ class Script {
   /** Going to another region (flown past this one's edge): what you carry (its "to" the region), once; else "". */
   std::string travelPending();
   /** The renderer chosen in the menu (port.ts nativeVideo): ERYRI or not, and its texture quality (1, 2 or 4). */
-  void nativeVideo(bool& eryri, int& textures, float& distance);
+  struct FarReach {
+    bool everything = false;  // nothing cut back for the frame rate, or in the air
+    float wide = 1, blocks = 1;  // times the usual range: trees and roads; the buildings' plain blocks
+  };
+  void nativeVideo(bool& eryri, int& textures, float& distance, FarReach& reach);
   /** ERYRI couldn't start (`reason`): the menu's back on Classic, kept, and the player told. */
   void nativeEryriFailed(const std::string& reason);
   /** Arriving from another region: what was carried taken up, you on approach; false if it wasn't for here. */

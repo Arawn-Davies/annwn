@@ -274,6 +274,7 @@ const ENGINE_CY: Record<string, string> = {
   // the map
   "Map key": "Allwedd y map",
   "Show everything": "Dangos popeth",
+  "Draw everything in view": "Tynnu popeth sydd i'w weld",
   "Shops only": "Siopau yn unig",
   "Drug packets": "Pecynnau cyffuriau",
   "None of them about": "Dim un o gwmpas",

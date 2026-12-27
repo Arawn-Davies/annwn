@@ -50,7 +50,7 @@ import { dateText, moonPhase, today } from "../world/calendar";
 import { DEFAULT_SETTINGS, KEY_ORBIT, KEY_ORBIT_TILT, KEY_TILT, KEY_TURN, MOUSE_LOOK, SETTINGS_KEY, padX, parseSettings, type Settings } from "../input/gamepad";
 import { addOptions, createMenuModel } from "../ui/menuModel";
 import { adaptiveScale } from "../ui/adaptiveScale";
-import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, nativeVideoFailed, parseNativeVideo } from "../ui/nativeVideo";
+import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, hostVideo, nativeVideoFailed, parseNativeVideo } from "../ui/nativeVideo";
 import { alignSpans } from "../world/spanGrade";
 import { suspensionBridge } from "../world/suspensionBridge";
 import * as THREE from "three";
@@ -1440,7 +1440,7 @@ const frameBudget = adaptiveScale();
 let video: NativeVideo = { ...DEFAULT_NATIVE_VIDEO };
 /** The renderer the host should draw with now, as JSON: {"engine":"classic"|"eryri","textures":1|2|4}. */
 export function nativeVideo(): string {
-  return JSON.stringify(video);
+  return JSON.stringify(hostVideo(video));
 }
 /** ERYRI couldn't start (the host's reason): back on Classic, kept, and the player told. */
 export function nativeEryriFailed(reason: string): void {
@@ -3534,6 +3534,10 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
       video = { ...video, distance };
       keepVideo();
     }, (v) => Math.round(v * 100) + "%");
+    ui.toggle("Draw everything in view", () => !!video.everything, (everything) => {
+      video = { ...video, everything };
+      keepVideo();
+    });
     ui.cycle<0 | 30 | 60>("Adaptive resolution", [0, 30, 60], (v) => v ? v + " fps" : "off", () => video.target ?? 0, (target) => {
       frameBudget.reset();
       video = { ...video, target };

@@ -603,7 +603,7 @@ int Script::setSectors(const std::string& json, float radius) {
   return n;
 }
 
-void Script::nativeVideo(bool& eryri, int& textures, float& distance) {
+void Script::nativeVideo(bool& eryri, int& textures, float& distance, FarReach& reach) {
   JSContext* ctx = impl_->ctx;
   JSValue r = callMethod(ctx, impl_->game, "nativeVideo", 0, nullptr);
   const char* s = JS_ToCString(ctx, r);
@@ -613,6 +613,8 @@ void Script::nativeVideo(bool& eryri, int& textures, float& distance) {
   eryri = j.is_object() && j.value("engine", std::string()) == "eryri";
   distance = j.is_object() ? j.value("distance", 1.f) : 1.f;
   textures = j.is_object() ? j.value("textures", 1) : 1;
+  reach = {};
+  if (j.is_object()) reach = {j.value("everything", false), std::clamp(j.value("wide", 1.f), 1.f, 8.f), std::clamp(j.value("blocks", 1.f), 1.f, 8.f)};
 }
 
 void Script::nativeEryriFailed(const std::string& reason) {
