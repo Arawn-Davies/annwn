@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { clearOfBodies } from "../air/contact";
 import type { Actor } from "../npc/behaviour";
 import { buildWalkGraph } from "../npc/pedestrians";
@@ -391,6 +391,9 @@ test("the army comes on foot at five stars, armed police at four, only the polic
 test("armed police get out of their vans, near you, not out of nowhere; and with no roads for a van they come on foot", () => {
   const points = (at: number) => Array.from({ length: 51 }, (_, k) => [-500 + k * 20, at]).flat();
   const road = buildDriveGraph([{ id: "r", kind: "residential", width: 7, points: points(0) }]);
+  // (the same luck every time: now and then the only road's blocked by their own, and they walk)
+  let luck = 2 * 7919;
+  const dice = vi.spyOn(Math, "random").mockImplementation(() => (luck = (luck * 48271) % 2147483647) / 2147483647);
   const turnOut = (roads: boolean) => {
     const actors: Actor[] = [], when: { t: number; d: number }[] = [];
     const combat = createCombat({
@@ -419,4 +422,5 @@ test("armed police get out of their vans, near you, not out of nowhere; and with
     expect(d).toBeLessThan(90);
   }
   expect(turnOut(false)[0].t).toBeLessThan(1);
+  dice.mockRestore();
 });

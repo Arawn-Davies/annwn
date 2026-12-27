@@ -59,6 +59,7 @@ export function createPursuit(o: {
   let working: { dist: Map<number, number>; queue: number[]; head: number; at: { x: number; z: number } } | undefined;
   let sendAt = 0, blockAt = 0;
   let you: { x: number; z: number } = { x: 0, z: 0 };
+  for (const kind of Object.keys(FORCE) as Force[]) plainVehicle(kind); // (each kind's shape made as the game starts, not as it's sent)
   /** Pulled up near enough you for its crew to get out. */
   const here = (u: Unit) => u.stopped && !u.leaving && (!u.block || Math.hypot(you.x - u.x, you.z - u.z) < LET_OUT);
 

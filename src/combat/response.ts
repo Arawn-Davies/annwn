@@ -15,8 +15,12 @@ export function dispatch(stars: number, airborne: boolean): Kind[] {
   return airborne ? ["fighter", "jumpjet", "fighter"] : ["helicopter", "fighter", "jumpjet"];
 }
 
+/** Each kind's shape, made once (`response` makes them all as the game starts: made as they were sent, the game froze). */
+const made = new Map<Kind, THREE.Group>();
 function vehicle(kind: Kind) {
-  const craft = buildPlaneMesh(kind);
+  let shape = made.get(kind);
+  if (!shape) made.set(kind, (shape = buildPlaneMesh(kind)));
+  const craft = shape.clone(true);
   showGear(craft, false); // (a jet's gear up; a helicopter's skids are fixed)
   return craft;
 }
@@ -31,6 +35,7 @@ export function response(scene: THREE.Scene, ground: (x: number, z: number) => n
   let last: Point | undefined;
   let marks: MapMarker[] = [];
   let previous = "";
+  for (const kind of ["helicopter", "fighter", "jumpjet"] as const) vehicle(kind);
   return {
     markers: () => marks,
     /** Where each of them is, those in the air after you now. */

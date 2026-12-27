@@ -6,10 +6,11 @@ import { buildCarMesh, setCarKind, setCarPaint } from "./carMesh";
 /** What a vehicle someone else drives is drawn from: all of it in one, and its blue lights, a side at a time. */
 type Plain = { body: THREE.BufferGeometry; blues: THREE.BufferGeometry[] };
 const made = new Map<CarKind, Plain>();
+let mould: THREE.Group | undefined; // (the one car every kind's taken from)
 let paint: THREE.Material | undefined, blue: THREE.Material | undefined;
 
 function plain(kind: CarKind): Plain {
-  const root = buildCarMesh();
+  const root = (mould ??= buildCarMesh());
   setCarKind(root, kind);
   setCarPaint(root, CAR_KINDS[kind].paint ?? 0xffffff);
   root.updateMatrixWorld(true);
@@ -28,7 +29,8 @@ function plain(kind: CarKind): Plain {
     for (const name of Object.keys(g.attributes)) if (name !== "position" && name !== "normal") g.deleteAttribute(name);
     return g.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
   };
-  root.traverse((o) => {
+  // (its own: the mould has the last kind's on it too, hidden)
+  root.getObjectByName(`vehicle:${kind}`)?.traverse((o) => {
     if (o.name === "blueLeftLit" || o.name === "blueRightLit") blues.push(take(o as THREE.Mesh));
   });
   root.traverseVisible((o) => {
