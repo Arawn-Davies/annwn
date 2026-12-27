@@ -1795,7 +1795,7 @@ void App::drawMark(const std::string& shape, float x, float y, float r, glm::vec
   }
 }
 
-void App::drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels) {
+void App::drawMarks(float cx, float cz, float range, float x0, float y0, float w, float h, bool round, bool labels, bool sought) {
   // the web game's markers: each a little shape in its colour, named on the large map
   // sized as the web game's (its markers are drawn in CSS pixels on a 220 px corner map): by the screen's height
   const float s = std::max(0.5f, float(screenH_) / 720.0f) * uiScale_ * (round ? 0.75f : 1.0f);
@@ -1803,6 +1803,8 @@ void App::drawMarks(float cx, float cz, float range, float x0, float y0, float w
   // (the whole map's shops on the large map, then what's about you)
   for (const auto* list : {&shopMarks_, &marks_}) for (const auto& m : *list) {
     if (round && list == &shopMarks_) break;
+    // (what's looked for in the key goes over the places' names, so by itself: LOOKED_FOR in src/ui/mapKey.ts)
+    if (!round && (m.size >= 7 && m.shape != "search") != sought) continue;
     const float px = x0 + w / 2 + (m.x - cx) * scale, py = y0 + h / 2 + (m.z - cz) * scale;
     if (m.shape == "search") {
       const float radius = m.size * scale;
@@ -2148,7 +2150,8 @@ bool App::mapKeyInput(const PadInput& pad) {
     bigZ_ = z;
     bigPanned_ = true;
   }
-  return run("");
+  keyChanged();
+  return true;
 }
 
 void App::drawMapKey(float x0, float y0, float h, float s) {
@@ -2188,16 +2191,21 @@ void App::drawBigMap(int width, int height) {
   text_->begin(width, height);
   // the symbols, then the places named over them, then the symbols' own names where there's room
   drawWay(cx, cz, bigRange_, x0, y0, w, h, false);
-  drawMarks(cx, cz, bigRange_, x0, y0, w, h, false, false);
+  drawMarks(cx, cz, bigRange_, x0, y0, w, h, false, false, false);
   drawPlaceNames(cx, cz, bigRange_, x0, y0, w, h);
   drawRoadLabels(cx, cz, bigRange_, x0, y0, w, h);
   drawMarkNames(cx, cz, bigRange_, x0, y0, w, h);
+  drawMarks(cx, cz, bigRange_, x0, y0, w, h, false, false, true);
   if (bigPanned_) {
     text_->rect(x0 + w / 2 - 8 * s, y0 + h / 2 - 1, 16 * s, 2, glm::vec3(1));
     text_->rect(x0 + w / 2 - 1, y0 + h / 2 - 8 * s, 2, 16 * s, glm::vec3(1));
   }
   if (mapKey_.open) drawMapKey(x0, y0, h, s);
-  if (mapKey_.open && !mapKey_.found.empty()) writeOutlined(mapKey_.found, x0 + w / 2, y0 + h - 16 * s, 19 * s, glm::vec3(1), 0.5f);
+  if (mapKey_.open && !mapKey_.found.empty()) {
+    const float tw = text_->width(mapKey_.found, 19 * s);
+    text_->rect(x0 + w / 2 - tw / 2 - 10 * s, y0 + h - 36 * s, tw + 20 * s, 28 * s, rgb(0x102421), 0.93f);
+    writeOutlined(mapKey_.found, x0 + w / 2, y0 + h - 16 * s, 19 * s, glm::vec3(1), 0.5f);
+  }
   const float left = width - 364*s;
   text_->rect(left, 12*s, 334*s, 32*s, rgb(0x102421), .96f);
   auto label = [&](std::string title, float y, float room) {

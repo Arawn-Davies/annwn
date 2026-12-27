@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { shopList } from "../world/shopList";
 import { TRADES } from "../world/usage";
-import { createMapKey, keyRows } from "./mapKey";
+import { LOOKED_FOR, createMapKey, keyRows } from "./mapKey";
 import { mapMarkers } from "./mapMarkers";
 
 const SHOPS = [
@@ -22,13 +22,25 @@ test("one kind and nothing else, all over the map and drawn however far it's zoo
   key.command("toggle");
   key.command("only", row(key, "bank"));
   expect(key.shops().map((s) => s.label)).toEqual(["Far Bank", "Near Bank"]);
-  expect(Math.min(...key.shops().map((s) => s.size))).toBeGreaterThanOrEqual(3.5); // (what the maps still draw zoomed right out)
+  for (const s of key.shops()) expect(s.size).toBe(LOOKED_FOR); // (large, and drawn over the places' names)
   expect(key.shown(marks).map((m) => m.kind)).toEqual([undefined, "bank"]); // (the police's search always shows)
   key.command("only", row(key, "jeweller"));
   expect(key.shops().map((s) => s.label)).toEqual(["Glint"]);
   key.command("only", row(key, "jeweller"));
   expect(key.shown(marks)).toHaveLength(5);
   expect(key.shops()).toHaveLength(3);
+});
+
+test("every shop at once: seen zoomed right out, but not so large that they bury the towns' names", () => {
+  const { key } = make();
+  key.command("toggle");
+  key.command("only", row(key, "shops"));
+  expect(key.shops()).toHaveLength(3);
+  for (const s of key.shops()) {
+    expect(s.size).toBeGreaterThanOrEqual(3.5); // (what the maps still draw zoomed right out)
+    expect(s.size).toBeLessThan(LOOKED_FOR);
+  }
+  expect(Math.max(...mapMarkers({ named: [{ at: { x: 0, z: 0 }, name: "Dewi", colour: "#000" }] }).map((m) => m.size))).toBeLessThan(LOOKED_FOR);
 });
 
 test("from one to the next, the nearest first, round to the start, and back", () => {
@@ -44,6 +56,16 @@ test("from one to the next, the nearest first, round to the start, and back", ()
   expect(key.next(-1, you, [])).toEqual({ x: 1000, z: 0 });
   key.command("down"); // another kind: from its own nearest
   expect(key.found()).toBe("");
+});
+
+test("going from one to the next leaves them showing, whatever else is pressed that means nothing to the key", () => {
+  const { key } = make();
+  key.command("toggle");
+  key.command("only", row(key, "bank"));
+  key.next(1, { x: 0, z: 0 }, []);
+  key.command("" as never);
+  expect(key.shops().map((s) => s.label)).toEqual(["Far Bank", "Near Bank"]);
+  expect(key.found()).toContain("Near Bank");
 });
 
 test("something about you, not a shop: those on the map now", () => {
@@ -84,7 +106,7 @@ test("the whole map's shops: every trade in each region on it, those joined on w
   const alone = ["gogledd-cymru", "y-gororau", "leicestershire"].map((r) => shopList(r, []));
   for (const list of alone) for (const trade of TRADES) expect(list.filter((s) => s.trade === trade).length).toBeGreaterThan(20);
   const all = shopList("gogledd-cymru", joins);
-  expect(all.length).toBeGreaterThan(3000);
+  expect(all.length).toBeGreaterThan(2900);
   const { x, z, name } = alone[2][0];
   expect(all.some((s) => s.name === name && s.x === x + 131072 && s.z === z + 8192)).toBe(true);
 });

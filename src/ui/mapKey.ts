@@ -10,6 +10,9 @@ import { distanceText } from "./waypoint";
  * or off, and from one of a kind to the next (K; D-pad down on the large map). */
 export type KeyRow = { id: string; text: string; colour: string; shape: Shape };
 export const MAP_KEY = "ardudwy-map-key";
+/** How large a marker is when its kind's the only one shown: the large map draws one that size over the places' names
+ * (app.cpp's drawMarks has the same number). */
+export const LOOKED_FOR = 7;
 
 const TRADES = Object.keys(TRADE_MARKS) as Trade[];
 /** What a named character's marked as. */
@@ -75,8 +78,8 @@ export function createMapKey(characters: Character[], kept: () => string | null,
     at = k;
     version++;
   };
-  /** Something being looked for: a few kinds of thing, not the lot. They're drawn however far the map's zoomed out. */
-  const looking = () => only(1) || kinds.length - hidden().size === 1;
+  /** The size of what's being looked for, one kind of thing or the shops, drawn however far the map's zoomed out; 0 with the lot shown. */
+  const looking = () => (kinds.length - hidden().size === 1 ? LOOKED_FOR : only(1) ? 4.5 : 0);
   return {
     open: () => open,
     /** The row picked out (-1: none). */
@@ -105,7 +108,7 @@ export function createMapKey(characters: Character[], kept: () => string | null,
       } else if (c === "down" || c === "up") {
         pick(!open || at < 0 ? 0 : (at + (c === "down" ? 1 : total - 1)) % total);
         open = true;
-      } else if (open && row >= 0 && row < total) {
+      } else if ((c === "only" || c === "tick") && open && row >= 0 && row < total) {
         pick(row);
         if (c === "only" || row < 2) show(only(row) ? 0 : row);
         else {
@@ -136,14 +139,14 @@ export function createMapKey(characters: Character[], kept: () => string | null,
     /** Only the markers of the kinds that are on (one of no kind, the police's search, always is), those looked for large. */
     shown(marks: MapMarker[]) {
       const h = hidden(), large = looking();
-      return marks.filter((m) => !m.kind || !h.has(m.kind)).map((m) => (large && m.kind ? { ...m, size: Math.max(m.size, 3.6) } : m));
+      return marks.filter((m) => !m.kind || !h.has(m.kind)).map((m) => (large && m.kind ? { ...m, size: Math.max(m.size, large) } : m));
     },
     /** The whole map's shops, those that are on: named once it's them that's looked for. */
     shops(): MapMarker[] {
       const h = hidden(), large = looking();
       return shops()
         .filter((s) => !h.has(s.trade) && !devastated(s.x, s.z))
-        .map((s) => ({ kind: s.trade, x: s.x, z: s.z, colour: TRADE_MARKS[s.trade].colour, size: large ? 3.6 : 3.2, shape: "till", label: large ? s.name : undefined }));
+        .map((s) => ({ kind: s.trade, x: s.x, z: s.z, colour: TRADE_MARKS[s.trade].colour, size: large || 3.2, shape: "till", label: large ? s.name : undefined }));
     },
   };
 }

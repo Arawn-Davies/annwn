@@ -45,7 +45,7 @@ test("when he attacks he's angry and off the path, coming for you", () => {
 
 test("he's on the maps as a big labelled footprint", () => {
   const m = mapMarkers({ named: [{ at: { x: 10, z: 20 }, name: DEWI.name, colour: DEWI.map.colour }] });
-  expect(m).toEqual([{ x: 10, z: 20, colour: "#8a5228", size: 6, shape: "footprint", label: "Dewi" }]);
+  expect(m).toEqual([{ kind: "named:Dewi", x: 10, z: 20, colour: "#8a5228", size: 6, shape: "footprint", label: "Dewi" }]);
 });
 
 test("talking to Dewi in the street: a gift goes in your stash, or he comes for you (no conversation either way)", async () => {

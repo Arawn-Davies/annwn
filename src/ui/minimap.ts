@@ -5,7 +5,7 @@ import { placeRank, placeReach, placeStyle } from "../world/districts";
 import { labelRoads, localRoads } from "./roadLabels";
 import { distanceText, edgePin } from "./waypoint";
 import { searchPlaces } from "./placeSearch";
-import type { MapKey } from "./mapKey";
+import { LOOKED_FOR, type MapKey } from "./mapKey";
 import { COAST, LAND, SEA, seaCells } from "./seaMap";
 import { devastation } from "../world/devastation";
 import { WASTED_EDGE, burnMap, wasteOver } from "./wastedMap";
@@ -631,7 +631,7 @@ export function createMinimap(base: {
   keyHint.style.cssText = "margin-top:6px;color:#cfd8cf;font-size:12px;line-height:1.35;";
   kindsEl.appendChild(keyHint);
   const foundEl = document.createElement("div");
-  foundEl.style.cssText = "position:absolute;left:0;right:0;bottom:48px;text-align:center;font:bold 16px ui-monospace,Menlo,monospace;color:#fff;text-shadow:0 0 4px #000,0 0 4px #000;pointer-events:none;";
+  foundEl.style.cssText = "position:absolute;left:50%;transform:translateX(-50%);bottom:48px;white-space:nowrap;padding:2px 10px;border-radius:4px;background:rgba(16,36,33,.9);font:bold 16px ui-monospace,Menlo,monospace;color:#fff;text-shadow:0 0 4px #000,0 0 4px #000;pointer-events:none;";
   let keyShown = -1;
   const showKinds = () => {
     if (keyShown === base.mapKey.version()) return;
@@ -645,6 +645,7 @@ export function createMinimap(base: {
     });
     keyHint.textContent = t(at >= 0 ? "↑ ↓ pick · Space: only these · ← → next one · U: on or off · K: close" : "K: find a kind of place");
     foundEl.textContent = t(base.mapKey.found());
+    foundEl.style.display = foundEl.textContent ? "" : "none";
   };
   for (const entry of base.key) {
     const row = document.createElement("div");
@@ -1074,6 +1075,7 @@ export function createMinimap(base: {
         drawWaypoint(g, at.px, at.py, k);
       }
       g.font = `bold ${Math.round(11 * k)}px ui-monospace, Menlo, monospace`;
+      const sought: (() => void)[] = [];
       for (const m of markers) {
         // zoomed right out, small things would bury the towns: keep only the big symbols, without names
         const far = range > 3000;
@@ -1081,7 +1083,9 @@ export function createMinimap(base: {
         const { px, py } = toMap(m.x, m.z, centre, range, size);
         if (px < -10 || py < -10 || px > size + 10 || py > size + 10) continue;
         if (m.shape==="search") { searchArea(g,px,py,m.size*size/range,m.colour); continue; }
-        drawSymbol(g, m.shape ?? "dot", m.colour, px, py, m.size * k);
+        const symbol = () => drawSymbol(g, m.shape ?? "dot", m.colour, px, py, m.size * k);
+        if (m.size >= LOOKED_FOR) sought.push(symbol);
+        else symbol();
         const label = m.label ? t(m.label) : "";
         if (label && !far && room(px + 8 * k, py - 8 * k, px + 8 * k + g.measureText(label).width, py + 5 * k)) {
           const font = g.font;
@@ -1096,6 +1100,7 @@ export function createMinimap(base: {
         }
       }
       for (const t of texts) t(); // the names, over everything else
+      for (const s of sought) s(); // (but what's looked for in the key)
       g.font = `bold ${Math.round(11 * k)}px ui-monospace, Menlo, monospace`;
       {
         // you, wherever you are on it (just off the edge: an arrow pinned to the edge, pointing your way)
