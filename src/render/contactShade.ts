@@ -1,6 +1,4 @@
 import * as T from "three";
-import { onRoad, type RoadIndex } from "../world/roadIndex";
-import { ROAD_LIFT } from "../world/roads";
 
 /** Analytic contact shade for the two foreground subjects. No shadow map pass
  * or texture upload. The same local coordinates drive the native fragment shader. */
@@ -29,17 +27,22 @@ export function contactShade(parent:T.Object3D, vehicle:boolean) {
   mesh.renderOrder=-1;
   mesh.visible=false;
   parent.add(mesh);
-  return (subject:T.Object3D, floor:(x:number,z:number,y?:number)=>number, enabled:boolean, roads?:RoadIndex, scale?:T.Vector3)=>{
+  // (how far it's put up now, and where: up a kerb over a step or two, not all at once)
+  let raised:number|undefined, lastX=0, lastZ=0;
+  /** `lift`: how far over the ground what's drawn underfoot is (underfoot.ts). */
+  return (subject:T.Object3D, floor:(x:number,z:number,y?:number)=>number, enabled:boolean, lift?:(x:number,z:number)=>number, scale?:T.Vector3)=>{
     mesh.visible=false;
-    if(!enabled || !subject.visible) return;
+    if(!enabled || !subject.visible) { raised=undefined; return; }
     const {x,y,z}=subject.position;
     const ground=floor(x,z,y);
-    const lift=Math.max(0,y-ground);
-    if(!Number.isFinite(ground) || ground>y+.32 || lift>1.4) return;
+    const height=Math.max(0,y-ground);
+    if(!Number.isFinite(ground) || ground>y+.32 || height>1.4) { raised=undefined; return; }
     // Only adjust the visual root. Physics and save positions stay in terrain space.
-    const offset=roads && onRoad(x,z,roads) ? ROAD_LIFT : 0;
-    subject.position.y+=offset*Math.max(0,1-lift/.5);
-    material.opacity=(vehicle ? .67 : .49)*Math.max(0,1-lift/1.4);
+    const wanted=lift ? lift(x,z) : 0, most=.01+.8*Math.hypot(x-lastX,z-lastZ);
+    const offset=raised===undefined ? wanted : Math.min(raised+most,Math.max(raised-most,wanted));
+    raised=offset; lastX=x; lastZ=z;
+    subject.position.y+=offset*Math.max(0,1-height/.5);
+    material.opacity=(vehicle ? .67 : .49)*Math.max(0,1-height/1.4);
     mesh.position.set(x,ground+offset+.036,z);
     if(vehicle) {
       mesh.rotation.copy(subject.rotation);

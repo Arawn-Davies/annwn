@@ -9,6 +9,7 @@ import { type Building, buildBuildingGeometries, canopySolids, isCanopy, parseBu
 import { type Chunk, ChunkList, free, groupByChunk, pointsByChunkJob, splitAtTiles } from "./chunks";
 import { type LayoutStep, runSteps, spreadSteps } from "./layoutRun";
 import { replaceFront } from "./arrays";
+import { setRoof } from "./roofs";
 import { alignSpans } from "./spanGrade";
 import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildBridgesJob, buildSurface, deckAt, upOnDeck } from "./bridges";
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
@@ -1531,6 +1532,7 @@ export async function loadWorld(
           onRoad = (x: number, z: number) => kerb(x, z).room === 0;
           yield;
           const bs: number[][] = [], bTops: number[] = [], bBottoms: number[] = [];
+          const replaced = new Set((region().landmarks ?? []).flatMap((l) => l.replaces ?? [])); // (a landmark drawn instead)
           let stood = 0;
           for (const building of all) {
             if (++stood % 25 === 0) yield;
@@ -1545,6 +1547,7 @@ export async function loadWorld(
               continue;
             }
             bs.push(building.points);
+            if (!replaced.has(building.id)) setRoof(building.points, building); // (stood on as it's drawn: roofs.ts)
             bBottoms.push(-Infinity);
             bTops.push(building.top);
             // the steps up to its door: solid, walked up (each a riser), standing on the ground below (not down to
@@ -1561,8 +1564,7 @@ export async function loadWorld(
           buildingSolids = bs.length;
           buildingList = all;
           yield;
-          const replaced = (region().landmarks ?? []).flatMap((l) => l.replaces ?? []);
-          const byChunk = groupByChunk(withoutReplaced(all, replaced), (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
+          const byChunk = groupByChunk(withoutReplaced(all, [...replaced]), (b) => ({ x: b.points[0], z: b.points[1] }), tileSize);
           let chunks = 0;
           for (const [key, list] of byChunk) {
             if (++chunks % 60 === 0) yield;

@@ -90,6 +90,7 @@ import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex,
 import { useOf } from "./world/usage";
 import { buildInterior, doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "./world/roadIndex";
+import { surfaceLift } from "./world/underfoot";
 import { type Job, batches, finish } from "./shared/slices";
 import { spreadJob } from "./world/layoutRun";
 import { type Building, isShopName } from "./world/buildings";
@@ -473,6 +474,8 @@ async function start(): Promise<void> {
   const disposeTree = (o: THREE.Object3D) => o.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
   let leaveIndoors: () => void = () => {};
   let roadIndex: RoadIndex | undefined;
+  /** How far over the ground what's drawn underfoot is: the road, a path, a pavement. */
+  const underfoot = (x: number, z: number) => surfaceLift(x, z, roadIndex, world.pavedAt);
   let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
   let pedGrid: PoseGrid | undefined;
   const ON_FOOT = 0.5; // metres: bodies narrower than this are people (the car is wider)
@@ -4118,7 +4121,7 @@ async function start(): Promise<void> {
     const peopleNear = figures.update(
       pedestrians,
       walkGraph,
-      (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
+      (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL) + underfoot(x, z),
       camera.position.x,
       camera.position.z,
       PEDESTRIAN_RANGE,
@@ -4126,8 +4129,8 @@ async function start(): Promise<void> {
     );
     renderer.info.reset();
     const carY=carMesh.position.y, footY=figure.position.y;
-    carShade(carMesh,world.floorHeight,!cycling,roadIndex,carBody.scale);
-    footShade(figure,world.floorHeight,controls.mode()==="walk" && !controls.swimming(),roadIndex);
+    carShade(carMesh,world.floorHeight,!cycling,underfoot,carBody.scale);
+    footShade(figure,world.floorHeight,controls.mode()==="walk" && !controls.swimming(),underfoot);
     // your back to a wall, the camera's where you are: it looks out as from your own eyes, for this picture
     inYou = !controls.onFoot.limp && figure.visible && controls.mode() === "walk" && insideYou(camera.position, figure.position, inYou);
     if (inYou) figure.visible = false;

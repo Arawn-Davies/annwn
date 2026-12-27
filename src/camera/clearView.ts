@@ -1,4 +1,5 @@
 import { type ObstacleIndex, type Spans, eachNear } from "../world/obstacles";
+import { hasRoof, heightOn } from "../world/roofs";
 
 /** How far short of the first thing in the way the camera stops, metres (along its line). */
 export const CLEAR_GAP = 0.3;
@@ -6,6 +7,7 @@ export const CLEAR_GAP = 0.3;
 export const EASE_OUT = 1.1; // (slow enough not to pump in and out as you pass posts and parked cars)
 /** A footprint no wider than this both ways (a trunk, a lamp post) doesn't stop the camera: you see past it. */
 const THIN = 0.7;
+const ROOF_STEP = 0.2; // metres along the line of sight that a roof under it is looked at
 /**
  * A footprint with no span (a wall, a fence, a hedge: the bake has no heights for them) is taken as high as the
  * tallest of them, a hedge, over its ground, so the camera sees over them; with no ground to go by, all the way up.
@@ -85,7 +87,17 @@ function hitFootprint(a: V3, b: V3, f: number[], bottom: number, top: number): n
       lo = Math.max(lo, Math.min(t0, t1));
       hi = Math.min(hi, Math.max(t0, t1));
     }
-    if (lo <= hi) return lo;
+    if (lo > hi) continue;
+    if (!hasRoof(f)) return lo;
+    // (under the ridge's height, but over a pitched roof perhaps: where does the line go in under the tiles?)
+    const under = (t: number) => a.y + dy * t < heightOn(f, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, top);
+    const n = Math.max(1, Math.ceil(((hi - lo) * Math.hypot(b.x - a.x, dy, b.z - a.z)) / ROOF_STEP));
+    for (let i = 0; i <= n; i++) {
+      let to = lo + ((hi - lo) * i) / n;
+      if (!under(to)) continue;
+      for (let from = lo + ((hi - lo) * Math.max(0, i - 1)) / n, go = 0; go < 5; go++) under((from + to) / 2) ? (to = (from + to) / 2) : (from = (from + to) / 2);
+      return to;
+    }
   }
   return Infinity;
 }
@@ -212,7 +224,13 @@ export function holdClear(pivot: V3, wanted: V3, reach: number, probe: Probe, dt
     const { index, spans } = probe.solids;
     eachNear(index, p.x - CLOSE - 1, p.z - CLOSE - 1, p.x + CLOSE + 1, p.z + CLOSE + 1, new Set(), (f) => {
       const s = spans.get(f);
-      const top = s ? s.top : probe.ground ? probe.ground(f[0], f[1]) + BARRIER_TOP : Infinity;
+      const top = s ? heightOn(f, p.x, p.z, s.top) : probe.ground ? probe.ground(f[0], f[1]) + BARRIER_TOP : Infinity;
+      // (over a roof: kept up off its tiles, not pushed out sideways past its walls)
+      if (s && p.y >= top && hasRoof(f) && insidePoly(p.x, p.z, f)) {
+        p.y = Math.max(p.y, top + CAMERA_BODY);
+        near = Math.min(near, p.y - top);
+        return;
+      }
       if (p.y - CAMERA_BODY < top && p.y + CAMERA_BODY > (s ? s.bottom : -Infinity)) shapes.push(f);
     });
   }

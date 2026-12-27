@@ -1,3 +1,4 @@
+import { heightOn } from "./roofs";
 
 /**
  * Solid footprints (flattened x, z corners, not closed), found by chunk: the large in chunks of `size`, the
@@ -163,8 +164,8 @@ function pushOut(x: number, z: number, radius: number, f: number[]): { x: number
   return { x: bx + (sign * dx * radius) / best, z: bz + (sign * dz * radius) / best };
 }
 
-/** Whether (x, z) is inside any footprint, or within 5 cm of one. Stops at the first. */
-export function insideAny(x: number, z: number, index: ObstacleIndex): boolean {
+/** Whether (x, z) is inside any footprint (of `only` those, if given), or within 5 cm of one. Stops at the first. */
+export function insideAny(x: number, z: number, index: ObstacleIndex, only?: (f: number[]) => boolean): boolean {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return false; // (its cell loop would never end)
   const r = 0.05;
   for (const [map, s] of [[index.chunks, index.size], [index.fine, FINE]] as const)
@@ -173,7 +174,7 @@ export function insideAny(x: number, z: number, index: ObstacleIndex): boolean {
         const list = map.get(cellKey(cx, cz));
         if (!list) continue;
         for (const f of list) {
-          if (clearOf(x, z, r, f) || index.except?.has(f) || index.felled?.has(f)) continue;
+          if (clearOf(x, z, r, f) || index.except?.has(f) || index.felled?.has(f) || (only && !only(f))) continue;
           const p = pushOut(x, z, r, f);
           if (p && Math.abs(p.x - x) + Math.abs(p.z - z) > 1e-6) return true;
         }
@@ -188,14 +189,14 @@ export const STEP_UP = 0.5;
  * Pushed clear of every footprint near (x, z), `radius` away; `below` (a footprint) says those you're above
  * (stood on a wall's top, its footprint is under your feet, not in your way).
  */
-export function resolve(x: number, z: number, radius: number, index: ObstacleIndex, below?: (f: number[]) => boolean): { x: number; z: number } {
+export function resolve(x: number, z: number, radius: number, index: ObstacleIndex, below?: (f: number[], x: number, z: number) => boolean): { x: number; z: number } {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return { x, z }; // (its cell loop would never end)
   let p = { x, z };
   for (let pass = 0; pass < 4; pass++) {
     let moved = false;
     const at = p;
     eachNear(index, at.x - radius, at.z - radius, at.x + radius, at.z + radius, new Set(), (f) => {
-      if (clearOf(p.x, p.z, radius, f) || below?.(f)) return;
+      if (clearOf(p.x, p.z, radius, f) || below?.(f, p.x, p.z)) return;
       const out = pushOut(p.x, p.z, radius, f);
       if (out) {
         p = out;
@@ -260,18 +261,21 @@ export type Spans = Map<number[], Span>;
 
 /**
  * Whether a solid is in the way of a body with its feet at `feet`: its block overlaps you from a step over
- * your feet (lower, you step or stand on it) to your head (higher, you walk under it).
+ * your feet (lower, you step or stand on it) to your head (higher, you walk under it). Where you are, (x, z), says
+ * how high a pitched roof is there: walked up from its eaves, its ridge is over you, not in your way.
  */
-export const inTheWay = (spans: Spans, feet: number) => (f: number[]) => {
+export const inTheWay = (spans: Spans, feet: number) => (f: number[], x?: number, z?: number) => {
   const s = spans.get(f);
-  return !s || (s.bottom < feet + HEADROOM && s.top > feet + STEP_UP);
+  if (!s) return true;
+  if (s.bottom >= feet + HEADROOM || s.top <= feet + STEP_UP) return false;
+  return x === undefined || z === undefined || heightOn(f, x, z, s.top) > feet + STEP_UP;
 };
 
 /** Whether a circle at (x, z) overlaps any footprint `blocks` says is in the way. */
-function overlapsAny(x: number, z: number, radius: number, index: ObstacleIndex, blocks: (f: number[]) => boolean): boolean {
+function overlapsAny(x: number, z: number, radius: number, index: ObstacleIndex, blocks: (f: number[], x: number, z: number) => boolean): boolean {
   let hit = false;
   eachNear(index, x - radius, z - radius, x + radius, z + radius, new Set(), (f) => {
-    if (!hit && blocks(f) && pushOut(x, z, radius, f)) hit = true;
+    if (!hit && blocks(f, x, z) && pushOut(x, z, radius, f)) hit = true;
   });
   return hit;
 }
@@ -283,8 +287,8 @@ function overlapsAny(x: number, z: number, radius: number, index: ObstacleIndex,
  */
 export function moveBody(from: { x: number; z: number } | undefined, to: { x: number; z: number }, radius: number, index: ObstacleIndex, spans: Spans, feet: number, clearance = 0): { x: number; z: number } {
   const solid = inTheWay(spans, feet);
-  const blocks = clearance > 2 ? (f: number[]) => spans.has(f) ? solid(f) : clearance < 12 && f.length === 8 && Math.abs(f[2]-f[0]-0.44) < 0.018 : solid;
-  const pass = (f: number[]) => !blocks(f);
+  const blocks = clearance > 2 ? (f: number[], x: number, z: number) => spans.has(f) ? solid(f, x, z) : clearance < 12 && f.length === 8 && Math.abs(f[2]-f[0]-0.44) < 0.018 : solid;
+  const pass = (f: number[], x: number, z: number) => !blocks(f, x, z);
   const clear = (p: { x: number; z: number }) => !overlapsAny(p.x, p.z, radius * 0.98, index, blocks);
   const p = resolve(to.x, to.z, radius, index, pass);
   if (!from || clear(p)) return p;
@@ -301,7 +305,7 @@ export function topNear(x: number, z: number, radius: number, index: TopIndex): 
         for (const { f, top } of map.get(cellKey(cx, cz)) ?? []) {
           if (top <= best || seen.has(f)) continue;
           seen.add(f);
-          if (insideOrNear(f, x, z, radius)) best = top;
+          if (insideOrNear(f, x, z, radius)) best = Math.max(best, heightOn(f, x, z, top));
         }
   return best;
 }

@@ -327,6 +327,15 @@ function roofAt(wings: Wing[], a: number, c: number): number {
   return h;
 }
 
+/** How high `b`'s roof is at (x, z), as it's drawn below close to (past its walls, as at the nearest of its edge). */
+export function roofHeight(b: Building, x: number, z: number): number {
+  const { rect, gabled, eaves, wings } = roofOf(b), { u, v } = rect;
+  if (!wings.length) return styleOf(b).flat && b.top - eaves < 1e-6 ? eaves - PARAPET : eaves;
+  const a = Math.min(rect.a1, Math.max(rect.a0, x * u[0] + z * u[2])), c = Math.min(rect.b1, Math.max(rect.b0, x * v[0] + z * v[2]));
+  const up = roofAt(wings, a, c);
+  return eaves + (gabled ? up : Math.max(up, -0.02));
+}
+
 /**
  * Merged wall and roof geometry for `buildings`, in world coordinates.
  * Walls run from `footing` metres below each building's base up to the roof over them. A rectangular building's

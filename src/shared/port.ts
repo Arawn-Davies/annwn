@@ -103,7 +103,9 @@ import { usableAirfield } from "../world/usableAirfield";
 import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pubs";
 import { CRIME } from "../combat/wanted";
 import { type Mind, treeFor } from "../npc/dialogue";
-import { type Building, parseBuildings, parseBuildingsJob } from "../world/buildings";
+import { type Building, isCanopy, parseBuildings, parseBuildingsJob } from "../world/buildings";
+import { hasRoof, matchRoofs, setRoof } from "../world/roofs";
+import { onPavementJob, surfaceLift } from "../world/underfoot";
 import { clearToWalls } from "../world/fitout";
 import { doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
@@ -434,6 +436,9 @@ let indoors: { building: Building; room: THREE.Object3D; plan: Plan; people: Occ
 export function setBuildings(json: unknown): number {
   buildings = parseBuildings(json);
   pubNames = pubNamesOf(buildings);
+  // (a world not in sectors: its solids are in already, setSolids)
+  const blocks = sectorSet ? [] : [...spans.keys()];
+  finish(roofsJob(blocks, matchRoofs(blocks, buildings.map((b) => b.points)), buildings));
   return buildings.length;
 }
 
@@ -762,6 +767,26 @@ function followWaypoint(you: { x: number; z: number }, dt: number, say: (text: s
 
 /** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
 let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | undefined;
+/** Whether there's a pavement at a point: the streets were drawn by the bake, so it's worked out again here. */
+let paved: (x: number, z: number) => boolean = () => false;
+/** How far over the ground what's drawn underfoot is: the road, a path, a pavement (underfoot.ts). */
+const underfoot = (x: number, z: number) => surfaceLift(x, z, town?.roadIndex, paved);
+/** The same for the crowd: each half-metre square looked up once. */
+const footings = new Map<number, number>();
+function crowdFooting(x: number, z: number): number {
+  const key = Math.round(x * 2) * 4194304 + Math.round(z * 2);
+  let up = footings.get(key);
+  if (up === undefined) {
+    if (footings.size > 8000) footings.clear();
+    footings.set(key, (up = underfoot(x, z)));
+  }
+  return up;
+}
+function* pavementsJob(roads: Road[]): Job {
+  const stops = (f: number[]) => hasRoof(f) || !!hopObstacles?.except?.has(f); // (a building or a garden wall)
+  paved = yield* onPavementJob(roads, buildings, (x, z) => !!obstacles && insideAny(x, z, obstacles, stops));
+  footings.clear();
+}
 /** The town's roads given again (a sector come or gone): set once the town's made. */
 let townSetRoads: (roads: Road[]) => Job = function* () {};
 /** The squares held having changed: everything that uses them brought up to date, a little a frame (sectorWork). */
@@ -1062,7 +1087,7 @@ export function setSectors(json: string, radius: number): number {
   addToIndex(obstacles,footprints);
   addToIndex(buildingObstacles,footprints);
   addTops(airTops,footprints,houses.map(b=>b.top));
-  for (const b of houses) spans.set(b.points,{bottom:-Infinity,top:b.top});
+  for (const b of houses) spans.set(b.points,{bottom:-Infinity,top:b.top}), setRoof(b.points,b);
   nearbyHouses = houses.length ? infillBlocks(movers,houses) : undefined;
   return j.list.length;
 }
@@ -1125,7 +1150,20 @@ const pendingSectors = new Map<string, HeldSector>();
 /** The sectors gone, their footprints still being taken out of the indices. */
 const letGo: ReturnType<typeof sectorIndexer>[] = [];
 const decoding = new Map<string, Generator<void, HeldSector>>();
-function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string, at?: At): Generator<void, HeldSector> {
+/** The solids that are buildings put under their roofs as they're drawn (roofs.ts): each of `of`'s is the block `at` it. */
+function* roofsJob(blocks: number[][], at: number[], of: Building[]): Job {
+  const drawnInstead = new Set((region().landmarks ?? []).flatMap((l) => l.replaces ?? []));
+  yield* batches(of.map((b, i) => ({ b, k: at[i] })), 500, (some) => {
+    for (const { b, k } of some) if (k >= 0 && !isCanopy(b) && !drawnInstead.has(b.id)) setRoof(blocks[k], b);
+  });
+}
+/** The region a sector's from, on a map of several: undefined for the first's (Building.region). */
+function regionOfSector(key: string): string | undefined {
+  const [a, b, world] = key.split("_");
+  const k = world !== undefined ? Number(world) : (joinedSquares?.worlds.findIndex((w) => w.has(`${a}_${b}`)) ?? 0);
+  return joinedSquares && joins.length === joinedSquares.worlds.length - 1 ? joins[k - 1]?.region : undefined;
+}
+function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string, at?: At, from?: string): Generator<void, HeldSector> {
   const geometry = yield* solidSlices(solids);
   yield;
   const decks = JSON.parse(decksJson || "{}");
@@ -1133,13 +1171,22 @@ function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string
   const roads = JSON.parse(roadsJson || "[]");
   yield;
   let buildings = (JSON.parse(buildingsJson || "{}") as { buildings?: unknown[] }).buildings ?? [];
+  // (what each is built of, its roof with it, is its own region's: as the web game's, joinedFiles.ts)
+  if (from) for (const b of buildings as { region?: string }[]) b.region = from;
+  yield;
+  // (whose roof is over which solid, by their corners as they were baked: before either's moved)
+  const blocks = geometry.footprints.slice(0, geometry.built), which = matchRoofs(blocks, (buildings as Building[]).map((b) => b.points));
+  const under = new Map((buildings as Building[]).map((b, i) => [b.points, which[i]]));
+  yield;
   if (at) {
     moveFootprints(geometry.footprints, at);
     yield;
     moveSector({ decks, roads, buildings }, at);
     yield;
   }
-  buildings = yield* parseBuildingsJob({ buildings });
+  const read = yield* parseBuildingsJob({ buildings });
+  buildings = read;
+  yield* roofsJob(blocks, read.map((b) => under.get(b.points) ?? -1), read);
   return { ...geometry, decks, roads, buildings };
 }
 let sectorsReady = false;
@@ -1149,7 +1196,7 @@ const heldIndices = (): HeldIndices => ({ all: obstacles!, fences: hopObstacles!
 export function addSector(key: string, solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string, x = 0, z = 0): void {
   if (heldSectors.has(key) || pendingSectors.has(key)) dropSector(key);
   const queue = nearSector(key) ? decoding : stagedSectors;
-  queue.set(key, sectorSlices(solids, decksJson, roadsJson, buildingsJson, x || z ? { x, z } : undefined));
+  queue.set(key, sectorSlices(solids, decksJson, roadsJson, buildingsJson, x || z ? { x, z } : undefined, regionOfSector(key)));
 }
 
 /**
@@ -2818,8 +2865,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       carMesh.position.set(car.x, car.y, car.z);
       if (!cycling) turnCarWheels(carMesh, car.speed * dt, car.steerAngle);
       carMesh.rotation.set(car.pitch + car.dive, car.heading, -(car.roll + car.lean));
-      carShade(carMesh,floorAt,!cycling,town?.roadIndex,carBody.scale);
-      footShade(figure.group,floorAt,!swimming && !riding && !boatSeat && !canopyUp(),town?.roadIndex);
+      carShade(carMesh,floorAt,!cycling,underfoot,carBody.scale);
+      footShade(figure.group,floorAt,!swimming && !riding && !boatSeat && !canopyUp(),underfoot);
       // your back to a wall, the camera's where you are: it looks out as from your own eyes (as the web game's)
       inYou = !downed && figure.group.visible && insideYou(cam, me, inYou);
       if (inYou) figure.group.visible = false;
@@ -3471,6 +3518,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     };
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
+  finish(pavementsJob(roads));
   finish(furniture(town.roadIndex));
   finish(roadsideDetail.setRoads(roads, town.roadIndex));
   officers = () => people.peds.flatMap((p) => {
@@ -3490,6 +3538,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     yield* pools.setRoadsJob(next);
     if (loot) yield* loot.holdJob(next, buildings, (b) => floorLevel(b as Building, floorAt)); // (and what lies on them, and in their houses)
     town = { traffic, roadIndex: yield* roadIndexJob(next, 256) };
+    yield* pavementsJob(next);
     yield* furniture(town.roadIndex);
     yield* roadsideDetail.setRoads(next, town.roadIndex);
   };
@@ -3855,7 +3904,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
       for (const p of peds) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
       // the named characters run their haunts wherever you are (they're on the map), not only when they're near
       for (const i of named.keys()) if (!peds[i].down && near.indexOf(peds[i]) < 0) stepPedestrians([peds[i]], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
-      crowd.update(near, graph, ground, x, z, PEDESTRIAN_RANGE, dt);
+      crowd.update(near, graph, (px, pz) => ground(px, pz) + crowdFooting(px, pz), x, z, PEDESTRIAN_RANGE, dt);
     },
   };
 }

@@ -4,20 +4,20 @@ import { tileKey } from "./tileGrid";
 
 type Segment = { ax: number; az: number; bx: number; bz: number; half: number };
 /** Carriageways a car can drive on, found by chunk; `near`, those by each small cell asked about so far. */
-export type RoadIndex = { size: number; chunks: Map<string, Segment[]>; near: Map<number, Segment[]> };
+export type RoadIndex = { size: number; chunks: Map<string, Segment[]>; near: Map<number, Segment[]>; paths: RoadIndex | undefined };
 
 /** The small cells along a chunk's side (16 m each in a 256 m one): a town's chunk has thousands of pieces of road,
  * a cell a few, and grass, animals and props ask about hundreds of points at once. */
 const CELLS = 16;
 const MOST_CELLS = 20000; // (kept for the places you've been: a long drive starts them afresh)
 
-/** Index the roads and tracks (not footpaths or steps) by the chunks they pass through. */
+/** Index the roads and tracks (the footpaths and steps apart, as its `paths`) by the chunks they pass through. */
 export const buildRoadIndex = (roads: Road[], size: number): RoadIndex => finish(roadIndexJob(roads, size));
 /** buildRoadIndex a few roads at a time (slices.ts). */
 export function* roadIndexJob(roads: Road[], size: number): Job<RoadIndex> {
-  const chunks = new Map<string, Segment[]>();
+  const ways = new Map<string, Segment[]>(), paths = new Map<string, Segment[]>();
   const file = (road: Road) => {
-    if (surfaceOf(road.kind) === "path") return;
+    const chunks = surfaceOf(road.kind) === "path" ? paths : ways;
     const half = road.width / 2;
     for (let i = 0; i + 3 < road.points.length; i += 2) {
       const seg = { ax: road.points[i], az: road.points[i + 1], bx: road.points[i + 2], bz: road.points[i + 3], half };
@@ -36,7 +36,7 @@ export function* roadIndexJob(roads: Road[], size: number): Job<RoadIndex> {
     }
   };
   yield* batches(roads, 40, (some) => some.forEach(file));
-  return { size, chunks, near: new Map() };
+  return { size, chunks: ways, near: new Map(), paths: { size, chunks: paths, near: new Map(), paths: undefined } };
 }
 
 /** The pieces of road that reach the small cell (cx, cz): looked for once. */
