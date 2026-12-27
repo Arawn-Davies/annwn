@@ -2132,8 +2132,11 @@ void App::drawMarkNames(float cx, float cz, float range, float x0, float y0, flo
   for (const auto* list : {&marks_, &shopMarks_}) for (const auto& m : *list) {
     if (m.label.empty() || m.size <= 0.5f) continue;
     const float px = x0 + w / 2 + (m.x - cx) * scale, py = y0 + h / 2 + (m.z - cz) * scale;
-    const float r = std::max(1.2f, m.size * s * 0.8f), size = 12 * s, tw = text_->width(m.label, size);
-    if (px + r + 3 + tw > x0 + w || py - size < y0 || py + 4 > y0 + h || px < x0) continue;
+    const float r = std::max(1.2f, m.size * s * 0.8f), size = 12 * s;
+    // (where it is first: measuring the name of each of the whole map's 21,000 shops took 12 ms a frame)
+    if (px + r + 3 > x0 + w || py - size < y0 || py + 4 > y0 + h || px < x0) continue;
+    const float tw = text_->width(m.label, size);
+    if (px + r + 3 + tw > x0 + w) continue;
     if (!roomFor(glm::vec4(px + r + 2, py - size + 4, px + r + 5 + tw, py + 6))) continue;
     writeOutlined(m.label, px + r + 3, py + 4, size, glm::vec3(1), 0);
   }
