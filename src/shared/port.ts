@@ -78,6 +78,7 @@ import { type Water, type WaterIndex, indexWater, parseWater, waterSurface } fro
 import { PUBLIC_WAYS, RESERVOIR_WATER } from "../world/publicLand";
 import { floorLevel } from "../world/storeys";
 import { windowDamage } from "../world/impacts";
+import { bodyShadows } from "../combat/bodyShadows";
 import { bulletHoles } from "../combat/bulletHoles";
 import { type HitBox, groundFacing } from "../combat/rays";
 import { carBox } from "../combat/vehicleBoxes";
@@ -107,7 +108,7 @@ import { createExplosions } from "../world/explosions";
 import { clearRuins, ruinData } from "../world/ruins";
 import { createUpheaval } from "../world/upheaval";
 import { clearWrecks, createNuke, razeVehicles } from "../combat/nuke";
-import { devastated, passes, restoreWaste, savedWaste, setWasteGround, wasteData } from "../world/devastation";
+import { devastated, diedAt, passes, restoreWaste, savedWaste, setWasteGround, wasteData } from "../world/devastation";
 import { setWrecked } from "../world/wreck";
 import { createImpairment } from "../items/impairment";
 import { CAR_POUND, recover, recoveryLines } from "../game/recovery";
@@ -3744,6 +3745,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   if (gateMesh) movers.add(gateMesh.group);
   for (const m of loot.meshes) movers.add(m);
   const holes = bulletHoles((o) => movers.add(o));
+  const burntIn = bodyShadows({ add: (o) => movers.add(o), streets: people.network, surface: (x, z) => { const y = ground(x, z); return y + underfoot(x, z, y); }, bare: (x, z) => wetAt(floorAt, x, z) });
   let dropSeed = 1;
   let resetHospitals = () => {};
   if (you) {
@@ -3855,6 +3857,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       },
       caught: () => {
         if (god.on && god.infiniteHealth) return;
+        diedAt(me.controls.player().x, me.controls.player().z);
         const car = me.controls.car(), plane = me.flying();
         if (car) car.damage = 100;
         if (plane) plane.wrecked = true;
@@ -4206,6 +4209,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         }
       }
       holes.update(clockSeconds); // (after everything that moves has)
+      burntIn.update(x, z, dt);
       const tOut = Date.now();
       timing.rest += tOut - tRest;
       const out = [...people.parts, ...traffic.meshes].map(instancesOf);
@@ -4271,6 +4275,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
     corners,
     named,
     /** For the combat: room for everyone and the police, and putting one in uniform (drawn so when near). */
+    network,
     crowdHook: {
       capacity: peds.length + MAX_POLICE,
       dress(i: number, uniform: boolean) {
