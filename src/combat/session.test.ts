@@ -635,7 +635,7 @@ test("a bullet in a vehicle marks it, harms it and is heard, and goes no further
   const victim: Actor = { from: graph.find(0, 0)!, to: graph.find(0, -100)!, t: 0.1, speed: 0, seed: 3, health: 100 };
   const combat = createCombat({
     scene, camera, actors: [victim], graph, crowd: { capacity: 20, dress() {} }, groundHeight: () => 0, obstacles: () => undefined,
-    vehicles: () => [{ x: 0, y: 0, z: -5, heading: 0, length: 4, width: 2, height: 1.6, mesh, shot: (at, _dir, harm) => (expect(at.z).toBeCloseTo(-3, 1), shots.push(harm)) }],
+    vehicles: () => [{ x: 0, y: 0, z: -5, heading: 0, length: 4, width: 2, height: 1.6, mesh, shot: (at, _dir, harm) => (expect(at.z).toBeCloseTo(-3, 1), void shots.push(harm)) }],
     hole: (_at, facing, _now, scale, vehicle) => holes.push([facing!.z > 0.9, scale, vehicle!.key === mesh]),
     controls: { mode: () => "walk", player: () => ({ x: 0, y: 0, z: 0 }), heading: () => 0, car: () => undefined, respawn() {} },
     respawnAt: () => ({ x: 0, z: 0, name: "Harlech" }), message() {}, sound: (name) => sounds.push(name),

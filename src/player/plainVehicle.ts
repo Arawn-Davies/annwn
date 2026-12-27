@@ -75,12 +75,12 @@ const shapes = new Map<CarKind, HitShape>();
 export function vehicleShape(kind: CarKind): HitShape {
   let shape = shapes.get(kind);
   if (!shape) {
-    const root = (mould ??= buildCarMesh()), parts: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4 }[] = [];
+    const root = (mould ??= buildCarMesh()), parts: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; pane: boolean }[] = [];
     setCarKind(root, kind);
     root.updateMatrixWorld(true);
     root.traverseVisible((o) => {
       const m = o as THREE.Mesh;
-      if (m.isMesh && !m.name.endsWith("Lit")) parts.push({ geometry: m.geometry, matrix: m.matrixWorld });
+      if (m.isMesh && !m.name.endsWith("Lit")) parts.push({ geometry: m.geometry, matrix: m.matrixWorld, pane: nameOf(m, root) === "glass" });
     });
     shapes.set(kind, (shape = hitShape(parts)));
   }

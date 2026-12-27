@@ -3,7 +3,7 @@ import type { Body } from "../air/contact";
 import type { HitBox } from "../combat/rays";
 import { setWrecked } from "../world/wreck";
 import { type Battered, type Mark, type Part, createBattered } from "./battered";
-import { TRACK, WHEELBASE, crashDamage } from "./car";
+import { FLAT_DROP, TRACK, WHEELBASE, crashDamage } from "./car";
 import { CAR_KINDS, type CarKind, MASS, sizeOf } from "./carKinds";
 import { type Meeting, type Moving, knock, meeting, shareOf } from "./collide";
 import type { V3 } from "./crumple";
@@ -63,7 +63,6 @@ const PIECES = 30, PIECE_LIFE = 45;
 const OUT_AFTER = 0.7; // seconds stood still before anyone gets out
 const BURNS = 5; // seconds alight before it goes up
 const TOPPLE = 12; // m/s side on that turns one over
-const FLAT = 0.055; // metres a flat tyre lets its corner down
 /** The share of a bullet's harm to a person that it does a car. */
 export const BULLET = 0.09;
 
@@ -76,7 +75,7 @@ export function wheelsOf(kind: CarKind, scale: readonly [number, number, number]
 }
 /** A vehicle down on its flat tyres: nose up, left side up, and how much lower its middle is. */
 export function leanOf(flats: number, track: number, base: number): { pitch: number; roll: number; drop: number } {
-  const [lf, rf, lr, rr] = [1, 2, 4, 8].map((b) => (flats & b ? FLAT : 0));
+  const [lf, rf, lr, rr] = [1, 2, 4, 8].map((b) => (flats & b ? FLAT_DROP : 0));
   return { pitch: (lr + rr - lf - rf) / 2 / base, roll: (rf + rr - lf - lr) / 2 / track, drop: (lf + rf + lr + rr) / 4 };
 }
 
@@ -241,6 +240,7 @@ export function createLoose(o: {
   /** Shot, a bullet going `dir`: what it met. */
   const shot = (l: Loose, at: V3, dir: V3, harm: number) => {
     const met = l.look.shot(into(l, at), into(l, dir, true));
+    if (met === "tyre") pose(l); // (stood still, nothing else would)
     if (l.burnt) return met;
     l.damage = Math.min(100, l.damage + harm * BULLET * (CAR_KINDS[l.kind].drive?.armour ?? 1));
     if (l.damage >= 100 && l.goesUp === undefined) light(l);
@@ -377,8 +377,8 @@ export function createLoose(o: {
     },
     /** What a bullet meets of them. */
     boxes: (): HitBox[] => all.map((l) => ({
-      x: l.x, y: l.y, z: l.z, heading: l.heading, length: l.length, width: l.width, height: Math.max(heightOf(l), l.width), mesh: l.drawn.mesh, shape: () => vehicleShape(l.kind),
-      shot: (at, dir, harm) => void shot(l, at, dir, harm),
+      x: l.x, y: l.y, z: l.z, heading: l.heading, length: l.length, width: l.width, height: Math.max(heightOf(l), l.width), mesh: l.drawn.mesh, shape: () => vehicleShape(l.kind), open: l.look.open,
+      shot: (at, dir, harm) => shot(l, at, dir, harm),
     })),
     /** Solid to you, your aircraft and everyone on foot: those near (x, z). */
     solids: (x: number, z: number): Body[] =>

@@ -15,8 +15,10 @@ export type HitBox = {
   key?: object;
   /** Its surface as drawn (else the box itself is what's hit). */
   shape?: () => HitShape;
-  /** A bullet's in it: where and which way (in the world), and its harm. */
-  shot?(at: V3, dir: V3, harm: number): void;
+  /** Whether one of its windows is out (hitShape.ts). */
+  open?: Shootable["open"];
+  /** A bullet's in it: where and which way (in the world), and its harm. "glass": that's broken, and there's nothing there to have a hole in. */
+  shot?(at: V3, dir: V3, harm: number): "tyre" | "glass" | "body" | void;
 };
 export type Hit = { kind: "person" | "vehicle" | "wall" | "ground" | "nothing"; index?: number; distance: number;
   /** The building's wall or roof hit, or the vehicle's side: which way it faces, towards the shot (nothing for a fence or a trunk). */
@@ -37,7 +39,7 @@ function shootable(b: HitBox): Shootable {
     mesh.updateWorldMatrix(true, false);
     return mesh.matrixWorld;
   }));
-  if (b.shape && drawn) return { key, shape: b.shape(), matrix: drawn };
+  if (b.shape && drawn) return { key, shape: b.shape(), matrix: drawn, open: b.open };
   const box = new THREE.Matrix4().compose(new THREE.Vector3(b.x, b.y, b.z), new THREE.Quaternion().setFromAxisAngle(UP, b.heading), new THREE.Vector3(b.width, b.height, b.length));
   return { key, shape: CUBE, matrix: () => box, rides: drawn ?? (() => undefined) };
 }

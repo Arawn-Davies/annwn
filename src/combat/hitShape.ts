@@ -7,18 +7,21 @@ import * as THREE from "three";
 const CELL = 0.2; // metres
 type V3 = { x: number; y: number; z: number };
 
-export type HitShape = { tris: Float32Array; cells: Map<number, number[]>; box: THREE.Box3; middle: THREE.Vector3; radius: number };
+/** `panes`: which of its triangles are glass. */
+export type HitShape = { tris: Float32Array; panes: Uint8Array; cells: Map<number, number[]>; box: THREE.Box3; middle: THREE.Vector3; radius: number };
 
 /** Something that can be shot: its shape, and where it is now (undefined: it's gone). `key`: the same one, the next time asked. */
 export type Shootable = { key: object; shape: HitShape; matrix(): THREE.Matrix4 | undefined;
   /** Where what a hole in it goes with is, if not `matrix`. */
-  rides?(): THREE.Matrix4 | undefined };
+  rides?(): THREE.Matrix4 | undefined;
+  /** Whether the window at `at`, facing `n` (both its own, the shape's), is out: shot through. */
+  open?(at: V3, n: V3): boolean };
 
 const cellOf = (y: number, z: number) => Math.floor(z / CELL) * 4096 + Math.floor(y / CELL);
 
-export function hitShape(parts: { geometry: THREE.BufferGeometry; matrix?: THREE.Matrix4 }[]): HitShape {
-  const out: number[] = [], v = new THREE.Vector3(), box = new THREE.Box3();
-  for (const { geometry, matrix } of parts) {
+export function hitShape(parts: { geometry: THREE.BufferGeometry; matrix?: THREE.Matrix4; pane?: boolean }[]): HitShape {
+  const out: number[] = [], panes: number[] = [], v = new THREE.Vector3(), box = new THREE.Box3();
+  for (const { geometry, matrix, pane } of parts) {
     const p = geometry.getAttribute("position"), index = geometry.index, n = index ? index.count : p.count;
     for (let i = 0; i < n; i++) {
       v.fromBufferAttribute(p, index ? index.getX(i) : i);
@@ -26,6 +29,7 @@ export function hitShape(parts: { geometry: THREE.BufferGeometry; matrix?: THREE
       box.expandByPoint(v);
       out.push(v.x, v.y, v.z);
     }
+    for (let i = 0; i < n; i += 3) panes.push(pane ? 1 : 0);
   }
   const tris = new Float32Array(out), cells = new Map<number, number[]>();
   for (let t = 0; t < tris.length; t += 9) {
@@ -39,7 +43,7 @@ export function hitShape(parts: { geometry: THREE.BufferGeometry; matrix?: THREE
       }
   }
   const middle = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
-  return { tris, cells, box, middle, radius: box.isEmpty() ? 0 : box.getSize(v).length() / 2 };
+  return { tris, panes: new Uint8Array(panes), cells, box, middle, radius: box.isEmpty() ? 0 : box.getSize(v).length() / 2 };
 }
 
 const back = new THREE.Matrix4(), o = new THREE.Vector3(), d = new THREE.Vector3(), c = new THREE.Vector3();
@@ -86,7 +90,13 @@ export function meets(target: Shootable, origin: V3, dir: V3, range: number): { 
       e.fromArray(tris, i + 6);
       if (!line.intersectTriangle(a, b, e, false, out)) continue;
       const far = out.sub(o).dot(d) / d.lengthSq();
-      if (far < best && far <= range) (best = far), (hit = i);
+      if (far >= best || far > range) continue;
+      if (shape.panes[i / 9] && target.open) {
+        const n = b.sub(a).cross(e.sub(a)).normalize();
+        if (target.open({ x: o.x + d.x * far, y: o.y + d.y * far, z: o.z + d.z * far }, n)) continue;
+      }
+      best = far;
+      hit = i;
     }
     if (best <= next || next >= to) break;
     t = next;

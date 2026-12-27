@@ -242,8 +242,7 @@ export function createCombat(opts: {
       if (!opts.wallImpact?.(end) && hit.facing && bore) opts.hole?.(end, hit.facing, now, bore);
     } else if (hit.kind === "vehicle") {
       opts.sound?.("bump", end);
-      if (bore) opts.hole?.(end, hit.facing, now, bore, hit.vehicle);
-      about![hit.index!].shot?.(end, dir, w.damage);
+      if (about![hit.index!].shot?.(end, dir, w.damage) !== "glass" && bore) opts.hole?.(end, hit.facing, now, bore, hit.vehicle);
     } else if (hit.kind === "ground" && bore) opts.hole?.(end, undefined, now, bore);
     tracer(me.x, me.y + 1.3, me.z, end.x, end.y, end.z, now);
     if (hit.kind === "person" && hit.index !== undefined) {

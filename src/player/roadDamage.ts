@@ -283,6 +283,7 @@ export function createRoadDamage(o: {
       l.spin = (Math.random() - 0.5) * Math.min(2.5, u.speed * 0.15);
       if (t.harm >= 100) loose.light(l);
     }
+    return met;
   };
   const K = new THREE.Matrix4(), P = new THREE.Vector3(), R = new THREE.Quaternion(), S = new THREE.Vector3();
 
@@ -307,19 +308,19 @@ export function createRoadDamage(o: {
     boxes(parked: HitBox[], coaches: Parameters<typeof coachBoxes>[0]): HitBox[] {
       const t = o.traffic();
       return [
-        ...parked.map((b): HitBox => ({ ...b, shot: (at, dir, harm) => {
+        ...parked.map((b): HitBox => ({ ...b, open: own.open, shot: (at, dir, harm) => {
           if (!yours) return;
-          const s = standing(yours.car);
-          own.shot(into(s, at), into(s, dir, true));
+          const s = standing(yours.car), met = own.shot(into(s, at), into(s, dir, true));
           yours.car.flats = own.flats;
           if (!yours.unbreakable) yours.car.damage = was = Math.min(100, yours.car.damage + harm * BULLET * (yours.car.armour ?? 1));
+          return met;
         } })),
         ...(t ? trafficBoxes(t).map((b): HitBox => {
           const v = b.key as Vehicle;
           return { ...b, shot: (at, dir, harm) => {
             // (whoever's in it stops, and gets out)
             const l = outOfTraffic(t.vehicles.indexOf(v));
-            if (l) loose.shot(l, at, dir, harm);
+            return l && loose.shot(l, at, dir, harm);
           }, place: () => {
             const l = turned.get(v);
             if (!l) return b.place!();
@@ -332,7 +333,7 @@ export function createRoadDamage(o: {
         }) : []),
         ...unitBoxes(o.units()?.list() ?? []).map((b, i): HitBox => {
           const u = o.units()!.list()[i];
-          return { ...b, shot: (at, dir, harm) => shotAt(u, at, dir, harm) };
+          return { ...b, open: theirs.get(u)?.look.open, shot: (at, dir, harm) => shotAt(u, at, dir, harm) };
         }),
         ...coachBoxes(coaches),
         ...loose.boxes(),

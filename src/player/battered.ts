@@ -219,6 +219,11 @@ export function createBattered(shell: THREE.Object3D, family: () => boolean, on:
       return flats;
     },
     has: (part: Part) => !gone.has(part),
+    /** Whether the window at `at`, facing `n`, is out, or the door it was in is off. */
+    open: (at: V3, n: V3): boolean => {
+      for (const p of gone) if (PARTS[p]("glass", at.x, at.y, at.z, n.x, n.z)) return true;
+      return false;
+    },
     /** What's happened to it, in order (kept, for another to be shown the same). */
     marks: (): readonly Mark[] => marks,
     get battered() {

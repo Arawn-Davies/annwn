@@ -11,7 +11,7 @@ import type { Weapon } from "./weapons";
 
 const LASTS = 180; // seconds
 const OFF = 0.02; // metres out from what it's in, clear of it
-const HOLE = 0.045, CHIPPED = 0.095; // metres across the middle, half
+const HOLE = 0.022, CHIPPED = 0.05; // metres across the middle, half: bigger than life, to be seen from across a street
 const SIDES = 9;
 
 /** Facing along Z: the chipped ring, its edge ragged, and the hole a hair in front of it. */

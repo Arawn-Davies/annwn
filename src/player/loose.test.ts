@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
+import { firstHit } from "../combat/rays";
 import { isWrecked } from "../world/wreck";
 import { type Aboard, type Loose, createLoose, leanOf, wheelsOf } from "./loose";
 
@@ -141,4 +142,31 @@ test("flat tyres let their corner down: both on the left, it leans left; both at
   expect(leanOf(15, 1.5, 2.4).drop).toBeGreaterThan(0.04);
   expect(wheelsOf("tank")).toEqual([]);
   expect(wheelsOf("suv")[1].x).toBeGreaterThan(wheelsOf("hatchback")[1].x);
+});
+
+test("a parked car's tyre shot out lets that corner down there and then, and a second does more", () => {
+  const { loose, run } = world();
+  const l = loose.put({ kind: "police", x: 0, z: 0, heading: 0, parked: true } as Parameters<typeof loose.put>[0]);
+  run(1);
+  const up = l.drawn.mesh.position.y;
+  loose.shot(l, { x: -0.8, y: 0.3, z: -1.2 }, { x: 1, y: 0, z: 0 }, 30);
+  run(0.1);
+  const one = l.drawn.mesh.position.y;
+  expect(up - one).toBeGreaterThan(0.015);
+  expect(l.drawn.mesh.rotation.z).not.toBe(0);
+  loose.shot(l, { x: -0.8, y: 0.3, z: 1.2 }, { x: 1, y: 0, z: 0 }, 30);
+  expect(l.drawn.mesh.position.y).toBeLessThan(one);
+});
+
+test("a bullet breaks a car's window and goes on through where it was, to whatever's behind", () => {
+  const scene = new THREE.Group(), { loose } = world({ add: (m) => void scene.add(m) });
+  const l = loose.put({ kind: "police", x: 0, z: 0, heading: 0 });
+  const fire = () => {
+    const [box] = loose.boxes(), hit = firstHit({ x: -10, y: 1.2, z: 0.1 }, { x: 1, y: 0, z: 0 }, 60, [], () => 0, undefined, undefined, [box]);
+    return { x: hit.kind === "vehicle" ? hit.distance - 10 : Infinity, met: hit.kind === "vehicle" ? box.shot!({ x: hit.distance - 10, y: 1.2, z: 0.1 }, { x: 1, y: 0, z: 0 }, 30) : undefined };
+  };
+  const first = fire();
+  expect(first.met).toBe("glass");
+  expect(l.look.has("glass:left")).toBe(false);
+  expect(fire().x).toBeGreaterThan(first.x + 0.2);
 });

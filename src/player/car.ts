@@ -162,7 +162,8 @@ const SPRING = 8; // per second: how quickly the body settles to its lean
 const FLAT_DRAG = 1.1; // m/s² each flat tyre drags at, on its rim
 const FLAT_GRIP = 0.13, FLAT_POWER = 0.14; // the shares of its grip and its engine each costs
 const FLAT_PULL = 0.075; // radians a flat front tyre pulls the wheel round to its own side
-const FLAT_DROP = 0.055; // metres it lets its corner down
+/** Metres a flat tyre lets its corner down: near enough onto the rim. */
+export const FLAT_DROP = 0.085;
 const UNSPIN = 2.2; // per second: a spin from a knock dying away
 
 /** How many of its tyres are flat. */
