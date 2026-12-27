@@ -458,9 +458,10 @@ cannabis slowest).
   - Tripping takes a little health; you can't trip in mid-jump, falling, or on a train.
 - **Taking them.** You can take what you carry on foot or driving (G; X on a controller), but not at the controls of
   an aircraft, where those are its gear and a jump jet's mode.
-- **Sanity.** It runs down once you've gone two minutes without anything working. A dose lifts it,
-  and the come-down lets it slip. Low sanity sways, greys and shakes the view, and at none you black out. It never runs
-  down while you're flying an aircraft.
+- **Sanity.** Drugs are what run it down: a dose lifts it, but once it wears off the come-down and then the craving for
+  more take off more than it gave, for a minute or two after cannabis and four after heroin or LSD, and longer the more
+  you've had. Clean again, it climbs slowly back. Low sanity sways, greys and shakes the view, and at none you black out and
+  come round nearby. It never runs down while you're flying an aircraft. A big earthquake shakes it too.
 - **The law.** Taking anything where the police can see is a crime.
 
 ## The reservoir

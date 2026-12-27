@@ -50,7 +50,7 @@ import { stepAshore } from "./boats/boat";
 import { createBoats, launched } from "./boats/boatSystem";
 import { type GroundWindow, WATER, addWaterLook, groundWindow, setGroundWindow, windowStale } from "./world/waterLook";
 import { type Tree, choose, treeFor } from "./npc/dialogue";
-import { SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
+import { SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, blackOut, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { createConsole } from "./ui/console";
 import { bustedWord, createWastedScreen, wastedWord } from "./ui/wasted";
@@ -2206,6 +2206,7 @@ async function start(): Promise<void> {
     combat.restore(saved);
     for (const [id, n] of Object.entries(saved.stash ?? {})) habit.stash[id as SubstanceId] = n;
     if (saved.sanity !== undefined) habit.sanity = saved.sanity;
+    habit.craving = saved.craving ?? 0;
     controls.onFoot.pack.worn = !!saved.jetpack;
     controls.onFoot.pack.fuel = saved.jetFuel ?? 1;
     controls.onFoot.pack.nitrous = saved.jetNitrous ?? 1;
@@ -2248,7 +2249,7 @@ async function start(): Promise<void> {
   const save = (verify = false) => {
     if (travelling) return false;
     try {
-      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), jetFuel: controls.onFoot.pack.fuel, jetNitrous: controls.onFoot.pack.nitrous, ...(controls.onFoot.pack.worn ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), waste: savedWaste(region().id), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
+      const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), jetFuel: controls.onFoot.pack.fuel, jetNitrous: controls.onFoot.pack.nitrous, ...(controls.onFoot.pack.worn ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, craving: habit.craving, cash: wallet.balance(), waste: savedWaste(region().id), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
       games.keep(state);
       if (verify) games.keepGod(god);
       return !verify || localStorage.getItem(games.key) === state;
@@ -3654,9 +3655,7 @@ async function start(): Promise<void> {
     if (habit.sanity <= 0) habit.breakdown = true; // however it got there (the slider, an earthquake, the drugs)
     if (habit.breakdown) {
       // sanity gone: you black out and come round, shaken, somewhere familiar
-      habit.breakdown = false;
-      habit.active = [];
-      habit.sanity = 40;
+      blackOut(habit);
       leaveEverything();
       const woke = nearbyStreet();
       controls.respawn(woke.x, woke.z);

@@ -32,6 +32,8 @@ export type SaveState = {
   stash?: Record<string, number>;
   /** 0 to 100. */
   sanity?: number;
+  /** Seconds of craving more still to come (items/substances.ts). */
+  craving?: number;
   /** Pounds in your pocket. */
   cash?: number;
   /** Weapons you own, by id. */
@@ -148,6 +150,7 @@ export function parseSave(text: string | null): SaveState | undefined {
   if (o.jetpack === true) s.jetpack = true;
   if (finite(o.cash)) s.cash = Math.max(0, Math.round(o.cash * 100) / 100); // to the penny: drinks cost £4.20
   if (finite(o.sanity)) s.sanity = Math.min(100, Math.max(1, o.sanity));
+  if (finite(o.craving)) s.craving = Math.min(900, Math.max(0, o.craving));
   if (typeof o.stash === "object" && o.stash !== null) {
     const kept: Record<string, number> = {};
     for (const [id, n] of Object.entries(o.stash as Record<string, unknown>)) {

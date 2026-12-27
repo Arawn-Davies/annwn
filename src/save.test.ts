@@ -135,3 +135,8 @@ test("fuel survives saving and corrupt levels are bounded",()=>{
 test("jetpack tanks survive saves even when unequipped", () => {
   expect(parseSave(serialiseSave({...state,jetFuel:0,jetNitrous:0.2}))).toMatchObject({jetFuel:0,jetNitrous:0.2});
 });
+
+test("what you crave is kept, so putting the game away doesn't cure you", () => {
+  expect(parseSave(serialiseSave({ ...state, sanity: 60, craving: 120 }))).toMatchObject({ sanity: 60, craving: 120 });
+  expect(parseSave(serialiseSave(state))!.craving).toBeUndefined();
+});

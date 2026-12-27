@@ -13,7 +13,7 @@ export type GodDeps = {
   set: <K extends keyof GodState>(k: K) => (v: GodState[K]) => void;
   clock: { minutes: number };
   combat: { view(): { health: number }; setHealth(h: number): void; give(id: string): boolean };
-  habit: { sanity: number; stash: Record<SubstanceId, number>; active: unknown[] };
+  habit: { sanity: number; craving?: number; stash: Record<SubstanceId, number>; active: unknown[] };
   wallet: { cash: number };
   say: (text: string) => void;
   close: () => void;
@@ -69,6 +69,7 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
   });
   ui.action("Sober up", () => {
     d.habit.active = [];
+    d.habit.craving = 0;
     if (drunk) drunk.units = 0;
     d.say("Sober");
   });
