@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { type HitShape, hitShape } from "../combat/hitShape";
 import { CAR_KINDS, type CarKind } from "./carKinds";
 import { buildCarMesh, setCarKind, setCarPaint } from "./carMesh";
 
@@ -38,6 +39,23 @@ function plain(kind: CarKind): Plain {
     if (m.isMesh && !m.name.endsWith("Lit") && !(m.material as THREE.Material).transparent) parts.push(take(m));
   });
   return { body: mergeGeometries(parts)!, blues };
+}
+
+const shapes = new Map<CarKind, HitShape>();
+/** What a bullet meets of a `kind`, its windows too; made the first time one's shot at. */
+export function vehicleShape(kind: CarKind): HitShape {
+  let shape = shapes.get(kind);
+  if (!shape) {
+    const root = (mould ??= buildCarMesh()), parts: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4 }[] = [];
+    setCarKind(root, kind);
+    root.updateMatrixWorld(true);
+    root.traverseVisible((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && !m.name.endsWith("Lit")) parts.push({ geometry: m.geometry, matrix: m.matrixWorld });
+    });
+    shapes.set(kind, (shape = hitShape(parts)));
+  }
+  return shape;
 }
 
 /** A `kind` for someone else to drive: its shape made once and shared, two or three draws each. `flash(seconds)`: its blue lights (undefined: off). */

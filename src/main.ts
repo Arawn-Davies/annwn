@@ -57,7 +57,9 @@ import { bustedWord, createWastedScreen, wastedWord } from "./ui/wasted";
 import { lang, t, tLines } from "./ui/lang";
 import { type SpawnKind, runCommand } from "./game/runCommand";
 import { windowDamage } from "./world/impacts";
-import { bulletHoles, groundFacing } from "./combat/bulletHoles";
+import { bulletHoles } from "./combat/bulletHoles";
+import { groundFacing } from "./combat/rays";
+import { carBox, coachBoxes, trafficBoxes, unitBoxes } from "./combat/vehicleBoxes";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
@@ -862,8 +864,13 @@ async function start(): Promise<void> {
       if (pane === "shatter") hearing.play("smash", at);
       return !!pane;
     },
-    hole: (at, facing, now, scale) => {
-      if (facing) return holes.mark(at, { ...facing, y: 0 }, now, scale);
+    vehicles: () => {
+      const car = controls.car(), kind = carKind;
+      const yours = car && !cycling && controls.mode() !== "drive" ? [carBox(car, kind, carMesh, () => controls.car() === car && carKind === kind && !cycling)] : [];
+      return [...yours, ...trafficBoxes(trafficSystem), ...unitBoxes(combat.pursuers.list()), ...coachBoxes(coachService.coaches)];
+    },
+    hole: (at, facing, now, scale, vehicle) => {
+      if (facing) return holes.mark(at, facing, now, scale, vehicle);
       if (wet(at.x, at.z)) return;
       const y = world.groundHeight(at.x, at.z);
       holes.mark({ x: at.x, y: y + underfoot(at.x, at.z, y), z: at.z }, groundFacing(world.groundHeight, at.x, at.z), now, scale);
@@ -4277,7 +4284,6 @@ async function start(): Promise<void> {
       sightOverlay.draw(minimap.bigOpen() || wheel.isOpen() || wastedScreen.active() ? [] : mount ? mounted.sights() : own && boating < 0 && !riding && onBus === undefined ? [own, ...mounted.locked()] : [], camera);
     }
     combat.update(dt, combatClock);
-    holes.update(combatClock);
     kick = upheaval.step(dt);
     // the sheep near the view: who's near looked at once a second, those walked and drawn
     sheepSince += dt;
@@ -4334,6 +4340,7 @@ async function start(): Promise<void> {
     const carY=carMesh.position.y, footY=figure.position.y;
     carShade(carMesh,world.floorHeight,!cycling,underfoot,shadeOf(carKind));
     footShade(figure,world.floorHeight,controls.mode()==="walk" && !controls.swimming(),underfoot);
+    holes.update(combatClock);
     // your back to a wall, the camera's where you are: it looks out as from your own eyes, for this picture
     inYou = !controls.onFoot.limp && figure.visible && controls.mode() === "walk" && insideYou(camera.position, figure.position, inYou);
     if (inYou) figure.visible = false;

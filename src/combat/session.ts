@@ -10,7 +10,9 @@ import { type Body, clearOfBodies } from "../air/contact";
 import { type Crew, FORCE, type Force, createPursuit } from "./pursuit";
 import { sizeOf } from "../player/carKinds";
 import { SHOT_DOWN, response } from "./response";
-import { clearAbove, firstHit, lineOfSight } from "./rays";
+import { boreOf } from "./bulletHoles";
+import type { Shootable } from "./hitShape";
+import { type HitBox, clearAbove, firstHit, lineOfSight } from "./rays";
 import { type Sight, sightFor } from "../ui/sights";
 import { ARREST, CRIME, type Crime, SHOOT, STOPPED, clearWanted, crime, newHavoc, newWanted, stepHavoc, stepWanted, worse, wreak } from "./wanted";
 import { type Arsenal, type HandRound, type Slot, type Weapon, WEAPONS, canFire, cycle, equip, fireRound, give, newArsenal, pull, reload, select, slotsOf, stepReload, strip } from "./weapons";
@@ -87,8 +89,10 @@ export function createCombat(opts: {
   blood?: (x: number, y: number, z: number) => void;
   /** A shot in a wall: whether there was a window there (so no hole). */
   wallImpact?: (at: THREE.Vector3) => boolean | void;
-  /** A bullet in a building's wall (`facing` out of it), or in the ground: its hole (bulletHoles.ts). `scale`: a pellet's smaller. */
-  hole?: (at: THREE.Vector3, facing: { x: number; z: number } | undefined, now: number, scale: number) => void;
+  /** A bullet in a building or a vehicle (`facing` out of it), or in the ground: its hole (bulletHoles.ts), `scale` against a pistol's. */
+  hole?: (at: THREE.Vector3, facing: { x: number; y: number; z: number } | undefined, now: number, scale: number, vehicle?: Shootable) => void;
+  /** The vehicles about, that stop a bullet. */
+  vehicles?: () => HitBox[];
   controls: Controls;
   /** Where you come round after being knocked out, and what that place is called. */
   respawnAt: () => { x: number; z: number; name: string };
@@ -213,6 +217,7 @@ export function createCombat(opts: {
       return [{ x: at.x, z: at.z, y: groundHeight(at.x, at.z) }];
     });
     const up = support.meets(origin, dir, w.loud && w.slot !== "shotgun" ? Math.max(w.range, SKY_RANGE) : w.range);
+    const about = opts.vehicles?.(), bore = boreOf(w);
     const hit = firstHit(
       { x: origin.x, y: origin.y, z: origin.z },
       { x: dir.x, y: dir.y, z: dir.z },
@@ -221,6 +226,7 @@ export function createCombat(opts: {
       groundHeight,
       opts.obstacles(),
       opts.tops?.(),
+      about,
     );
     const end = origin.clone().addScaledVector(dir, hit.distance);
     if (up && hit.kind === "nothing") {
@@ -232,8 +238,12 @@ export function createCombat(opts: {
       }
       offend(down ? shotDownCrime(up.kind) : CRIME.policeAssault, true);
     } else if (hit.kind === "wall") {
-      if (!opts.wallImpact?.(end) && hit.facing) opts.hole?.(end, hit.facing, now, w.pellets ? 0.6 : 1);
-    } else if (hit.kind === "ground") opts.hole?.(end, undefined, now, w.pellets ? 0.6 : 1);
+      if (!opts.wallImpact?.(end) && hit.facing && bore) opts.hole?.(end, hit.facing, now, bore);
+    } else if (hit.kind === "vehicle") {
+      opts.sound?.("bump", end);
+      if (bore) opts.hole?.(end, hit.facing, now, bore, hit.vehicle);
+      about![hit.index!].shot?.(end, dir, w.damage);
+    } else if (hit.kind === "ground" && bore) opts.hole?.(end, undefined, now, bore);
     tracer(me.x, me.y + 1.3, me.z, end.x, end.y, end.z, now);
     if (hit.kind === "person" && hit.index !== undefined) {
       hurt(actors[standing[hit.index]], w.damage, now);
