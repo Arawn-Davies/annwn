@@ -171,3 +171,20 @@ test("police still spawn near the closest connected paths after ejecting far off
     expect(officer.from).toBeLessThanOrEqual(21);
   }
 });
+
+test("who's armed, and when it's raised: police draw at three stars, armed police and soldiers have theirs always", () => {
+  const at = (police: Partial<Actor>, wantedLevel: number, canSee = true) => {
+    const p: Actor = { ...person(), police: true, free: { x: 0, z: -40, heading: 0 }, ...police }, player = newPlayer(0, -20);
+    player.wantedLevel = wantedLevel;
+    stepBehaviour([p], g, player, 0.05, 1, (x, z) => ({ x, z }), () => canSee, () => {});
+    return [p.gun, !!p.aims];
+  };
+  expect(at({}, 1)).toEqual([undefined, false]);
+  expect(at({}, 2)).toEqual([undefined, false]);
+  expect(at({}, 3)).toEqual(["pistol", true]);
+  expect(at({}, 3, false)).toEqual(["pistol", false]);
+  expect(at({ service: "swat" }, 2)).toEqual(["carbine", false]);
+  expect(at({ service: "swat" }, 4)).toEqual(["carbine", true]);
+  expect(at({ service: "army", post: { x: 0, z: -40 } }, 0)).toEqual(["assault_rifle", false]);
+  expect(at({ service: "army" }, 5)).toEqual(["assault_rifle", true]);
+});

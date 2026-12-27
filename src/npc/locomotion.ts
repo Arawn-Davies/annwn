@@ -85,13 +85,14 @@ export function createLocomotion(figure: ReturnType<typeof buildHumanFigure>) {
     torso.position.y -= drop;
     torso.position.x += sway;
     torso.rotation.x = -weight*(0.028+0.1*run);
-    torso.rotation.y = swing*forward*0.095;
+    let twist = swing*forward*0.095; // (on top of how you're stood: half turned, with a long gun up)
     head.position.y -= drop*0.85;
     head.position.x += sway*0.65;
     head.position.z += torso.rotation.x*0.52;
     // Head leads the shoulders during a change of direction.
     head.rotation.y = 0.26*Math.sin(goal-facing);
-    torso.rotation.y += head.rotation.y*0.48;
+    twist += head.rotation.y*0.48;
+    torso.rotation.y += twist;
     for (const {leg,knee,ankle,arm,elbow,sign} of limbs) {
       const t = (cycle+(sign>0?0:0.5))%1;
       const recovery = Math.max(0,(t-stance)/(1-stance));
@@ -130,7 +131,7 @@ export function createLocomotion(figure: ReturnType<typeof buildHumanFigure>) {
       ankle.rotation.z = -leg.rotation.z;
       arm.position.y -= drop;
       arm.position.x += sway;
-      arm.position.z += torso.rotation.x*0.54 + sign*torso.rotation.y*0.18;
+      arm.position.z += torso.rotation.x*0.54 + sign*twist*0.18;
       if (arm.rotation.x===0) {
         const pump = -sign*forward*swing;
         const flex = weight*(0.27+0.96*run)+pump*(0.11+0.17*run);

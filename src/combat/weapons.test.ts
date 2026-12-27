@@ -140,3 +140,22 @@ test("melee weapons always swing", () => {
   const a = newArsenal();
   expect(fireRound(a, 0, false)).toBe("fired");
 });
+
+test("there's a choice in every slot, and the launchers and grenades have one of their own", () => {
+  expect(SLOTS[5]).toBe("heavy");
+  for (const s of SLOTS) expect(WEAPONS.filter((w) => w.slot === s).length, s).toBeGreaterThanOrEqual(3);
+  for (const w of WEAPONS) {
+    expect(!!w.round, w.id).toBe(w.slot === "heavy");
+    if (w.slot !== "melee") expect(w.magazine, w.id).toBeGreaterThan(0);
+  }
+  expect(new Set(WEAPONS.map((w) => w.id)).size).toBe(WEAPONS.length);
+});
+
+test("a game saved before the new ones has the same weapon in hand (they're saved by number)", () => {
+  expect(WEAPONS.slice(0, 19).map((w) => w.id)).toEqual(["fists", "cricket_bat", "crowbar", "golf_club", "hammer", "machete", "leek", "love_spoon", "daffodil", "wet_fish", "slate",
+    "pistol", "revolver", "flare_gun", "shotgun", "sawn_off", "smg", "rifle", "air_rifle"]);
+});
+
+test("only what has a telescopic sight closes right in", () => {
+  expect(WEAPONS.filter((w) => w.zoom).map((w) => w.id)).toEqual(["rifle", "air_rifle", "sniper"]);
+});

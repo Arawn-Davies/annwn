@@ -8,6 +8,7 @@ import { bodyPoints, inColour, most } from "./testPoints";
 import { portraitMesh } from "./portraitMesh";
 import { createMenuModel } from "../ui/menuModel";
 import { parseSave, serialiseSave } from "../save";
+import { buildWeaponMesh } from "../combat/weaponMesh";
 
 test("every wardrobe choice builds finite indexed geometry and keeps joints and attachments", () => {
   const figure = buildHumanFigure(4242, true, true);
@@ -361,4 +362,53 @@ test("seen from the side, a woman's skirt or dress falls flat in front from the 
       expect(Math.max(...behind)-behind[0],`${build} ${top}, behind`).toBeLessThan(0.026);
       expect(Math.max(...behind),`${build} ${top}, behind`).toBeGreaterThan(0.09);
     }
+});
+
+/** Where a held gun is, in the figure's own frame: its grip, the way its barrel goes, and each palm. */
+const held = (f: ReturnType<typeof buildHumanFigure>, gun: T.Object3D) => {
+  f.group.updateMatrixWorld(true);
+  const at = (o: T.Object3D, v: T.Vector3) => f.group.worldToLocal(o.localToWorld(v));
+  const grip = at(gun, new T.Vector3()), along = at(gun, new T.Vector3(0, 0, -1)).sub(grip).normalize();
+  const left = f.group.getObjectByName("leftElbow")!;
+  return { grip, along, left: at(left, (left.userData.grip as T.Vector3).clone()), butt: at(gun, new T.Vector3(0, 0, 0.36)) };
+};
+
+test("a long gun's held in both hands, level with where you look, its stock at your shoulder", () => {
+  for (const sex of ["Male", "Female"] as const) {
+    const f = buildHumanFigure(4242, true, true), gun = buildWeaponMesh("assault_rifle")!;
+    dressFigures({ ...defaults, sex }, f.group);
+    f.hold(gun, true);
+    for (const pitch of [0, 0.4, -0.5]) {
+      f.animate(0, pitch, true);
+      const { grip, along, left, butt } = held(f, gun);
+      expect(along.y).toBeCloseTo(Math.sin(pitch), 2);
+      expect(along.x).toBeCloseTo(0, 2);
+      expect(along.z).toBeLessThan(-0.8);
+      // the other hand on the gun, ahead of the first
+      const ahead = left.clone().sub(grip).dot(along);
+      expect(ahead, `${sex} ${pitch}`).toBeGreaterThan(0.15);
+      expect(left.clone().sub(grip).addScaledVector(along, -ahead).length(), `${sex} ${pitch}`).toBeLessThan(0.05);
+      if (!pitch) {
+        expect(butt.z).toBeLessThan(0.14);
+        expect(grip.y).toBeGreaterThan(1.3);
+      }
+    }
+  }
+});
+
+test("not aiming, a long gun's carried low across you, clear of the ground, and a pistol's in the one hand as before", () => {
+  const f = buildHumanFigure(4242, true, true), gun = buildWeaponMesh("shotgun")!;
+  dressFigures(defaults, f.group);
+  f.hold(gun, true);
+  f.animate(0, 0, false);
+  const { grip, along, left } = held(f, gun);
+  expect(along.y).toBeLessThan(-0.3);
+  expect(grip.y + along.y * 0.8).toBeGreaterThan(0.2);
+  expect(left.distanceTo(grip)).toBeLessThan(0.45);
+  const pistol = buildWeaponMesh("pistol")!;
+  f.hold(pistol, true);
+  f.animate(0, 0.2, true);
+  expect(f.group.getObjectByName("rightArm")!.parent!.rotation.x).toBeCloseTo(Math.PI / 2 + 0.2);
+  expect(f.group.getObjectByName("leftArm")!.parent!.rotation.x).toBeCloseTo(0);
+  expect(held(f, pistol).along.y).toBeCloseTo(Math.sin(0.2), 2);
 });

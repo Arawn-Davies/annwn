@@ -221,7 +221,7 @@ export type PadInput = {
   left?: boolean;
   right?: boolean;
   /** The desktops' keyboard and mouse (src/input/keymap.ts): the rudder (Z, X), reload (R) and a weapon
-   * slot (1 to 5) pressed this frame, and the mouse moved, in pixels since the last frame. */
+   * slot (1 to 6) pressed this frame, and the mouse moved, in pixels since the last frame. */
   rudder?: number;
   reload?: boolean;
   /** B on a keyboard, pressed this frame: the jetpack on, or off. */
@@ -233,7 +233,7 @@ export type PadInput = {
   fire?: boolean;
   aim?: boolean;
   turret?: number;
-  /** A number key pressed this frame (1 to 9, 0 as 10): a choice on screen, else a weapon slot (1 to 5). */
+  /** A number key pressed this frame (1 to 9, 0 as 10): a choice on screen, else a weapon slot (1 to 6). */
   digit?: number;
   /** The mouse wheel scrolled this frame (1 up, -1 down): on-foot zoom or weapon selection. */
   scroll?: number;
@@ -381,7 +381,7 @@ let you:
       say: (text: string) => void;
       attack: boolean;
       slot: number; // -1, 0 or 1: the previous or next weapon slot wanted
-      pick: number; // 1 to 5: that weapon slot wanted (a keyboard's number keys), else 0
+      pick: number; // 1 to 6: that weapon slot wanted (a keyboard's number keys), else 0
       /** What you're in with a gun of its own (a tank, a military aircraft), aimed and fired as you're asking. */
       mount: () => Mount | undefined;
       /** Put a weapon in your hand (its id; raised to aim if a gun). */
@@ -2557,8 +2557,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (firing || pad.aim) (mode === "drive" ? driveView.look(0) : flightView.look(0, 0)); // (shooting, the view stays where you've turned it)
       if (pad.turret) driveView.look(-pad.turret * CANNON.turn * dt);
       you!.slot = pad.left ? -1 : pad.right ? 1 : 0;
-      // (a number key on a keyboard: a weapon slot, 1 to 5, when there's no choice on screen to make)
-      you!.pick = !talking && !ordering && !recovering && (pad.digit ?? 0) <= 5 ? pad.digit ?? 0 : 0;
+      // (a number key on a keyboard: a weapon slot, 1 to 6, when there's no choice on screen to make)
+      you!.pick = !talking && !ordering && !recovering && (pad.digit ?? 0) <= SLOTS.length ? pad.digit ?? 0 : 0;
       if (pad.reload && (mode === "walk" || (mode === "drive" && !inTank()))) combat?.reload(clockNow); // (R on a keyboard)
       if (mode !== lastMode) {
         impairment.reset(); // walking, driving or flying: what your hands and feet were doing doesn't carry over
@@ -2597,8 +2597,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const want = by && (tank || !!gun?.magazine) && !wheelOpen;
         ads += ((want ? 1 : 0) - ads) * Math.min(1, dt * 10);
         combat?.setAiming(ads > 0.5);
-        aimZoom = 1 - ads * (1 - (tank || gun?.slot === "rifle" ? 0.3 : 0.6));
-        scope = gun?.slot === "rifle" && !tank ? ads : ads * 0.35;
+        aimZoom = 1 - ads * (1 - (tank ? 0.3 : gun?.zoom ?? 0.6)); // (a telescopic sight closes in most)
+        scope = gun?.zoom && !tank ? ads : ads * 0.35;
       }
       // what you carry: RB chooses, X takes it (a gun in hand: X reloads, unless RB has just chosen), as the web game's pad
       const carried = SUBSTANCES.filter((sub) => habit.stash[sub.id] > 0);
@@ -3063,7 +3063,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         wheel: wheelOpen && combat
           ? {
               slots: combat.slots().map((sl) => ({
-                label: t({ melee: "Melee", pistol: "Pistols", shotgun: "Shotguns", smg: "SMGs", rifle: "Rifles" }[sl.slot]),
+                label: t({ melee: "Melee", pistol: "Pistols", shotgun: "Shotguns", smg: "SMGs", rifle: "Rifles", heavy: "Explosives" }[sl.slot]),
                 weapon: sl.weapons.length ? t(WEAPONS.find((w) => w.id === sl.chosen)?.name ?? "") : "—",
                 more: sl.weapons.length > 1 ? `${sl.weapons.indexOf(sl.chosen ?? "") + 1} of ${sl.weapons.length} · D-pad` : "",
                 empty: sl.weapons.length === 0,
@@ -3625,6 +3625,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         explode(at.x, at.y + 1, at.z, clockNow);
         airport?.fires.push({ ...at, until: clockNow + 30 });
       },
+      launch: (kind, hand, eye, along, now) => mounted?.send(kind, hand, eye, along, now),
       onKnockOut: (x, z) => dropCash(loot!.cashDrops, x, z, dropSeed++),
     });
     const fight = combat;
@@ -3641,6 +3642,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...me.wreckable(), ...fight.pursuers.targets()],
       combat: fight,
       explode: (x, y, z) => explode(x, y, z, clockNow),
+      burn: (at, seconds) => void airport?.fires.push({ ...at, until: clockNow + seconds }),
       sound: (name, at) => hearing.play(name, at),
     });
     street = {

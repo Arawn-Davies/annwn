@@ -298,12 +298,17 @@ small hours.
 
 ### Weapons
 
-Weapons come in five slots: melee, pistols, shotguns, submachine guns and rifles.
+Weapons come in six slots: melee, pistols, shotguns, submachine guns, rifles and explosives.
 
 - **What you start with.** Fists and a pistol. The rest lie about the streets, marked with a red
   star on the map; walk over one to pick it up.
-- **Melee.** From the real (a cricket bat, a crowbar, a machete) to the ridiculous (a frozen leek, a
-  giant love spoon, an inflatable daffodil, a wet fish, a slab of Blaenau slate).
+- **Melee.** From the real (a cricket bat, a crowbar, a kitchen knife, a fire axe, a police baton) to the ridiculous
+  (a frozen leek, a giant love spoon, an inflatable daffodil, a wet fish, a slab of Blaenau slate, a stale bara brith).
+- **Guns.** From a stun gun to a light machine gun, by way of the farmer's shotgun, the police's carbine and the army's
+  rifle. Rifles with a telescopic sight look closer as you aim, the sniper rifle closest. A long gun's held in both hands:
+  up at your shoulder as you aim, low across you as you walk.
+- **Explosives.** A hand grenade bounces and goes off after a few seconds; a petrol bomb breaks where it lands and burns.
+  The grenade launcher lobs its rounds, and the rocket launcher's fly nearly straight. All of them hurt you as well.
 - **Ammunition.** Guns carry a magazine and spare rounds, shown as "Pistol 9/36".
 - **Aiming.** The camera sits over your right shoulder and shots go through the crosshair; hold the
   right button to aim down the sights. Each gun has its crosshair: a shotgun's ring shows how far it spreads, and fists
@@ -319,7 +324,7 @@ turn **red**, and the more violence there is the higher it goes. One shotgun bla
 |---|---|
 | 1 | an officer stops you: pay a £1,000 fine, or be arrested. Walk off and it's two |
 | 2 | they come to arrest you, and there's no paying your way out: held for a moment and a half, you're nicked |
-| 3 | they shoot, with a police helicopter overhead |
+| 3 | they draw their pistols and shoot, with a police helicopter overhead |
 | 4 | armed police in SWAT vans as well, and the road ahead of you blocked |
 | 5 | the army too: soldiers in jeeps, a personnel carrier with a gun on it, a fighter and a jump jet |
 

@@ -22,7 +22,7 @@ function docKeys(): Set<string> {
     if (keyCol < 0 || /^-+$/.test(cells[1] ?? "")) continue;
     const cell = cells[keyCol] ?? "";
     for (const m of cell.matchAll(/\b([A-Z])\b/g)) out.add(`Key${m[1]}`);
-    if (/1 to 5/.test(cell)) for (let n = 1; n <= 5; n++) out.add(`Digit${n}`);
+    if (/1 to 6/.test(cell)) for (let n = 1; n <= 6; n++) out.add(`Digit${n}`);
     if (/Space/.test(cell)) out.add("Space");
     if (/Shift/.test(cell)) out.add("ShiftLeft");
     if (/Esc/.test(cell)) out.add("Escape");

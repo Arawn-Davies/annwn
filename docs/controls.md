@@ -20,7 +20,7 @@ On desktop, press **F11** to toggle fullscreen on the current display. On Mac yo
 | Punch or shoot | click | RT |
 | Aim down the sights (with a gun) | hold right button | hold LT |
 | Weapon wheel (time slows; scroll to change the weapon in a slot) | hold Q | hold LB |
-| Weapon slot | 1 to 5 | D-pad left / right |
+| Weapon slot | 1 to 6 | D-pad left / right |
 | Reload | R | X (with a gun in hand) |
 | Choose what to take / take it (on foot or driving) | T / G | RB / X (for five seconds after RB chooses, X takes it even with a gun in hand) |
 | Order at the bar | C | B |
@@ -42,7 +42,7 @@ On desktop, press **F11** to toggle fullscreen on the current display. On Mac yo
 | Nitrous (cars, bikes, motorbikes and aircraft) | hold Shift | hold L3 |
 | Shoot out of the window, at the crosshair (with no gun in your hand, you draw one) | click | B |
 | Look closer (with a gun, or in a tank) | hold right button | |
-| Weapon wheel, weapon slot, reload | Q, 1 to 5, R | LB, D-pad left / right |
+| Weapon wheel, weapon slot, reload | Q, 1 to 6, R | LB, D-pad left / right |
 | Get in or out, at any speed: moving, you're thrown clear and tumble | E | Y |
 
 A car you jump out of keeps rolling until it stops, and a bike goes down and slides. The faster

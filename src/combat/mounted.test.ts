@@ -3,13 +3,13 @@ import { expect, test } from "vitest";
 import { newAircraft } from "../air/flight";
 import { OWN_BODIES } from "../player/vehicleMesh";
 import { buildObstacleIndex } from "../world/obstacles";
-import { CANNON, ROCKETS, armedAircraft, createMounted } from "./mounted";
+import { CANNON, HAND_ROUNDS, ROCKETS, armedAircraft, createMounted } from "./mounted";
 import { solidAhead } from "./rays";
 
 type P = { x: number; y: number; z: number };
 /** A range: what's on it, and a tank at the origin facing north (-z), the camera behind it looking along `yaw`, `pitch`. */
 const range = (o: { cars?: P[]; hostiles?: P[]; wall?: number[]; high?: number } = {}) => {
-  const bursts: P[] = [], blasts: P[] = [], cars = [...(o.cars ?? [])], shown: THREE.Object3D[] = [];
+  const fires: P[] = [], bursts: P[] = [], blasts: P[] = [], cars = [...(o.cars ?? [])], shown: THREE.Object3D[] = [];
   const index = o.wall ? buildObstacleIndex([o.wall], 32) : undefined;
   const mounted = createMounted({
     add: (m) => shown.push(m),
@@ -20,6 +20,7 @@ const range = (o: { cars?: P[]; hostiles?: P[]; wall?: number[]; high?: number }
     parked: () => [],
     combat: { blast: (at) => void blasts.push({ ...at }), hostiles: () => o.hostiles ?? [], standing: () => [] },
     explode: (x, y, z) => bursts.push({ x, y, z }),
+    burn: (at) => fires.push({ ...at }),
     sound: () => {},
   });
   const camera = new THREE.PerspectiveCamera(), tank = new THREE.Group().add(OWN_BODIES.tank!());
@@ -32,7 +33,12 @@ const range = (o: { cars?: P[]; hostiles?: P[]; wall?: number[]; high?: number }
   const run = (seconds: number, fire = false, plane?: ReturnType<typeof newAircraft>) => {
     for (let t = 0; t < seconds; t += 1 / 60) mounted.step(1 / 60, (now += 1 / 60), { camera, fire, rapid: false, ...(plane ? { plane } : { tank: { mesh: tank } }) });
   };
-  return { mounted, bursts, blasts, cars, look, run, tank, camera, shown };
+  /** Nothing driven or flown: only what's been fired by hand. */
+  const wait = (seconds: number) => {
+    for (let t = 0; t < seconds; t += 1 / 60) mounted.step(1 / 60, (now += 1 / 60));
+  };
+  const send = (kind: keyof typeof HAND_ROUNDS, dir: THREE.Vector3) => mounted.send(kind, { x: 0, y: 1.4, z: 0 }, { x: 0, y: 1.6, z: 0 }, dir.normalize(), now);
+  return { mounted, bursts, blasts, cars, look, run, tank, camera, shown, fires, wait, send };
 };
 const aimOf = (tank: THREE.Object3D) => {
   tank.updateWorldMatrix(true, true);
@@ -135,4 +141,53 @@ test("solid ahead: the side of a building, over its roof, or the ground", () => 
   expect(at(8, -0.1)!, "down onto its roof").toBeGreaterThan(19.9);
   expect(at(8, -0.1)!).toBeLessThan(30.5);
   expect(at(20, -0.1)!, "the ground past it").toBeCloseTo(201, -1);
+});
+
+test("a rocket from the shoulder goes straight to what's in the middle of the screen, and wrecks a car there", () => {
+  const { send, wait, bursts, cars } = range({ cars: [{ x: 0, y: 0, z: -80 }] });
+  send("rocket", new THREE.Vector3(0, -0.01, -1));
+  wait(2);
+  expect(bursts.length).toBe(1);
+  expect(bursts[0].z).toBeCloseTo(-78, -1);
+  expect(cars.length).toBe(0);
+});
+
+test("a grenade's thrown in an arc, rolls to a stop and goes off when its fuse is up, not when it lands", () => {
+  const { send, wait, bursts, blasts } = range();
+  send("grenade", new THREE.Vector3(0, 0.3, -1));
+  wait(HAND_ROUNDS.grenade.life - 0.3);
+  expect(bursts.length).toBe(0);
+  wait(0.6);
+  expect(bursts.length).toBe(1);
+  expect(blasts.length).toBe(1);
+  expect(bursts[0].y).toBeLessThan(0.5);
+  expect(bursts[0].z).toBeLessThan(-12);
+  expect(bursts[0].z).toBeGreaterThan(-45);
+});
+
+test("a grenade bounces back off a wall", () => {
+  const { send, wait, bursts } = range({ wall: [-20, -10, 20, -10, 20, -20, -20, -20] });
+  send("grenade", new THREE.Vector3(0, 0.1, -1));
+  wait(HAND_ROUNDS.grenade.life + 0.3);
+  expect(bursts.length).toBe(1);
+  expect(bursts[0].z).toBeGreaterThan(-10.1);
+});
+
+test("a petrol bomb breaks where it lands and leaves it burning, with no explosion", () => {
+  const { send, wait, bursts, blasts, fires } = range();
+  send("petrol", new THREE.Vector3(0, 0.2, -1));
+  wait(3);
+  expect(bursts.length).toBe(0);
+  expect(blasts.length).toBe(1);
+  expect(fires.length).toBeGreaterThan(2);
+  expect(Math.hypot(fires[0].x - blasts[0].x, fires[0].z - blasts[0].z)).toBeLessThan(HAND_ROUNDS.petrol.radius);
+});
+
+test("a launched grenade drops as it goes, and goes off where it hits", () => {
+  const { send, wait, bursts } = range();
+  send("shell40", new THREE.Vector3(0, 0.2, -1));
+  wait(4);
+  expect(bursts.length).toBe(1);
+  expect(bursts[0].z).toBeLessThan(-60);
+  expect(bursts[0].z).toBeGreaterThan(-200);
 });

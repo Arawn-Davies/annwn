@@ -313,6 +313,7 @@ async function start(): Promise<void> {
   // An afternoon sun from the south-west, 35 degrees up.
   const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(55), THREE.MathUtils.degToRad(225)); // updated by the clock
   const sky = new Sky();
+  sky.renderOrder = -1000; // (before everything: it's drawn over whatever is there already, depth or no)
   sky.scale.setScalar(70000);
   const skyUniforms = sky.material.uniforms;
   skyUniforms.turbidity.value = 4;
@@ -867,6 +868,7 @@ async function start(): Promise<void> {
       explode(at.x, at.y + 1, at.z, performance.now() / 1000);
       airport.fires.push({ ...at, until: performance.now() / 1000 + 30 });
     },
+    launch: (kind, hand, eye, along, now) => mounted.send(kind, hand, eye, along, now),
     onKnockOut: (x, z) => dropCash(cashDrops, x, z, dropSeed++),
     sound: (name, at) => hearing.play(name, at),
   });
@@ -1723,6 +1725,7 @@ async function start(): Promise<void> {
     },
     combat,
     explode: (x, y, z) => explode(x, y, z, performance.now() / 1000),
+    burn: (at, seconds) => void airport.fires.push({ ...at, until: performance.now() / 1000 + seconds }),
     sound: (name, at) => hearing.play(name, at),
   });
   const coachService = createCoaches(() => trafficSystem.driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
@@ -2369,7 +2372,7 @@ async function start(): Promise<void> {
     "Click to look around · W A S D move · Shift runs · Esc menu\n" +
     "Flying: Space up, Shift down, C fast · Walking: Space jumps · F switches between flying and walking\n" +
     "V brings the car · E gets in and out · Driving: W/S go and brake, A/D steer, Space handbrake\n" +
-    "On foot: click to punch or shoot · 1–5 weapon slots · hold Q weapon wheel · T choose what to take · G take it\n" +
+    "On foot: click to punch or shoot · 1–6 weapon slots · hold Q weapon wheel · T choose what to take · G take it\n" +
     "M large map · N corner map · E next to a dealer to buy · C talk to someone (on foot)";
   const PAD_HELP =
     "Controller: left stick move · right stick look · RT shoot/accelerate · LT brake · A jump/handbrake\n" +
@@ -3008,7 +3011,7 @@ async function start(): Promise<void> {
       timetableOpen = false;
       overlay.setDialogue(undefined);
     }
-    const slotKey = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"].indexOf(e.code);
+    const slotKey = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6"].indexOf(e.code);
     if (slotKey >= 0) combat.select(slotKey + 1);
   });
   if (import.meta.env.DEV) {
@@ -3540,7 +3543,7 @@ async function start(): Promise<void> {
       const gun = combat.current();
       const want = (((mouseAiming || padAiming) && controls.mode() === "walk" && !!gun.magazine) || (mouseAiming && controls.mode() === "drive" && (inTank() || !!gun.magazine))) && !wheel.isOpen();
       adsAmount += ((want ? 1 : 0) - adsAmount) * Math.min(1, dt * 10);
-      const scoped = gun.slot === "rifle" && !inTank(), zoom = scoped || inTank() ? 0.3 : 0.6; // a rifle's scope closes in most
+      const scoped = !!gun.zoom && !inTank(), zoom = inTank() ? 0.3 : gun.zoom ?? 0.6; // a telescopic sight closes in most
       combat.setAiming(adsAmount > 0.5);
       controls.setLook(settings.sensitivity * (1 - adsAmount * (1 - zoom)), settings.invertY);
       scope.style.opacity = scoped ? String(adsAmount) : String(adsAmount * 0.35);

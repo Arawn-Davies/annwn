@@ -133,6 +133,9 @@ export type Pedestrian = {
   shown?: { x: number; z: number };
   /** Drawn this many times ordinary size (Dewi is 2). */
   scale?: number;
+  /** The gun they carry (combat/weapons.ts), and whether it's raised. */
+  gun?: "pistol" | "carbine" | "assault_rifle";
+  aims?: boolean;
   /** Where they keep to: out past `r` metres of it, they mostly take the way back at each junction. */
   home?: { x: number; z: number; r: number };
 };

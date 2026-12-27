@@ -24,7 +24,7 @@ const KEYBOARD: [string, string][] = [
   ["H", "the horn"],
   ["B", "jetpack on or off (Space: rise)"],
   ["Q (hold)", "weapon wheel"],
-  ["1-5", "weapon slots"],
+  ["1-6", "weapon slots"],
   ["T / G", "choose / take what you're holding"],
   ["R", "reload"],
   ["M / N", "large map / corner map"],

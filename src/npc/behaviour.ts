@@ -213,6 +213,9 @@ function stepPolice(
 ): void {
   const f = p.free!;
   const soldier = p.service === "army" || p.service === "raf";
+  // (an ordinary officer's stays in its holster till they're told to shoot)
+  p.gun = soldier ? "assault_rifle" : p.service === "swat" ? "carbine" : player.wantedLevel >= SHOOT ? "pistol" : undefined;
+  p.aims = false;
   if (player.wantedLevel === 0 || (soldier && player.wantedLevel < ARMY)) {
     // (a soldier stands guard, and leaves you to the police)
     if (p.post) {
@@ -232,6 +235,7 @@ function stepPolice(
   // only near enough to see you is worth the (costly) line-of-sight check
   const sees = armed && Math.hypot(f.x - player.x, f.z - player.z) <= SIGHT_RANGE && canSee(f.x, f.z, player.x, player.z);
   const d = moveTowards(p, player.x, player.z, POLICE_RUN, sees ? arms.keep : HOLD * 0.6, dt, clear);
+  p.aims = sees && d <= arms.range;
   if (!sees || d > arms.range || now < (p.readyAt ?? 0)) return;
   p.readyAt = now + arms.every;
   let r: number;

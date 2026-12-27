@@ -11,7 +11,7 @@ import { SHOT_DOWN, response } from "./response";
 import { clearAbove, firstHit, lineOfSight } from "./rays";
 import { type Sight, sightFor } from "../ui/sights";
 import { ARREST, CRIME, type Crime, SHOOT, STOPPED, clearWanted, crime, newHavoc, newWanted, stepHavoc, stepWanted, worse, wreak } from "./wanted";
-import { type Arsenal, type Slot, type Weapon, WEAPONS, canFire, cycle, equip, fireRound, give, newArsenal, pull, reload, select, slotsOf, stepReload, strip } from "./weapons";
+import { type Arsenal, type HandRound, type Slot, type Weapon, WEAPONS, canFire, cycle, equip, fireRound, give, newArsenal, pull, reload, select, slotsOf, stepReload, strip } from "./weapons";
 
 const WEAPON_NUMBER = (id: string) => WEAPONS.findIndex((w) => w.id === id) + 1;
 
@@ -41,7 +41,7 @@ const TRACER_TIME = 0.08;
 const CAR_DAMAGE = 3; // health per metre per second of impact speed
 const BODY_RADIUS = 0.5;
 /** What each weapon sounds like. */
-const soundOf = (w: Weapon): SoundName => (w.slot === "melee" ? "swing" : w.loud ? w.slot : "airgun");
+const soundOf = (w: Weapon): SoundName => w.sound ?? (w.slot === "melee" || w.slot === "heavy" ? "swing" : w.loud ? w.slot : "airgun");
 
 type Controls = {
   mode(): "fly" | "walk" | "drive" | "pilot";
@@ -85,6 +85,8 @@ export function createCombat(opts: {
   /** Where you come round after being knocked out, and what that place is called. */
   respawnAt: () => { x: number; z: number; name: string };
   message: (text: string) => void;
+  /** Something thrown or launched sets off from your hand, to where you look (`eye`, `along`): mounted.ts `send`. */
+  launch?: (kind: HandRound, hand: { x: number; y: number; z: number }, eye: THREE.Vector3, along: THREE.Vector3, now: number) => void;
   /** Going down (or `busted`: arrested): show it (`cause`: what did it), then call `comeRound` to put you back on your feet. */
   wasted?: (cause: string, comeRound: () => void, busted?: boolean) => void;
   /** Where you're let out after an arrest (as respawnAt, if not given). */
@@ -521,6 +523,18 @@ export function createCombat(opts: {
           opts.sound?.("punch");
           if (w.hitLine) opts.message(w.hitLine);
           alarm(actors, graph, me.x, me.z, FIST_ALARM, rand);
+        }
+        return;
+      }
+
+      if (w.round) {
+        // thrown, or launched: it does its harm where it lands (mounted.ts), and a grenade's heard only then
+        const eye = camera.getWorldPosition(new THREE.Vector3()), along = camera.getWorldDirection(new THREE.Vector3());
+        const yaw = controls.heading(), out = controls.mode() === "drive" ? 3 : 0.6;
+        opts.launch?.(w.round, { x: me.x + along.x * out + Math.cos(yaw) * 0.25, y: me.y + 1.45 + along.y * out, z: me.z + along.z * out - Math.sin(yaw) * 0.25 }, eye, along, now);
+        if (w.loud) {
+          crime(wanted, CRIME.shooting, witnessed(me.x, me.z, true));
+          alarm(actors, graph, me.x, me.z, GUN_ALARM, rand);
         }
         return;
       }

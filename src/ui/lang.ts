@@ -207,6 +207,7 @@ const ENGINE_CY: Record<string, string> = {
   "Shotguns": "Gynnau haels",
   "SMGs": "Gynnau peiriant bach",
   "Rifles": "Reifflau",
+  "Explosives": "Ffrwydron",
   "D-pad up": "Pad-D i fyny",
   "D-pad down": "Pad-D i lawr",
   "D-pad left": "Pad-D i'r chwith",

@@ -1,11 +1,16 @@
+import type { SoundName } from "../audio/catalogue";
+
 /**
  * Weapons, in slots as on a weapon wheel: melee (the real and the
- * ridiculous), pistols, shotguns, submachine guns and rifles. You start with
- * fists and a pistol and pick the rest up off the streets.
+ * ridiculous), pistols, shotguns, submachine guns, rifles, and what's thrown
+ * or launched. You start with fists and a pistol and pick the rest up off the
+ * streets.
  */
 
-export const SLOTS = ["melee", "pistol", "shotgun", "smg", "rifle"] as const;
+export const SLOTS = ["melee", "pistol", "shotgun", "smg", "rifle", "heavy"] as const;
 export type Slot = (typeof SLOTS)[number];
+/** What flies from the hand, or from a launcher, instead of a bullet (mounted.ts HAND_ROUNDS). */
+export type HandRound = "rocket" | "shell40" | "grenade" | "petrol";
 
 export type Weapon = {
   id: string;
@@ -31,6 +36,12 @@ export type Weapon = {
   magazine?: number;
   /** Seconds to reload. */
   reload?: number;
+  /** Through its telescopic sight: how much of the view is left. */
+  zoom?: number;
+  /** What it sends flying, if not a bullet. */
+  round?: HandRound;
+  /** Its own sound, if not its slot's. */
+  sound?: SoundName;
 };
 
 export const WEAPONS: Weapon[] = [
@@ -51,8 +62,30 @@ export const WEAPONS: Weapon[] = [
   { id: "shotgun", name: "Pump shotgun", slot: "shotgun", damage: 14, range: 30, cooldown: 0.9, spread: 0.07, loud: true, pellets: 8 , magazine: 6, reload: 2.6 },
   { id: "sawn_off", name: "Sawn-off shotgun", slot: "shotgun", damage: 16, range: 18, cooldown: 0.6, spread: 0.12, loud: true, pellets: 10 , magazine: 2, reload: 1.8 },
   { id: "smg", name: "Submachine gun", slot: "smg", damage: 16, range: 55, cooldown: 0.09, spread: 0.03, loud: true , magazine: 30, reload: 2.0 },
-  { id: "rifle", name: "Hunting rifle", slot: "rifle", damage: 90, range: 220, cooldown: 1.3, spread: 0.002, loud: true , magazine: 5, reload: 2.5 },
-  { id: "air_rifle", name: "Air rifle", slot: "rifle", damage: 8, range: 80, cooldown: 0.5, spread: 0.004, loud: false , magazine: 10, reload: 1.5 },
+  { id: "rifle", name: "Hunting rifle", slot: "rifle", damage: 90, range: 220, cooldown: 1.3, spread: 0.002, loud: true , magazine: 5, reload: 2.5, zoom: 0.3 },
+  { id: "air_rifle", name: "Air rifle", slot: "rifle", damage: 8, range: 80, cooldown: 0.5, spread: 0.004, loud: false , magazine: 10, reload: 1.5, zoom: 0.3 },
+  // (a saved game has its weapon by its number here: new ones go at the end)
+  { id: "knife", name: "Kitchen knife", slot: "melee", damage: 40, range: 1.5, cooldown: 0.4, spread: 0, loud: false },
+  { id: "baton", name: "Police baton", slot: "melee", damage: 27, range: 1.9, cooldown: 0.45, spread: 0, loud: false },
+  { id: "axe", name: "Fire axe", slot: "melee", damage: 60, range: 2.1, cooldown: 1.0, spread: 0, loud: false },
+  { id: "spade", name: "Garden spade", slot: "melee", damage: 36, range: 2.3, cooldown: 0.85, spread: 0, loud: false },
+  { id: "crook", name: "Shepherd's crook", slot: "melee", damage: 24, range: 2.7, cooldown: 0.7, spread: 0, loud: false, silly: true, hitLine: "Come by!" },
+  { id: "bara_brith", name: "Stale bara brith", slot: "melee", damage: 33, range: 1.5, cooldown: 0.6, spread: 0, loud: false, silly: true, hitLine: "Nain's recipe. Best before 1987." },
+  { id: "heavy_pistol", name: "Heavy pistol", slot: "pistol", damage: 62, range: 75, cooldown: 0.55, spread: 0.014, loud: true, magazine: 7, reload: 1.7 },
+  { id: "stun_gun", name: "Stun gun", slot: "pistol", damage: 100, range: 14, cooldown: 1.2, spread: 0.004, loud: false, magazine: 1, reload: 2.4, sound: "click" },
+  { id: "double_barrel", name: "Farmer's shotgun", slot: "shotgun", damage: 17, range: 38, cooldown: 0.35, spread: 0.05, loud: true, pellets: 9, magazine: 2, reload: 2.2 },
+  { id: "combat_shotgun", name: "Combat shotgun", slot: "shotgun", damage: 12, range: 32, cooldown: 0.34, spread: 0.075, loud: true, pellets: 8, magazine: 8, reload: 3.0 },
+  { id: "machine_pistol", name: "Machine pistol", slot: "smg", damage: 13, range: 40, cooldown: 0.06, spread: 0.05, loud: true, magazine: 25, reload: 1.6 },
+  { id: "police_smg", name: "Police submachine gun", slot: "smg", damage: 19, range: 70, cooldown: 0.085, spread: 0.018, loud: true, magazine: 30, reload: 2.1 },
+  { id: "assault_rifle", name: "Army rifle", slot: "rifle", damage: 30, range: 180, cooldown: 0.1, spread: 0.014, loud: true, magazine: 30, reload: 2.4 },
+  { id: "carbine", name: "Police carbine", slot: "rifle", damage: 34, range: 150, cooldown: 0.14, spread: 0.009, loud: true, magazine: 30, reload: 2.2 },
+  { id: "sniper", name: "Sniper rifle", slot: "rifle", damage: 160, range: 500, cooldown: 1.7, spread: 0.0008, loud: true, magazine: 5, reload: 3.0, zoom: 0.16 },
+  { id: "machine_gun", name: "Light machine gun", slot: "rifle", damage: 28, range: 200, cooldown: 0.08, spread: 0.024, loud: true, magazine: 100, reload: 4.5 },
+  // (their harm is the burst's own: mounted.ts)
+  { id: "grenade", name: "Hand grenade", slot: "heavy", damage: 0, range: 40, cooldown: 0.9, spread: 0, loud: false, magazine: 3, reload: 1.0, round: "grenade", sound: "swing" },
+  { id: "petrol_bomb", name: "Petrol bomb", slot: "heavy", damage: 0, range: 35, cooldown: 1.0, spread: 0, loud: false, magazine: 3, reload: 1.2, round: "petrol", sound: "swing" },
+  { id: "grenade_launcher", name: "Grenade launcher", slot: "heavy", damage: 0, range: 250, cooldown: 0.8, spread: 0, loud: true, magazine: 6, reload: 3.4, round: "shell40", sound: "chute" },
+  { id: "rocket_launcher", name: "Rocket launcher", slot: "heavy", damage: 0, range: 600, cooldown: 1.2, spread: 0, loud: true, magazine: 1, reload: 3.0, round: "rocket", sound: "chute" },
 ];
 
 export function weapon(id: string): Weapon {

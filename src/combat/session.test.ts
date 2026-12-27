@@ -19,8 +19,10 @@ const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex) => {
   const bystander: Actor = { from: graph.find(0, 0)!, to: graph.find(0, -100)!, t: 0.1, speed: 0, seed: 3, health: 100 };
   const messages: string[] = [];
   const sounds: string[] = [];
+  const launched: string[] = [];
   let wasted: (() => void) | undefined;
   const combat = createCombat({
+    launch: (kind) => launched.push(kind),
     scene: new THREE.Scene(),
     camera,
     actors: [bystander],
@@ -34,7 +36,7 @@ const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex) => {
     sound: (name) => sounds.push(name),
     wasted: (_cause, comeRound) => (wasted = comeRound),
   });
-  return { combat, messages, sounds, comeRound: () => wasted?.() };
+  return { combat, messages, sounds, launched, comeRound: () => wasted?.() };
 };
 
 test("one shotgun blast is one crime, not one a pellet", () => {
@@ -423,4 +425,34 @@ test("armed police get out of their vans, near you, not out of nowhere; and with
   }
   expect(turnOut(false)[0].t).toBeLessThan(1);
   dice.mockRestore();
+});
+
+test("a rocket launcher sends a rocket, once a load, and firing it is a crime; a grenade's one only when it goes off", () => {
+  const { combat, launched, messages, sounds } = setup();
+  combat.give("rocket_launcher");
+  combat.equip("rocket_launcher");
+  combat.attack(1);
+  expect(launched).toEqual(["rocket"]);
+  expect(combat.view().wanted).toBeGreaterThan(0);
+  combat.attack(5);
+  expect(messages).toContain("Reloading");
+  expect(launched.length).toBe(1);
+  const quiet = setup();
+  quiet.combat.give("grenade");
+  quiet.combat.equip("grenade");
+  sounds.length = 0;
+  quiet.combat.attack(1);
+  expect(quiet.launched).toEqual(["grenade"]);
+  expect(quiet.combat.view().wanted).toBe(0);
+  expect(quiet.sounds).toEqual(["swing"]);
+});
+
+test("a rifle that isn't a hunting one still sounds like a rifle, and a quiet one like an air rifle", () => {
+  for (const [id, sound] of [["assault_rifle", "rifle"], ["sniper", "rifle"], ["police_smg", "smg"], ["heavy_pistol", "pistol"], ["stun_gun", "click"], ["grenade_launcher", "chute"]]) {
+    const { combat, sounds } = setup();
+    combat.give(id);
+    combat.equip(id);
+    combat.attack(1);
+    expect(sounds, id).toEqual([sound]);
+  }
 });
