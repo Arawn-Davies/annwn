@@ -5,6 +5,7 @@ import { OWN_BODIES } from "../player/vehicleMesh";
 import { buildObstacleIndex } from "../world/obstacles";
 import { CANNON, HAND_ROUNDS, ROCKETS, armedAircraft, createMounted } from "./mounted";
 import { solidAhead } from "./rays";
+import { response } from "./response";
 
 type P = { x: number; y: number; z: number };
 /** A range: what's on it, and a tank at the origin facing north (-z), the camera behind it looking along `yaw`, `pitch`. */
@@ -211,6 +212,27 @@ test("a homing missile locks on to what you point it near, says so, and goes aft
     wait(1 / 60);
   }
   expect(Math.hypot(blasts[0].x - quarry.x, blasts[0].y - quarry.y, blasts[0].z - quarry.z)).toBeLessThan(HAND_ROUNDS.missile.radius);
+});
+
+test("a homing missile runs down the jets sent after you on the ground, whichever way they're flying", () => {
+  const hostiles: P[] = [], r = range({ hostiles }), sent = response(new THREE.Scene(), () => 0);
+  let t = 0, hits = 0;
+  const SHOTS = 10;
+  const fly = () => {
+    sent.update(5, { x: 0, y: 0, z: 0 }, false, true, (t += 1 / 30), 1 / 30, () => false, () => {});
+    hostiles.splice(0, hostiles.length, sent.aloft()[1]); // (a fighter)
+  };
+  for (let shot = 0; shot < SHOTS; shot++) {
+    for (let i = 0; i < 70; i++) fly();
+    r.mounted.step(0, t, undefined, eyeOn(r.camera, hostiles[0]));
+    expect(r.mounted.locked().length).toBe(1);
+    r.send("missile", r.camera.getWorldDirection(new THREE.Vector3()));
+    const before = r.blasts.length;
+    for (let i = 0; i < 330 && r.blasts.length === before; i++) (fly(), r.wait(1 / 30));
+    const b = r.blasts[before], j = hostiles[0];
+    if (b && Math.hypot(b.x - j.x, b.y - j.y, b.z - j.z) < HAND_ROUNDS.missile.radius) hits++;
+  }
+  expect(hits).toBeGreaterThanOrEqual(8);
 });
 
 test("it locks on to cars too, not through a building, nor what's well off your aim; and put away, on to nothing", () => {

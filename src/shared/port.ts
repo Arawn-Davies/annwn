@@ -3522,10 +3522,9 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
   const model = createMenuModel();
   model.onSound((name) => hearing.ui(name));
   let quit = false;
-  const options = addOptions(model, settings, () => keep(SETTINGS_KEY, JSON.stringify(settings)), () => keep(LANG_KEY, lang()));
-  {
-    // the renderer (docs/eryri.md): the host swaps it as soon as it's chosen, nothing reloaded
-    const ui = model.uiFor(options);
+  addOptions(model, settings, () => keep(SETTINGS_KEY, JSON.stringify(settings)), () => keep(LANG_KEY, lang()));
+  // the renderer (docs/eryri.md): the host swaps it as soon as it's chosen, nothing reloaded
+  model.addSection("Video Settings", (ui) => {
     const keepVideo = () => keep(NATIVE_VIDEO_KEY, JSON.stringify(video));
     ui.cycle<NativeEngine>("Rendering Engine", ["classic", "eryri"], (v) => (v === "eryri" ? "ERYRI (Default)" : "Classic"), () => video.engine, (v) => ((video = { ...video, engine: v }), keepVideo()));
     ui.slider("Render distance", 0.5, 1.5, 0.05, () => video.distance ?? 1, (distance) => {
@@ -3542,7 +3541,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
       keepVideo();
     });
     ui.cycle<1 | 2 | 4>("Texture quality (ERYRI)", [1, 2, 4], (v) => ({ 1: "full", 2: "half", 4: "quarter" })[v], () => video.textures, (v) => ((video = { ...video, textures: v }), keepVideo()));
-  }
+  }, { under: "options", label: "Video Settings…" });
   model.addSection("Debug", (ui) =>
     buildGodMode(ui, {
       god: () => god,
