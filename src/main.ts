@@ -18,6 +18,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { clockText, holdWeather, lightingAt, newWeather, placeStreetLights, streetLightsJob, stepClock, stepWeather, sunAt } from "./world/sky";
 import { gameWallet, saveGames, gameMenu } from "./game/saveGames";
+import { goStraightIn, takeStraightIn, titleMenu } from "./ui/titleMenu";
 import { savedIn, serialiseSave, type SaveState } from "./save";
 import { STARTING_CASH, dropCash } from "./items/cash";
 import { PRICES, chooseDealers, dealerCorners, dealerOffer } from "./items/dealers";
@@ -2256,8 +2257,9 @@ async function start(): Promise<void> {
   // on your way to another region, or another game: not saved again (you'd come back in the air past the edge, or it
   // would be written over)
   let travelling = false;
+  let atTitle = () => false; // (no game entered yet, or left with it saved)
   const save = (verify = false) => {
-    if (travelling) return false;
+    if (travelling || atTitle()) return false;
     try {
       const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...savedControls(), jetFuel: controls.onFoot.pack.fuel, jetNitrous: controls.onFoot.pack.nitrous, ...(controls.onFoot.pack.worn ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, craving: habit.craving, cash: wallet.balance(), waste: savedWaste(region().id), robbed: robberies.snapshot(gameMinute()), minutes: clock.minutes, day: clock.day, weather: weather.blend >= 1 ? weather.kind : weather.next });
       games.keep(state);
@@ -2355,8 +2357,14 @@ async function start(): Promise<void> {
     appearance = next;
     redrawOutfit();
   });
-  gameMenu(menu.model, games, () => save(true), () => god,
-    r => { travelling = true; openRegion(r); }, canReach);
+  const disk = { getItem: (k: string) => localStorage.getItem(k), setItem: (k: string, v: string) => localStorage.setItem(k, v) };
+  const saveNow = () => menu.model.atTitle() || save(true);
+  const gamesPage = gameMenu(menu.model, games, saveNow, () => god,
+    r => { travelling = true; goStraightIn(disk); openRegion(r); }, canReach);
+  titleMenu(menu.model, { saved: () => !!games.current(), load: gamesPage.load, status: gamesPage.status, save: saveNow });
+  atTitle = menu.model.atTitle;
+  // (not on the way in from another region, nor where the address asks to start somewhere)
+  if (!takeStraightIn(disk) && !arriving && !asked) menu.model.openTitle();
   menu.onClose(() => {
     if (!connectedPad()) void canvas.requestPointerLock?.();
   });

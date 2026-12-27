@@ -64,10 +64,13 @@ struct HudView {
 /** The pause menu's page showing, from the shared menu (src/ui/menuModel.ts). */
 struct MenuView {
   struct Item {
-    std::string kind, text;
+    std::string kind, text, keys, pad;  // (keys, pad: a "row"'s other two columns)
+    bool disabled = false;  // greyed out, and passed over
+    bool plain() const { return kind == "note" || kind == "row"; }  // only read
     bool wide = false, done = false, focused = false;
     float at = -1;  // a slider's place, 0 to 1 (-1: not a slider)
   };
+  bool atTitle = false, logo = false;  // no game entered yet; and the title page itself (src/ui/titleMenu.ts)
   bool open = false, quit = false, h1 = false, grid = false;
   int portrait = 0;
   float portraitZoom = 0;

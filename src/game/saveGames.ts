@@ -162,7 +162,7 @@ export function gameMenu(model: MenuModel, games: ReturnType<typeof saveGames>, 
     restart(r);
   });
   ui.action("New Game…", () => model.show("new"));
-  ui.action("Load Game…", () => attempt(() => {
+  const openLoad = () => attempt(() => {
     if (!save()) throw new Error("Autosave failed");
     const slots = games.list();
     const load = model.makePage("load", "Load Game", { grid: true });
@@ -175,7 +175,8 @@ export function gameMenu(model: MenuModel, games: ReturnType<typeof saveGames>, 
     for (const item of load.items) if (!item.done) item.wide = true;
     if (!slots.length) choices.note("No saved games yet.");
     model.show("load");
-  }));
+  });
+  ui.action("Load Game…", openLoad);
   ui.action("Save Game", () => attempt(() => {
     if (!save()) throw new Error("Autosave failed");
     games.save(rules());
@@ -190,4 +191,5 @@ export function gameMenu(model: MenuModel, games: ReturnType<typeof saveGames>, 
   for (const r of [CY, LE]) pick.action(label(r), () => change(r, () => games.start(r, "Creative")));
   pick.note(() => status);
   model.link("Save Game…", "games");
+  return { load: openLoad, status: () => status };
 }

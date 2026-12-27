@@ -38,6 +38,17 @@ export const useLang = (l: Lang) => (current = l);
 const ENGINE_CY: Record<string, string> = {
   // the menu
   "Game Menu": "Dewislen y Gêm",
+  // the title page (titleMenu.ts)
+  "Continue": "Parhau",
+  "New Game…": "Gêm Newydd…",
+  "Load Game…": "Llwytho Gêm…",
+  "Save Game…": "Cadw Gêm…",
+  "New Game": "Gêm Newydd",
+  "Load Game": "Llwytho Gêm",
+  "Save Game": "Cadw Gêm",
+  "Multiplayer (coming later)": "Aml-chwaraewr (i ddod)",
+  "Exit": "Gadael",
+  "Quit to Title": "Yn ôl i'r Dudalen Deitl",
   "Search places  ( / )": "Chwilio am le  ( / )",
   "Nowhere of that name": "Does unman o'r enw yna",
   "Back to Game": "Yn ôl i'r Gêm",

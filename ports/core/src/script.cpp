@@ -1174,6 +1174,8 @@ MenuView Script::menuView() {
   MenuView v;
   v.open = j.value("open", false);
   v.quit = j.value("quit", false);
+  v.atTitle = j.value("atTitle", false);
+  v.logo = j.value("logo", false);
   v.restart = j.value("restart", "");
   v.portrait = j.value("portrait", 0);
   v.portraitZoom = j.value("zoom", 0.f);
@@ -1184,6 +1186,9 @@ MenuView Script::menuView() {
     MenuView::Item it;
     it.kind = i.value("kind", "");
     it.text = i.value("text", "");
+    it.keys = i.value("keys", "");
+    it.pad = i.value("pad", "");
+    it.disabled = i.value("disabled", false);
     it.wide = i.value("wide", false);
     it.done = i.value("done", false);
     it.focused = i.value("focused", false);

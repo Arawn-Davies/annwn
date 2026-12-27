@@ -834,7 +834,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   if (cmd) {
     const int target = !std::strcmp(cmd, "up") ? focusAbove_ : !std::strcmp(cmd, "down") ? focusBelow_ : -1;
     if (target < 0 && (!std::strcmp(cmd, "up") || !std::strcmp(cmd, "down")) &&
-        std::none_of(menu_.items.begin(), menu_.items.end(), [](const auto& i) { return !i.done && i.kind != "note"; }))
+        std::none_of(menu_.items.begin(), menu_.items.end(), [](const auto& i) { return !i.done && !i.plain() && !i.disabled; }))
       menuScroll_ += mUp ? -50.f : 50.f;
     else if (target >= 0) script_->menuCommand("focus:" + std::to_string(target));
     else script_->menuCommand(cmd);
@@ -1594,7 +1594,7 @@ void App::drawMenu(int width, int height) {
   {
     int n = 0;
     for (const auto& it : menu_.items)
-      if (it.kind != "note") places.push_back({&it, n++});
+      if (!it.plain() && !it.disabled) places.push_back({&it, n++});
   }
   auto placeOf = [&places](const MenuView::Item* it) {
     for (const auto& p : places)
@@ -1638,7 +1638,7 @@ void App::drawMenu(int width, int height) {
       y += gap;
       continue;
     }
-    const float h = bh;
+    const float h = it.kind == "row" ? 26 * s : bh;
     if (full) {
       boxes.push_back({menu_.grid ? colX : colX, y, menu_.grid ? inner : colW, h, &it});
       y += h + gap;
@@ -1670,7 +1670,7 @@ void App::drawMenu(int width, int height) {
   menuLimit_ = limit;
   float scroll = std::clamp(menuScroll_ * s, 0.f, limit);
   for (const Box& b : boxes) {
-    if (b.item->kind == "note") continue;
+    if (b.item->plain() || b.item->disabled) continue;
     const int id = placeOf(b.item);
     if (lastY != b.y) rows.emplace_back(id, id);
     else rows.back().second = id;
@@ -1722,11 +1722,24 @@ void App::drawMenu(int width, int height) {
       text_->write(b.line, b.x + 2 * s, by + 15 * s, 13 * s, muted);
       return;
     }
+    if (it.kind == "row") {
+      // a line of the controls: what it does, its keys, its button (the first line heads the columns)
+      const bool head = it.text.empty();
+      const float at[] = {0, 0.46f, 0.73f}, room[] = {0.45f, 0.26f, 0.27f};
+      const std::string* words[] = {&it.text, &it.keys, &it.pad};
+      for (int k = 0; k < 3; k++) {
+        const float fit = 13 * s * std::min(1.f, (b.w * room[k] - 6 * s) / std::max(1.f, text_->width(*words[k], 13 * s)));
+        text_->write(*words[k], b.x + 2 * s + b.w * at[k], by + 17 * s, fit, head || !k ? muted : white);
+      }
+      text_->rect(b.x, by + b.h - 1, b.w, 1, glm::vec3(1), 0.07f);
+      return;
+    }
     text_->rect(b.x, by, b.w, b.h, glm::vec3(1), it.focused ? 0.11f : 0.045f);
     if (it.focused) text_->rect(b.x, by + 8 * s, 3 * s, b.h - 16 * s, red);
     const float shift = it.focused ? 3 * s : 0;
     const float font = 15 * s * std::min(1.f, (b.w - 32 * s - shift) / std::max(1.f, text_->width(it.text, 15 * s)));
-    text_->write(it.text, b.x + 16 * s + shift, by + b.h / 2 + font / 3 - (it.at >= 0 ? 4 * s : 0), font, white);
+    text_->write(it.text, b.x + 16 * s + shift, by + b.h / 2 + font / 3 - (it.at >= 0 ? 4 * s : 0), font, it.disabled ? muted * 0.6f : white);
+    if (it.disabled) return;
     const float hitTop = std::max(top, by);
     menuHits_.push_back({b.x, hitTop, b.w, std::min(top + view, by + b.h) - hitTop, placeOf(&it), it.at >= 0, b.x + 14 * s, b.w - 28 * s});
     if (it.at >= 0) {

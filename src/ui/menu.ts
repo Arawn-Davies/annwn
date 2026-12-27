@@ -1,5 +1,6 @@
-import { BUTTONS, type Settings } from "../input/gamepad";
+import { type Settings } from "../input/gamepad";
 import { t as tr } from "./lang";
+import { controlsPages } from "./controlsPages";
 import { type MenuItem, type MenuPage, addOptions, createMenuModel } from "./menuModel";
 
 /**
@@ -9,28 +10,6 @@ import { type MenuItem, type MenuPage, addOptions, createMenuModel } from "./men
  * darkened and blurred. What's on the pages and moving about them is menuModel.ts, shared with the
  * native ports; this only draws it and takes the mouse.
  */
-
-const KEYBOARD: [string, string][] = [
-  ["W A S D", "move / drive"],
-  ["Mouse", "look"],
-  ["← → ↑ ↓", "look (on foot)"],
-  ["Click", "punch or shoot"],
-  ["Shift", "run / fly fast"],
-  ["Space", "jump / handbrake / fly up"],
-  ["E", "use: doors, car, dealer, train"],
-  ["C", "talk / order at the bar / fly down"],
-  ["F", "walk or fly"],
-  ["V", "bring the car"],
-  ["H", "the horn"],
-  ["B", "jetpack on or off (Space: rise)"],
-  ["Q (hold)", "weapon wheel"],
-  ["1-6", "weapon slots"],
-  ["U / G", "choose / take what you're holding"],
-  ["R", "reload"],
-  ["M / N", "large map / corner map"],
-  ["Esc", "this menu / back"],
-  ["T, ` or /", "the chat and its commands (/help lists them; Tab finishes a word)"],
-];
 
 const CSS = `
 .amenu { position:fixed; inset:0; display:none; z-index:40; align-items:center; justify-content:center;
@@ -70,9 +49,13 @@ const CSS = `
 .amenu .slider span { position:relative; pointer-events:none; padding-bottom:8px; }
 .amenu .slider input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:ew-resize; margin:0; }
 .amenu .note { color:#9fb0bd; font-weight:400; font-size:13px; padding:4px 2px; }
-.amenu .keys { display:grid; grid-template-columns:1fr 1fr; gap:4px 28px; width:100%; font-weight:400; font-size:14px; }
-.amenu .keys b { display:block; margin:6px 0 6px; font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:#9fb0bd; }
-.amenu .keys div.row { display:grid; grid-template-columns:110px 1fr; gap:8px; padding:4px 0; border-bottom:1px solid rgba(255,255,255,.06); }
+.amenu .keyrow { display:grid; grid-template-columns:46fr 27fr 27fr; gap:10px; padding:5px 2px; font-weight:400; font-size:14px;
+  color:#9fb0bd; border-bottom:1px solid rgba(255,255,255,.06); }
+.amenu .keyrow span + span { color:#eef2f5; }
+.amenu .keyrow.head span { color:#9fb0bd; font-size:12px; font-weight:600; }
+.amenu .btn.disabled { opacity:.4; cursor:default; }
+.amenu.title .page { width:min(420px,94%); }
+.amenu.title h1, .amenu.title h2 { font-size:54px; font-weight:800; }
 .amenu .about { white-space:pre-wrap; font-weight:400; font-size:14px; line-height:1.55; background:rgba(255,255,255,.04); border-radius:8px; padding:14px 16px; }
 `;
 
@@ -101,41 +84,11 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
     return name ? `Controller connected: ${name}` : "No controller connected. Wired or Bluetooth: pair it with the computer, then press a button on it.";
   });
   // the pages that are more than buttons, drawn here
-  model.makePage("controls", "Controls");
+  controlsPages(model, false);
   model.makePage("about", "About & Credits");
   model.linkLast("Controls…", "controls");
   model.linkLast("About & Credits…", "about");
   const extra: Record<string, () => HTMLElement> = {
-    controls: () => {
-      const keys = document.createElement("div");
-      keys.className = "keys wide";
-      const column = (title: string, rows: [string, string][]) => {
-        const c = document.createElement("div");
-        const t = document.createElement("b");
-        t.textContent = tr(title);
-        c.appendChild(t);
-        for (const [k, v] of rows) {
-          const r = document.createElement("div");
-          r.className = "row";
-          const kk = document.createElement("span");
-          kk.textContent = tr(k);
-          const vv = document.createElement("span");
-          vv.textContent = tr(v);
-          r.append(kk, vv);
-          c.appendChild(r);
-        }
-        keys.appendChild(c);
-      };
-      column("Keyboard and mouse", KEYBOARD);
-      column("Controller", [
-        ["Left stick", "move / steer"],
-        ["Right stick", "look"],
-        ["RT", "shoot / accelerate"],
-        ["LT", "brake / reverse"],
-        ...Object.values(BUTTONS).map((b) => [b.label, b.does] as [string, string]),
-      ]);
-      return keys;
-    },
     about: () => {
       const a = document.createElement("div");
       a.className = "about";
@@ -149,6 +102,7 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
   const draw = () => {
     const page: MenuPage | undefined = model.current();
     root.classList.toggle("character", page?.id === "character");
+    root.classList.toggle("title", !!page?.logo);
     root.style.display = page ? "flex" : "none";
     if (!page) {
       shownId = "";
@@ -158,7 +112,7 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
     const el = document.createElement("div");
     el.className = "page on";
     const h = document.createElement(page.h1 ? "h1" : "h2");
-    h.textContent = tr(page.title);
+    h.textContent = page.name?.() ?? tr(page.title);
     const scroll = document.createElement("div");
     scroll.className = "scroll";
     const body = document.createElement("div");
@@ -188,6 +142,16 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
     focusEl?.scrollIntoView({ block: "nearest" });
   };
   const drawItem = (item: MenuItem): HTMLElement => {
+    if (item.kind === "row") {
+      const r = document.createElement("div");
+      r.className = item.text() ? "keyrow wide" : "keyrow head wide";
+      for (const text of [item.text(), item.keys?.() ?? "", item.pad?.() ?? ""]) {
+        const c = document.createElement("span");
+        c.textContent = text;
+        r.appendChild(c);
+      }
+      return r;
+    }
     if (item.kind === "note") {
       const n = document.createElement("div");
       n.className = "note wide";
@@ -227,7 +191,7 @@ export function createMenu(opts: { settings: Settings; onChange: (s: Settings) =
       return wrap;
     }
     const b = document.createElement("div");
-    b.className = `btn${item.wide ? " wide" : ""}${item.done ? " done" : ""}`;
+    b.className = `btn${item.wide ? " wide" : ""}${item.done ? " done" : ""}${item.disabled ? " disabled" : ""}`;
     b.textContent = item.text();
     b.addEventListener("click", () => model.press(item));
     return b;

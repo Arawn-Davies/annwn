@@ -48,7 +48,9 @@ import * as look from "./look";
 import { clockText, holdWeather, lightingAt, newWeather, stepClock, stepWeather, sunAt, type Clock } from "../world/sky";
 import { dateText, moonPhase, today } from "../world/calendar";
 import { DEFAULT_SETTINGS, KEY_ORBIT, KEY_ORBIT_TILT, KEY_TILT, KEY_TURN, MOUSE_LOOK, SETTINGS_KEY, padX, parseSettings, type Settings } from "../input/gamepad";
-import { addOptions, createMenuModel } from "../ui/menuModel";
+import { addOptions, createMenuModel, type MenuModel } from "../ui/menuModel";
+import { controlsPages } from "../ui/controlsPages";
+import { goStraightIn, takeStraightIn, titleMenu } from "../ui/titleMenu";
 import { adaptiveScale } from "../ui/adaptiveScale";
 import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, hostVideo, nativeVideoFailed, parseNativeVideo } from "../ui/nativeVideo";
 import { alignSpans } from "../world/spanGrade";
@@ -404,6 +406,7 @@ let arriveFlying: (c: Carried) => boolean = () => false;
 export function arrive(text: string): boolean {
   const c = carriedFor(text, region().id, Date.now());
   if (!c) return false;
+  gameMenuModel?.enter(); // (on your way in from another region: no title)
   if (c.kind === "walk") {
     if (!you) return false;
     you.controls.respawn(walkingStart().x,walkingStart().z);
@@ -686,7 +689,11 @@ export function loadSettings() {
 }
 
 /** Save the game, as the web game does every two seconds and on leaving. */
+/** The menu, once it's made: whether you're at the title. */
+let gameMenuModel: MenuModel | undefined;
+const disk = { getItem: kept, setItem: keep };
 export function saveGame(verify = false) {
+  if (gameMenuModel?.atTitle()) return; // (no game entered yet, or left with it saved)
   if (leftForAnother) return; // (on your way to another region: this one's last save stands, as the web game's)
   if (!you || !combat) return;
   const weather = skyWeather ? (skyWeather.blend >= 1 ? skyWeather.kind : skyWeather.next) : undefined;
@@ -3476,36 +3483,6 @@ export function command(line: string): string {
     .join("\n");
 }
 
-/** The Switch's buttons, for the Controls page. */
-const SWITCH_CONTROLS: [string, string][] = [
-  ["Left stick", "move"],
-  ["Right stick", "look"],
-  ["L-stick click (hold)", "run"],
-  ["A", "jump"],
-  ["B", "talk; in a conversation, D-pad and A choose; at the bar, order"],
-  ["Y", "use: a door, your car, a bike, an aircraft, a train, the reservoir gate; buy from a dealer; take a car from the traffic"],
-  ["ZR (on foot)", "punch or shoot"],
-  ["ZL (on foot, a gun in hand)", "aim down the sights"],
-  ["L (hold)", "the weapon wheel (time slows): right stick points, D-pad changes the weapon"],
-  ["D-pad left / right", "the previous or next weapon"],
-  ["R", "choose what to take"],
-  ["X", "take it, on foot, driving or flying (on foot with a gun in hand: reload, unless R has just chosen)"],
-  ["ZR / ZL (driving)", "accelerate / brake and reverse"],
-  ["Left stick (driving)", "steer; A: handbrake (a BMX: hold, let go to hop; in the air the stick spins and flips it)"],
-  ["ZR / ZL (flying)", "throttle up / down"],
-  ["Left stick (flying)", "back lifts the nose; left and right roll"],
-  ["Y (moving)", "bail out of anything, at any speed"],
-  ["A (falling)", "open the parachute; Y cuts it away"],
-  ["A (jetpack on)", "hold to rise; L-stick click: fast"],
-  ["R-stick click", "bring your car to the nearest road (written off: the garage)"],
-  ["D-pad up", "the large map"],
-  ["D-pad down", "the timetable for the nearest station or bus stop"],
-  ["−", "fly freely; again, walk from right there"],
-  ["A / B (flying freely)", "up / down; L-stick click: fast"],
-  ["+", "this menu"],
-  ["D-pad, A, B", "move about the menu, choose, back"],
-];
-
 /**
  * The pause menu: the web game's own pages and moving about them (src/ui/menuModel.ts), the Options it
  * shares with the web game, and the port's Controls, About and Quit. The port draws `view()` and sends
@@ -3587,13 +3564,13 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
       },
     }),
   );
-  const controls = model.makePage("controls", "Controls");
-  const cui = model.uiFor(controls);
-  for (const [k, v] of SWITCH_CONTROLS) cui.note(() => `${t(k)}: ${t(v)}`);
+  controlsPages(model, true);
   const aboutPage = model.makePage("about", "About & Credits");
   model.uiFor(aboutPage).note(about);
   let restart = "";
-  gameMenu(model, games, () => !!saveGame(true), () => god, r => { restart = r; leftForAnother = true; }, r => worlds.split(" ").includes(r));
+  // (from the title there's nothing to save first: no game's been entered, or it was saved as you left it)
+  const saveNow = () => model.atTitle() || !!saveGame(true);
+  const gamesPage = gameMenu(model, games, saveNow, () => god, r => { restart = r; leftForAnother = true; goStraightIn(disk); }, r => worlds.split(" ").includes(r));
   const portrait = characterMenu(model, () => appearance, dressPlayer);
   garageMenu(model,garage,habit,()=>parked(),k=>selectCar(k));
   model.linkLast("Controls…", "controls");
@@ -3602,7 +3579,10 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
     consoleAsked = true; // the host asks for a line (the Switch's own keyboard) and runs it with command()
     model.close();
   });
+  titleMenu(model, { saved: () => !!games.current(), load: gamesPage.load, status: gamesPage.status, save: saveNow, exit: () => (quit = true) });
   model.linkAction("Quit Game", () => (quit = true));
+  gameMenuModel = model;
+  if (!takeStraightIn(disk)) model.openTitle();
   return {
     turn(travel: number, x: number, y: number, dt: number) {
       const preview = portrait(travel, deadzone(y)*dt, deadzone(x)*dt);
@@ -3617,6 +3597,8 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
     /** "toggle" (+), "back" (B), "choose" (A), "up", "down", "left", "right"; and a mouse's: "focus:N" (the
      * button at place N), "slide:F" (the highlighted slider to F of its way, 0 to 1). */
     command(name: string) {
+      if (name === "skipTitle") return model.enter();
+      if (name === "title") return model.openTitle();
       if (name === "toggle") return model.isOpen() ? model.close() : model.open();
       if (!model.isOpen()) return;
       if (name.startsWith("focus:")) return model.focusAt(Number(name.slice(6)));
@@ -3647,7 +3629,8 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
       return JSON.stringify({
         open: !!page,
         quit, restart, portrait: preview ? preview.view + 1 : 0, zoom: preview?.zoom ?? 0,
-        title: page ? t(page.title) : "",
+        atTitle: model.atTitle(), logo: !!page?.logo,
+        title: page ? (page.name?.() ?? t(page.title)) : "",
         h1: !!page?.h1,
         grid: !!page?.grid,
         items: (page?.items ?? []).map((i) => ({
@@ -3656,6 +3639,8 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
           // Give controls that consume Left/Right their own row, so every
           // value remains reachable with the D-pad.
           wide: !!(i.wide || i.slider || i.step),
+          keys: i.keys?.(), pad: i.pad?.(),
+          disabled: !!i.disabled,
           done: !!i.done,
           focused: i === focused,
           at: i.slider ? (i.slider.get() - i.slider.min) / (i.slider.max - i.slider.min) : -1,

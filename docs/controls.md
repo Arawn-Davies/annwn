@@ -1,6 +1,7 @@
 # Controls
 
-Everything here is also in the game, under **Controls** in the pause menu (Esc). Controllers work
+Everything here is also in the game, under **Controls** on the title page and in the pause menu (Esc): a page each for walking,
+weapons, driving, stunts, the tank, boats, flying, the helibike, the jetpack, the free camera, maps, menus and cheats. Controllers work
 wired or over Bluetooth: anything the browser sees in the standard layout (Xbox, PlayStation,
 Switch Pro), paired with the computer first. The help in the corner switches to the controller's
 buttons when one is in use.
@@ -148,6 +149,12 @@ was, even in mid-air (and you fall from there).
 | Go somewhere | double-click it | move the crosshair there, X |
 | Set or clear a waypoint | right-click it | move the crosshair there, Y |
 | Search for a place or a street | / | |
+
+## The title page
+
+The game starts here, over a moving view of the country: Continue (if there's a saved game), New Game, Load Game, Options,
+Controls, Multiplayer (greyed out: it isn't made yet), About & Credits, and Exit in the desktop game. Quit to Title in the
+pause menu saves and comes back to it.
 
 ## The pause menu
 

@@ -18,10 +18,16 @@ export type UI = {
 };
 
 export type MenuItem = {
-  kind: "button" | "slider" | "note";
+  /** A "row" is a line of the controls: what it does, its keys and its button on a controller. */
+  kind: "button" | "slider" | "note" | "row";
   /** The text shown, in the chosen language. */
   text: () => string;
   wide?: boolean;
+  /** A row's other two columns. */
+  keys?: () => string;
+  pad?: () => string;
+  /** Greyed out: passed over, and nothing happens if it's pressed. */
+  disabled?: boolean;
   /** The Done button that ends a page. */
   done?: boolean;
   press?: () => void;
@@ -33,7 +39,11 @@ export type MenuItem = {
 export type MenuPage = {
   id: string;
   title: string;
+  /** Its title in the chosen language, where that isn't t()'s. */
+  name?: () => string;
   h1?: boolean;
+  /** The title page itself: the game's name drawn large. */
+  logo?: boolean;
   grid?: boolean;
   items: MenuItem[];
   onShow?: () => void;
@@ -44,13 +54,14 @@ export function createMenuModel() {
   const stack: string[] = [];
   let focus = 0;
   let open = false;
+  let titled = false; // (on the title page, or a page reached from it: no game entered yet)
   const listeners: (() => void)[] = [];
   let sound: (name: "tick" | "choose" | "back") => void = () => {};
   const changed = () => {
     for (const l of listeners) l();
   };
 
-  const focusable = (p: MenuPage) => p.items.filter((i) => i.kind !== "note");
+  const focusable = (p: MenuPage) => p.items.filter((i) => i.kind !== "note" && i.kind !== "row" && !i.disabled);
   const current = () => pages.get(stack[stack.length - 1] ?? "main");
   /** A clicked item takes the focus, so the page, kept scrolled to its focused item, stays where it is. */
   const focusOn = (item: MenuItem) => {
@@ -67,12 +78,14 @@ export function createMenuModel() {
   };
   let onClose = () => {};
   const close = () => {
+    if (titled) return;
     open = false;
     stack.length = 0;
     changed();
     onClose();
   };
   const back = () => {
+    if (titled && stack.length <= 1) return;
     stack.pop();
     if (!stack.length) return close();
     const id = stack.pop()!;
@@ -127,6 +140,20 @@ export function createMenuModel() {
     show,
     makePage,
     uiFor,
+    addRow: (page: MenuPage, text: () => string, keys: () => string, pad: () => string) =>
+      void add(page, { kind: "row", text, keys, pad, wide: true }),
+    /** On to the title page, the game held behind it. */
+    openTitle() {
+      titled = open = true;
+      stack.length = 0;
+      show("title");
+    },
+    atTitle: () => titled,
+    /** Into the game, from the title. */
+    enter() {
+      titled = false;
+      if (open) close();
+    },
     /** The page showing, and which of its buttons is highlighted. */
     current: () => (open ? current() : undefined),
     focused: () => {
@@ -135,16 +162,19 @@ export function createMenuModel() {
     },
     isOpen: () => open,
     open() {
+      if (titled) return;
       sound("choose");
       open = true;
       stack.length = 0;
       show("main");
     },
     close() {
+      if (titled) return;
       sound("back");
       close();
     },
     back() {
+      if (titled && stack.length <= 1) return;
       sound("back");
       back();
     },
@@ -157,6 +187,7 @@ export function createMenuModel() {
       const p = current();
       if (!p) return;
       const n = focusable(p).length;
+      if (!n) return;
       focus = (focus + dir + n) % n;
       sound("tick");
       changed();
@@ -198,6 +229,7 @@ export function createMenuModel() {
     },
     /** Press a given button (the web game's clicks). */
     press(item: MenuItem) {
+      if (item.disabled) return;
       focusOn(item); // (before it acts: a button that opens a page starts that page at its top)
       if (item.press) sound(item.done ? "back" : "choose");
       item.press?.();
