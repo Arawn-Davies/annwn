@@ -277,6 +277,8 @@ const ENGINE_CY: Record<string, string> = {
   "Pub or bar": "Tafarn neu far",
   '"Don\'t shoot! Take it!" · The alarm\'s gone': '"Peidiwch â saethu! Cymerwch o!" · Mae\'r larwm wedi canu',
   '"There\'s nothing left in it!"': '"Does dim ar ôl ynddo!"',
+  "Filled up": "Tanc llawn",
+  "Filling up · drive off when you've had enough": "Yn llenwi · gyrrwch i ffwrdd pan gewch ddigon",
   "Bank": "Banc",
   "Supermarket": "Archfarchnad",
   "Off-licence": "Siop ddiodydd",
@@ -445,6 +447,7 @@ const CARS: Record<string, string> = { hatchback: "car bach", SUV: "SUV", bicycl
 
 // Text with numbers or names in it
 const PATTERNS: [RegExp, (...m: string[]) => string][] = [
+  [/^Filled up: £([\d.]+)$/, (_, n) => `Wedi llenwi: £${n}`],
   [/^Robbed: £(\d+)$/, (_, n) => `Wedi dwyn: £${n}`],
   [/^You got away with £(\d+)$/, (_, n) => `Fe ddihangoch gyda £${n}`],
   [/^(.+) · Upper Town$/, (_, p) => `${p} · Y Dref Uchaf`],

@@ -443,6 +443,10 @@ health centre all the same. A wrecked car you left is a burnt-out shell when you
 
 Survival starts you with £100. Cash lies about the streets (£1 to £100, mostly small change).
 
+**Petrol stations.** Most have a canopy and two pumps out in front, where there's room for them. Stop by a pump in a car
+or on a motorbike and it fills, about nine seconds from empty and £70 for a whole tank: drive off when you've had enough
+and you pay for what you took. (`/refuel` still works anywhere.)
+
 **Robbing a shop.** Go into a shop, café, bank or any of the others with a till, and aim a gun at whoever's behind the
 counter (or swing something heavy at them, close to). They put their hands up and hand it over a bit at a time; the alarm
 goes as soon as you start, and the police know. Walk off early and you keep what you've got so far. The till's empty for

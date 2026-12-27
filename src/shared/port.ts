@@ -130,6 +130,7 @@ import { type Plan, floorUnder } from "../world/storeys";
 import { type Occupant, type PubVisit, furnishRoom, indoorAct, pubNamesOf } from "../world/rooms";
 import { createRobberies } from "../game/robbery";
 import { useOf } from "../world/usage";
+import { createForecourts } from "../world/forecourts";
 import { type Front, shopFronts, shopFrontsJob, signsNear, tradeMarks } from "../world/shopFronts";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, stopTalk, streetAct, talkOver } from "../game/talk";
 import { PRICES, dealerOffer } from "../items/dealers";
@@ -3956,6 +3957,13 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     const at = pedestrianPose(p, people.graph);
     return [{ x: at.x, y: ground(at.x, at.z), z: at.z }];
   });
+  // the petrol stations' canopies and pumps (world/forecourts.ts, the web game's)
+  const drawnGround = (x: number, z: number) => { const y = ground(x, z); return y + underfoot(x, z, y); };
+  let frontsLaid: Front[] | undefined;
+  const forecourts = createForecourts({
+    add: (o) => movers.add(o), remove: (o) => movers.remove(o), ground: drawnGround, solids: () => obstacles, say: (text) => you?.say(t(text)),
+    taken: (x, z) => wetAt(floorAt, x, z) || !!(town && onRoad(x, z, town.roadIndex)), inside: (x, z) => !!(obstacles && insideAny(x, z, obstacles)),
+  });
   townSetRoads = function* (next: Road[]) {
     townRoads = next;
     buildReservoirZone();
@@ -4059,6 +4067,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         lampsOn,
       });
       parkedForces?.step(dt, { x, z });
+      if (fronts !== frontsLaid) forecourts.set((frontsLaid = fronts), buildings); // (the map about you's changed)
+      forecourts.step(dt, { x, z }, you?.controls.mode() === "drive" ? you.controls.car() : undefined, wallet, god);
       wrecks?.step(dt, { x, z });
       const t2 = Date.now();
       timing.people += t1 - t0;

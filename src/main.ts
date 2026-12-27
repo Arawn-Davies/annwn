@@ -158,6 +158,7 @@ import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdC
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
 import { createPassengers } from "./world/passengers";
 import { shopFronts, tradeMarks, TRADE_MARKS } from "./world/shopFronts";
+import { createForecourts } from "./world/forecourts";
 import { createShopSigns } from "./world/shopSigns";
 import { signBoard } from "./world/signBoard";
 import { CHARACTERS, makeCharacter, steerCharacter } from "./region/characters";
@@ -707,6 +708,10 @@ async function start(): Promise<void> {
   // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
   let pubNames = pubNamesOf(world.buildings); // (and the buildings marked as pubs: again when they're laid out again)
   const signs: THREE.Object3D[] = [];
+  const forecourts = createForecourts({
+    add: (o) => scene.add(o), remove: (o) => scene.remove(o), ground: drawnFloor, solids: () => obstacles, say: (text) => overlay.say(text),
+    taken: (x, z) => wet(x, z) || !!(roadIndex && onRoad(x, z, roadIndex)), inside: (x, z) => !!(obstacles && insideAny(x, z, obstacles)),
+  });
   const shopSigns = createShopSigns((o) => scene.add(o), (o) => scene.remove(o), (x, z) => world.groundHeight(x, z));
   // (placed again when a sector of the map comes or goes: the pubs' and shops' that are loaded)
   const placeSigns = () => {
@@ -749,7 +754,9 @@ async function start(): Promise<void> {
       signs.push(sprite);
     }
     // the shops, by their names, each in its trade's colours (world/shopFronts.ts)
-    shopSigns.set(shopFronts(world.buildings));
+    const fronts = shopFronts(world.buildings);
+    shopSigns.set(fronts);
+    forecourts.set(fronts, world.buildings);
   };
   placeSigns();
   obstacles = buildObstacleIndex(world.solid, SOLID_CHUNK);
@@ -4059,6 +4066,7 @@ async function start(): Promise<void> {
         lampsOn: light.lampsOn,
       });
       parkedForces.step(dt, me);
+      forecourts.step(dt, me, controls.mode() === "drive" ? car : undefined, wallet, god);
       road.step(dt, me);
       trafficPoses = trafficSystem.poses();
     }

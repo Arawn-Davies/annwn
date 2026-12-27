@@ -39,3 +39,36 @@ export function refuel(v: Tank | undefined, wallet: { cash: number }, god: GodSt
   if (!free) wallet.cash = Math.round(wallet.cash * 100 - paid) / 100;
   return "Refuelled" + (free ? "" : " for £" + (paid / 100).toFixed(2)) + fuelText(v);
 }
+
+const TANK = 70; // pounds, a car's
+const FILLS = 9; // seconds at the pump, from empty
+/** Someone at a pump: how long they've been stopped there, how much of a tank they've had, and whether that's all. */
+export type Filling = { tank: Tank; still: number; taken: number; done: boolean };
+const cost = (taken: number) => Math.round(taken * TANK * 100) / 100;
+/** What's owed, taken: the message for it, if there was any. */
+export function settle(f: Filling, wallet: { cash: number }, god: GodState): string | undefined {
+  const due = cost(f.taken), free = god.on && god.infiniteMoney;
+  f.taken = 0;
+  if (!due) return undefined;
+  if (!free) wallet.cash = Math.max(0, Math.round((wallet.cash - due) * 100) / 100);
+  return free ? "Filled up" : `Filled up: £${due.toFixed(2)}`;
+}
+/** `dt` seconds stopped at a pump: after a moment it's filled, as far as your money goes. */
+export function fillUp(f: Filling, v: Tank, dt: number, wallet: { cash: number }, god: GodState): string | undefined {
+  if (f.done || !motorised(v) || (god.on && god.infiniteFuel)) return undefined;
+  const was = f.still;
+  f.still += dt;
+  if (f.still < 1) return undefined;
+  const free = god.on && god.infiniteMoney, had = v.fuel ?? 1;
+  if (was < 1) {
+    if (had > 0.98) return void (f.done = true);
+    if (!free && wallet.cash < 1) return (f.done = true), "! Not enough cash for fuel.";
+  }
+  const most = free ? Infinity : wallet.cash / TANK - f.taken, more = Math.min(1 - had, dt / FILLS, Math.max(0, most));
+  v.fuel = had + more;
+  f.taken += more;
+  if (v.fuel < 0.9999 && more >= dt / FILLS - 1e-9) return was < 1 ? "Filling up · drive off when you've had enough" : undefined;
+  if (v.fuel >= 0.9999) v.fuel = 1;
+  f.done = true;
+  return settle(f, wallet, god);
+}
