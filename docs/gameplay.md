@@ -143,8 +143,8 @@ touring racer and a GT racer, faster again.
 - **The tank's gun.** The turret turns to where you look, no faster than a tank's does, and stays on its mark while the hull
   turns under it. Hold W and the hull comes slowly round to where the turret's aimed as you go. A shell takes about two
   seconds to load, and goes off where it lands: on people, cars, parked aircraft and those sent after you.
-- **Damage.** Bodywork dents where it's hit, deeper the harder it is. Bumpers, bonnets, doors and lamps come loose and
-  fall off, the glass goes, and a car hit hard enough burns and blows up. Hit someone else's car and it's thrown as its
+- **Damage.** Bodywork dents where it's hit, deeper the harder it is. Bumpers, doors and mirrors come off, lamps and
+  glass break, and a car hit hard enough burns and blows up. Hit someone else's car and it's thrown as its
   weight says: a tank hardly notices a hatchback.
 - **Shot at.** Bullets break a car's glass and go on through where it was. A tyre shot out goes down onto its rim, and
   the car pulls to that side.
