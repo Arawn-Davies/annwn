@@ -61,7 +61,7 @@ test("every road vehicle's driven, its name on screen", async () => {
     expect(from.vehicle, s).toContain(name);
     expect(Math.hypot(to.x - from.x, to.z - from.z), s).toBeGreaterThan(3);
   }
-});
+}, 60_000); // (the game's started afresh for each: seconds, and more on a busy machine)
 
 test("a tank on the keyboard: E swings its turret (the camera with it, and the hull after it on W), a click fires, X gets out", () => {
   command("/spawn tank");
