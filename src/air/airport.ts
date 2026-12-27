@@ -3,6 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
 import { releaseWreck, setWrecked } from "../world/wreck";
 import { inPoly } from "../world/publicLand";
+import { devastated } from "../world/devastation";
 import type { Airfield } from "../world/world";
 import { homeField } from "./homeField";
 import { type Body, type Contact, type Flown, flown, planeSolid } from "./contact";
@@ -182,7 +183,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
       const ready = fleet.filter((f) => f.craft !== flying && !f.craft.wrecked && f.craft.grounded && atSpot(f)).length;
       if (ready < KEEP_READY && secs - lastRestock > RESTOCK_EVERY) {
         const free = parkingSlots.find((sp) => !fleet.some((f) => Math.hypot(f.craft.x - sp.x, f.craft.z - sp.z) < 12));
-        if (free) {
+        if (free && !devastated(free.x, free.z)) {
           lastRestock = secs;
           if (fleet.length >= FLEET_MAX) {
             const k = fleet.findIndex((f) => f.craft !== flying && Math.hypot(f.craft.x - me.x, f.craft.z - me.z) > 300);
@@ -218,6 +219,12 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
     stepFlights(dt: number, secs: number, me: { x: number; y: number; z: number }, onCrash: (x: number, y: number, z: number) => void) {
       for (const f of flights) {
         if (secs < f.waitUntil) continue;
+        if (devastated(f.plane.x, f.plane.z)) {
+          // (a bomb's been over: down if it was up, and none after it)
+          if (f.mesh.visible) leaveWreck(f.plane.x, f.plane.z, f.plane.heading, secs, f.plane.kind);
+          f.mesh.visible = false;
+          continue;
+        }
         const ev = stepPlane(f.plane, dt, me, airGround);
         f.mesh.visible = f.plane.phase !== "wreck" && f.plane.phase !== "landed";
         f.mesh.position.set(f.plane.x, f.plane.y + AIRCRAFT[f.plane.kind].gear, f.plane.z);

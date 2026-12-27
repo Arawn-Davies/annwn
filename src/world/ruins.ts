@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import { type Building, roofOf } from "./buildings";
+import { devastated } from "./devastation";
 
 export const RUINS_MAX = 12; // as many as the shaders are told of at once: the first down is stood up again for a 13th
 const HEAP = 2; // metres: about how high what's left stands
@@ -16,8 +17,8 @@ const ids = new Set<number>();
 const data = new Float32Array(RUINS_MAX * 8);
 const uniforms = { uFallen: { value: data }, uFallenCount: { value: 0 } };
 
-/** Whether a building's down: no way in, no rooms to see into, no panes to break. */
-export const isRuined = (b: { id: number }): boolean => ids.has(b.id);
+/** Whether a building's down (in an earthquake, or a bomb's been over it): no way in, no rooms to see into, no panes to break. */
+export const isRuined = (b: { id: number; points: number[] }): boolean => ids.has(b.id) || devastated(b.points[0], b.points[1]);
 export const ruinCount = (): number => ruins.length;
 /** The ruins for a shader, or undefined with none. */
 export const ruinData = (): Float32Array | undefined => (ruins.length ? data.subarray(0, ruins.length * 8) : undefined);

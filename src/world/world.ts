@@ -1,4 +1,5 @@
 import { addFallen, fallenShadow } from "./ruins";
+import { wasteMesh } from "./wasteLook";
 import { cutRailBed } from "./railBed";
 import * as THREE from "three";
 import { tileExtent } from "./tileExtent";
@@ -266,6 +267,7 @@ function shade<T extends THREE.Object3D>(root: T): T {
     o.castShadow = /^(buildings|structure|vegetation:trees|barriers:(wall|hedge|barbed|fence))/.test(name);
     o.receiveShadow = !name.startsWith("backdrop");
     if (name.startsWith("buildings")) o.customDepthMaterial = fallenShadow();
+    wasteMesh(o as THREE.Mesh, name); // (a bomb's: wasteLook.ts)
   });
   return root;
 }

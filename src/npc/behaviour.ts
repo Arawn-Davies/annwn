@@ -1,4 +1,5 @@
 import { ARMY, SHOOT } from "../combat/wanted";
+import { devastated } from "../world/devastation";
 import { newRagdoll } from "./ragdoll";
 import { type Pedestrian, type WalkGraph, draw, nearestNode, pedestrianPose } from "./pedestrians";
 
@@ -169,7 +170,7 @@ export function stepBehaviour(
 ): void {
   for (const p of actors) {
     if (p.down) {
-      if (p.health <= 0 && p.down.elapsed >= KNOCKED_OUT) recover(p, graph, player);
+      if (p.health <= 0 && p.down.elapsed >= KNOCKED_OUT && !devastated(p.down.x, p.down.z)) recover(p, graph, player);
       continue;
     }
     if (p.police) {
