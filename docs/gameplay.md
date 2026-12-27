@@ -222,7 +222,12 @@ it flies like the others and lifts off a runway at about 115 knots.
 
 The **military helicopter** rises, hangs and lands straight up and down, and has no gear to raise.
 
-Those three carry **rockets**. They go where the ring is: along the nose, or a little off it as you look about (further at a
+The **helibike** (`/spawn helibike`) is a hover bike you sit astride, ridden like a motorbike rather than flown: let go of
+everything and it stops and hangs where it is. Low down it skims over the ground, hills and water. It has a minigun on
+one trigger and rockets on the other; a vehicle takes about a second of bullets. Touching a wall slowly only stops it,
+and you can get off from a low hover: it's set down.
+
+The fighter, the jump jet and the helicopter carry **rockets** (as the helibike does). They go where the ring is: along the nose, or a little off it as you look about (further at a
 hover). Near an aircraft that's after you, a red mark shows on it and the rocket turns after it.
 
 G (X) raises and lowers the landing gear on the jets. Gear up there's less drag; land without it and you're down on the

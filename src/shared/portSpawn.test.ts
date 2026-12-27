@@ -29,7 +29,7 @@ test("/spawn answers for every vehicle: ready, how far off it is, or that there'
   for (const s of SPAWNS) {
     const said = command(`/spawn ${s}`);
     if (["rowing", "dinghy", "motorboat", "yacht", "jetski"].includes(s)) expect(said, s).toContain("No water near here");
-    else if (["plane", "jet", "widebody", "fighter", "jumpjet", "vtol", "helicopter"].includes(s)) expect(said, s).toMatch(/ahead|No airfield/);
+    else if (["plane", "jet", "widebody", "fighter", "jumpjet", "vtol", "helicopter", "helibike"].includes(s)) expect(said, s).toMatch(/ahead|No airfield/);
     else expect(said, s).toMatch(/ready|etpack/);
     step();
   }

@@ -3,9 +3,10 @@
  * and a wide-body tri-jet (DC-10-sized). Their performance, in game terms: top speed is where thrust
  * and drag balance (√(thrust / drag)), the jets' about 440 knots. And two fast jets of no particular air force:
  * a swept-wing fighter, quick and nimble, and a jump jet that lifts straight off and hovers on its nozzles. And a
- * military helicopter, flown as the jump jet is in its hover, but never any other way.
+ * military helicopter, flown as the jump jet is in its hover, but never any other way. And the helibike, a hover bike
+ * with a gun, ridden rather than flown (hoverbike.ts).
  */
-export type AircraftKind = "light" | "twinjet" | "trijet" | "fighter" | "jumpjet" | "helicopter";
+export type AircraftKind = "light" | "twinjet" | "trijet" | "fighter" | "jumpjet" | "helicopter" | "helibike";
 
 export type AircraftType = {
   kind: AircraftKind;
@@ -99,6 +100,14 @@ export const AIRCRAFT: Record<AircraftKind, AircraftType> = {
     gear: 1.66, span: 12, length: 13,
     cruise: 55, climb: 12, turn: 0.3, cruiseHeight: 200,
     hover: 16, rotorDrag: 0.08,
+  },
+  helibike: {
+    kind: "helibike", name: "helibike",
+    thrust: 17, drag: topSpeedDrag(17, 145), rolling: 3, brake: 24,
+    liftOff: 0, stall: 0, rollRate: 3, maxRoll: 0.7, pitchRate: 1, maxPitch: 0.4, yawRate: 1.9, arrowTurn: 1.9, arrowTilt: 1,
+    gear: 0.75, span: 1.6, length: 3,
+    cruise: 40, climb: 15, turn: 0.4, cruiseHeight: 60,
+    hover: 17, rotorDrag: 0.08,
   },
 };
 

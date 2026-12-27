@@ -40,7 +40,7 @@ Leicester. Drive it, fly it, take the train or a boat, or just wander about.
 - **You.** One continuous body with a wardrobe to match: men and women, five builds, and every top, coat, skirt and
   pair of trousers cut from the body that wears it.
 - **Drive, ride, sail and fly.** Cars, bicycles, motorbikes, buses, trains you sit inside, boats, light aircraft,
-  airliners, a fighter, a jump jet, a military helicopter and a jetpack. Bail out of any of them at any speed.
+  airliners, a fighter, a jump jet, a military helicopter, a helibike and a jetpack. Bail out of any of them at any speed.
 - **A living town.** 1,400 people on the streets, traffic that follows the rush hour, pubs with regulars, people
   indoors to talk to, sheep in the fields.
 - **Trouble.** Weapons from a pistol to a frozen leek, a wanted level and the Heddlu, cars to take, and things to buy

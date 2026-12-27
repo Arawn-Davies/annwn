@@ -84,6 +84,10 @@ ring fills, gold, as the next round is loaded.
 | Landing gear up or down (not the light aircraft's) | G | X |
 | The jump jet: hover mode or jet mode | U | RB |
 | Fire rockets (the fighter, the jump jet and the military helicopter) | click | B |
+| The helibike: on and back | W and S | ZR and ZL |
+| The helibike: turn | A and D, or ← and → | left stick |
+| The helibike: up and down | Space and C, or ↓ and ↑ | A, or the left stick back and forward |
+| The helibike: its minigun, and its rockets | click, right click | B, RB |
 | Brakes, then back up slowly once stopped (on the ground, throttle closed) | hold S | hold LT |
 | Climb out, or bail out if it's moving, on the ground or in the air | E | Y |
 | Open the parachute (it opens itself in the end, 130 m up) | Space | A |
@@ -149,7 +153,7 @@ and Down recall lines.
 | `/help` | the list of commands |
 | `/tp harlech` or `/tp leics` | go to Harlech or Leicester on foot, opening the other map if you're in a browser |
 | `/tp <place>` or `/tp <x> <z>` | go to a town, village or station by name, or to world x, z |
-| `/spawn <vehicle>` | any vehicle, in front of you: `tank`, `police`, `swat` (the armed police's van), `jeep`, `apc` (the army's), `ambulance`, `fireengine`, `bus`, `coach`, `tug`; `car` (the one in your garage), `hatchback`, `suv`, `touring`, `gt`; `bike`, `motorbike`; `plane` (light aircraft), `jet` (twin-jet), `widebody` (tri-jet), `fighter`, `vtol` or `jumpjet` (the jump jet), `helicopter`; `jetpack` (on your back). "police car" and "fire engine" work too, and Tab finishes the name |
+| `/spawn <vehicle>` | any vehicle, in front of you: `tank`, `police`, `swat` (the armed police's van), `jeep`, `apc` (the army's), `helibike`, `ambulance`, `fireengine`, `bus`, `coach`, `tug`; `car` (the one in your garage), `hatchback`, `suv`, `touring`, `gt`; `bike`, `motorbike`; `plane` (light aircraft), `jet` (twin-jet), `widebody` (tri-jet), `fighter`, `vtol` or `jumpjet` (the jump jet), `helicopter`; `jetpack` (on your back). "police car" and "fire engine" work too, and Tab finishes the name |
 | `/spawn rowing\|dinghy\|motorboat\|yacht\|jetski` | a boat on the nearest water, up to 80 m away |
 | `/give <weapon>\|all\|ammo` | a weapon, every weapon, or full ammunition |
 | `/give <drug> [n]`, `/give drugs` | a substance (n of it, default 5; by name or street name: `/give coke 3`, `/give shrooms`), or five of each |

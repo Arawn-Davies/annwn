@@ -133,7 +133,7 @@ export function treeDamage(ground: Ground, sound: Sound) {
           a.z = from.z + dz*tree.t;
           a.y = Math.max(floor+spec.gear,y);
           a.speed = a.climb = a.throttle = 0;
-          if (!a.grounded) a.caught = true;
+          if (!a.grounded && a.kind !== "helibike") a.caught = true; // (a bike stops against it: no wings to hang by)
           return;
         }
       }

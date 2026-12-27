@@ -625,6 +625,7 @@ export function attachControls(
       tilt: keyAxis("ArrowDown", "ArrowUp"),
       roll: impairment.steer(clamp1(keyAxis("KeyD", "KeyA") + pad.x), dt),
       yaw: keyAxis("KeyZ", "KeyX"),
+      rise: keyAxis("Space", "KeyC"), // (a helibike's: straight up and down)
       nitro: shift(), // (Shift held, or L3: nitrous)
     }),
     car: () => car,

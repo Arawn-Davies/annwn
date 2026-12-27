@@ -33,7 +33,9 @@ import { homeField } from "./air/homeField";
 import { AIRCRAFT } from "./air/types";
 import { setWrecked } from "./world/wreck";
 import { type Body, airClear, airContact, carSolid, clearOfBodies, flown } from "./air/contact";
-import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, toggleGear, toggleVtol } from "./air/flight";
+import { HELIBIKE_KEYS } from "./air/hoverbike";
+import { rideHoverbike } from "./air/hoverbikeMesh";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol } from "./air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
 import { AIRFIELD } from "./air/planes";
 import { BIKE_COLOURS, BIKES_PER_KM, BIKE_POWER, BIKE_REACH, BIKE_TOP, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "./items/bikes";
@@ -918,6 +920,7 @@ async function start(): Promise<void> {
     }
     if (controls.mode() === "pilot") {
       // climbing out, once it's stopped on the ground; else bailing out as it goes, on the ground or in the air
+      stopAt(ownPlane, airGround); // (a helibike hanging just off the ground: set down)
       const side = besideOwnPlane();
       if (ownPlane.grounded && Math.abs(ownPlane.speed) <= STEP_OUT) {
         controls.setPiloting(side);
@@ -1030,7 +1033,7 @@ async function start(): Promise<void> {
       ownPlane = planeInReach()!.craft;
       unpiloted.delete(ownPlane);
       controls.setPiloting();
-      overlay.say(`W/S throttle · arrows steer · A/D roll · G gear${hoversOrFlies(ownPlane) ? " · U hover/jet" : ""}${armedAircraft(ownPlane.kind) ? " · click: rockets" : ""} · E out`);
+      overlay.say(ownPlane.kind === "helibike" ? HELIBIKE_KEYS : `W/S throttle · arrows steer · A/D roll · G gear${hoversOrFlies(ownPlane) ? " · U hover/jet" : ""}${armedAircraft(ownPlane.kind) ? " · click: rockets" : ""} · E out`);
       return true;
     }
     const me = controls.player();
@@ -4083,11 +4086,11 @@ async function start(): Promise<void> {
           // the chase camera, behind and a little above
           const h = ownPlane.heading, pt = ownPlane.pitch;
           const fx = -Math.sin(h) * Math.cos(pt), fy = Math.sin(pt), fz = -Math.cos(h) * Math.cos(pt);
-          const back = Math.max(16, AIRCRAFT[ownPlane.kind].length * 1.4) * flightZoom.step(dt), up = Math.max(4.5, AIRCRAFT[ownPlane.kind].length * 0.25);
+          const chase = chaseFrom(ownPlane.kind), back = chase.back * flightZoom.step(dt), up = chase.up;
           const roof = chaseUp(ownPlane); // (banked a quarter as far; its own roof near the vertical, in a loop)
           const d = controls.flightLook(new THREE.Vector3(fx, fy, fz), roof, dt, ownPlane.grounded && Math.abs(ownPlane.speed) < 1.5);
           camera.position.set(ownPlane.x - d.x * back, ownPlane.y + up - d.y * back, ownPlane.z - d.z * back);
-          camera.position.y = Math.max(camera.position.y, airGround(camera.position.x, camera.position.z) + 1.5);
+          camera.position.y = Math.max(camera.position.y, airGround(camera.position.x, camera.position.z) + (ownPlane.kind === "helibike" ? 0.6 : 1.5));
           // (not through a hangar or a hill behind it: in from over the plane as far as the first, eased back out)
           const over = { x: ownPlane.x, y: ownPlane.y + 2, z: ownPlane.z };
           const held = holdClear(over, camera.position, planeReach, { solids: obstacles ? { index: obstacles, spans } : undefined, ground: airGround }, dt);
@@ -4171,7 +4174,7 @@ async function start(): Promise<void> {
       camera.updateMatrixWorld();
       const mount: Mount | undefined = wastedScreen.active() ? undefined
         : tank && (controls.car()?.damage ?? 0) < 100 ? { camera, fire: firing, rapid, tank: { mesh: carMesh } }
-        : mode === "pilot" && armedAircraft(ownPlane.kind) && !tow ? { camera, aim: planeAim, fire: firing, rapid, plane: ownPlane }
+        : mode === "pilot" && armedAircraft(ownPlane.kind) && !tow ? { camera, aim: planeAim, fire: firing, second: mouseAiming || padHeld.has(5), rapid, plane: ownPlane }
         : undefined;
       mounted.step(dt, combatClock, mount);
       combat.setMount(mounted.named(mount?.tank ? "tank" : mount?.plane?.kind));
@@ -4206,6 +4209,9 @@ async function start(): Promise<void> {
       stroke += dt * (moved > 1e-4 ? 4 : 1.5);
       figure.position.y += SWIM_LIFT; // (the controls put it at your feet each frame)
       player.swim(stroke);
+    } else if (controls.mode() === "pilot" && ownPlane.kind === "helibike" && !ownPlane.wrecked) {
+      figure.visible = true; // (astride it, out in the open)
+      rideHoverbike(player, ownPlane);
     } else if (riding || boating >= 0) {
       player.seat(); // (sat in your seat on the train, or in a boat)
     } else {

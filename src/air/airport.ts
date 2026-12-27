@@ -5,6 +5,7 @@ import { inPoly } from "../world/publicLand";
 import type { Airfield } from "../world/world";
 import { homeField } from "./homeField";
 import { type Body, type Contact, type Flown, flown, planeSolid } from "./contact";
+import { poseHoverbike } from "./hoverbikeMesh";
 import { type Aircraft, meetObstacles, newAircraft, nozzlesDown, stepAircraft } from "./flight";
 import { PLANE_THROWN_OFF, buildPlaneMesh, showGear, spinPropeller, swivelNozzles } from "./planeMesh";
 import { showNitro } from "../player/nitroFx";
@@ -20,7 +21,7 @@ export const RESTOCK_EVERY = 20;
 
 export type Parked = { craft: Aircraft; mesh: THREE.Group; wreckedAt?: number };
 /** A wreck's middle, lying on its belly. */
-const WRECK_LIFT: Record<AircraftKind, number> = { light: -0.3, twinjet: 1.2, trijet: 2, fighter: 0, jumpjet: 0, helicopter: -0.2 };
+const WRECK_LIFT: Record<AircraftKind, number> = { light: -0.3, twinjet: 1.2, trijet: 2, fighter: 0, jumpjet: 0, helicopter: -0.2, helibike: 0.35 };
 
 const lineLength = (p: number[]) => {
   let l = 0;
@@ -209,6 +210,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
         swivelNozzles(f.mesh, nozzlesDown(a));
         showGear(f.mesh, !a.gearUp);
         showNitro(f.mesh, !!a.boosting, secs);
+        poseHoverbike(f.mesh, a, dt, secs);
       }
     },
     /** The flights: on with their runs, a wreck where one comes down (`onCrash` for the rest), the next sent out. */
@@ -271,7 +273,7 @@ export function planeInReach(fleet: Parked[], x: number, y: number, z: number): 
     const type = AIRCRAFT[a.kind];
     if (a.wrecked || !a.grounded || Math.abs(y - (a.y - type.gear)) > 3) continue;
     const d = Math.hypot(x - a.x, z - a.z);
-    if (d < Math.max(7, type.length * 0.45) && d < bestD) {
+    if (d < (a.kind === "helibike" ? 3.2 : Math.max(7, type.length * 0.45)) && d < bestD) {
       bestD = d;
       best = f;
     }
@@ -281,6 +283,7 @@ export function planeInReach(fleet: Parked[], x: number, y: number, z: number): 
 
 /** Where you climb out of `a`: clear of the fuselage, ahead of the wing on the big ones. */
 export function besidePlane(a: Aircraft): { x: number; z: number } {
+  if (a.kind === "helibike") return { x: a.x - Math.cos(a.heading) * 1.4, z: a.z + Math.sin(a.heading) * 1.4 }; // (off its left side)
   const out = a.kind === "light" ? 4 : AIRCRAFT[a.kind].length * 0.08 + 4;
   const fwd = a.kind === "light" ? 0 : AIRCRAFT[a.kind].length * 0.3;
   return { x: a.x + Math.cos(a.heading) * out - Math.sin(a.heading) * fwd, z: a.z - Math.sin(a.heading) * out - Math.cos(a.heading) * fwd };
@@ -374,7 +377,7 @@ export function buildCanopy(): THREE.Group {
 }
 
 /** God Mode's (and the console's) aircraft, by what you ask for. */
-export const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet", fighter: "fighter", jumpjet: "jumpjet", vtol: "jumpjet", helicopter: "helicopter" };
+export const PLANE_SPAWNS: Record<string, AircraftKind> = { plane: "light", jet: "twinjet", widebody: "trijet", fighter: "fighter", jumpjet: "jumpjet", vtol: "jumpjet", helicopter: "helicopter", helibike: "helibike" };
 
 /**
  * An aircraft wheeled out ahead of you (at x, z, facing `heading`), far enough off for its size, at the nearest place
@@ -392,7 +395,7 @@ export function spawnPlane(
   const kind = PLANE_SPAWNS[what];
   if (!kind) return undefined;
   const type = AIRCRAFT[kind];
-  const nearest = Math.round(10 + Math.max(type.length, type.span) / 2);
+  const nearest = Math.round((kind === "helibike" ? 3.4 : 10) + Math.max(type.length, type.span) / 2);
   const at = (d: number, off: number) => ({ x: x - Math.sin(heading + off) * d, z: z - Math.cos(heading + off) * d, heading, kind });
   let d = nearest, spot = at(d, 0);
   search: for (let far = nearest; far <= nearest + 120; far += 4)

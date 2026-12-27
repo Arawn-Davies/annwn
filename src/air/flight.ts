@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { burnNitrous } from "../player/car";
 import { engineCount } from "./birds";
 import type { Contact } from "./contact";
+import { stepHoverbike } from "./hoverbike";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
 export type Aircraft = {
@@ -64,6 +65,8 @@ export type Aircraft = {
   stalled?: boolean;
   caught?: boolean;
   failed?: number;
+  /** A helibike's minigun turning, 0 to 1: set as it fires, and running down after. */
+  spin?: number;
   /** Leaning into a turn on the arrow keys, or coming level out of one: quicker about it than the stick let go. */
   leaning?: boolean;
 };
@@ -126,9 +129,9 @@ const HANDS_OFF = 0.03;
 /**
  * `nitro`: Shift held (L3 on a controller), burning nitrous (car.ts burnNitrous) for more thrust. `turn` (right
  * positive) and `tilt` (nose up positive): the arrow keys, turning it as they turn you on foot, at their own rates
- * (types.ts arrowTurn, arrowTilt).
+ * (types.ts arrowTurn, arrowTilt). `rise`: Space and C, straight up and down (the helibike's only).
  */
-export type FlightInput = { throttle: number; pitch: number; roll: number; yaw: number; nitro?: boolean; turn?: number; tilt?: number };
+export type FlightInput = { throttle: number; pitch: number; roll: number; yaw: number; nitro?: boolean; turn?: number; tilt?: number; rise?: number };
 
 // each kind's thrust, drag, take-off and stalling speeds, rates and size: see types.ts
 const G = 9.8;
@@ -175,6 +178,7 @@ export function nozzlesDown(a: Aircraft): number {
 /** Advance `dt` seconds. Returns "takeoff", "landed" or "crash" when one happens. */
 export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground: (x: number, z: number) => number): "takeoff" | "landed" | "crash" | undefined {
   if (a.wrecked || a.caught || dt <= 0) return undefined;
+  if (a.kind === "helibike") return stepHoverbike(a, input, dt, ground);
   const { thrust: THRUST, drag: DRAG, rolling: ROLLING, brake: BRAKE, liftOff: LIFT_OFF, stall: STALL, rollRate: ROLL_RATE, maxRoll: MAX_ROLL, pitchRate: PITCH_RATE, maxPitch: MAX_PITCH, yawRate: YAW_RATE, gear: GEAR, arrowTurn: ARROW_TURN, arrowTilt: ARROW_TILT } =
     AIRCRAFT[a.kind ?? "light"];
   const right = input.turn ?? 0, tilt = input.pitch * PITCH_RATE + (input.tilt ?? 0) * ARROW_TILT;
@@ -364,7 +368,7 @@ export function stepAircraft(a: Aircraft, input: FlightInput, dt: number, ground
  */
 export function meetObstacles(a: Aircraft, ev: ReturnType<typeof stepAircraft>, into: Contact | undefined, wet: boolean): ReturnType<typeof stepAircraft> {
   if (into && !a.wrecked) {
-    const { kept, flat, ...stopped } = into, gently = a.grounded && a.speed < 12;
+    const { kept, flat, ...stopped } = into, gently = (a.grounded || a.kind === "helibike") && Math.abs(a.speed) < 12;
     Object.assign(a, stopped); // (a wreck too: against the wall, not inside it)
     if (gently || a.unbreakable) {
       a.speed *= kept;
@@ -374,6 +378,12 @@ export function meetObstacles(a: Aircraft, ev: ReturnType<typeof stepAircraft>, 
       return "crash";
     }
   }
+  // (the helibike's jets hold it off water as they do off the ground)
+  if (a.kind === "helibike" && wet && a.grounded && !a.wrecked) {
+    a.grounded = false;
+    a.y += 0.1;
+    return undefined;
+  }
   // (down on water, by landing there or rolling onto it: ditched)
   if ((ev === "landed" || a.grounded) && wet && !a.unbreakable) {
     a.wrecked = true;
@@ -381,6 +391,18 @@ export function meetObstacles(a: Aircraft, ev: ReturnType<typeof stepAircraft>, 
   }
   return ev;
 }
+
+/** Getting off a helibike hanging low over the ground, as good as stopped: it's set down there. Whether it was. */
+export function stopAt(a: Aircraft, ground: (x: number, z: number) => number): boolean {
+  const y = ground(a.x, a.z) + AIRCRAFT[a.kind ?? "light"].gear;
+  if (a.kind !== "helibike" || a.wrecked || a.y - y > 3 || Math.abs(a.speed) > 4) return false;
+  Object.assign(a, { y, grounded: true, speed: 0, climb: 0, throttle: 0, pitch: 0, roll: 0 });
+  return true;
+}
+
+/** How far the chase camera's behind an aircraft and above it, metres: further for a bigger one, close behind a bike. */
+export const chaseFrom = (kind: AircraftKind): { back: number; up: number } =>
+  kind === "helibike" ? { back: 6.5, up: 2.1 } : { back: Math.max(16, AIRCRAFT[kind].length * 1.4), up: Math.max(4.5, AIRCRAFT[kind].length * 0.25) };
 
 /**
  * The chase camera's up: the sky's (square to the nose), tilted a quarter of the way to the aircraft's roof

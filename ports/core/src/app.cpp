@@ -2137,7 +2137,7 @@ void App::chatTyped() {
 
 void App::drawChat(int width, int height, float s) {
   // bottom left, as the web game's (ui/console.ts): open, all of it, to scroll back through; closed, the last of it a while
-  const float fs = 14 * s, line = 19 * s, left = 10 * s, pad = 8 * s, w = std::min(width * 0.62f, 860 * s);
+  const float fs = 14 * s, line = 19 * s, left = 10 * s, pad = 8 * s, w = chat.open ? std::min(width * 0.62f, 860 * s) : std::min(width * 0.36f, 620 * s); // (shut, clear of the instruments)
   if (chatWidth_ != w) {
     chatWidth_ = w;
     for (auto& l : chatLog_) l.rows.clear();

@@ -30,8 +30,8 @@ const range = (o: { cars?: P[]; hostiles?: P[]; wall?: number[]; high?: number }
     camera.updateMatrixWorld();
   };
   let now = 0;
-  const run = (seconds: number, fire = false, plane?: ReturnType<typeof newAircraft>) => {
-    for (let t = 0; t < seconds; t += 1 / 60) mounted.step(1 / 60, (now += 1 / 60), { camera, fire, rapid: false, ...(plane ? { plane } : { tank: { mesh: tank } }) });
+  const run = (seconds: number, fire = false, plane?: ReturnType<typeof newAircraft>, second = false) => {
+    for (let t = 0; t < seconds; t += 1 / 60) mounted.step(1 / 60, (now += 1 / 60), { camera, fire, second, rapid: false, ...(plane ? { plane } : { tank: { mesh: tank } }) });
   };
   /** Nothing driven or flown: only what's been fired by hand. */
   const wait = (seconds: number) => {
@@ -190,4 +190,34 @@ test("a launched grenade drops as it goes, and goes off where it hits", () => {
   expect(bursts.length).toBe(1);
   expect(bursts[0].z).toBeLessThan(-60);
   expect(bursts[0].z).toBeGreaterThan(-200);
+});
+
+test("a helibike has a minigun on the trigger and rockets on the other", () => {
+  expect(armedAircraft("helibike")).toBe(true);
+  const { mounted, run, look, shown, bursts } = range(), bike = newAircraft(0, 20, 0, () => 0, 0, "helibike");
+  expect(mounted.named("helibike")).toBe("Minigun, rockets");
+  bike.grounded = false;
+  look(0, 0);
+  run(0.1, true, bike);
+  expect(bike.spin).toBeGreaterThan(0); // (the barrels turning, before the first shot)
+  expect(shown.filter((o) => o.name === "bullet")).toHaveLength(0);
+  run(1, true, bike);
+  expect(shown.filter((o) => o.name === "bullet").length).toBeGreaterThan(10);
+  expect(shown.filter((o) => o.name === "rocket")).toHaveLength(0);
+  run(0.2, false, bike, true);
+  expect(shown.filter((o) => o.name === "rocket").length).toBeGreaterThan(0);
+  expect(bursts).toHaveLength(0);
+});
+
+test("its bullets fell people, but a car takes a second or so of them before it goes up", () => {
+  const car = { x: 0, y: 0, z: -60 }, { run, look, cars, bursts, camera } = range({ cars: [car] }), bike = newAircraft(0, 1.2, 0, () => 0, 0, "helibike");
+  bike.grounded = false;
+  look(0, 0);
+  camera.rotation.set(0, 0, 0);
+  camera.updateMatrixWorld();
+  run(0.45, true, bike);
+  expect(cars).toHaveLength(1);
+  run(2, true, bike);
+  expect(cars).toHaveLength(0);
+  expect(bursts.length).toBeGreaterThan(0);
 });

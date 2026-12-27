@@ -91,7 +91,9 @@ import { EYE_CLEARANCE, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { besidePlane, buildCanopy, buildEjectionSeat, createAirport, planeInReach, spawnPlane, stepUnpiloted, velocityOf } from "../air/airport";
 import { homeField } from "../air/homeField";
 import { type Body, airClear, airContact, carSolid, clearOfBodies, flown } from "../air/contact";
-import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, toggleGear, toggleVtol } from "../air/flight";
+import { HELIBIKE_KEYS, HELIBIKE_PAD } from "../air/hoverbike";
+import { rideHoverbike } from "../air/hoverbikeMesh";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol } from "../air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
 import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
@@ -1429,7 +1431,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const seatEye = new THREE.Vector3();
   let aimZoom = 1; // the field of view's scale, aiming
   let scope = 0;
-  let firing = false; // in a vehicle
+  let firing = false, secondFire = false; // in a vehicle
   let planeAim: THREE.Vector3 | undefined; // where you're looking, flying
   /** At the wheel of a tank. */
   const inTank = () => mode === "drive" && !!car.tracked;
@@ -1533,7 +1535,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     pick: 0,
     mount: () => downed ? undefined
       : inTank() ? car.damage >= 100 ? undefined : { camera: you!.camera, fire: firing, rapid: god.on && god.rapidFire, tank: { mesh: carMesh } }
-      : mode === "pilot" && ownPlane && armedAircraft(ownPlane.kind) && !tow ? { camera: you!.camera, aim: planeAim, fire: firing, rapid: god.on && god.rapidFire, plane: ownPlane }
+      : mode === "pilot" && ownPlane && armedAircraft(ownPlane.kind) && !tow ? { camera: you!.camera, aim: planeAim, fire: firing, second: secondFire, rapid: god.on && god.rapidFire, plane: ownPlane }
       : undefined,
     hold: (id: string, aim: boolean) => {
       if (id === heldId) return;
@@ -2122,6 +2124,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     }
     // climbing out of an aircraft once it's stopped on the ground; else bailing out as it goes, there or in the air
     if (mode === "pilot" && ownPlane) {
+      stopAt(ownPlane, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL)); // (a helibike hanging just off the ground: set down)
       const out = besidePlane(ownPlane);
       if (ownPlane.grounded && Math.abs(ownPlane.speed) <= STEP_OUT) {
         mode = "walk";
@@ -2156,7 +2159,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // (the keys you're flying with: the keyboard's, as the web game's, or the controller's)
         const vt = hoversOrFlies(ownPlane);
         const armed = armedAircraft(ownPlane.kind);
-        say(keyboardLast ? t(`W/S throttle · arrows steer · A/D roll · G gear${vt ? " · U hover/jet" : ""}${armed ? " · click: rockets" : ""} · E out`) : t(`ZR/ZL throttle · left stick steers · X gear${vt ? " · RB hover/jet" : ""}${armed ? " · B: rockets" : ""} · Y out`));
+        say(ownPlane.kind === "helibike" ? t(keyboardLast ? HELIBIKE_KEYS : HELIBIKE_PAD) : keyboardLast ? t(`W/S throttle · arrows steer · A/D roll · G gear${vt ? " · U hover/jet" : ""}${armed ? " · click: rockets" : ""} · E out`) : t(`ZR/ZL throttle · left stick steers · X gear${vt ? " · RB hover/jet" : ""}${armed ? " · B: rockets" : ""} · Y out`));
         return;
       }
     }
@@ -2554,7 +2557,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       keepNitrous(god, car);
       // on foot, ZR fights (as the web game's RT); the D-pad goes through the weapon slots
       // (at the wheel the triggers are the pedals: the mouse or B fires, out of the window, or what the vehicle has)
-      firing = (mode === "drive" || mode === "pilot") && (!!pad.fire || !!pad.sink);
+      // (on a helibike C, which is B's key, goes down: only a controller's B fires)
+      const onBike = mode === "pilot" && ownPlane?.kind === "helibike";
+      firing = (mode === "drive" || mode === "pilot") && (!!pad.fire || (!!pad.sink && !(onBike && pad.keyboard)));
+      secondFire = onBike && (!!pad.aim || !!pad.rb);
       you!.attack = mode === "drive" ? firing && !inTank() : triggersFight(mode, boating) && (pad.throttle ?? 0) > 0.5; // (in a boat RT is its throttle)
       if (firing || pad.aim) (mode === "drive" ? driveView.look(0) : flightView.look(0, 0)); // (shooting, the view stays where you've turned it)
       if (pad.turret) driveView.look(-pad.turret * CANNON.turn * dt);
@@ -2715,7 +2721,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           }
         }
         const previousFlight = { ...flown(plane), stalled: plane.stalled, caught: plane.caught };
-        let ev = stepAircraft(plane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0), nitro: pad.run, turn: pad.keyLookX ?? 0, tilt: pad.keyLookY ?? 0 }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
+        let ev = stepAircraft(plane, tow ? { throttle: 0, pitch: 0, roll: 0, yaw: 0 } : { throttle: Math.max(-1, Math.min(1, (pad.throttle ?? 0) - (pad.brake ?? 0))), pitch: deadzone(pad.moveY), roll: impairment.steer(deadzone(pad.moveX), dt), yaw: -(pad.rudder ?? 0), nitro: pad.run, turn: pad.keyLookX ?? 0, tilt: pad.keyLookY ?? 0, rise: (pad.jump ? 1 : 0) - (pad.keyboard && pad.sink ? 1 : 0) }, dt, (px, pz) => Math.max(floorAt(px, pz), look.SEA_LEVEL));
         tug.visible = !!tow;
         if (tow) {
           const at = tugAt(plane, AIRCRAFT[plane.kind].length);
@@ -2747,14 +2753,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // the chase camera, behind and a little above, banking with it
         const h = plane.heading, pt = plane.pitch;
         const fx = -Math.sin(h) * Math.cos(pt), fy = Math.sin(pt), fz = -Math.cos(h) * Math.cos(pt);
-        const back = Math.max(16, AIRCRAFT[plane.kind].length * 1.4) * zoom.flight.step(dt), up = Math.max(4.5, AIRCRAFT[plane.kind].length * 0.25);
+        const chase = chaseFrom(plane.kind), back = chase.back * zoom.flight.step(dt), up = chase.up;
         // (round it as you look about, with the mouse or the right stick: over it, under it, back past its tail)
         planeUp = chaseUp(plane);
         if (lx || ly) flightView.look(-lx * speed * dt, -ly * speed * dt);
         const d = flightView.step(new THREE.Vector3(fx, fy, fz), planeUp as THREE.Vector3, dt, plane.grounded && Math.abs(plane.speed) < 1.5);
         planeAim = d;
         cam = { x: plane.x - d.x * back, y: plane.y + up - d.y * back, z: plane.z - d.z * back };
-        cam.y = Math.max(cam.y, floorAt(cam.x, cam.z) + 1.5);
+        cam.y = Math.max(cam.y, floorAt(cam.x, cam.z) + (plane.kind === "helibike" ? 0.6 : 1.5));
         // (not through a hangar or a hill behind it, as the web game's)
         const over = { x: plane.x, y: plane.y + 2, z: plane.z };
         const held = holdClear(over, cam, planeReach, cameraProbe(false), dt);
@@ -2931,7 +2937,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const moved = Math.hypot(dx,dz);
       lastX = me.x;
       lastZ = me.z;
-      figure.group.visible = mode === "walk" && onBus === undefined; // (on the train, sat in your seat)
+      const bike = mode === "pilot" && ownPlane?.kind === "helibike" && !ownPlane.wrecked ? ownPlane : undefined;
+      figure.group.visible = (mode === "walk" && onBus === undefined) || !!bike; // (on the train, sat in your seat)
       ejectionSeat.visible = onFoot.ejecting();
       canopy.visible = canopyUp();
       showJetpack(jetpack, onFoot.pack.worn, onFoot.pack.lit, clockNow);
@@ -2942,6 +2949,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         figure.group.position.set(me.x, me.y, me.z);
         figure.animate(0);
         onFoot.pose(figure, yaw, dt);
+      } else if (bike) {
+        rideHoverbike(figure, bike); // (astride it, out in the open)
       } else if (riding && ridingSeat) {
         // sat in your seat on the train
         figure.group.position.set(ridingSeat.x, ridingSeat.y - SEATED_DROP, ridingSeat.z);

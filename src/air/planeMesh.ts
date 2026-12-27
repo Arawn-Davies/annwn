@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { buildNitroFlames } from "../player/nitroFx";
 import { type Parts, painted, rounded } from "../items/parts";
 import { camouflaged, lettering, onSide } from "../player/vehicleMesh";
+import { buildHoverbikeMesh } from "./hoverbikeMesh";
 import { AIRCRAFT, type AircraftKind } from "./types";
 
 /**
@@ -121,6 +122,7 @@ function plate(pts: [number, number][], thick: number, y: number): THREE.BufferG
 export function buildPlaneMesh(kind: AircraftKind = "light"): THREE.Group {
   if (kind === "fighter" || kind === "jumpjet") return buildFastJetMesh(kind);
   if (kind === "helicopter") return buildHelicopterMesh();
+  if (kind === "helibike") return buildHoverbikeMesh();
   if (kind !== "light") return buildJetMesh(kind);
   const plane = new THREE.Group();
   plane.name = "plane";

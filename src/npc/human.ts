@@ -152,7 +152,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
    * figure's own units (bikeMesh.ts riderTargets): each foot on its pedal (thigh and shin to it, the knee
    * bending), leaning forward to the bars, the head up.
    */
-  ride: (targets: { left: THREE.Vector3; right: THREE.Vector3; bars: THREE.Vector3 }) => void;
+  ride: (targets: { left: THREE.Vector3; right: THREE.Vector3; bars: THREE.Vector3; splay?: number }) => void;
   /** Both arms up in the air, or back down. */
   cheer: (up: boolean) => void;
   /** Hang its arms from the shoulders, elbows and wrists of a body that's one piece (body.ts). */
@@ -572,7 +572,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
         else joint.rotation.x = 0;
       }
     },
-    ride({ left, right, bars }) {
+    ride({ left, right, bars, splay = 0 }) {
       stand();
       fists();
       // each foot on its pedal: the thigh and shin to it (two equal bones), the knee forward
@@ -587,6 +587,7 @@ export function buildHumanFigure(seed: number, detailed = eryri(), player = fals
           joint.rotation.x = aim(hy, hz, y, z) + bend;
           knee.rotation.x = -2 * bend;
         }
+        joint.rotation.z = name === "leftLeg" ? -splay : splay; // (its knees apart, round whatever it's astride)
       }
       // leaning forward from the hips until the hands reach the bars (the arms straight to them)
       const hip = PARTS.find((p) => p.name === "torso")!.pivot;

@@ -85,7 +85,7 @@ export function applyKeys(pad: PadInput, held: Set<string>, pressed: Set<string>
   }
   if (mode === "drive" || mode === "pilot") {
     // (the triggers are the pedals here, so B fires on a controller)
-    out.fire = !!pad.fire || !!pad.sink || held.has("fire");
+    out.fire = !!pad.fire || (!!pad.sink && !pad.keyboard) || held.has("fire"); // (C, B's key, takes a helibike down)
     out.aim = held.has("aim");
   }
   if (mode === "drive" && tank) {

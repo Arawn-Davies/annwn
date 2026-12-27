@@ -17,6 +17,8 @@ type V3 = { x: number; y: number; z: number };
 
 export const CANNON = { name: "120 mm gun", speed: 420, wait: 2.2, radius: 9, harm: 220, life: 4, turn: 0.95, lift: 0.7, up: 0.42, down: -0.17 };
 export const ROCKETS = { name: "Rockets", speed: 230, wait: 0.4, radius: 8, harm: 180, life: 7, steer: 1.6 };
+/** The helibike's: `worth` of its bullets wreck a vehicle, if they come within `keep` seconds of each other. */
+export const MINIGUN = { name: "Minigun, rockets", speed: 380, wait: 0.065, radius: 0.9, harm: 70, life: 2.4, spread: 0.007, worth: 14, keep: 1.5 };
 /** What's thrown or launched from the hand: how fast it goes and falls (m/s²), how long till it goes off by itself, what
  * it does then, and how much of its speed it keeps off what it hits (none: it goes off there). */
 export const HAND_ROUNDS: Record<HandRound, { speed: number; fall: number; life: number; radius: number; harm: number; bounce?: number; burns?: number; up?: number }> = {
@@ -26,18 +28,19 @@ export const HAND_ROUNDS: Record<HandRound, { speed: number; fall: number; life:
   petrol: { speed: 15, fall: 9.8, life: 6, radius: 3.6, harm: 110, burns: 14, up: 0.22 },
 };
 /** Radians off its nose an aircraft's rockets can be sent: more at a hover, where it's you who looks about, not it. */
-const OFF_NOSE = 0.25, OFF_HOVER = 0.6, SLOW = 40;
+const OFF_NOSE = 0.25, OFF_HOVER = 0.6, OFF_BIKE = 0.9, SLOW = 40;
 const LOCK = 0.22, LOCK_FAR = 1500; // radians off your aim, and metres, within which a rocket goes after an aircraft
 const FUSE = 6; // metres from an aircraft that sets one off
 const AIM_FAR = 1200, AIM_NEAR = 6; // metres: as far as you aim, and as near (past the tank's own hull)
 const LOW = 40; // metres over the ground: any higher, and a round's nowhere near the street
 const RAPID = 0.25; // seconds between them with God Mode's rapid fire
+const SPOOL = 5; // per second: a minigun's barrels getting up to speed
 const KICK = 0.45, KICK_BACK = 4; // metres the gun's thrown back, and how fast it runs out again
 
 /** The aircraft that carry rockets: the military ones. */
-export const armedAircraft = (kind: AircraftKind): boolean => kind === "fighter" || kind === "jumpjet" || kind === "helicopter";
+export const armedAircraft = (kind: AircraftKind): boolean => kind === "fighter" || kind === "jumpjet" || kind === "helicopter" || kind === "helibike";
 
-type Model = "shell" | "rocket" | HandRound;
+type Model = "shell" | "rocket" | "bullet" | HandRound;
 type Round = { mesh: THREE.Object3D; at: THREE.Vector3; dir: THREE.Vector3; speed: number; until: number; is: Model; burst: { radius: number; harm: number }; hand?: (typeof HAND_ROUNDS)[HandRound]; quarry?: V3; puffAt: number };
 /** Something standing about that a shell wrecks: `r` metres round it. */
 export type Target = V3 & { r: number; wreck: () => void };
@@ -47,6 +50,8 @@ export type Mount = {
   camera: THREE.Camera;
   aim?: THREE.Vector3;
   fire: boolean;
+  /** The other trigger (the right button): a helibike's rockets, its minigun being on the first. */
+  second?: boolean;
   /** God Mode's rapid fire. */
   rapid: boolean;
   tank?: { mesh: THREE.Object3D };
@@ -88,14 +93,16 @@ export function createMounted(o: {
     puff: new THREE.SphereGeometry(0.5, 8, 6),
     small: new THREE.CylinderGeometry(0.035, 0.035, 0.5, 8).rotateX(Math.PI / 2),
     jet: new THREE.ConeGeometry(0.06, 0.6, 8).rotateX(Math.PI / 2).translate(0, 0, 0.5),
+    tracer: new THREE.CylinderGeometry(0.022, 0.012, 2.6, 5).rotateX(Math.PI / 2),
   };
   const model = (is: Model): THREE.Object3D => {
     const kept = spare[is]?.pop();
     if (kept) return kept;
     const g = is === "grenade" ? buildWeaponMesh("grenade")! : is === "petrol" ? buildWeaponMesh("petrol_bomb")! : new THREE.Group();
-    g.name = is === "shell" || is === "shell40" ? "shell" : is === "rocket" ? "rocket" : `thrown:${is}`;
+    g.name = is === "shell" || is === "shell40" ? "shell" : is === "rocket" || is === "bullet" ? is : `thrown:${is}`;
     if (is === "rocket") g.add(new THREE.Mesh(shapes.rocket, casing), new THREE.Mesh(shapes.flame, flame));
     else if (is === "shell") g.add(new THREE.Mesh(shapes.shell, glow));
+    else if (is === "bullet") g.add(new THREE.Mesh(shapes.tracer, glow));
     else if (is === "shell40") g.add(new THREE.Mesh(shapes.small, casing));
     o.add(g);
     return g;
@@ -131,6 +138,26 @@ export function createMounted(o: {
     const dx = p.x - at.x, dy = p.y + up - at.y, dz = p.z - at.z;
     const t = Math.max(0, Math.min(len, dx * dir.x + dy * dir.y + dz * dir.z));
     return Math.hypot(dx - dir.x * t, dy - dir.y * t, dz - dir.z * t) <= r ? t : undefined;
+  };
+
+  // a minigun's bullets: people hit fall to them; a vehicle takes so many of them, close together, and then goes up
+  const worn: { x: number; y: number; z: number; n: number; at: number }[] = [];
+  let strays = 0;
+  const riddle = (at: THREE.Vector3, r: Round, met: "vehicle" | "person" | undefined, now: number) => {
+    puff(at, 0.35, 0.16, met === "vehicle" ? 0xffd27a : 0xb9b1a2);
+    if (met !== "vehicle") {
+      // (into the ground or a wall, one in a few is heard as shooting: they all are, there are so many)
+      if (met || strays++ % 5 === 0) o.combat.blast({ x: at.x, y: at.y, z: at.z }, MINIGUN.radius, MINIGUN.harm, now);
+      return;
+    }
+    for (let i = worn.length - 1; i >= 0; i--) if (now - worn[i].at > MINIGUN.keep) worn.splice(i, 1);
+    let w = worn.find((v) => Math.hypot(v.x - at.x, v.y - at.y, v.z - at.z) < 5);
+    if (!w) worn.push((w = { x: at.x, y: at.y, z: at.z, n: 0, at: now }));
+    Object.assign(w, { x: at.x, y: at.y, z: at.z, n: w.n + 1, at: now });
+    if (w.n % 4 === 1) o.sound("bump", at);
+    if (w.n < MINIGUN.worth) return;
+    worn.splice(worn.indexOf(w), 1);
+    burst(at, { ...r, is: "rocket", burst: { radius: 4, harm: 90 } }, now);
   };
 
   const burst = (at: THREE.Vector3, r: Round, now: number) => {
@@ -174,13 +201,16 @@ export function createMounted(o: {
       }
       const len = r.speed * dt;
       let hit = !r.speed ? Infinity : solidAhead(r.at, r.dir, len, o.solids(), o.ground) ?? Infinity;
-      const meet = (p: V3, up: number, within: number) => {
-        if (Math.abs(p.x - r.at.x) < len + within && Math.abs(p.z - r.at.z) < len + within) hit = Math.min(hit, near(r.at, r.dir, len, p, up, within) ?? Infinity);
+      let met: "vehicle" | "person" | undefined;
+      const meet = (p: V3, up: number, within: number, is: "vehicle" | "person" = "vehicle") => {
+        if (Math.abs(p.x - r.at.x) >= len + within || Math.abs(p.z - r.at.z) >= len + within) return;
+        const t = near(r.at, r.dir, len, p, up, within);
+        if (t !== undefined && t < hit) (hit = t), (met = is);
       };
-      for (const p of about!.people) meet(p, 1, 0.9);
+      for (const p of about!.people) meet(p, 1, 0.9, "person");
       for (const p of about!.cars) meet(p, 0.9, 1.9);
       for (const p of about!.parked) meet(p, 0, p.r);
-      if (!r.hand?.fall) for (const p of about!.hostiles) meet(p, 0, FUSE);
+      if (!r.hand?.fall) for (const p of about!.hostiles) meet(p, r.is === "bullet" ? 1 : 0, r.is === "bullet" ? 2.6 : FUSE);
       r.at.addScaledVector(r.dir, Math.min(len, hit));
       if (hit <= len && r.hand?.bounce && now < r.until) {
         // off the ground, or back off a wall (or whatever else it met): slower each time, till it lies still
@@ -196,7 +226,8 @@ export function createMounted(o: {
           r.at.y = o.ground(r.at.x, r.at.z) + 0.04;
         } else r.dir.divideScalar(r.speed || 1);
       } else if (hit <= len || now >= r.until) {
-        burst(r.at, r, now);
+        if (r.is !== "bullet") burst(r.at, r, now);
+        else if (hit <= len) riddle(r.at, r, met, now);
         r.mesh.visible = false;
         (spare[r.is] ??= []).push(r.mesh);
         rounds.splice(i, 1);
@@ -269,11 +300,13 @@ export function createMounted(o: {
   };
 
   /** An aircraft's rockets: along its nose, or as far off it as you look; after an aircraft that's near your aim. */
-  const stepPlane = (a: Aircraft, m: Mount, now: number) => {
+  let shotAt = 0, shots = 0;
+  const stepPlane = (a: Aircraft, m: Mount, dt: number, now: number) => {
     const { forward, up } = attitude(a), right = new THREE.Vector3().crossVectors(forward, up);
     if (m.aim) dir.copy(m.aim).normalize();
     else m.camera.getWorldDirection(dir);
-    const off = forward.angleTo(dir), most = Math.abs(a.speed) < SLOW ? OFF_HOVER : OFF_NOSE;
+    const bike = a.kind === "helibike"; // (its minigun's on a mount that swings)
+    const off = forward.angleTo(dir), most = bike ? OFF_BIKE : Math.abs(a.speed) < SLOW ? OFF_HOVER : OFF_NOSE;
     if (off > most) dir.lerpVectors(forward, dir, most / off).normalize();
     eye.set(a.x, a.y, a.z).addScaledVector(forward, AIRCRAFT[a.kind].length * 0.5);
     let quarry: V3 | undefined, best = LOCK;
@@ -283,7 +316,23 @@ export function createMounted(o: {
       if (far < LOCK_FAR && by < best) (best = by), (quarry = h);
     }
     const target = eye.clone().addScaledVector(dir, range(eye, dir));
-    if (pull(m, ROCKETS.wait, now)) {
+    if (bike && m.fire) {
+      a.spin = Math.min(1, (a.spin ?? 0) + SPOOL * dt); // (its barrels up to speed first)
+      if (a.spin > 0.6 && now >= shotAt) {
+        shotAt = now + MINIGUN.wait;
+        const from = new THREE.Vector3(a.x, a.y, a.z).addScaledVector(forward, 1.5).addScaledVector(up, -0.18), way = target.clone().sub(from).normalize();
+        way.x += (Math.random() - 0.5) * 2 * MINIGUN.spread;
+        way.y += (Math.random() - 0.5) * 2 * MINIGUN.spread;
+        way.z += (Math.random() - 0.5) * 2 * MINIGUN.spread;
+        const mesh = model("bullet");
+        mesh.visible = true;
+        mesh.scale.setScalar(1);
+        rounds.push({ mesh, at: from, dir: way.normalize(), speed: MINIGUN.speed + Math.abs(a.speed), until: now + MINIGUN.life, is: "bullet", burst: MINIGUN, puffAt: now });
+        if (shots++ % 2 === 0) o.sound("smg", from);
+        puff(from, 0.3, 0.05, 0xffd27a);
+      }
+    }
+    if (pull(bike ? { ...m, fire: !!m.second } : m, ROCKETS.wait, now)) {
       side = -side;
       const from = new THREE.Vector3(a.x, a.y, a.z).addScaledVector(right, side * Math.min(2.6, AIRCRAFT[a.kind].span * 0.28)).addScaledVector(up, -0.5).addScaledVector(forward, 2);
       launch(from, target.clone().sub(from), ROCKETS.speed + Math.abs(a.speed), now, quarry);
@@ -317,7 +366,7 @@ export function createMounted(o: {
       clock = now;
       sights = [];
       if (m?.tank) stepTank(m.tank.mesh, m, dt, now);
-      else if (m?.plane && armedAircraft(m.plane.kind) && !m.plane.wrecked) stepPlane(m.plane, m, now);
+      else if (m?.plane && armedAircraft(m.plane.kind) && !m.plane.wrecked) stepPlane(m.plane, m, dt, now);
       if (kicked) {
         kick = Math.max(0, kick - kick * KICK_BACK * dt - 0.02 * dt);
         kicked.position.z = kick;
@@ -328,6 +377,6 @@ export function createMounted(o: {
     sights: () => sights,
     /** What it's called, for the bar (the tank's says while it's loading); none if what you're in has none. */
     named: (kind: "tank" | AircraftKind | undefined): string | undefined =>
-      kind === "tank" ? (clock < ready ? `${CANNON.name} loading` : CANNON.name) : kind && armedAircraft(kind) ? ROCKETS.name : undefined,
+      kind === "tank" ? (clock < ready ? `${CANNON.name} loading` : CANNON.name) : kind === "helibike" ? MINIGUN.name : kind && armedAircraft(kind) ? ROCKETS.name : undefined,
   };
 }

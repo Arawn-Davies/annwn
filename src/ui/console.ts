@@ -50,6 +50,7 @@ export function createConsole(run: (line: string) => string[], places: () => rea
     });
     log.style.background = any ? `rgba(0,0,0,${open ? 0.62 : 0.42})` : "none";
     log.style.maxHeight = open ? "50vh" : "";
+    root.style.width = open ? "min(62vw,860px)" : "min(36vw,620px)"; // (shut, clear of the instruments)
     log.style.overflowY = open ? "auto" : "hidden";
   };
   const print = (text: string, colour = "#ffffff") => {
