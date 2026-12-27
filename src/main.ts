@@ -76,7 +76,7 @@ import { CAR_RADIUS, GROUND_SURFACE, ROAD_SURFACE, crashDamage, nitrousText } fr
 import { ramTraffic } from "./npc/traffic";
 import { buildCarMesh, flashBlues, seatOf, setCarKind, setCarPaint, shadeOf, turnCarWheels } from "./player/carMesh";
 import { nitroFov, showNitro } from "./player/nitroFx";
-import { CAR_KINDS, type CarKind, carKindFor, fitCar, sizeOf } from "./player/carKinds";
+import { CAR_KINDS, type CarKind, carKindFor, fitCar, spawnAhead } from "./player/carKinds";
 import { OWN_BODIES } from "./player/vehicleMesh";
 import { BOAT_SPAWNS, CAR_SPAWNS } from "./game/spawnKinds";
 import { PAD_KEY, attachControls } from "./player/controls";
@@ -2529,7 +2529,7 @@ async function start(): Promise<void> {
       if (cycling) getOffBike();
       const own = CAR_SPAWNS[kind], { name, paint } = CAR_KINDS[own];
       nextCar = { kind: own, colour: paint ?? 0xb4202a };
-      const at = ahead(3 + sizeOf(own).length / 2);
+      const at = ahead(spawnAhead(own));
       controls.parkCarAt(at.x, at.z, at.heading);
       return `${name[0].toUpperCase()}${name.slice(1)} ready`;
     }

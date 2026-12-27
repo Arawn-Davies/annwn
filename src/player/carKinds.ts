@@ -1,3 +1,4 @@
+import { REACH } from "./walker";
 import type { Car } from "./car";
 
 /**
@@ -85,3 +86,8 @@ export function fitCar(car: Car, kind: CarKind | undefined): void {
   car.back = d?.back;
   if (kind) car.topSpeed = d?.topSpeed;
 }
+
+/** How far from the middle of it you can get in: further for a long vehicle. */
+export const reachOf = (car: Car): number => REACH + (car.ends ?? 0);
+/** How far ahead of you /spawn puts one: room to see it, and near enough to get straight in. */
+export const spawnAhead = (kind: CarKind): number => 2.4 + sizeOf(kind).length / 2;

@@ -36,7 +36,6 @@ test("/spawn answers for every vehicle: ready, how far off it is, or that there'
 test("a tank's got into, turned where it stands and driven off; the hatchback after it is a car again", () => {
   expect(command("/spawn tank")).toBe("Tank ready");
   step({}, 2);
-  step({ moveY: -1 }, 60); // (up to it)
   step({ use: true });
   const at = step({}, 2);
   expect(at.vehicle).toContain("tank");
@@ -53,8 +52,8 @@ test("every road vehicle's driven, its name on screen", async () => {
   for (const [s, name] of [["police", "police car"], ["bus", "bus"], ["fireengine", "fire engine"], ["ambulance", "ambulance"], ["coach", "coach"], ["tug", "aircraft tug"], ["gt", "GT racer"]]) {
     await start();
     command(`/spawn ${s}`);
-    step({ moveY: -1 }, 60);
-    step({ use: true });
+    step({}, 2);
+    step({ use: true }); // (from where you stand)
     const from = step({}, 2), to = step({ throttle: 1 }, 120);
     expect(from.vehicle, s).toContain(name);
     expect(Math.hypot(to.x - from.x, to.z - from.z), s).toBeGreaterThan(3);

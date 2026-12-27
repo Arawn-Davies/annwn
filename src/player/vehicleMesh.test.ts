@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { type Car, newCar, stepCar } from "./car";
-import { CAR_KINDS, type CarKind, ROAD_KINDS, fitCar } from "./carKinds";
+import { CAR_KINDS, type CarKind, ROAD_KINDS, fitCar, reachOf, spawnAhead } from "./carKinds";
 import { buildCarMesh, flashBlues, seatOf, setCarKind, turnCarWheels } from "./carMesh";
 import { driveStep } from "./drive";
 import { OWN_BODIES } from "./vehicleMesh";
@@ -156,4 +156,13 @@ test("only headlamps glow by their material, which the native games light after 
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
       if (m?.emissive?.getHex()) expect(o.name, kind).toBe("headlamps");
     });
+});
+
+test("what /spawn puts in front of you, you can get straight into: E reaches it from where you stand", () => {
+  for (const kind of Object.keys(CAR_KINDS) as CarKind[]) {
+    const car = newCar(0, 0, 0);
+    fitCar(car, kind);
+    expect(spawnAhead(kind), kind).toBeLessThan(reachOf(car));
+    expect(spawnAhead(kind) - CAR_KINDS[kind].scale[2] * (CAR_KINDS[kind].own?.length ?? 4.1) / 2, `${kind}: clear of you`).toBeGreaterThan(1.5);
+  }
 });

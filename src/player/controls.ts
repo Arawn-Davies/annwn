@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { FlightInput } from "../air/flight";
 import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
+import { reachOf } from "./carKinds";
 import { type Wall, clearToWalls } from "../world/fitout";
 import { keepInRoom } from "../world/interiors";
 import { type Probe, holdClear } from "../camera/clearView";
@@ -10,7 +11,7 @@ import { type OnFoot, STEP_OUT, createOnFoot, thrownFrom } from "./onFoot";
 import { coast, driveStep } from "./drive";
 import { SHOULDER_REST, createDriveView, createFlightView, createWalkView, driveTilt, driveTrail, walkTrail } from "../camera/followView";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
-import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
+import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
@@ -414,7 +415,7 @@ export function attachControls(
     if (e.code === "KeyE" && !e.repeat && use()) {
       // a door took it
     } else if (e.code === "KeyE" && !e.repeat) {
-      if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH) {
+      if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= reachOf(car)) {
         mode = "drive";
         driveView.reset();
         pitch = -0.15;
@@ -581,7 +582,7 @@ export function attachControls(
     },
     mph: () => (car ? Math.abs(car.speed) * MPH : 0),
     enterCar: () => {
-      if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= REACH + 2 + (car.ends ?? 0)) {
+      if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= reachOf(car) + 2) {
         mode = "drive";
         driveView.reset();
         pitch = -0.15;

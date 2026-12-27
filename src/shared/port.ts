@@ -16,7 +16,7 @@ import { driverDetail, dressForWeather } from "../npc/avatar";
  */
 import { type HearState, createHearing, packVoices } from "../audio/hear";
 import { boatControl, triggersFight } from "../boats/boatInput";
-import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, REACH, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
+import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, airContact, topUnder } from "../world/obstacles";
@@ -139,7 +139,7 @@ import { CAR_RADIUS, CHASE_DISTANCE, type Car, GROUND_SURFACE, ROAD_SURFACE, cra
 import { coast, driveStep } from "../player/drive";
 import { buildCarMesh, flashBlues, seatOf, setCarKind, setCarPaint, shadeOf, turnCarWheels } from "../player/carMesh";
 import { nitroFov, showNitro } from "../player/nitroFx";
-import { CAR_KINDS, type CarKind, carKindFor, fitCar, sizeOf } from "../player/carKinds";
+import { CAR_KINDS, type CarKind, carKindFor, fitCar, reachOf, spawnAhead } from "../player/carKinds";
 import { BOAT_SPAWNS, CAR_SPAWNS } from "../game/spawnKinds";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "../world/roadIndex";
 import { PACKS, region, walkingStart } from "../region/active";
@@ -1539,7 +1539,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         if (cycling) getOffBike();
         selectCar(garage.kind = CAR_SPAWNS[what]);
         if (CAR_KINDS[kind].paint === undefined) setCarPaint(carMesh, paint);
-        const { name } = CAR_KINDS[kind], d = 3 + sizeOf(kind).length / 2;
+        const { name } = CAR_KINDS[kind], d = spawnAhead(kind);
         const at = carSpot(me.x - Math.sin(yaw) * d, me.z - Math.cos(yaw) * d, yaw);
         car = newCar(at.x, at.z, yaw);
         fitCar(car, kind);
@@ -2287,7 +2287,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         return;
       }
     }
-    if (own < REACH + (car.ends ?? 0)) {
+    if (own < reachOf(car)) {
       mode = "drive";
       driveView.reset();
     }
@@ -2839,7 +2839,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const dir = lookDirection(yaw, pitch);
         target = { x: c.x + dir.x, y: c.y + dir.y, z: c.z + dir.z };
         // what you could do here
-        const near = Math.hypot(car.x - me.x, car.z - me.z) < REACH + (car.ends ?? 0);
+        const near = Math.hypot(car.x - me.x, car.z - me.z) < reachOf(car);
         const dealer = street ? nearestDealer(street, me.x, me.z) : undefined;
         const dealerLine =
           dealer === undefined ? "" : t(`E: buy ${substance(dealerOffer(dealer)).name} · ${wallet.cash === 0 ? "free" : `£${PRICES[dealerOffer(dealer)]}`}`).replace(/^E:/, "Y:");
