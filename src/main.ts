@@ -1825,17 +1825,19 @@ async function start(): Promise<void> {
     sound: (name, at) => hearing.play(name, at),
     say: (text) => overlay.say(text),
   });
+  /** What's stood about to be blown up: aircraft, your own car, everyone else's. */
+  const parkedAbout = () => {
+    const car = controls.car();
+    const yours = car && controls.mode() !== "drive" && !cycling && car.damage < 100 ? [{ x: car.x, y: car.y + 1, z: car.z, r: 2 + (car.ends ?? 0), wreck: () => void (car.damage = 100) }] : [];
+    return [...airport.targets(controls.mode() === "pilot" ? ownPlane : undefined, performance.now() / 1000), ...yours, ...road.targets()];
+  };
   const mounted = createMounted({
     add: (m) => scene.add(m),
     ground: airGround,
     solids: () => (obstacles ? { index: obstacles, spans } : undefined),
     cars: carsNow,
     wreckCar,
-    parked: () => {
-      const car = controls.car();
-      const yours = car && controls.mode() !== "drive" && !cycling && car.damage < 100 ? [{ x: car.x, y: car.y + 1, z: car.z, r: 2 + (car.ends ?? 0), wreck: () => void (car.damage = 100) }] : [];
-      return [...airport.targets(controls.mode() === "pilot" ? ownPlane : undefined, performance.now() / 1000), ...yours, ...combat.pursuers.targets(), ...road.targets()];
-    },
+    parked: () => [...parkedAbout(), ...combat.pursuers.targets()],
     combat,
     explode: (x, y, z) => explode(x, y, z, performance.now() / 1000),
     nuke: (at) => nuke.detonate(at),
@@ -1852,7 +1854,7 @@ async function start(): Promise<void> {
     raze: () => {
       const { people, vehicles } = combat.raze(combatClock), secs = performance.now() / 1000;
       return { people, vehicles: vehicles + razeVehicles({ cars: carsNow, wreckCar, trains, coaches: coachService.coaches, aboard: { train: riding?.train, coach: onBus },
-        parked: () => [...airport.targets(controls.mode() === "pilot" ? ownPlane : undefined, secs), ...road.targets()], explode: (x, y, z) => explode(x, y, z, secs) }) };
+        parked: parkedAbout, explode: (x, y, z) => explode(x, y, z, secs) }) };
     },
     caught: () => {
       if (god.on && god.infiniteHealth) return;

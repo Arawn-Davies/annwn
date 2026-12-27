@@ -12,8 +12,8 @@ type V3 = { x: number; y: number; z: number };
 export type Toll = { people: number; vehicles: number };
 
 const FLASH = 0.35, FADE = 3; // seconds of white, and when it's gone
-const CLIMBS = 75; // seconds the cloud's fed from below
-const PUFFS = 190, EVERY = 0.11; // seconds between them: as many alive as there's room for
+const CLIMBS = 90; // seconds the cloud's fed from below
+const PUFFS = 230, EVERY = 0.1, FIREBALL = 45; // how many at once, seconds between them, and how many there are from the first
 const LOOKS = 0.2; // seconds between looks at what the front's reached
 const SHAKES = 14; // seconds the ground shakes once it's over you
 
@@ -68,12 +68,17 @@ export function createNuke(o: {
 
   /** One more puff of a cloud `c.age` seconds old: into its cap, rolling over, or up its stem. */
   const feed = (c: (typeof clouds)[number]) => {
-    const t = c.age, top = 90 + 2300 * (1 - Math.exp(-t / 28)), wide = 70 + 720 * (1 - Math.exp(-t / 26)), n = c.turn++;
-    const a = n * 2.39996, hot = Math.max(0, 1 - t / 14), stem = n % 3 === 0;
-    const out = stem ? 18 + wide * 0.1 : wide * (0.35 + 0.65 * Math.sqrt((n % 11) / 11));
-    const up = stem ? top * ((n * 0.618) % 1) * 0.9 : top + wide * 0.32 * Math.sin(n * 1.7) - out * 0.22;
-    const size = stem ? 36 + wide * 0.13 : 60 + wide * 0.3;
-    smoke!.puff({ x: c.at.x + Math.cos(a) * out, y: c.at.y + up, z: c.at.z + Math.sin(a) * out, age: 0, life: (stem ? 13 : 20) + (n % 5), size, grow: size * 0.7, rise: 12 * Math.exp(-t / 40), light: 0.05 + 0.12 * Math.min(1, t / 40), thick: 0.85, hot, turn: a });
+    const t = c.age, n = c.turn++, a = n * 2.39996, k = (n * 0.618) % 1;
+    const top = 220 + 2700 * (1 - Math.exp(-t / 11)), climbs = 245 * Math.exp(-t / 11), wide = 230 + 1050 * (1 - Math.exp(-t / 13));
+    const hot = 2.2 * Math.max(0, 1 - t / 9), light = 0.05 + 0.13 * Math.min(1, t / 25);
+    const put = (out: number, up: number, size: number, life: number, rise: number, lit = light, heat = hot) =>
+      smoke!.puff({ x: c.at.x + Math.cos(a) * out, y: c.at.y + up, z: c.at.z + Math.sin(a) * out, age: 0, life: life + (n % 5), size, grow: size * 0.6, rise, light: lit, thick: 2.2, hot: heat, turn: a });
+    if (t < 14 && n % 6 === 1) put(260 + 130 * t, 30, 110 + 9 * t, 11, 3, 0.2, 0); // (the dust its front throws up, running out along the ground)
+    else if (n % 5 < 2) put(20 + wide * 0.05 * k, top * k * 0.94, 90 + wide * 0.08 + 70 * Math.abs(k - 0.4), 17, climbs * k, light, hot * k);
+    else {
+      const far = Math.sqrt(k);
+      put(wide * far * 0.8, top + wide * (0.3 * Math.sin(n * 1.7) * (1 - far * 0.5) - 0.3 * far * far), 110 + wide * 0.24, 20, climbs);
+    }
   };
 
   return {
@@ -86,6 +91,7 @@ export function createNuke(o: {
       smoke ??= createExplosions(o.add, o.remove, PUFFS, 1);
       clouds.push({ at: { x: at.x, y, z: at.z }, age: 0, next: 0, turn: 0 });
       smoke.explode(at.x, y, at.z, clock);
+      for (let k = 0; k < FIREBALL; k++) feed(clouds[clouds.length - 1]);
       const here = o.you(), from = { x: here.x, y: o.ground(here.x, here.z), z: here.z };
       // (low and long: the bang, and the thunder of it coming back off the hills; heard where you are)
       for (const [wait, name] of [[0, "boom"], [0.5, "thunder"], [2.2, "thunder"], [4.6, "boom"], [6, "thunder"], [10, "thunder"], [15, "thunder"]] as const) later.push({ at: clock + wait, name, from });

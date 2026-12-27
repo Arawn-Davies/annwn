@@ -961,8 +961,9 @@ export function moversFrame(camX = NaN, camZ = NaN) {
             inst.getMatrixAt(k, one);
             if (one.elements[0] === 0 && one.elements[5] === 0 && one.elements[10] === 0) continue; // hidden (scaled to nothing)
             each.multiplyMatrices(m.matrixWorld, one);
-            // too far off to see (the pickups are all over the map): left out
-            if (Number.isFinite(cullX) && Math.hypot(each.elements[12] - cullX, each.elements[14] - cullZ) > 600) continue;
+            // too far off to see (the pickups are all over the map): left out, a bigger one from further off (a bomb's cloud)
+            const off = Number.isFinite(cullX) ? Math.hypot(each.elements[12] - cullX, each.elements[14] - cullZ) : 0;
+            if (off > 600 && off > 540 + 60 * each.getMaxScaleOnAxis()) continue;
             list.push(...each.elements);
             if (inst.instanceColor) {
               inst.getColorAt(k, c);
@@ -3841,7 +3842,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       raze: () => {
         const { people: dead, vehicles } = fight.raze(clockNow);
         return { people: dead, vehicles: vehicles + razeVehicles({ cars: carsNow, wreckCar, trains: trainService?.trains ?? [], coaches: coaches?.coaches ?? [], aboard: { train: riding?.train, coach: onBus },
-          parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...road.targets()], explode: (x, y, z) => explode(x, y, z, clockNow) }) };
+          parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...me.wreckable(), ...road.targets()], explode: (x, y, z) => explode(x, y, z, clockNow) }) };
       },
       caught: () => {
         if (god.on && god.infiniteHealth) return;

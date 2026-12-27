@@ -54,7 +54,11 @@ test("a bomb launched in town: everyone in it dead, the cars gone and none after
   expect(opts.actors.filter((a) => !a.down)).toHaveLength(0);
   expect(cars.vehicles).toHaveLength(0);
   expect(fight.isDown() || fight.view().health === 100, "down, or come round").toBe(true);
-  step(1200, 1 / 20);
+  // the cloud, seen from miles away: smoke by smoke, each hundreds of metres across
+  step(200, 1 / 20);
+  const smoke = game.moversFrame(v.camera.x + 4000, v.camera.z).draws.flatMap((d) => Array.from({ length: d.matrices.length / 16 }, (_, k) => Math.hypot(...d.matrices.subarray(k * 16, k * 16 + 3)))).filter((size) => size > 60);
+  expect(smoke.length).toBeGreaterThan(40);
+  step(1000, 1 / 20);
   expect(opts.actors.filter((a) => !a.down), "none of them back").toHaveLength(0);
   expect(cars.vehicles, "nor any traffic").toHaveLength(0);
   game.saveGame();
