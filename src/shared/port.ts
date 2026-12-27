@@ -505,6 +505,7 @@ let buildings: Building[] = [];
 let pubNames = new Map<number, string>();
 /** The shops' fronts: their signs and marks (world/shopFronts.ts). */
 let fronts: Front[] = [];
+let signGround: (x: number, z: number) => number = () => NaN; // (createPlayer sets it: the floor's the host's)
 /** Inside a building: which, its rooms (drawn with the movers), its floors, who's there. */
 let indoors: { building: Building; room: THREE.Object3D; plan: Plan; people: Occupant[]; pub?: PubVisit } | undefined;
 
@@ -1565,6 +1566,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   const seat = () => driver.group.position.set(...seatOf(kind));
   seat();
   const ground = (px: number, pz: number, py?: number) => Math.max(floorAt(px, pz, py), look.SEA_LEVEL);
+  signGround = (px, pz) => ground(px, pz);
   // (the floor under the car at its own height: on a bridge's deck it stays on it, over a lane passing under)
   const carGround = (px: number, pz: number) => ground(px, pz, car.y);
   // wading through a storm surge's floodwater is slow going
@@ -4352,7 +4354,7 @@ export function boards(x: number, z: number, range = 80): string {
 /** The shops' signs near (x, z), as JSON: [x, y, z, facing, name, its board, letters and stripe (sRGB)] each. */
 export function shopSigns(x: number, z: number): string {
   const cm = (n: number) => Math.round(n * 100) / 100;
-  const near = indoors ? [] : signsNear(fronts, x, z, 90, 24, (px, pz) => floorAt(px, pz));
+  const near = indoors ? [] : signsNear(fronts, x, z, 90, 24, signGround);
   return JSON.stringify(near.map((s) => [cm(s.x), cm(s.y), cm(s.z), s.facing, s.name, s.board, s.ink, s.stripe]));
 }
 
