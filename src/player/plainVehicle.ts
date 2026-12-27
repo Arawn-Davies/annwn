@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CAR_KINDS, type CarKind } from "./carKinds";
+import { type Run, nameOf } from "./battered";
 import { buildCarMesh, setCarKind, setCarPaint } from "./carMesh";
 
 /** What a vehicle someone else drives is drawn from: all of it in one, and its blue lights, a side at a time. */
-type Plain = { body: THREE.BufferGeometry; blues: THREE.BufferGeometry[] };
+type Plain = { body: THREE.BufferGeometry; blues: THREE.BufferGeometry[]; painted: [first: number, last: number][] };
 const made = new Map<CarKind, Plain>();
+const repainted = new Map<string, THREE.BufferGeometry>();
 let mould: THREE.Group | undefined; // (the one car every kind's taken from)
 let paint: THREE.Material | undefined, blue: THREE.Material | undefined;
 
@@ -17,7 +19,8 @@ function plain(kind: CarKind): Plain {
   const parts: THREE.BufferGeometry[] = [], blues: THREE.BufferGeometry[] = [];
   const c = new THREE.Color();
   const take = (m: THREE.Mesh): THREE.BufferGeometry => {
-    const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrixWorld);
+    const g = m.geometry.clone().applyMatrix4(m.matrixWorld);
+    if (!g.getIndex()) g.setIndex([...Array(g.getAttribute("position").count).keys()]);
     const material = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
     const n = g.getAttribute("position").count, own = material.vertexColors ? g.getAttribute("color") : undefined, rgb = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
@@ -33,20 +36,43 @@ function plain(kind: CarKind): Plain {
   root.getObjectByName(`vehicle:${kind}`)?.traverse((o) => {
     if (o.name === "blueLeftLit" || o.name === "blueRightLit") blues.push(take(o as THREE.Mesh));
   });
+  const runs: Run[] = [], painted: [number, number][] = [], colour = (root.getObjectByName("body") as THREE.Mesh).material;
+  let from = 0, first = 0;
   root.traverseVisible((o) => {
     const m = o as THREE.Mesh;
-    if (m.isMesh && !m.name.endsWith("Lit") && !(m.material as THREE.Material).transparent) parts.push(take(m));
+    if (!m.isMesh || m.name.endsWith("Lit") || (m.material as THREE.Material).transparent) return;
+    const g = take(m), to = from + g.getIndex()!.count, last = first + g.getAttribute("position").count;
+    parts.push(g);
+    runs.push({ name: nameOf(m, root), from, to, first, last });
+    if (m.material === colour) painted.push([first, last]);
+    (from = to), (first = last);
   });
-  return { body: mergeGeometries(parts)!, blues };
+  const body = mergeGeometries(parts)!;
+  body.userData.runs = runs; // (what each bit of it is: battered.ts)
+  return { body, blues, painted };
+}
+/** Its shape in paint `colour`, for the kinds that come in any: each made once. */
+function inPaint(kind: CarKind, p: Plain, colour: number): THREE.BufferGeometry {
+  const key = `${kind}:${colour}`;
+  let g = repainted.get(key);
+  if (!g) {
+    g = p.body.clone();
+    g.userData = { runs: p.body.userData.runs };
+    const c = new THREE.Color(colour), rgb = g.getAttribute("color");
+    for (const [first, last] of p.painted) for (let k = first; k < last; k++) rgb.setXYZ(k, c.r, c.g, c.b);
+    repainted.set(key, g);
+  }
+  return g;
 }
 
-/** A `kind` for someone else to drive: its shape made once and shared, two or three draws each. `flash(seconds)`: its blue lights (undefined: off). */
-export function plainVehicle(kind: CarKind): { mesh: THREE.Group; flash(seconds: number | undefined): void } {
+/** A `kind` for someone else to drive: its shape made once and shared, two or three draws each. `colour`: its paint, if it comes in
+ * any. `flash(seconds)`: its blue lights (undefined: off). */
+export function plainVehicle(kind: CarKind, colour?: number): { mesh: THREE.Group; flash(seconds: number | undefined): void } {
   let p = made.get(kind);
   if (!p) made.set(kind, (p = plain(kind)));
   paint ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.15 });
   blue ??= new THREE.MeshBasicMaterial({ color: 0x5aa2ff });
-  const mesh = new THREE.Group(), body = new THREE.Mesh(p.body, paint);
+  const mesh = new THREE.Group(), body = new THREE.Mesh(colour === undefined || CAR_KINDS[kind].paint !== undefined || CAR_KINDS[kind].own ? p.body : inPaint(kind, p, colour), paint);
   body.castShadow = true;
   mesh.add(body);
   const lamps = p.blues.map((g) => {
