@@ -428,6 +428,27 @@ People who see trouble run, and while you're not wanted about one in four comes 
 thrown the way the blow came, and are back on their feet elsewhere after a while. Anyone you knock
 out drops some cash.
 
+### Blood and gore
+
+How much there is of it is **Options → Blood and gore**:
+
+| Setting | What you see |
+|---|---|
+| off | None |
+| low | A few specks where someone's hit |
+| full (to begin with) | Blood sprays, pools under whoever's lying there, smears where they slid, and comes off your tyres for 13 m once you've driven over them. Limbs come off |
+| extreme | The same, with chunks and entrails: on the ground, and on the cars they land on, which carry them off |
+
+- **Limbs.** A shotgun within 9 m takes off the arm, leg or head it hits; a big sniper rifle does from anywhere, and lesser
+  guns only a head. An axe, a machete, a spade or a slab of slate takes an arm or a head.
+- **Explosions.** Within about 5 m of a rocket there are only pieces; a little further out, a limb or two goes. The dead can be
+  blown up again.
+- **Cars.** At 40 mph a leg can come off, and from 67 mph they come apart.
+- **No blood** from a stun gun, a wet fish or an inflatable daffodil.
+
+It dries brown in three minutes and is gone in five. The code is `src/combat/gore.ts` (what's drawn), `wounds.ts` (what does it)
+and `src/npc/severed.ts` (the limbs).
+
 ### Health
 
 Your health recovers when you're left alone. At none, the game slows and drains to grey and a
