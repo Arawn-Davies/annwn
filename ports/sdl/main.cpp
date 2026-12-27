@@ -444,6 +444,9 @@ int main(int argc, char** argv) {
   SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
 #ifdef _WIN32
   SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE, "1");
+  // (with that on, SDL 2.30 logs a line every time the mouse moves, hundreds a second. With the error output sent to a
+  // file that took 7.7 ms a line on one PC, and the game fell a second and more behind. Warnings are still logged)
+  SDL_LogSetPriority(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_WARN);
 #endif
   // a hidden check run (below) on a Mac: a background app, never brought to the front, nor in the Dock
   if (!shot.empty() || (!bench.empty() && std::getenv("ARDUDWY_HIDDEN") != nullptr)) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
@@ -700,7 +703,7 @@ int main(int argc, char** argv) {
           if (toggle) {
             const bool full = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN;
             if (SDL_SetWindowFullscreen(win, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0)
-              SDL_Log("Fullscreen failed: %s", SDL_GetError());
+              SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Fullscreen failed: %s", SDL_GetError());
             continue;
           }
         }
