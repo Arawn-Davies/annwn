@@ -58,6 +58,8 @@ const PARTS: Part[] = [
   },
 ];
 
+const HEAD = PARTS.findIndex((p) => p.name === "head");
+
 const LOOKS = {
   skin: [0xf1c9a5, 0xe0ac86, 0xc68e64, 0x9a6844, 0x6b4630, 0xf5d5bc],
   hair: [0x2a1e16, 0x4a3222, 0x7a5a36, 0xb08a52, 0x8a8a88, 0x1a1a1a, 0x9c4a24],
@@ -908,7 +910,9 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
         if (rag) {
           PARTS.forEach((part, k) => {
             joint.makeTranslation(part.pivot[0], part.pivot[1], part.pivot[2]);
-            swing.makeRotationX(rag.limbs[k % rag.limbs.length].angle).multiply(flail.makeRotationZ(rag.limbs[(k + 3) % rag.limbs.length].angle * 0.5));
+            const j = part.name === "hair" ? HEAD : k, limb = rag.limbs[j], flung = rag.limbs[(j + 3) % rag.limbs.length].angle * 0.5; // (the hair goes with the head)
+            const loose = part.pivot[0] ? 1 : 0.35; // (a back and a neck bend less than an arm)
+            swing.makeRotationX(limb.angle * loose).multiply(flail.makeRotationZ(flung * loose * (1 - rag.lying) + Math.sign(part.pivot[0]) * limb.out * rag.lying));
             out.multiplyMatrices(body, joint).multiply(swing);
             meshes[k].setMatrixAt(slot, out);
           });

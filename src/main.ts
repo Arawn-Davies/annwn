@@ -488,6 +488,8 @@ async function start(): Promise<void> {
   let roadIndex: RoadIndex | undefined;
   /** How far over the floor (at a height) what's drawn underfoot is: feet go on top of it (underfoot.ts). */
   const underfoot = (x: number, z: number, floor: number) => liftOnto(world.drawnTop, x, z, floor);
+  /** What's to be seen of the ground: people stand and lie on that. */
+  const drawnFloor = (x: number, z: number) => { const y = Math.max(world.groundHeight(x, z), SEA_LEVEL); return y + underfoot(x, z, y); };
   let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
   let pedGrid: PoseGrid | undefined;
   const ON_FOOT = 0.5; // metres: bodies narrower than this are people (the car is wider)
@@ -4249,7 +4251,7 @@ async function start(): Promise<void> {
     for (const [i, c] of NAMED) steerCharacter(c, pedestrians[i], combatClock); // (each haunt for a while, in turn)
     if (gettingIn > 0 && (gettingIn -= dt) <= 0 && !wastedScreen.active()) controls.enterCar();
     if (controls.mode() !== "fly" && controls.mode() !== "pilot") bustle(camera.position.x,camera.position.z,dt);
-    stepPedestrians(pedestrians, walkGraph, dt, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
+    stepPedestrians(pedestrians, walkGraph, dt, drawnFloor, (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
     pedGrid = poseGrid(pedestrians, walkGraph, pedGrid); // where everyone is, once a frame (its arrays reused)
     const dx = figure.position.x-lastFigure.x, dz = figure.position.z-lastFigure.z;
     const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(dx,dz);
@@ -4282,7 +4284,7 @@ async function start(): Promise<void> {
     const peopleNear = figures.update(
       pedestrians,
       walkGraph,
-      (x, z) => { const y = Math.max(world.groundHeight(x, z), SEA_LEVEL); return y + underfoot(x, z, y); },
+      drawnFloor,
       camera.position.x,
       camera.position.z,
       PEDESTRIAN_RANGE,

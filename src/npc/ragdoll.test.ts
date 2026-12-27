@@ -33,6 +33,12 @@ test("it ends lying flat, sprawled, not standing", () => {
     const angles = r.limbs.map((l) => l.angle);
     expect(new Set(angles.map((a) => a.toFixed(2))).size).toBeGreaterThan(2); // arms and legs every which way
     expect(angles.length).toBe(LIMBS);
+    // flat on the ground, legs and arms with it: none left stuck up in the air
+    expect(r.settled).toBe(true);
+    expect(r.lying).toBe(1);
+    for (const l of r.limbs) expect(Math.abs(l.angle)).toBeLessThan(0.25);
+    expect(r.limbs[0].out + r.limbs[1].out).toBeGreaterThan(0.15); // (its legs apart, its arms flung out)
+    expect(r.limbs[3].out + r.limbs[4].out).toBeGreaterThan(0.6);
   }
 });
 
@@ -50,4 +56,18 @@ test("the same hit lands the same way", () => {
   run(b, 3);
   expect(a.x).toBeCloseTo(b.x);
   expect(a.pitch).toBeCloseTo(b.pitch);
+});
+
+test("on a slope a body comes to lie along it, not level with one end in the hill", () => {
+  for (const [sx, sz] of [[0.25, 0], [0, 0.25], [-0.15, 0.2]]) for (const seed of [1, 2, 3, 4]) {
+    const slope = (x: number, z: number) => x * sx + z * sz;
+    const r = newRagdoll(0, 0, 0, { x: 2, y: 1.3, z: 0.7 }, seed);
+    for (let k = 0; k < 400; k++) stepRagdoll(r, 1 / 60, slope);
+    expect(r.settled).toBe(true);
+    // which way the head is from the middle of the body, as it's drawn: tipped by `pitch`, turned by `heading`
+    const up = Math.cos(r.pitch), out = Math.sin(r.pitch), over = (end: number) => r.y + end * up - slope(r.x + Math.sin(r.heading) * out * end, r.z + Math.cos(r.heading) * out * end);
+    expect(over(0.8), `head ${sx} ${sz} ${seed}`).toBeGreaterThan(0.05);
+    expect(over(-0.8), `feet ${sx} ${sz} ${seed}`).toBeGreaterThan(0.05);
+    expect(Math.abs(over(0.8) - over(-0.8))).toBeLessThan(0.1);
+  }
 });

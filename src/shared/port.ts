@@ -4118,6 +4118,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
   crowd.group.updateMatrixWorld(true);
   const parts = crowd.group.children as THREE.InstancedMesh[];
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
+  const drawn = (x: number, z: number) => { const y = ground(x, z); return y + underfoot(x, z, y); }; // (what's to be seen of it: they stand and lie on that)
   const pose = { x: 0, z: 0, heading: 0, fallen: 0 } as PedestrianPose;
   let near: Pedestrian[] = [];
   const slotPolice: boolean[] = [];
@@ -4181,13 +4182,13 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
         near = next.map((i) => peds[i]);
         nearPeople = near;
       }
-      stepPedestrians(near, graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
+      stepPedestrians(near, graph, dt, drawn, (px, pz) => clearOf(px, pz, 0.3));
       // anyone knocked down further off still gets up in time (a knocked-out officer otherwise held his place
       // in the chase for ever, and no fresh police came)
-      for (const p of peds) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
+      for (const p of peds) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, drawn, (px, pz) => clearOf(px, pz, 0.3));
       // the named characters run their haunts wherever you are (they're on the map), not only when they're near
       for (const i of named.keys()) if (!peds[i].down && near.indexOf(peds[i]) < 0) stepPedestrians([peds[i]], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
-      crowd.update(near, graph, (px, pz) => { const y = ground(px, pz); return y + underfoot(px, pz, y); }, x, z, PEDESTRIAN_RANGE, dt);
+      crowd.update(near, graph, drawn, x, z, PEDESTRIAN_RANGE, dt);
     },
   };
 }
