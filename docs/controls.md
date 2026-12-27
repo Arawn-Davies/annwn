@@ -45,6 +45,20 @@ On desktop, press **F11** to toggle fullscreen on the current display. On Mac yo
 | Weapon wheel, weapon slot, reload | Q, 1 to 6, R | LB, D-pad left / right |
 | Get in or out, at any speed: moving, you're thrown clear and tumble | E | Y |
 
+### On a BMX
+
+Everything above, but Space (A) hops instead of braking: S (LT) is the brake.
+
+| | Keyboard | Controller |
+|---|---|---|
+| Bunny hop, higher the longer it's held | hold Space, and let go | hold A, and let go |
+| A quick hop | tap Space | RB |
+| Spin, in the air | A / D | left stick left / right |
+| Back flip / front flip, in the air | S / W | left stick down / up, or LT / RT |
+
+What you were already holding as you left the ground turns nothing until you let go of it and press again.
+Let go near enough upright and it comes straight by itself. Land crooked and you come off.
+
 A car you jump out of keeps rolling until it stops, and a bike goes down and slides. The faster
 you're going the more it hurts: nothing at a jog, about half your health at 60 mph. A wrecked car catches fire: get out. V (R3)
 offers the garage's terms for a wrecked one.
@@ -153,7 +167,7 @@ and Down recall lines.
 | `/help` | the list of commands |
 | `/tp harlech` or `/tp leics` | go to Harlech or Leicester on foot, opening the other map if you're in a browser |
 | `/tp <place>` or `/tp <x> <z>` | go to a town, village or station by name, or to world x, z |
-| `/spawn <vehicle>` | any vehicle, in front of you: `tank`, `police`, `swat` (the armed police's van), `jeep`, `apc` (the army's), `helibike`, `ambulance`, `fireengine`, `bus`, `coach`, `tug`; `car` (the one in your garage), `hatchback`, `suv`, `touring`, `gt`; `bike`, `motorbike`; `plane` (light aircraft), `jet` (twin-jet), `widebody` (tri-jet), `fighter`, `vtol` or `jumpjet` (the jump jet), `helicopter`; `jetpack` (on your back). "police car" and "fire engine" work too, and Tab finishes the name |
+| `/spawn <vehicle>` | any vehicle, in front of you: `tank`, `police`, `swat` (the armed police's van), `jeep`, `apc` (the army's), `helibike`, `ambulance`, `fireengine`, `bus`, `coach`, `tug`; `car` (the one in your garage), `hatchback`, `suv`, `touring`, `gt`; `bike`, `bmx`, `motorbike`; `plane` (light aircraft), `jet` (twin-jet), `widebody` (tri-jet), `fighter`, `vtol` or `jumpjet` (the jump jet), `helicopter`; `jetpack` (on your back). "police car" and "fire engine" work too, and Tab finishes the name |
 | `/spawn rowing\|dinghy\|motorboat\|yacht\|jetski` | a boat on the nearest water, up to 80 m away |
 | `/give <weapon>\|all\|ammo` | a weapon, every weapon, or full ammunition |
 | `/give <drug> [n]`, `/give drugs` | a substance (n of it, default 5; by name or street name: `/give coke 3`, `/give shrooms`), or five of each |

@@ -59,7 +59,7 @@ Controller.
 | X | take it, on foot or driving (on foot with a gun in hand: reload, unless R has just chosen) |
 | X / R (flying) | landing gear up or down / a jump jet's hover or jet mode |
 | ZR / ZL (driving) | accelerate / brake and reverse |
-| Left stick (driving) | steer; A: handbrake |
+| Left stick (driving) | steer; A: handbrake (on a BMX, hold and let go to hop; R for a quick hop; in the air the stick spins and flips it) |
 | ZR / ZL (flying) | throttle up / down |
 | Left stick (flying) | back lifts the nose; left and right roll |
 | Y (flying) | climb out, or bail out if it's moving, in the air or on the ground; under a parachute, cut it away |

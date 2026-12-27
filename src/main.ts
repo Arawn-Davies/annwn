@@ -37,9 +37,11 @@ import { rideHoverbike } from "./air/hoverbikeMesh";
 import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol } from "./air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
 import { AIRFIELD } from "./air/planes";
-import { BIKE_COLOURS, BIKES_PER_KM, BIKE_POWER, BIKE_REACH, BIKE_TOP, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "./items/bikes";
-import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_POWER, MOTORBIKE_SEED, MOTORBIKE_TOP, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "./items/motorbikes";
+import { BIKE_COLOURS, BIKES_PER_KM, BIKE_REACH, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "./items/bikes";
+import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_SEED, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "./items/motorbikes";
 import { buildMotorbikeMesh, turnMotorbike } from "./items/motorbikeMesh";
+import { BMXES, BMX_COLOURS, BMX_KEYS, BMX_SEED, bikeName, bikePaintKey, bikePower, bikeTop, bmxColourFor, newBmx, poseBmx } from "./items/bmx";
+import { BMX_BARS, BMX_WHEEL, buildBmxMesh } from "./items/bmxMesh";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "./items/bikeMesh";
 import { alarm, damage } from "./npc/behaviour";
 import { vehiclePose } from "./npc/traffic";
@@ -881,7 +883,8 @@ async function start(): Promise<void> {
   });
   pursuing = combat.pursuers.solids;
   // Doors: E within reach of one goes in, and E at it from inside comes out.
-  controls.setUse(() => {
+  let useIt: () => boolean | void; // (E, for what gets you off without it)
+  controls.setUse(useIt = () => {
     // under a parachute: cut it away, as in GTA (and fall)
     if (controls.mode() === "walk" && controls.onFoot.flying()) {
       controls.onFoot.wear();
@@ -983,22 +986,23 @@ async function start(): Promise<void> {
       const b = nearestBike();
       if (b) {
         const car = controls.car();
-        cycling = { carAt: car ? { x: car.x, z: car.z, heading: car.heading, damage: car.damage, fuel: car.fuel } : { x: b.x, z: b.z, heading: b.heading, damage: 0 }, motor: b.motor };
+        cycling = { carAt: car ? { x: car.x, z: car.z, heading: car.heading, damage: car.damage, fuel: car.fuel } : { x: b.x, z: b.z, heading: b.heading, damage: 0 }, motor: b.motor, bmx: b.bmx };
         b.mesh.visible = false;
         const paint = (b.mesh.userData.colour as number | undefined) ?? bikeColourFor(b);
-        riderPaint = b.motor ? -paint - 1 : paint;
+        riderPaint = bikePaintKey(b, paint);
         controls.parkCarAt(b.x, b.z, b.heading);
         const bike = controls.car();
         if (bike) {
           bike.pedal = !b.motor;
           bike.fuel = b.mesh.userData.fuel;
-          bike.tune = b.motor ? MOTORBIKE_POWER : BIKE_POWER;
-          bike.topSpeed = b.motor ? MOTORBIKE_TOP : BIKE_TOP;
+          bike.tune = bikePower(b);
+          bike.topSpeed = bikeTop(b);
+          bike.bmx = b.bmx ? newBmx() : undefined;
           leanHeading = bike.heading;
         }
         controls.enterCar();
         showBikeBody(true);
-        overlay.say(b.motor ? "E to get off" : "E to get off");
+        overlay.say(b.bmx ? BMX_KEYS : "E to get off");
         return true;
       }
     }
@@ -1254,14 +1258,15 @@ async function start(): Promise<void> {
   // Bicycles about the towns: E to ride one (it goes where you leave it); your car waits where it was
   // (each road's own, by its id: a sector come or gone moves none of them; one ridden and left, or ordered, is kept
   // wherever it is: `key` and `home` say which were placed, and where)
-  const bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; key?: string; home?: { x: number; z: number }; slide?: LeftBike["slide"] }[] = [];
+  const bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; bmx?: boolean; key?: string; home?: { x: number; z: number }; slide?: LeftBike["slide"] }[] = [];
   /** The bicycles and motorbikes parked on the roads held: those of roads come added, those of roads gone taken
    * away (unless ridden, or moved from where they were parked). */
   const placeBikesNow = () => {
-    const want = new Map<string, { b: { x: number; z: number; heading: number }; motor: boolean }>();
+    const want = new Map<string, { b: { x: number; z: number; heading: number }; motor: boolean; bmx?: boolean }>();
     for (const b of bikesByRoad(publicRoads, BIKES_PER_KM, 11)) want.set(b.key, { b, motor: false });
     // and motorbikes, fewer, on their stands (items/motorbikes.ts): E to ride one, as a bicycle
     for (const b of bikesByRoad(publicRoads, MOTORBIKES / 525, MOTORBIKE_SEED)) want.set(`m:${b.key}`, { b, motor: true });
+    for (const b of bikesByRoad(publicRoads, BMXES / 525, BMX_SEED)) want.set(`b:${b.key}`, { b, motor: false, bmx: true });
     for (let i = bikes.length - 1; i >= 0; i--) {
       const k = bikes[i];
       const parked = k.key && k.home && k.mesh.visible && k.x === k.home.x && k.z === k.home.z;
@@ -1270,12 +1275,12 @@ async function start(): Promise<void> {
         bikes.splice(i, 1);
       } else if (k.key) want.delete(k.key);
     }
-    for (const [key, { b, motor }] of want) {
-      const mesh = motor ? buildMotorbikeMesh(motorbikeColourFor(b)) : buildBikeMesh(bikeColourFor(b));
+    for (const [key, { b, motor, bmx }] of want) {
+      const mesh = motor ? buildMotorbikeMesh(motorbikeColourFor(b)) : bmx ? buildBmxMesh(bmxColourFor(b)) : buildBikeMesh(bikeColourFor(b));
       mesh.position.set(b.x, airGround(b.x, b.z), b.z);
       mesh.rotation.set(0, b.heading, motor ? STAND_LEAN : 0.25); // leaning on its stand
       scene.add(mesh);
-      bikes.push({ x: b.x, z: b.z, heading: b.heading, mesh, ...(motor ? { motor: true } : {}), key, home: { x: b.x, z: b.z } });
+      bikes.push({ x: b.x, z: b.z, heading: b.heading, mesh, ...(motor ? { motor: true } : bmx ? { bmx } : {}), key, home: { x: b.x, z: b.z } });
     }
   };
   placeBikesNow();
@@ -1283,6 +1288,7 @@ async function start(): Promise<void> {
   const riderBikes = new Map<number, THREE.Group>(BIKE_COLOURS.map((c) => [c, buildBikeMesh(c, true)]));
   // the ridden motorbike, in each paint one may have (keyed apart from the bicycles': the paint, negated)
   for (const c of MOTORBIKE_COLOURS) riderBikes.set(-c - 1, buildMotorbikeMesh(c, true));
+  for (const c of BMX_COLOURS) riderBikes.set(bikePaintKey({ bmx: true }, c), buildBmxMesh(c, true));
   let leanHeading = 0; // the heading a frame ago: how fast it turns, for the motorbike's lean
   let pedals = 0; // the ridden bike's cranks, and its wheels' turn (radians)
   let spokes = 0;
@@ -1291,7 +1297,7 @@ async function start(): Promise<void> {
     carMesh.add(r);
   }
   let riderPaint = BIKE_COLOURS[0];
-  let cycling: { carAt: { x: number; z: number; heading: number; damage: number; fuel?: number }; motor?: boolean } | undefined;
+  let cycling: { carAt: { x: number; z: number; heading: number; damage: number; fuel?: number }; motor?: boolean; bmx?: boolean } | undefined;
   const nearestBike = () => {
     if (controls.mode() !== "walk") return undefined;
     const me = controls.player();
@@ -1333,6 +1339,7 @@ async function start(): Promise<void> {
       car.pedal = false;
       car.tune = undefined;
       car.topSpeed = undefined;
+      car.bmx = undefined;
     }
     if (bike) controls.respawn(bike.x + Math.cos(bike.heading) * 1.2, bike.z - Math.sin(bike.heading) * 1.2);
     showBikeBody(false);
@@ -2010,6 +2017,7 @@ async function start(): Promise<void> {
   );
   const carried = () => SUBSTANCES.filter((s) => habit.stash[s.id] > 0);
   window.addEventListener("keydown", (e) => {
+    if (e.code === "KeyU" && cycling?.bmx && e.key === PAD_KEY) return; // (RB hops a BMX)
     if (e.code === "KeyU") chosen += 1;
     if (e.code === "KeyG" && !e.repeat && (riding || onBus !== undefined)) return skipRide(); // (aboard: skip the ride)
     // at the controls: G (X) the gear, U (RB) a jump jet's mode; nothing taken while flying
@@ -2638,6 +2646,14 @@ async function start(): Promise<void> {
       scene.add(mesh);
       bikes.push({ x: at.x, z: at.z, heading: at.heading, mesh, motor: true });
       return "Motorbike ready";
+    }
+    if (kind === "bmx") {
+      const mesh = buildBmxMesh(bmxColourFor(at));
+      mesh.position.set(at.x, airGround(at.x, at.z), at.z);
+      mesh.rotation.set(0, at.heading, 0.25);
+      scene.add(mesh);
+      bikes.push({ x: at.x, z: at.z, heading: at.heading, mesh, bmx: true });
+      return "BMX ready";
     }
     const mesh = buildBikeMesh(bikeColourFor(at)); // (the paint it'll be ridden in)
     mesh.position.set(at.x, airGround(at.x, at.z), at.z);
@@ -3355,7 +3371,7 @@ async function start(): Promise<void> {
       const bike = controls.car();
       const ridden = Math.abs(bike?.speed ?? 0) * dt;
       pedals = crankAfter(pedals, ridden);
-      spokes = wheelAfter(spokes, ridden);
+      spokes = wheelAfter(spokes, ridden, cycling.bmx ? BMX_WHEEL : undefined);
       const shown = riderBikes.get(riderPaint);
       driver.group.position.set(0, BIKE_SEAT.y, BIKE_SEAT.z);
       controls.setSeatEye(undefined); // (no first-person view on a bike)
@@ -3370,7 +3386,18 @@ async function start(): Promise<void> {
         }
       } else {
         if (shown) turnBike(shown, pedals, spokes);
-        driver.ride(riderTargets(pedals));
+        driver.ride(riderTargets(pedals, cycling.bmx ? BMX_BARS : undefined));
+      }
+      // a BMX's tricks: how it's turned over in the air, what it was called, and off you come (items/bmx.ts)
+      if (bike?.bmx) {
+        poseBmx(carMesh, bike.bmx);
+        if (bike.bmx.trick) overlay.say(bike.bmx.trick);
+        bike.bmx.trick = undefined;
+        if (bike.bmx.bailed) {
+          bike.speed = Math.max(bike.speed, STEP_OUT + 1); // (thrown clear, even off a slow one)
+          useIt();
+          overlay.say("Came off");
+        }
       }
     } else {
       const driven = controls.car();
@@ -3508,7 +3535,7 @@ async function start(): Promise<void> {
       const car = controls.car();
       if (car) {
         fitCar(car, cycling ? undefined : carKind);
-        car.tune = (cycling ? (cycling.motor ? MOTORBIKE_POWER : BIKE_POWER) : CAR_KINDS[carKind].power) * (god.on ? god.carPower : 1); // a bicycle has pedal power
+        car.tune = (cycling ? bikePower(cycling) : CAR_KINDS[carKind].power) * (god.on ? god.carPower : 1); // a bicycle has pedal power
         keepIntact(god, car);
         keepNitrous(god, car);
       }
@@ -3824,7 +3851,7 @@ async function start(): Promise<void> {
     }
     const carLine = controls.mode() === "pilot"
       ? `\nYour ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - airGround(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`
-      : controls.mode() === "drive" && myCar ? `\n${carYear} ${cycling ? (cycling.motor ? "motorbike" : "bicycle") : CAR_KINDS[carKind].name} · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
+      : controls.mode() === "drive" && myCar ? `\n${carYear} ${cycling ? bikeName(cycling) : CAR_KINDS[carKind].name} · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
     const gauge = controls.mode() === "pilot" ? nitrousText(ownPlane, t) + fuelText(ownPlane) : controls.mode() === "drive" && myCar ? nitrousText(myCar, t) + fuelText(myCar) : boating>=0 ? fuelText(boats.list[boating].boat) : controls.mode() === "walk" && controls.onFoot.pack.worn ? "Jetpack" + nitrousText(controls.onFoot.pack, t) + fuelText(controls.onFoot.pack) : "";
     const wayLine = waypoint ? `\n${t("Waypoint")} ${distanceText(Math.hypot(waypoint.x - controls.player().x, waypoint.z - controls.player().z))}` : "";
     clockEl.textContent = `${t(district)}${wayLine}${tLines(carLine)}${gauge}\n${t(dateText(clock.day))}\n${clockText(clock.minutes)} · ${t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog", snow: "Snow", thunderstorm: "Thunderstorm" }[weather.blend >= 1 ? weather.kind : weather.next])}${light.night > 0.5 ? `\n${t(lunar.name)}` : ""}`;

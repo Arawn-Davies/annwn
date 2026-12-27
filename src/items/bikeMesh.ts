@@ -34,8 +34,8 @@ export function crankAfter(crank: number, distance: number): number {
 }
 
 /** The wheels' turn after riding `distance` metres on from `wheel` (radians). */
-export function wheelAfter(wheel: number, distance: number): number {
-  return (wheel + distance / (WHEEL * FIGURE_SCALE)) % (Math.PI * 2);
+export function wheelAfter(wheel: number, distance: number, radius = WHEEL): number {
+  return (wheel + distance / (radius * FIGURE_SCALE)) % (Math.PI * 2);
 }
 
 /** Where a pedal is at crank angle `crank`, in the bike's own units: `side` -1 the left, 1 the right (a half turn on). */
@@ -45,19 +45,19 @@ export function pedalAt(crank: number, side: -1 | 1): THREE.Vector3 {
 }
 
 /** A wheel about its own hub (at the origin): its tyre, rim, hub and spokes. */
-function wheelParts(parts: Parts) {
-  painted(parts, new THREE.TorusGeometry(WHEEL - 0.02, 0.022, 6, 24).rotateY(Math.PI / 2), BLACK); // the tyre
-  painted(parts, new THREE.TorusGeometry(WHEEL - 0.05, 0.008, 4, 24).rotateY(Math.PI / 2), STEEL); // the rim
+export function wheelParts(parts: Parts, radius = WHEEL) {
+  painted(parts, new THREE.TorusGeometry(radius - 0.02, 0.022, 6, 24).rotateY(Math.PI / 2), BLACK); // the tyre
+  painted(parts, new THREE.TorusGeometry(radius - 0.05, 0.008, 4, 24).rotateY(Math.PI / 2), STEEL); // the rim
   painted(parts, new THREE.CylinderGeometry(0.02, 0.02, 0.07, 8).rotateZ(Math.PI / 2), STEEL); // the hub
   for (let k = 0; k < 8; k++) {
     const a = (k / 8) * Math.PI;
-    const spoke = new THREE.BoxGeometry(0.005, (WHEEL - 0.05) * 2, 0.005).rotateX(a);
+    const spoke = new THREE.BoxGeometry(0.005, (radius - 0.05) * 2, 0.005).rotateX(a);
     painted(parts, spoke, STEEL);
   }
 }
 
 /** The cranks about the bottom bracket (at the origin): the two arms, the pedals, the chainring. */
-function crankParts(parts: Parts) {
+export function crankParts(parts: Parts) {
   for (const side of [-1, 1] as const) {
     const down = side > 0 ? -1 : 1; // (the right arm down at crank 0, the left up)
     painted(parts, new THREE.BoxGeometry(0.02, CRANK, 0.03).translate(side * 0.07, (down * CRANK) / 2, 0), STEEL);
@@ -131,7 +131,7 @@ export function buildBikeMesh(colour = 0x2a6fb0, ridden = false): THREE.Group {
       mesh(
         geometry(`parked:${colour}`, (parts) => {
           frameParts(parts, colour);
-          const wheel = geometry("wheel", wheelParts);
+          const wheel = geometry("wheel", (p) => wheelParts(p));
           parts.push(at(wheel, REAR), at(wheel, FRONT), at(geometry("crank", crankParts).clone().rotateX(0.6), BB));
         }),
         "frame",
@@ -141,7 +141,7 @@ export function buildBikeMesh(colour = 0x2a6fb0, ridden = false): THREE.Group {
   }
   bike.add(mesh(geometry(`frame:${colour}`, (parts) => frameParts(parts, colour)), "frame"));
   for (const [name, hub] of [["wheel:rear", REAR], ["wheel:front", FRONT]] as const) {
-    const w = mesh(geometry("wheel", wheelParts), name);
+    const w = mesh(geometry("wheel", (parts) => wheelParts(parts)), name);
     w.position.copy(hub);
     bike.add(w);
   }
@@ -173,7 +173,7 @@ export function turnBike(bike: THREE.Object3D, crank: number, wheel: number): vo
 }
 
 /** The rider's targets, in the figure's own units from its feet (where BIKE_SEAT puts it): each pedal, the bars. */
-export function riderTargets(crank: number): { left: THREE.Vector3; right: THREE.Vector3; bars: THREE.Vector3 } {
+export function riderTargets(crank: number, bars = BARS): { left: THREE.Vector3; right: THREE.Vector3; bars: THREE.Vector3 } {
   const off = new THREE.Vector3(0, 0, HIPS_Z);
-  return { left: pedalAt(crank, -1).sub(off), right: pedalAt(crank, 1).sub(off), bars: BARS.clone().sub(off) };
+  return { left: pedalAt(crank, -1).sub(off), right: pedalAt(crank, 1).sub(off), bars: bars.clone().sub(off) };
 }

@@ -10,7 +10,7 @@ export const CAR_SPAWNS: Record<string, CarKind> = {
 export const BOAT_SPAWNS: Record<string, BoatKind> = { rowing: "rowing", dinghy: "dinghy", motorboat: "motor", yacht: "yacht", jetski: "jetski" };
 
 /** Everything /spawn makes: "car" is the one in your garage. */
-export const SPAWNS: readonly string[] = ["car", ...Object.keys(CAR_SPAWNS), "bike", "motorbike", ...Object.keys(PLANE_SPAWNS), "jetpack", ...Object.keys(BOAT_SPAWNS)];
+export const SPAWNS: readonly string[] = ["car", ...Object.keys(CAR_SPAWNS), "bike", "bmx", "motorbike", ...Object.keys(PLANE_SPAWNS), "jetpack", ...Object.keys(BOAT_SPAWNS)];
 
 /** Other names for them (their spaces left out). */
 const ALSO: Record<string, string> = {

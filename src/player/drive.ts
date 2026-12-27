@@ -1,3 +1,4 @@
+import { flyBmx, rideBmx } from "../items/bmx";
 import { type Car, type CarInput, type Surface, crashDamage, stepCar } from "./car";
 
 const CONTACT = 1e-3; // metres: smaller corrections are rounding, not a collision
@@ -20,6 +21,8 @@ export function driveStep(
   radius: number,
   surfaceAt?: (x: number, z: number) => Surface,
 ): void {
+  const { bmx } = car, asked = input, before = { speed: car.speed, damage: car.damage };
+  if (bmx) input = rideBmx(car, bmx, input, dt);
   const reach = (Math.abs(car.speed) + 10 * dt) * dt; // generous: speed can rise during the frame
   const steps = Math.min(MAX_STEPS, Math.max(1, Math.ceil(reach / (radius * 0.4))));
   const h = dt / steps;
@@ -53,6 +56,7 @@ export function driveStep(
       car.speed *= Math.max(0, 1 - along * along);
     }
   }
+  if (bmx) flyBmx(car, bmx, asked, dt, before);
 }
 
 const SETTLE = 0.3; // m/s below which an abandoned car is treated as parked

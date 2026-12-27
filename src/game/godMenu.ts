@@ -48,6 +48,7 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
     ui.action("Spawn a military helicopter in front of you", () => (d.close(), d.say(spawn("helicopter"))));
     ui.action("Spawn a helibike in front of you", () => (d.close(), d.say(spawn("helibike"))));
     ui.action("Spawn a bicycle beside you", () => (d.close(), d.say(spawn("bike"))));
+    ui.action("Spawn a BMX beside you", () => (d.close(), d.say(spawn("bmx"))));
     ui.action("Jetpack on or off", () => (d.close(), d.say(spawn("jetpack"))));
   }
   ui.action("Give every weapon (and its ammo)", () => {
