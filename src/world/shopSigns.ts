@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type Front, SIGN_HEIGHT, SIGN_WIDTH, type Sign, signsNear } from "./shopFronts";
+import { type Front, SIGN_HEIGHT, type Sign, signsNear } from "./shopFronts";
 import { signBoard } from "./signBoard";
 
 const RANGE = 150; // metres: past this a name can't be read
@@ -9,21 +9,21 @@ const css = (hex: number) => `#${hex.toString(16).padStart(6, "0")}`;
 
 function paint(s: Sign): THREE.Group {
   const c = document.createElement("canvas");
-  c.width = 1024;
+  const W = (c.width = Math.round(s.width * 256));
   c.height = 128;
   const g = c.getContext("2d")!;
   g.fillStyle = css(s.board);
-  g.fillRect(0, 0, 1024, 128);
+  g.fillRect(0, 0, W, 128);
   g.fillStyle = css(s.stripe);
-  g.fillRect(0, 108, 1024, 20);
+  g.fillRect(0, 108, W, 20);
   g.fillStyle = css(s.ink);
   let px = 64;
   g.font = `bold ${px}px Helvetica, Arial, sans-serif`;
-  while (g.measureText(s.name).width > 980 && px > 28) g.font = `bold ${(px -= 4)}px Helvetica, Arial, sans-serif`;
+  while (g.measureText(s.name).width > W - 44 && px > 16) g.font = `bold ${(px -= 4)}px Helvetica, Arial, sans-serif`;
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillText(s.name, 512, 56);
-  const sign = signBoard(new THREE.CanvasTexture(c), SIGN_WIDTH, SIGN_HEIGHT, { facing: s.facing, bottom: 0, posts: false });
+  g.fillText(s.name, W / 2, 56, W - 24);
+  const sign = signBoard(new THREE.CanvasTexture(c), s.width, SIGN_HEIGHT, { facing: s.facing, bottom: 0, posts: false });
   sign.position.set(s.x, s.y, s.z);
   sign.name = `sign:${s.name}`;
   return sign;

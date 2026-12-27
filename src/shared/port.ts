@@ -4388,11 +4388,11 @@ export function boards(x: number, z: number, range = 80): string {
   return JSON.stringify(near.map((b) => [b.x, b.y, b.z, b.name, b.facing, boardLines(b.name, skyClock!.minutes, skyClock!.day ?? 0, b.rail).map((r) => [r.due, r.to, t(r.status), r.onTime])]));
 }
 
-/** The shops' signs near (x, z), as JSON: [x, y, z, facing, name, its board, letters and stripe (sRGB)] each. */
+/** The shops' signs near (x, z), as JSON: [x, y, z, facing, name, its board, letters and stripe (sRGB), its width] each. */
 export function shopSigns(x: number, z: number): string {
   const cm = (n: number) => Math.round(n * 100) / 100;
   const near = indoors ? [] : signsNear(fronts, x, z, 90, 24, signGround);
-  return JSON.stringify(near.map((s) => [cm(s.x), cm(s.y), cm(s.z), s.facing, s.name, s.board, s.ink, s.stripe]));
+  return JSON.stringify(near.map((s) => [cm(s.x), cm(s.y), cm(s.z), s.facing, s.name, s.board, s.ink, s.stripe, cm(s.width)]));
 }
 
 /**

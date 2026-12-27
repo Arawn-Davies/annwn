@@ -90,7 +90,7 @@ export function createRobberies(o: {
       robbed[place.id] = minutes;
       job = { id: place.id, staff, total: Math.round((till.least + rand() * (till.most - till.least)) / 10) * 10, paid: 0, gone: 0, takes: till.takes };
       for (const s of staff) s.figure.cheer(true); // (hands up)
-      o.say(`"Don't shoot! Take it!" · The alarm's gone`);
+      o.say(`"Don't shoot! Take it!" · The alarm's going off`);
       o.alarm(till.crime, place.door ? { x: place.door[0], z: place.door[1] } : me);
     },
     /** Whether one's going on. */

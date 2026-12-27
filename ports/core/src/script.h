@@ -322,6 +322,7 @@ class Script {
     float x, y, z, facing;
     std::string name;
     uint32_t board, ink, stripe;
+    float width;  // metres
   };
   std::vector<ShopSign> shopSigns(float x, float z);
   /** The desktops' keyboard and mouse map from the rules (src/input/keymap.ts), as JSON. */

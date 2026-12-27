@@ -36,7 +36,8 @@ export type Shell = {
   windows: { x: number; z: number; w: number }[];
 };
 
-export type Fitout = { walls: Wall[]; mesh?: THREE.BufferGeometry; people: Pt[] };
+/** `tills`: how many counters there are with someone behind them. */
+export type Fitout = { walls: Wall[]; mesh?: THREE.BufferGeometry; people: Pt[]; tills: number };
 
 /** Boxes gathered into one mesh, each in its own colour. */
 class Boxes {
@@ -165,6 +166,8 @@ export function fitOut(use: Use, s: Shell, floors: number[], ceilings: number[],
   const huge = (s.a1 - s.a0) * (s.b1 - s.b0) > 4000;
   const DOORWAY = huge ? 1.9 : 1.2; // (a big building's are double doors)
   /** `thing` at (x, z) of the frame, its front to +z (`turn` 1: to +x, 2: to -z, 3: to -x); left out where it doesn't fit. */
+  let tills = 0;
+  const kept: { x: number; z: number; y: number; r: number }[] = []; // (a counter that had to be found a place, and whoever's behind it: nothing else there)
   const set = (f: Frame, thing: Thing, x: number, z: number, turn = 0): Pt | undefined => {
     if (boxes.count > MOST_BOXES) return undefined;
     const c = [1, 0, -1, 0][turn & 3], n = [0, -1, 0, 1][turn & 3];
@@ -174,6 +177,7 @@ export function fitOut(use: Use, s: Shell, floors: number[], ceilings: number[],
       const cx = px + (X.x * i * thing.w + Z.x * j * thing.d) / 2, cz = pz + (X.z * i * thing.w + Z.z * j * thing.d) / 2;
       if (!s.inside(cx, cz, 0.12) || !s.clear(cx, cz, 0.05) || doorway(cx, cz, 1.5)) return undefined;
     }
+    for (const t of kept) if (t.y === y && Math.hypot(px - t.x, pz - t.z) < t.r + Math.hypot(thing.w, thing.d) / 2) return undefined;
     for (const [bx, by, bz, w, h, d, hex] of thing.parts) boxes.add(px + X.x * bx + Z.x * bz, y + by + h / 2, pz + X.z * bx + Z.z * bz, X.x, X.z, w, h, d, hex);
     return { x: px, z: pz };
   };
@@ -232,7 +236,7 @@ export function fitOut(use: Use, s: Shell, floors: number[], ceilings: number[],
     }
     for (const part of parts) part(k);
   }
-  return { walls, mesh: boxes.geometry(), people: people.filter((p) => s.inside(p.x, p.z, 0.4) && s.clear(p.x, p.z, 0.4)) };
+  return { walls, mesh: boxes.geometry(), people: people.filter((p) => s.inside(p.x, p.z, 0.4) && s.clear(p.x, p.z, 0.4)), tills };
 
   /** The walls between wing `w` and the rest of the building, a way through at its corridor's end. */
   function border(w: Shell) {
@@ -498,15 +502,35 @@ export function fitOut(use: Use, s: Shell, floors: number[], ceilings: number[],
     const L = len / 2, H = dep / 2;
     const head = door.a > (s.a0 + s.a1) / 2 ? -1 : 1; // the end the door isn't at
     const big = len * dep > 500;
+    const far = head > 0 ? 3 : 1; // (which way what's at the far end faces: the door)
     const staff = (thing: Thing, x: number, z: number, turn: number, back: number) => {
+      const by = on(f, x + [0, -1, 0, 1][turn] * back, z + [-1, 0, 1, 0][turn] * back);
+      if (k === 0 && !(s.inside(by.x, by.z, 0.4) && s.clear(by.x, by.z, 0.4))) return undefined; // (nowhere to stand)
       const p = set(f, thing, x, z, turn);
-      if (p && k === 0 && people.length < 3) people.push(on(f, x + [0, -1, 0, 1][turn] * back, z + [-1, 0, 1, 0][turn] * back));
+      if (p && k === 0 && people.length < 3) people.push(by);
+      if (p && k === 0 && thing !== desk) tills++;
       return p;
     };
-    const far = head > 0 ? 3 : 1; // (which way what's at the far end faces: the door)
+    /** Where the counter hasn't gone in where it belongs (a narrow shop, the stairs in the way): wherever there's room for
+     * one and somebody behind it, from the far end, narrower if need be. */
+    const till = (front: number) => {
+      if (k > 0 || tills) return;
+      // (facing the door before any other way, however narrow; then side on; its back to the door only if it must)
+      for (const turn of [far, 0, 2, 4 - far])
+        for (const w of [1.9, 1.4, 1])
+          for (let x = L - 0.9; x > -L + 0.6; x -= 0.35)
+            for (let z = 0; z < H - 0.3; z += 0.35)
+              for (const e of z ? [1, -1] : [1]) {
+                const p = staff(counter(w, front), head * x, e * z, turn, 0.8);
+                if (!p) continue;
+                const by = on(f, head * x + [0, -1, 0, 1][turn] * 0.4, e * z + [-1, 0, 1, 0][turn] * 0.4);
+                return void kept.push({ ...by, y, r: w / 2 + 0.2 });
+              }
+    };
     if (use === "bank") {
       const n = Math.max(1, Math.min(big ? 6 : 3, Math.floor((dep - 1.2) / 2.1)));
       for (let i = 0; i < n; i++) staff(teller, head * (L - 2), (i - (n - 1) / 2) * 2.1, far, 0.8);
+      till(0x24405f);
       if (k === 0) set(f, vault, head * (L - 0.3), 0, far);
       if (len > 10) for (let z = -(n - 1) / 2; z <= (n - 1) / 2; z++) set(f, rope, head * (L - 4.2), z * 2.1, far);
       for (let x = -L + 1.2, i = 0; x < 0 && i < 3; x += 0.9, i++) set(f, cashpoint, head * x, -H + 0.35);
@@ -514,34 +538,39 @@ export function fitOut(use: Use, s: Shell, floors: number[], ceilings: number[],
       set(f, sofa(BLUE), -head * (L - 2.6), H - 0.6, 2), set(f, plant, -head * (L - 0.6), H - 0.5);
     } else if (use === "offlicence") {
       staff(counter(1.9, 0x5a1f2e), -head * (L - 2.6), 0, far, 0.8);
+      till(0x5a1f2e);
       for (let x = -L + 0.9, i = 0; x < L - 1.5; x += 1.45, i++) set(f, bottles(seed + i), head * x, -H + 0.25), set(f, bottles(seed + i + 50), head * x, H - 0.25, 2);
       for (let z = -H + 1; z < H - 0.8; z += 1.85) set(f, fridge, head * (L - 0.45), z, far);
       for (let x = -L + 5; x < L - 2; x += 2.6) for (let z = -H + 2.4; z < H - 2; z += 2.6) set(f, beer, head * x, z);
     } else if (use === "fastfood") {
       const w = Math.min(big ? 6 : 3.6, dep - 1.6);
       if (!staff(counter(w, RED), head * (L - 2.2), 0, far, 0.8)) staff(counter(1.6, RED), head * (L - 2.2), 0, far, 0.8);
+      till(RED);
       if (w > 1.4) set(f, menuBoard(w), head * (L - 0.12), 0, far);
       for (const e of [-1, 1]) set(f, fryer, head * (L - 0.5), e * (H - 1.1), far);
       for (let x = -L + 1.4; x < L - 3.6; x += 2) for (let z = -H + 1.05; z < H - 0.9; z += 2.6) set(f, booth, head * x, z);
     } else if (use === "jeweller") {
       staff(jewels(seed), head * (L - 1.9), 0, far, 0.8);
       for (const e of [-1, 1]) staff(jewels(seed + e + 3), head * (L - 1.9), e * 1.5, far, 0.8);
+      till(DARK);
       for (let x = -L + 1, i = 0; x < L - 2.6; x += 1.5, i++) set(f, jewels(seed + i), head * x, -H + 0.35), set(f, jewels(seed + i + 40), head * x, H - 0.35, 2);
       for (let x = -L + 3.6, i = 0; x < L - 3.6; x += 2.8, i++) for (let z = -H + 2.6; z < H - 2.2; z += 2.4) set(f, jewels(seed + i + 9), head * x, z);
       set(f, vault, head * (L - 0.3), 0, far);
     } else if (use === "pawn") {
       staff(teller, head * (L - 1.9), 0, far, 0.8);
       if (dep > 6) staff(teller, head * (L - 1.9), 2.1, far, 0.8);
+      till(0x24405f);
       for (let x = -L + 1, i = 0; x < L - 2.8; x += 1.7, i++) set(f, pawned(seed + i), head * x, -H + 0.3), set(f, pawned(seed + i + 40), head * x, H - 0.3, 2);
       for (let x = -L + 3.6, i = 0; x < L - 3.6; x += 2.8, i++) for (let z = -H + 2.8; z < H - 2.4; z += 2.6) set(f, jewels(seed + i), head * x, z);
     } else if (use === "shop" || use === "supermarket" || use === "petrol") {
-      const tills = big ? Math.min(use === "supermarket" ? 8 : 6, Math.floor(dep / (use === "supermarket" ? 3.2 : 4))) : 1;
+      const lanes = big ? Math.min(use === "supermarket" ? 8 : 6, Math.floor(dep / (use === "supermarket" ? 3.2 : 4))) : 1;
       // (what a supermarket and a petrol station have that a corner shop hasn't: they stand first, the shelves round them)
       if (use === "supermarket" && k === 0) {
         for (let z = -H + 1.2, i = 0; z < H - 1; z += 2.4, i++) if (i % 3 !== 2) set(f, produce(seed + i), -head * (L - 5.4), z, 1);
         for (let x = -L + 9; x < L - 3; x += 2.4) set(f, freezer, head * x, -H + 0.6);
       } else if (use === "petrol") set(f, coffee, 0, H - 0.4, 2), set(f, coffee, 0.9, H - 0.4, 2);
-      for (let i = 0; i < tills; i++) staff(counter(1.9, use === "supermarket" ? GREEN : use === "petrol" ? RED : BLUE), -head * (L - 2.6), (i - (tills - 1) / 2) * 3, head > 0 ? 3 : 1, 0.8);
+      for (let i = 0; i < lanes; i++) staff(counter(1.9, use === "supermarket" ? GREEN : use === "petrol" ? RED : BLUE), -head * (L - 2.6), (i - (lanes - 1) / 2) * 3, head > 0 ? 3 : 1, 0.8);
+      till(use === "supermarket" ? GREEN : use === "petrol" ? RED : BLUE);
       const w = big ? 3.6 : 1.8, gap = big ? 3.1 : 2.3;
       const rows = Math.max(1, Math.floor((dep - 2.6) / gap));
       for (let j = 0; j < rows; j++)
@@ -549,6 +578,7 @@ export function fitOut(use: Use, s: Shell, floors: number[], ceilings: number[],
       for (let z = -H + 1; z < H - 0.8; z += 1.85) set(f, fridge, head * (L - 0.45), z, head > 0 ? 3 : 1);
     } else if (use === "cafe") {
       staff(counter(Math.min(3.6, dep * 0.5), 0x4f6b5a), head * (L - 1.8), 0, head > 0 ? 3 : 1, 0.8);
+      till(0x4f6b5a);
       set(f, books(seed), head * (L - 0.3), 0, head > 0 ? 3 : 1);
       for (let x = -L + 1.3; x < L - 3; x += 2.3)
         for (let z = -H + 1.1; z < H - 0.8; z += 2.1) {
