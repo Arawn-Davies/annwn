@@ -1,6 +1,8 @@
 import type { GodState } from "./god";
 
-export type Tank = { fuel?: number; unlimitedFuel?: boolean; pedal?: boolean; kind?: string; speed: number; grounded?: boolean };
+export type Tank = { fuel?: number; unlimitedFuel?: boolean; pedal?: boolean; kind?: string; speed: number; grounded?: boolean; boosting?: boolean };
+/** How much faster fuel goes while nitrous burns (`boosting`): a whole tank of it, six seconds, is a twentieth of a car's. */
+const NITROUS_THIRST = 10;
 export const motorised = (v: Tank) => !v.pedal && v.kind !== "rowing";
 export function fuelRules(v: Tank | undefined, god: GodState) {
   if (v) v.unlimitedFuel = god.on && god.infiniteFuel;
@@ -11,7 +13,7 @@ export function powered(v: Tank, load: number, dt: number, minutes: number) {
   if (v.unlimitedFuel || !motorised(v)) return true;
   const remaining = v.fuel ?? 1;
   if (remaining <= 0) return false;
-  if (load > 0 && dt > 0) v.fuel = Math.max(0, remaining - (Math.min(1, load) * dt) / (minutes * 60));
+  if (load > 0 && dt > 0) v.fuel = Math.max(0, remaining - (Math.min(1, load) * (v.boosting ? NITROUS_THIRST : 1) * dt) / (minutes * 60));
   return true;
 }
 

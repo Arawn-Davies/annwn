@@ -119,6 +119,23 @@ describe("the decks you stand on, as one (deckFloor), and carried to the ports (
     // on the lane underneath, the deck is overhead: the ground
     expect(deckFloor({ road: over, level }, 10, -5, 0)).toBeUndefined();
   });
+  it("leaves the ground under a bridge to whoever's down there, on a road or off it", () => {
+    // the bridge 5 m up over a field: no way marked underneath
+    const over = buildBridges([{ points: [10, -10, 10, 10], width: 6 }], () => 5, -100);
+    expect(deckFloor({ road: over }, 10, 0, 0, 0)).toBeUndefined();
+    expect(deckFloor({ rail: over }, 10, 0, 0.4, 0)).toBeUndefined();
+    expect(deckFloor({ road: over }, 10, 0, 5, 0)).toBeCloseTo(5, 5); // (up on it)
+    expect(deckFloor({ road: over }, 10, 0, undefined, 0)).toBeCloseTo(5, 5); // (nobody in particular: the top of it)
+    // where its bank comes up to it there's no room to stand: it's as a wall
+    expect(deckFloor({ road: over }, 10, 0, 3, 3)).toBeCloseTo(5, 5);
+  });
+  it("holds you on a railway bridge with a road's bridge over it", () => {
+    const line = buildBridges([{ points: [0, 0, 20, 0], width: 6 }], () => 6, -100);
+    const road = buildBridges([{ points: [10, -10, 10, 10], width: 6 }], () => 12, -100);
+    expect(deckFloor({ road, rail: line }, 10, 0, 6, 0)).toBeCloseTo(6, 5);
+    expect(deckFloor({ road, rail: line }, 10, 0, 12, 0)).toBeCloseTo(12, 5);
+    expect(deckFloor({ road, rail: line }, 10, 0, 0, 0)).toBeUndefined();
+  });
   it("comes back the same from its JSON (to the nearest centimetre)", () => {
     const back = decksFromJson(JSON.parse(JSON.stringify(decksToJson({ road: foot, level }))));
     for (const [x, z] of [[5, 0], [5, 0.7], [5, 1.2], [19.9, 0]]) expect(deckFloor(back, x, z)).toEqual(deckFloor({ road: foot, level }, x, z));

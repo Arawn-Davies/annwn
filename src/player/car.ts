@@ -204,7 +204,7 @@ export function stepCar(
   // nitrous: burnt with your foot down and Shift held (burnNitrous)
   // (not rolling backwards with your foot on the gas: that's the brake)
   const driving = input.throttle * car.speed >= 0 || Math.abs(car.speed) < STILL;
-  const power = powered(car, driving && !input.handbrake ? Math.abs(input.throttle) * (input.nitro ? 1.3 : 1) : 0, dt, 20);
+  const power = powered(car, driving && !input.handbrake ? Math.abs(input.throttle) : 0, dt, 20);
   const nitro = burnNitrous(car, power && !!input.nitro && input.throttle > 0 && !input.handbrake && car.speed >= -STILL, dt);
   // The tyres can push, brake or hold with no more than their grip on this slope.
   const traction = surface.grip * GRAVITY * Math.cos(car.pitch);

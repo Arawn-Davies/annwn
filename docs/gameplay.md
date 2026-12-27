@@ -16,7 +16,8 @@ Three maps, all from real ground, roads and buildings:
 **They are one map,** in the browser and the native game. Leicestershire stands just east of Shrewsbury, not at its true
 distance, and the A5 runs across a short stretch of ordinary country between them. You can drive, walk or fly from
 Harlech to Leicester without a break (see [Going to Leicestershire](#going-to-leicestershire)). Trains run on the
-Cambrian coast line; the other railways have their tracks, stations and platforms, but no trains yet.
+Cambrian coast line and on the main line of each county joined to it (Leicester's is one); the other railways have their
+tracks, stations and platforms, but no trains yet. You can walk, ride and drive under every bridge that has the room.
 
 Harlech, its castle, the reservoir and the Ardudwy towns have content of their own: named pubs, Dewi, dialogue, the
 castle's real plan, Llanbedr's traffic. Elsewhere it's what the map gives: streets, buildings, people, traffic, and
@@ -153,6 +154,7 @@ into the turns, more the faster and tighter you go.
 
 Hold Shift (L3 on a controller) in a car, on a bike or motorbike, or in an aircraft for a burst of power. The
 tank lasts six seconds, fills again in fifteen, and run dry it waits for a fifth of a tank before it burns again.
+It drinks fuel, ten times what the engine does flat out: one whole burn takes a twentieth of a car's petrol.
 The vehicle line under the place name, and a NITROUS bar over the speed (blue, orange while it burns), show
 how much is left. While it burns, flames roar from the exhausts and the view widens with the speed.
 

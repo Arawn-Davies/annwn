@@ -670,6 +670,25 @@ test("held by sector: only the sectors near you are in the world, and they come 
   expect(world.chunks.filter((c) => c.parent.name === "roads").length).toBeGreaterThan(0);
 });
 
+test("under a railway bridge the ground is walked on, and a road passing under stays on it to its very edges", async () => {
+  // the ground at 0, but at both ends of the bridge (x < 1 and x > 7) banks 20 m up: the deck runs across at 20
+  const bank = Uint16Array.from({ length: 25 }, (_, k) => (k % 5 === 0 || k % 5 === 4 ? 6000 : 5000)).buffer;
+  const road = JSON.stringify({ roads: [{ id: "5:0", kind: "residential", width: 1, points: [1.7, 0, 2.3, 1.3, 1.9, 2.1] }] });
+  const world = await loadNear({ ...manifest, roads: { file: "roads.json" } }, "world/", async (url) => (url.endsWith("roads.json") ? text(road) : url.includes("tiles/") ? bank : grid(5)));
+  world.addBridges([{ points: [0, 2, 4, 2], width: 3 }], "rail");
+  expect(world.floorHeight(2, 2, 20)).toBeCloseTo(20);
+  expect(world.floorHeight(2, 2, 0)).toBeCloseTo(0);
+  expect(world.floorHeight(2, 3.2, 0)).toBeCloseTo(0); // (off the road, on the grass beneath)
+  world.setPlatforms([[0, 3.9, 4, 3.9]], [0.1]); // (what's on the tile laid again, the bridge there now)
+  streamChunks(world.chunks, 0, 0, 1, Infinity);
+  let top = -Infinity;
+  world.group.getObjectByName("roads")!.traverse((o) => {
+    const p = (o as THREE.Mesh).geometry?.getAttribute("position");
+    for (let i = 0; p && i < p.count; i++) top = Math.max(top, p.getY(i));
+  });
+  expect(top).toBeLessThan(12); // (the bank it runs between; the deck's at 20)
+});
+
 test("a path built before the railway's platforms come is built again on them (as it is if they came first)", async () => {
   // a footway along x on tile 0, built on the ground; then a platform laid under it: the path is lifted onto it
   const footway = JSON.stringify({ roads: [{ id: "5:0", kind: "footway", width: 2, points: [0.5, 2, 3.5, 2] }] });

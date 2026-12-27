@@ -1,8 +1,19 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 #include <glm/glm.hpp>
+
+struct Geometry;
+
+/**
+ * A map baked before bridges could be gone under has the roads beneath them pulled up to the deck at their edges (the
+ * bake laid whatever fell outside a road's own width on the bridge): put back down on the `ground`. A way that climbs
+ * steeper than any bridge does is one of those, all of it laid on the ground; a bridge's own road is left. `pavements`:
+ * a street's kerbs and pavements, which no bridge has. The mesh stands at `at`.
+ */
+void layUnderBridges(Geometry& g, const glm::vec3& at, const std::function<float(float, float)>& ground, bool pavements);
 
 /**
  * What you stand on, as it's drawn: the triangles of the roads, paths, streets and pavements being drawn now, kept to look

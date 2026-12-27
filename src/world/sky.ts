@@ -149,10 +149,10 @@ const LAMP_SPACING = 35; // metres
 const LAMP_SET_BACK = 0.8; // metres beyond the carriageway's edge
 
 /** Street lights along lit roads, alternating sides. */
-export const placeStreetLights = (roads: Road[]): { x: number; z: number }[] => finish(streetLightsJob(roads));
+export const placeStreetLights = (roads: Road[]): { x: number; z: number; up?: boolean }[] => finish(streetLightsJob(roads));
 /** placeStreetLights a few roads at a time (slices.ts). */
-export function* streetLightsJob(roads: Road[]): Job<{ x: number; z: number }[]> {
-  const out: { x: number; z: number }[] = [];
+export function* streetLightsJob(roads: Road[]): Job<{ x: number; z: number; up?: boolean }[]> {
+  const out: { x: number; z: number; up?: boolean }[] = []; // (`up`: along a bridge)
   const light = (road: Road) => {
     if (!LIT_ROADS.has(road.kind)) return;
     const off = road.width / 2 + LAMP_SET_BACK;
@@ -167,7 +167,7 @@ export function* streetLightsJob(roads: Road[]): Job<{ x: number; z: number }[]>
       if (len === 0) continue;
       let t = carry;
       while (t <= len) {
-        out.push({ x: ax + (dx / len) * t + (-dz / len) * off * side, z: az + (dz / len) * t + (dx / len) * off * side });
+        out.push({ x: ax + (dx / len) * t + (-dz / len) * off * side, z: az + (dz / len) * t + (dx / len) * off * side, ...(road.bridge ? { up: true } : {}) });
         side = -side;
         t += LAMP_SPACING;
       }

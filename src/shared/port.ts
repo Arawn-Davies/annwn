@@ -21,7 +21,7 @@ import { cutBox } from "../world/groundCut";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topUnder } from "../world/obstacles";
 import { batches, finish, type Job } from "./slices";
-import { type Decks, deckFloor, decksFromJson, decksJob } from "../world/bridges";
+import { type Decks, deckAt, deckFloor, decksFromJson, decksJob } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { labelRoads } from "../ui/roadLabels";
@@ -61,11 +61,12 @@ import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, steerCharacter } from "../region/characters";
 import { type Join, joinedSave } from "../region/joins";
 import { type Sector, SectorSet, sectorKey } from "../world/sectors";
-import { type Squares, squaresOf, type At, joinedWorld, moveFootprints, moveSector } from "../world/joined";
+import { type Squares, squaresOf, type At, joinedWorld, moveAll, moveFootprints, moveSector } from "../world/joined";
 import type { Character } from "../region/api";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
 import { ramTraffic } from "../npc/traffic";
-import { CAR_LENGTH, besideCar, carBeside, createTrainService } from "../world/trainService";
+import { CAR_LENGTH, besideCar, carBeside } from "../world/trainService";
+import { type Railways, createRailways } from "../world/railways";
 import { createDryKeeper } from "../world/keepDry";
 import { type Box, type Probe, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear, insideYou } from "../camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "../world/carriage";
@@ -130,7 +131,7 @@ import { dropCash } from "../items/cash";
 import { type Effects, SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
 import { type ColourFilter, cssFilter } from "./cssFilter";
 import { buildWeaponMesh } from "../combat/weaponMesh";
-import { parseRailway, type Railway } from "../world/railway";
+import { hasRailway, parseRailway, type Railway } from "../world/railway";
 import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
 import { type BusStop, COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
@@ -181,10 +182,10 @@ export function setDecks(json: unknown): void {
   alignSpans(decks?.road, region().suspensionSpans);
 }
 /** The host's floor (a 2 m grid: too coarse for a footbridge 1.5 m wide, whose edges it let you sink through),
- * with every deck exactly where there is one. */
+ * with every deck exactly where there is one, for whoever's up on it. */
 const onDecks = (floor: FloorAt): FloorAt => (x, z, y) => {
   const f = floor(x, z);
-  const d = decks ? deckFloor(decks, x, z, y) : undefined;
+  const d = decks ? deckFloor(decks, x, z, y, f) : undefined;
   return d !== undefined && d > f ? d : f;
 };
 
@@ -815,7 +816,7 @@ let ramming = false; // driving an indestructible car (God Mode): it rams the tr
 const movers = new THREE.Group();
 let showGardens: ReturnType<typeof gardens> | undefined;
 let nearbyHouses: ReturnType<typeof infillBlocks> | undefined;
-let nearbyTracks: ReturnType<typeof branchTracks> | undefined;
+let nearbyTracks: ReturnType<typeof branchTracks>[] = [];
 /** The fireballs and the smoke off the fires (world/explosions.ts, the web game's), drawn with the movers. */
 const explosions = createExplosions((o) => movers.add(o), (o) => movers.remove(o));
 /** The boats at their moorings (boats/boatSystem.ts, the web game's), drawn with the movers; made the first time asked. */
@@ -842,7 +843,7 @@ const moverBaked = new Map<number, THREE.Color>(); // each mover's colour when i
  * mesh's world matrix), grouped by shape; and, for the bodies that have moved, where their bones are now.
  */
 export function moversFrame(camX = NaN, camZ = NaN) {
-  if (!mannequin?.visible) nearbyTracks?.(camX,camZ,video.distance);
+  if (!mannequin?.visible) for (const near of nearbyTracks) near(camX,camZ,video.distance);
   if (!mannequin?.visible) showGardens?.(camX,camZ,video.distance);
   if (!mannequin?.visible) nearbyHouses?.(camX,camZ);
   cullX = camX;
@@ -1067,6 +1068,9 @@ function nearSector(key: string): boolean {
   const dz = Math.max(j * size - z, 0, z - (j + 1) * size);
   return dx * dx + dz * dz <= 1400 ** 2;
 }
+/** Whether the ground at (x, z) is in with its bridges and all (its sector held, not only read). */
+const groundHeld = (x: number, z: number): boolean =>
+  !sectorSet || (!refresh && sectorSet.keysAt(Math.floor(x / sectorSet.size), Math.floor(z / sectorSet.size)).every((key) => heldSectors.has(key)));
 /** Whether the ground at (x, z) is in: its sector's been read (or the world has none there). */
 export function groundIn(x: number, z: number): boolean {
   if (!sectorSet) return true;
@@ -2031,11 +2035,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     indoors = undefined;
   };
   /** The next station train `k` calls at, the way it's going (none past the end of the line). */
-  const nextStation = (k: number) => {
-    const tr = trainService!.trains[k].t;
-    const ahead = trainService!.stations.filter((st) => (st.along - (tr.along + tr.dir * 2)) * tr.dir > 1);
-    return tr.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
-  };
+  const nextStation = (k: number) => trainService!.next(k);
   /** Aboard, the next stop's name: the train's station, or the bus's stop. */
   const nextRideStop = (): string | undefined =>
     riding && trainService ? nextStation(riding.train)?.name : onBus !== undefined && coaches ? coaches.nextStop(onBus) : undefined;
@@ -2484,7 +2484,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // the timetable for the nearest station (or the bus stop you're at): D-pad down, as the web game's J
       if (pad.down && !talking && !ordering && !wheelOpen && railway && skyClock) {
-        timetable = timetable ? undefined : `${t(timetableText(railway, busStops, walker.pos.x, walker.pos.z, skyClock.minutes, skyClock.day ?? 0))}\n\n${keyboardLast ? t("(J or C to close)") : t("(D-pad down or B to close)")}`;
+        timetable = timetable ? undefined : `${t(timetableText(trainService?.nearest(walker.pos.x, walker.pos.z) ?? railway, busStops, walker.pos.x, walker.pos.z, skyClock.minutes, skyClock.day ?? 0))}\n\n${keyboardLast ? t("(J or C to close)") : t("(D-pad down or B to close)")}`;
       }
       // whoever's waiting at the bus stop you've come to may have a word
       if (mode === "walk" && skyClock) {
@@ -2911,10 +2911,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           : -1;
         const trainLine = (() => {
           if (boardable < 0) return "";
-          const tr = trainService!.trains[boardable].t;
-          const ahead = trainService!.stations.filter((st) => (st.along - (tr.along + tr.dir * 2)) * tr.dir > 1);
-          const to = tr.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
-          return t(`E: train to ${to?.name ?? "the end of the line"} · £${TRAIN_FARE.toFixed(2)}`).replace(/^E:/, "Y:");
+          return t(`E: train to ${nextStation(boardable)?.name ?? "the end of the line"} · £${TRAIN_FARE.toFixed(2)}`).replace(/^E:/, "Y:");
         })();
         const barLine = indoors?.pub?.bar && !ordering && Math.hypot(me.x - indoors.pub.bar.x, me.z - indoors.pub.bar.z) < 2.6 ? t("C: order").replace(/^C:/, "B:") : "";
         const busLine = (() => {
@@ -3103,26 +3100,33 @@ export const goneDown = (r: number, language: Lang) => wastedWord(r, language);
 /** The clock, once the sky's made (the trains run to it). */
 let skyClock: Clock | undefined;
 /** The trains, once the railway's read. */
-let trainService: ReturnType<typeof createTrainService> | undefined;
+let trainService: Railways | undefined;
 /** The railway, its bus stops (the poles and who's waiting are in the captured scenery), the departure
  * boards and the replacement coaches: the web game's own (world/busService.ts). */
 let railway: Railway | undefined;
 let busStops: BusStop[] = [];
-let boardAt: { name: string; x: number; y: number; z: number; facing: number }[] = [];
+let boardAt: { name: string; x: number; y?: number; z: number; facing: number; rail: Railway }[] = [];
+let boardGround: (x: number, z: number) => number = () => 0;
 let coaches: ReturnType<typeof createCoaches> | undefined;
 
-/** The railway (the bake's railway-built.json): the web game's own trains, to its timetable. */
-export function createTrains(railJson: unknown, hostFloor: FloorAt) {
+/** One region's railway laid: every track of it near you, its trains, and its stations' boards. */
+function layRailway(railJson: unknown, hostFloor: FloorAt): Railway {
   const floorAt = onDecks(hostFloor);
   const rail = parseRailway(railJson);
-  // the line's own heights, baked every 2 m (x, z, height): the nearest, by a 10 m grid
+  // the line's own heights, baked every 2 m (x, z, height): the nearest, by a 10 m grid (made when first asked: a line
+  // 130 km off isn't)
   const h = (railJson as { heights?: number[] }).heights ?? [];
-  const grid = new Map<string, number[]>();
-  for (let i = 0; i + 2 < h.length; i += 3) {
-    const key = `${Math.floor(h[i] / 10)}_${Math.floor(h[i + 1] / 10)}`;
-    (grid.get(key) ?? grid.set(key, []).get(key)!).push(i);
-  }
+  let grid: Map<string, number[]> | undefined;
+  const byPlace = () => {
+    const out = new Map<string, number[]>();
+    for (let i = 0; i + 2 < h.length; i += 3) {
+      const key = `${Math.floor(h[i] / 10)}_${Math.floor(h[i + 1] / 10)}`;
+      (out.get(key) ?? out.set(key, []).get(key)!).push(i);
+    }
+    return out;
+  };
   const railHeight = (x: number, z: number) => {
+    grid ??= byPlace();
     let best = -1, bestD = Infinity;
     const cx = Math.floor(x / 10), cz = Math.floor(z / 10);
     for (let i = cx - 1; i <= cx + 1; i++)
@@ -3136,13 +3140,35 @@ export function createTrains(railJson: unknown, hostFloor: FloorAt) {
         }
     return best >= 0 ? h[best + 2] : floorAt(x, z);
   };
-  nearbyTracks = branchTracks(movers,railJson,railHeight,groundIn);
-  trainService = createTrainService(rail, railHeight, (car) => movers.add(car));
-  railway = rail;
-  const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
+  // (every other track by the ground and its own bridges, never a road's bridge over it: the web game's railHeight)
+  const trackHeight = (x: number, z: number) => Math.max(hostFloor(x, z), (decks?.rail && deckAt(decks.rail, x, z)) ?? -Infinity, look.SEA_LEVEL);
+  nearbyTracks.push(branchTracks(movers, railJson, trackHeight, groundHeld));
+  trainService ??= createRailways((car) => movers.add(car));
+  trainService.add(rail, railHeight);
   // centred where the web game's board is (1.7 m up its posts), on the floor there: the platform's top, where
   // it stands on one (the posts, from the scenery capture, stand on it too)
-  boardAt = boardSpots(rail).map((b) => ({ ...b, y: ground(b.x, b.z) + 1.7 }));
+  // (once its ground's in)
+  boardAt.push(...boardSpots(rail).map((b) => ({ ...b, rail })));
+  boardGround = (x, z) => Math.max(floorAt(x, z), look.SEA_LEVEL) + 1.7;
+  return rail;
+}
+
+/** The railway of another region of the map (its railway-built.json, moved to where it stands); its stations. */
+export function joinRailway(railJson: unknown, hostFloor: FloorAt, x: number, z: number): number {
+  if (!hasRailway(railJson)) return 0;
+  const { heights, ...rest } = railJson as { heights?: number[] } & Record<string, unknown>;
+  for (const v of Object.values(rest)) moveAll(v, { x, z });
+  for (let i = 0; heights && i + 2 < heights.length; i += 3) (heights[i] += x), (heights[i + 1] += z);
+  return layRailway(railJson, hostFloor).stations.length;
+}
+
+/** The railway (the bake's railway-built.json): the web game's own trains, to its timetable. */
+export function createTrains(railJson: unknown, hostFloor: FloorAt) {
+  nearbyTracks = [];
+  boardAt = [];
+  trainService = undefined;
+  const ground = (x: number, z: number) => Math.max(onDecks(hostFloor)(x, z), look.SEA_LEVEL);
+  const rail = (railway = layRailway(railJson, hostFloor));
   if (town && you) {
     busStops = placeBusStops(rail.stations, you.places, town.traffic.driveGraph, ground, () => {}).stops;
     busRoute = stopsInOrder(busStops, rail);
@@ -3551,10 +3577,12 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     coverAt: (x,z) => wooded(x,z,true) ? undefined : "grass",
     layersVersion: () => 0,
   }, (x,z) => !!(town && onRoad(x,z,town.roadIndex)) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z), 0.48, true);
-  const roadsideDetail = roadside(o => movers.add(o), ground,
+  // (what's by a road that isn't a bridge's is on the ground, under any there is over it)
+  const laid = (x: number, z: number) => Math.max(hostFloor(x, z), look.SEA_LEVEL);
+  const roadsideDetail = roadside(o => movers.add(o), laid,
     (x,z) => wetAt(floorAt,x,z) || !!(obstacles && insideAny(x,z,obstacles)), () => video.engine === "eryri");
   const scenery = streetProps = streetDamage(o => movers.add(o), ground, false, () => settings.blood, at => hearing.play("timber", at));
-  const pools = createLampPools((o) => movers.add(o), ground, scenery);
+  const pools = createLampPools((o) => movers.add(o), (x, z, up) => (up ? ground : laid)(x, z), scenery);
   function* furniture(roads: RoadIndex): Job {
     const list: Placed[] = [];
     yield* batches(buildings,100,some => {
@@ -3783,7 +3811,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         // what's due goes out; a coach by road for each one cancelled
         // (the signals work from where you are: the train you're riding, else you; signalling.ts, as the web game's)
         const viewer = riding ? trainService.pose(riding.train, 0) : you?.controls.player();
-        for (const { svc, minutesIn } of trainService.dispatch(skyClock.day ?? 0, skyClock.minutes, viewer)) if (minutesIn < 30 && railway) if (coaches) outings.push(coaches.sendViaJob(svc.dir === 1 ? railway.stations : [...railway.stations].reverse(), svc.id, false));
+        for (const { svc, minutesIn, stations } of trainService.dispatch(skyClock.day ?? 0, skyClock.minutes, viewer)) if (minutesIn < 30) if (coaches) outings.push(coaches.sendViaJob(svc.dir === 1 ? stations : [...stations].reverse(), svc.id, false));
         // the regular bus, both ways every hour (only what's just due, as the web game's)
         if (coaches && busRoute.length > 1) {
           if (busesSentTo < 0 || skyClock.minutes < busesSentTo || skyClock.minutes - busesSentTo > 30) busesSentTo = skyClock.minutes;
@@ -3829,7 +3857,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         const ev = riding ? events[riding.train] : undefined;
         if (riding && ev?.arrived && you) {
           const p = trainService.pose(riding.train, 0);
-          const st = trainService.stations.find((s2) => s2.name === ev.arrived)!;
+          const st = trainService.station(riding.train, ev.arrived)!;
           const rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
           const side = Math.sign((st.x - p.x) * rx + (st.z - p.z) * rz) || 1;
           riding = undefined;
@@ -4064,8 +4092,9 @@ export function keymap(): string {
  */
 export function boards(x: number, z: number, range = 80): string {
   if (!railway || !skyClock) return "[]";
-  const near = boardAt.filter((b) => Math.hypot(b.x - x, b.z - z) < range);
-  return JSON.stringify(near.map((b) => [b.x, b.y, b.z, b.name, b.facing, boardLines(b.name, skyClock!.minutes, skyClock!.day ?? 0, railway!).map((r) => [r.due, r.to, t(r.status), r.onTime])]));
+  const near = boardAt.filter((b) => Math.hypot(b.x - x, b.z - z) < range && groundHeld(b.x, b.z));
+  for (const b of near) b.y ??= boardGround(b.x, b.z);
+  return JSON.stringify(near.map((b) => [b.x, b.y, b.z, b.name, b.facing, boardLines(b.name, skyClock!.minutes, skyClock!.day ?? 0, b.rail).map((r) => [r.due, r.to, t(r.status), r.onTime])]));
 }
 
 /**

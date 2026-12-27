@@ -12,7 +12,7 @@ import { replaceFront } from "./arrays";
 import { landmarkBlocks } from "./landmarks";
 import { setRoof } from "./roofs";
 import { alignSpans } from "./spanGrade";
-import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildBridgesJob, buildSurface, deckAt, upOnDeck } from "./bridges";
+import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildBridgesJob, buildSurface, bridgeDeck, deckAt } from "./bridges";
 import { PLATFORM_HEIGHT, PLATFORM_WIDTH, platformEnds, platformRise, withRamps } from "./railway";
 import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
@@ -122,6 +122,8 @@ export type LoadResult = {
   /** The floor at (x, z) (decks, platforms, the ground); for someone at height `y`, a bridge's deck over a way
    * passing under it if they're up on it. */
   floorHeight: (x: number, z: number, y?: number) => number;
+  /** What stands by a road at ground level stands on: the ground or a platform, never a bridge over it. */
+  laidHeight: (x: number, z: number) => number;
   /** Whether tile (tx, tz)'s detailed heights are in (or failed, or the world has no coarse level). */
   detailed: (tx: number, tz: number) => boolean;
   /** Read any tile's detailed heights there and then, from here on (the native bake's: see loadWorld). */
@@ -1137,23 +1139,16 @@ export async function loadWorld(
       bridgeMesh = undefined;
     }
     if (bridges) {
-      bridgeMesh = new THREE.Mesh(bridgeGeometry(bridges, terrainHeight), bridgeMaterial);
+      bridgeMesh = new THREE.Mesh(bridgeGeometry(bridges, terrainHeight, levelWays), bridgeMaterial);
       bridgeMesh.name = "bridges";
       bridgeMesh.castShadow = true;
       bridgeMesh.receiveShadow = true;
       group.add(bridgeMesh);
     }
   };
-  const underneath = (x: number, z: number) => !!levelWays && deckAt(levelWays, x, z) !== undefined;
-  /** The deck above (x, z), road or railway; where a way at ground level passes underneath, only for whoever's up
-   * on it (`y`, their height: bridges.ts upOnDeck), else none. */
-  const deck = (x: number, z: number, y?: number) => {
-    const r = roadBridges ? deckAt(roadBridges, x, z) : undefined;
-    const t = railBridges ? deckAt(railBridges, x, z) : undefined;
-    const d = r === undefined ? t : t === undefined ? r : Math.max(r, t);
-    if (d === undefined) return undefined;
-    return underneath(x, z) && !upOnDeck(d, y) ? undefined : d;
-  };
+  /** The deck above (x, z), road or railway, for whoever's up on it at height `y` (bridges.ts bridgeDeck). */
+  const deck = (x: number, z: number, y?: number) =>
+    bridgeDeck({ road: roadBridges, rail: railBridges, level: levelWays }, x, z, y, () => terrainHeight(x, z));
   let platforms: Bridges | undefined;
   let platformLines = new Set<number[]>();
   const groundHeight = (x: number, z: number) => {
@@ -1163,17 +1158,24 @@ export async function loadWorld(
     const pl = platforms ? deckAt(platforms, x, z) : undefined;
     return pl !== undefined && pl > top ? pl : top;
   };
+  /** What's laid or grows on the ground: the ground, or a station's platform on it, and never a bridge over it (a road's
+   * edges, just outside its own width, went up to the deck it passes under). */
+  const laidHeight = (x: number, z: number) => {
+    const g = terrainHeight(x, z);
+    const pl = platforms ? deckAt(platforms, x, z) : undefined;
+    return pl !== undefined && pl > g ? pl : g;
+  };
   /** The ground a road's laid on: past the last tiles, their edge's for a few metres, where it runs on to meet a
    * neighbouring world's (the pipeline's grid.py OVER); on the backdrop there it dropped away at its end. */
   const PAST_EDGE = 9;
   const roadGround = (x: number, z: number) => {
-    if (tileSurface(x, z) !== undefined) return groundHeight(x, z);
+    if (tileSurface(x, z) !== undefined) return laidHeight(x, z);
     const { tx, tz } = tileOf(x, z, tileSize);
     const o = tileOrigin(tx, tz, tileSize);
     // the nearest point of each side of the square it's in, just across it
     const across: [number, number][] = [[o.x - 1e-3, z], [o.x + tileSize + 1e-3, z], [x, o.z - 1e-3], [x, o.z + tileSize + 1e-3]];
-    for (const [ex, ez] of across) if (Math.hypot(ex - x, ez - z) < PAST_EDGE && tileSurface(ex, ez) !== undefined) return groundHeight(ex, ez);
-    return groundHeight(x, z);
+    for (const [ex, ez] of across) if (Math.hypot(ex - x, ez - z) < PAST_EDGE && tileSurface(ex, ez) !== undefined) return laidHeight(ex, ez);
+    return laidHeight(x, z);
   };
   /** The height a road's bridge carries it at: its deck, whatever passes under it (groundHeight there is the way's). */
   const bridgeHeight = (x: number, z: number) => {
@@ -1494,7 +1496,7 @@ export async function loadWorld(
             for (const [key, some] of yield* pointsByChunkJob(plants, tileSize)) {
               const list = { length: some.length / 3 };
               const build = () => {
-                const mesh = buildVegetationMesh(some, groundHeight, kind);
+                const mesh = buildVegetationMesh(some, laidHeight, kind);
                 mesh.name = `vegetation:${name}:${key}`;
                 return shade(mesh);
               };
@@ -1503,7 +1505,7 @@ export async function loadWorld(
               const range = kind === "tree" ? TREE_RANGE : BUSH_RANGE;
               // ERYRI: within 310 m each tree and bush in detail, branches and leaves (grove.ts), the usual beyond
               const near = () => {
-                const group = grove(some, groundHeight, kind, Math.floor(Math.abs(some[0])) % 11);
+                const group = grove(some, laidHeight, kind, Math.floor(Math.abs(some[0])) % 11);
                 group.name = `vegetation:${name}:${key}`;
                 return shade(group);
               };
@@ -1704,7 +1706,7 @@ export async function loadWorld(
           pavements.clear();
           for (const [key, list] of yield* byTile(roadList.map((road, n) => ({ id: road.id, road, n, points: road.points })))) {
             const build = () => {
-              const mesh = new THREE.Mesh(buildStreets(list, ground, groundHeight, (x, z) => pavements.add(x, z)), roadMaterials.paved);
+              const mesh = new THREE.Mesh(buildStreets(list, ground, laidHeight, (x, z) => pavements.add(x, z)), roadMaterials.paved);
               mesh.name = `roads:street:${key}`;
               return shade(mesh);
             };
@@ -1936,7 +1938,7 @@ export async function loadWorld(
     const wet = wetRoad(rain);
     roadMaterials.paved.roughness = wet.roughness;
     roadMaterials.paved.color.setHex(ROAD_COLOURS.paved).multiplyScalar(wet.shade);
-  }, groundHeight, terrainHeight, floorHeight, detailed, readGround, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), drawnTop: drawnTop(() => roadGroup.children), get roads() {
+  }, groundHeight, terrainHeight, floorHeight, laidHeight, detailed, readGround, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), drawnTop: drawnTop(() => roadGroup.children), get roads() {
       return roadList;
     },
     get buildings() {

@@ -65,6 +65,9 @@ with its folder and how far it's moved, in metres (always whole sectors of 4096)
 ```
 
 - Each world is baked on its own (`ports/bake.sh --region <id>`), and they're streamed together by where you are.
+- `bun ports/core/js/underDecks.ts REGION ports/build/WORLD/` writes the ground under the bridges (`under.bin`, a sector
+  each) from the region's own tiles, in seconds. Run it after a bake: a baked floor has the bridges' decks in it, and
+  without this nobody can walk under them.
 - `joined.json` is written by hand, and a bake keeps it. Without it, the game plays the one world.
 - `src/world/joined.ts` moves the positions in each world's files; `src/region/joins.ts` moves an old Leicestershire save
   to its place on the map. `src/region/noPlaceInEngine.test.ts` keeps the places themselves out of the engine.

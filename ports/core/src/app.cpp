@@ -178,6 +178,10 @@ App::App(const AppConfig& cfg) {
   // the buildings: their doors, and the rooms behind them
   // the trains, on the railway the bake cut to the built world
   if (const std::string rail = readText(cfg.worldDir + "railway-built.json"); !rail.empty()) std::printf("railway: %d stations\n", script_->createTrains(rail));
+  // (and each region's joined to it: only the first's was read, and there was no line anywhere in Leicestershire)
+  for (size_t k = 1; k < worlds_.size(); k++)
+    if (const std::string rail = readText(worlds_[k].dir + "railway-built.json"); !rail.empty())
+      std::printf("railway: %d stations more\n", script_->joinRailway(rail, worlds_[k].x, worlds_[k].z));
   // carry on where you left off (and read the world round there, not round the start)
   float startX = regionX, startZ = regionZ;
   if (script_->loadGame(startX, startZ)) std::printf("save: carrying on at %.0f, %.0f\n", startX, startZ);
@@ -358,6 +362,33 @@ App::SectorData App::readSector(std::string dir, Pack::Place at) {
   };
   for (auto& [tx, tz] : data.tiles) tx += int(std::lround(at.x / 256)), tz += int(std::lround(at.z / 256));
   binary("floor.bin", data.heights);
+  // (the ground under the bridges, where the floor has their decks: ports/core/js/underDecks.ts. The decks themselves
+  // are decks.json's, for whoever's up on them)
+  if (std::ifstream file(filePath(dir + "under.bin"), std::ios::binary); file) {
+    uint32_t n = 0;
+    file.read(reinterpret_cast<char*>(&n), sizeof n);
+    if (file && n <= data.heights.size()) {
+      std::vector<uint32_t> point(n);
+      std::vector<uint16_t> to(n);
+      file.read(reinterpret_cast<char*>(point.data()), std::streamsize(n * sizeof(uint32_t)));
+      file.read(reinterpret_cast<char*>(to.data()), std::streamsize(n * sizeof(uint16_t)));
+      if (file)
+        for (uint32_t k = 0; k < n; k++)
+          if (point[k] < data.heights.size()) {
+            data.heights[point[k]] = to[k];
+            const auto& tile = data.tiles[point[k] / (data.heights.size() / data.tiles.size())];
+            if (data.bridged.empty() || data.bridged.back() != tile) data.bridged.push_back(tile);
+          }
+      uint32_t m = 0;
+      file.read(reinterpret_cast<char*>(&m), sizeof m);
+      if (file && m < 100000) {
+        std::vector<float> xz(size_t(m) * 2);
+        file.read(reinterpret_cast<char*>(xz.data()), std::streamsize(xz.size() * sizeof(float)));
+        if (file)
+          for (uint32_t k = 0; k < m; k++) data.piers.push_back({xz[k * 2] + at.x, xz[k * 2 + 1] + at.z});
+      }
+    }
+  }
   binary("solids.bin", data.solids);
   data.decks = readText(dir + "decks.json");
   data.roads = readText(dir + "roads-public.json");
@@ -367,6 +398,8 @@ App::SectorData App::readSector(std::string dir, Pack::Place at) {
 
 void App::adoptSector(const std::string& key, SectorData data) {
   pack_->addFloor(data.tiles, data.heights);
+  bridged_.insert(data.bridged.begin(), data.bridged.end());
+  for (const glm::vec2& p : data.piers) piersInRoads_.insert({int(std::floor(p.x * 2)), int(std::floor(p.y * 2))});
   sectorTiles_[key] = std::move(data.tiles);
   script_->addSector(key, data.solids, data.decks, data.roads, data.buildings, data.at.x, data.at.z);
 }
@@ -490,6 +523,22 @@ void App::upload(LoadedUnit& l) {
       }
     }
     if (mesh.name == "bridges" && !mesh.indices && vertices.size() % 36 == 0) {
+      // (a pier stood in a road that passes under: left out, as bridges.ts leaves them now)
+      if (!piersInRoads_.empty())
+        for (size_t i = 0; i < vertices.size(); i += 36) {
+          glm::vec3 lo(vertices[i].x, vertices[i].y, vertices[i].z), hi = lo;
+          for (size_t j = i + 1; j < i + 36; ++j) {
+            const glm::vec3 p(vertices[j].x, vertices[j].y, vertices[j].z);
+            lo = glm::min(lo, p), hi = glm::max(hi, p);
+          }
+          if (hi.x - lo.x > 1.6f || hi.z - lo.z > 1.6f || hi.y - lo.y < 1.4f) continue;
+          const glm::vec3 mid = (lo + hi) * 0.5f + glm::vec3(mesh.matrix[3]);
+          const int x = int(std::floor(mid.x * 2)), z = int(std::floor(mid.z * 2));
+          bool in = false;
+          for (int a = -1; a <= 1; a++)
+            for (int b = -1; b <= 1; b++) in |= piersInRoads_.count({x + a, z + b}) > 0;
+          if (in) std::fill(vertices.begin() + long(i) + 1, vertices.begin() + long(i) + 36, vertices[i]);
+        }
       const auto cuts = nlohmann::json::parse(script_->text("RAIL_CUTTINGS"), nullptr, false);
       if (cuts.is_array()) for (const auto& cut : cuts) {
         const float x = cut.at("x"), z = cut.at("z"), w = cut.at("halfWidth"), h = cut.at("halfLength");
@@ -510,6 +559,13 @@ void App::upload(LoadedUnit& l) {
     }
     // (what you walk on, kept to stand on as it's drawn: the roads, the paths, the streets' pavements)
     if (mesh.name.rfind("roads:", 0) == 0) {
+      const glm::vec3 at(mesh.matrix[3]);
+      // (its tile's, or one beside it: a pavement runs a little over the edge)
+      bool near = false;
+      for (int a = -1; a <= 1; a++)
+        for (int b = -1; b <= 1; b++) near |= bridged_.count({int(std::floor(at.x / 256)) + a, int(std::floor(at.z / 256)) + b}) > 0;
+      if (near)
+        layUnderBridges(l.geometry[k], at, [this](float x, float z) { const float h = pack_->floorAt(x, z); return std::isnan(h) ? h : cutBed(x, z, h); }, mesh.name.rfind("roads:street", 0) == 0);
       std::vector<glm::vec3> points;
       points.reserve(vertices.size());
       for (const auto& v : vertices) points.push_back(glm::vec3(mesh.matrix * glm::vec4(v.x, v.y, v.z, 1)));

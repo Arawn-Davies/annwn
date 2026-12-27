@@ -132,10 +132,11 @@ import { createFrameCap } from "./ui/frameCap";
 import { postSolid } from "./world/solids";
 import { swingGate } from "./world/reservoirGate";
 import { regionZone } from "./region/zones";
-import { type Railway, type Train, hasRailway, parseRailway, trimRailway } from "./world/railway";
+import { type Railway, hasRailway, parseRailway, trimRailway } from "./world/railway";
 import { type AwayRailway, awayRailway, platformMesh, stationThings } from "./world/stations";
 import { trackGeometry } from "./world/trackMesh";
-import { CAR_LENGTH, type RunningTrain, besideCar, carBeside, createTrainService } from "./world/trainService";
+import { CAR_LENGTH, besideCar, carBeside } from "./world/trainService";
+import { createRailways } from "./world/railways";
 import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear, insideYou } from "./camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
 import { createPassengers } from "./world/passengers";
@@ -487,7 +488,7 @@ async function start(): Promise<void> {
   const ON_FOOT = 0.5; // metres: bodies narrower than this are people (the car is wider)
   const wildlife = woodlandWildlife(o => scene.add(o), (x,z) => world.coverAt(x,z)==="woodland" && !world.pavedAt(x,z)
     && !(roadIndex && onRoad(x,z,roadIndex)) && !(obstacles && insideAny(x,z,obstacles)), (x,z) => world.groundHeight(x,z));
-  const roadsideDetail = roadside(o => scene.add(o), (x,z) => world.groundHeight(x,z),
+  const roadsideDetail = roadside(o => scene.add(o), (x,z) => world.laidHeight(x,z),
     (x,z) => wet(x,z) || !!(obstacles && insideAny(x,z,obstacles)), () => eryri() && gfx.eryriGrass !== "off");
   const tiltTrees = fallenTrees();
   const scenery = streetDamage(o => scene.add(o), (x,z) => Math.max(world.groundHeight(x,z), SEA_LEVEL), true, () => settings.blood, at => hearing.play("timber", at));
@@ -1039,7 +1040,7 @@ async function start(): Promise<void> {
     const k = boardableTrain();
     if (k !== undefined && k >= 0) {
       const t = trains[k].t;
-      const to = nextStation({ ...t, along: t.along + t.dir * 2 });
+      const to = trainService.next(k);
       if (pay(wallet, TRAIN_FARE)) overlay.say(`Ticket £${TRAIN_FARE.toFixed(2)} · next stop: ${to?.name ?? "the end of the line"}`);
       else overlay.say(`No ticket · next stop: ${to?.name ?? "the end of the line"}`);
       // (sat in the car you were beside: placed in your seat each frame, below)
@@ -1493,8 +1494,8 @@ async function start(): Promise<void> {
   // The railway: the Cambrian Line from OpenStreetMap, its stations, and two trains running it.
   let rail: Railway | undefined;
   // trains and rail replacement coaches, sent out by the timetable (a slot is reused once its run is done)
-  let trains: RunningTrain[] = [];
-  let trainService: ReturnType<typeof createTrainService> | undefined;
+  const trainService = createRailways((car) => scene.add(car)); // (every region's line)
+  const { trains } = trainService;
   const boards: { name: string; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; shown: string }[] = [];
   // Bus stops: at every station (where the replacement coach calls) and on the main road through each town
   // and village, a pole and a sign, with someone waiting who may have a word
@@ -1551,6 +1552,7 @@ async function start(): Promise<void> {
         awayRails.push(away);
         if (away.bridges.length) world.addBridges(away.bridges, "rail", true);
         nearbyTracks.push(branchTracks(scene, { branches: away.branches }, railGround, groundIn));
+        if (away.rail) trainService.add(away.rail, world.railHeight);
         setRailLines();
         if (away.line) {
           minimap.addLine(away.line, "#2a2a2a", 3);
@@ -1569,8 +1571,7 @@ async function start(): Promise<void> {
       // only the stations in the built world (the line runs on south, to Dyffryn and beyond, off the map)
       const r = trimRailway(parseRailway(j), (x, z) => mapGround.at(x, z) >= 0);
       rail = r;
-      trainService = createTrainService(r, (x, z) => world.railHeight(x, z), (car) => scene.add(car));
-      trains = trainService.trains;
+      trainService.add(r, world.railHeight);
       const ground = railGround;
       // the line's bridges (Pont Briwet): the ground follows their decks, so the track and trains cross them
       const bridgesOfLine = (j as { bridges?: number[][] }).bridges ?? [];
@@ -1633,24 +1634,16 @@ async function start(): Promise<void> {
       minimap.addLine(r.points, "#e8e8e8", 1.5, [6, 6]);
     })
     .catch((e) => console.warn(e));
-  const trainPose = (k: number, car: number) => trainService!.pose(k, car);
-  const nextStation = (t: Train) => {
-    if (!rail) return undefined;
-    const ahead = rail.stations.filter((s) => (s.along - t.along) * t.dir > 1);
-    return t.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
-  };
+  const trainPose = (k: number, car: number) => trainService.pose(k, car);
   /** Aboard, the next stop's name: the train's station, or the bus's stop. */
   const nextRideStop = (): string | undefined => {
-    if (riding) {
-      const t = trains[riding.train]?.t;
-      return t ? nextStation({ ...t, along: t.along + t.dir * 2 })?.name : undefined;
-    }
+    if (riding) return trains[riding.train] && trainService.next(riding.train)?.name;
     return onBus !== undefined ? coachService.nextStop(onBus) : undefined;
   };
   /** Aboard: pay SKIP_FARE (G) to be at the next stop now, the ride skipped (as the ports' X). */
   const skipRide = () => {
     const next = nextRideStop();
-    const at = riding ? rail?.stations.find((st) => st.name === next) : busStops.find((st) => st.name === next);
+    const at = riding && next ? trainService.station(riding.train, next) : busStops.find((st) => st.name === next);
     if (!next || !at) return overlay.say("No stop ahead");
     if (!pay(wallet, SKIP_FARE)) return overlay.say(`Skipping costs £${SKIP_FARE} · you have £${wallet.cash.toFixed(2)}`);
     riding = undefined;
@@ -1883,6 +1876,8 @@ async function start(): Promise<void> {
   })();
   const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, color: 0xffc070, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 });
   const glowMat = new THREE.PointsMaterial({ map: poolTex, color: 0xffc070, size: 2.4, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  /** The ground a lamp stands on: a bridge's deck, along a bridge; else never one over it. */
+  const lampFoot = (l: { x: number; z: number; up?: boolean }) => Math.max((l.up ? world.groundHeight : world.laidHeight)(l.x, l.z), SEA_LEVEL);
   const drawLampsNear = (cx: number, cz: number) => {
     lampsAt = { x: cx, z: cz };
     for (const o of [posts, heads, pools?.ground.mesh, pools?.glow.mesh]) {
@@ -1899,7 +1894,7 @@ async function start(): Promise<void> {
     headMesh.name = "lamps:heads";
     const m4 = new THREE.Matrix4();
     lamps.forEach((l, i) => {
-      m4.makeTranslation(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL), l.z);
+      m4.makeTranslation(l.x, lampFoot(l), l.z);
       postMesh.setMatrixAt(i, m4);
       headMesh.setMatrixAt(i, m4);
     });
@@ -1923,7 +1918,7 @@ async function start(): Promise<void> {
             for (let i = 0; i <= N; i++) {
               const x = l.x + (i / N - 0.5) * SIZE, z = l.z + (j / N - 0.5) * SIZE;
               const v = base + j * (N + 1) + i;
-              pos.set([x, Math.max(world.groundHeight(x, z), SEA_LEVEL) + 0.18, z], v * 3);
+              pos.set([x, Math.max((l.up ? world.groundHeight : world.laidHeight)(x, z), SEA_LEVEL) + 0.18, z], v * 3);
               uv.set([i / N, j / N], v * 2);
             }
           for (let j = 0; j < N; j++)
@@ -1946,7 +1941,7 @@ async function start(): Promise<void> {
       })();
       const at = new Float32Array(lamps.length * 3);
       lamps.forEach((l, i) => {
-        const y = Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL);
+        const y = lampFoot(l);
         at.set([l.x, y + 5.85, l.z], i * 3);
       });
       // round each head, a glow that always faces you (points, drawn all at once)
@@ -2312,7 +2307,7 @@ async function start(): Promise<void> {
         }),
       spots: () => [
         ...places.places,
-        ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
+        ...trainService.stations.map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
         ...(world.airfield ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
       ],
       spawn,
@@ -2510,7 +2505,7 @@ async function start(): Promise<void> {
   const teleportTargets = () => [
     ...(region().spots ?? []),
     ...places.places.filter((p) => p.kind === "town" || p.kind === "village" || p.kind === "hamlet").map((p) => ({ name: p.name, x: p.x, z: p.z })),
-    ...(rail?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
+    ...trainService.stations.map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
     ...PUBS.map((pub) => {
       const b = world.buildings.find((x) => x.id === pub.building);
       return b?.door ? { name: pub.name, x: b.door[0] + 2, z: b.door[1] + 2 } : undefined;
@@ -3003,7 +2998,7 @@ async function start(): Promise<void> {
         overlay.setDialogue(undefined);
       } else {
         const me = controls.player();
-        overlay.setDialogue(`${timetableText(rail, busStops, me.x, me.z, clock.minutes, clock.day ?? 0)}\n\n(J to close)`);
+        overlay.setDialogue(`${timetableText(trainService.nearest(me.x, me.z) ?? rail, busStops, me.x, me.z, clock.minutes, clock.day ?? 0)}\n\n(J to close)`);
         timetableOpen = true;
       }
     }
@@ -3617,7 +3612,7 @@ async function start(): Promise<void> {
         dealers: [...dealers].map((i) => pedestrians[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, walkGraph)),
         police: pedestrians.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, walkGraph)),
         named: [...NAMED].filter(([i]) => pedestrians[i] && !pedestrians[i].down).map(([i, c]) => ({ at: pedestrianPose(pedestrians[i], walkGraph), name: c.name, colour: c.map.colour })),
-        stations: rail?.stations,
+        stations: trainService.stations,
         trains: rail ? trains.map((tr, k) => (tr.done ? undefined : trainPose(k, 0))).filter((p): p is { x: number; z: number; heading: number } => !!p) : [],
         traffic: trafficPoses,
         flights: flights.filter((f) => f.mesh.visible).map((f) => f.plane),
@@ -3672,8 +3667,7 @@ async function start(): Promise<void> {
           const k = boardableTrain();
           const next = nextRideStop();
           if (k === undefined || k < 0) return riding ? `On the train${next ? ` · G: skip to ${next} (£${SKIP_FARE})` : ""}` : "";
-          const t = trains[k].t;
-          return `E: train to ${nextStation({ ...t, along: t.along + t.dir * 2 })?.name ?? "the end of the line"} · £${TRAIN_FARE.toFixed(2)}`;
+          return `E: train to ${trainService.next(k)?.name ?? "the end of the line"} · £${TRAIN_FARE.toFixed(2)}`;
         })())
         .concat((() => {
           if (onBus !== undefined) {
@@ -3818,7 +3812,7 @@ async function start(): Promise<void> {
           const n = near[k];
           if (!n) return void (pl.intensity = 0);
           const l = lamps[n.i];
-          pl.position.set(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL) + 5.8, l.z);
+          pl.position.set(l.x, lampFoot(l) + 5.8, l.z);
           pl.color.setHex(0xffc98a);
           pl.distance = 28;
           pl.intensity = 30;
@@ -3912,9 +3906,9 @@ async function start(): Promise<void> {
     if (rail) {
       const day = clock.day ?? 0;
       // (the signals work from where you are: the train you're riding, else you; signalling.ts)
-      const viewer = riding ? trainService!.pose(riding.train, 0) : controls.player();
-      for (const { svc, minutesIn } of trainService!.dispatch(day, clock.minutes, viewer)) {
-        if (minutesIn < 30) coachService.send(rail.stations, svc.dir, svc.id); // a rail replacement coach, by road
+      const viewer = riding ? trainService.pose(riding.train, 0) : controls.player();
+      for (const { svc, minutesIn, stations } of trainService.dispatch(day, clock.minutes, viewer)) {
+        if (minutesIn < 30) coachService.send(stations, svc.dir, svc.id); // a rail replacement coach, by road
       }
       // the regular bus, both ways along the coast road every hour (only what's just due: a jump in the
       // clock doesn't send out a day's buses at once)
@@ -3993,7 +3987,7 @@ async function start(): Promise<void> {
     }
     if (rail) {
       const me = controls.player();
-      const events = trainService!.step(dt, light.lampsOn, (k) => riding?.train === k, riding ? trainService!.pose(riding.train, 0) : controls.player());
+      const events = trainService.step(dt, light.lampsOn, (k) => riding?.train === k, riding ? trainService.pose(riding.train, 0) : controls.player());
       // riding, the camera close in a carriage: its near plane in too (at a metre, the wall beside you vanished)
       // (and from your seat in a car, the dashboard half a metre off: controls.ts)
       const near = riding ? RIDING_NEAR : playNear;
@@ -4012,7 +4006,7 @@ async function start(): Promise<void> {
           if (ev?.arrived) {
             // off on the platform side, beside the train
             const p = trainPose(k, 0);
-            const st = rail!.stations.find((s) => s.name === ev.arrived)!;
+            const st = trainService.station(k, ev.arrived)!;
             const rx = Math.cos(p.heading);
             const rz = -Math.sin(p.heading);
             const side = Math.sign((st.x - p.x) * rx + (st.z - p.z) * rz) || 1;

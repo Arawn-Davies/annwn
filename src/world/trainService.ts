@@ -246,6 +246,14 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
     stations: rail.stations,
     /** Where car `car` (0 the front) of train `k` is. */
     pose,
+    /** Everything running taken off, to be sent out again as the timetable has it (you've left the line far behind). */
+    clear() {
+      for (const tr of trains) {
+        tr.done = true;
+        if (tr.service) sent.delete(tr.service);
+        tr.cars.forEach((c) => (c.visible = false));
+      }
+    },
     /**
      * Send out what's due on day `day` at `minutes`: trains for the services running, each already on its
      * way if the game began after it left. Returns the services the timetable replaced by coaches, for

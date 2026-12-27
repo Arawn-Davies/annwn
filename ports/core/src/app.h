@@ -104,6 +104,9 @@ class App {
   void stream(float x, float z);
   std::vector<glm::vec3> railProfile_;
   float cutBed(float x, float z, float terrain) const;
+  /** The tiles with ground under a bridge: their roads laid on it as they come in (underfoot.h layUnderBridges). */
+  std::set<std::pair<int, int>> bridged_;
+  std::set<std::pair<int, int>> piersInRoads_;  // (by half metre)
   float floorAt(float x, float z) const;
   /** A world in sectors: hold those round (x, z) (read the new ones, let the far ones go, and the script merges them). */
   void holdSectors(float x, float z, bool now);
@@ -113,6 +116,8 @@ class App {
     std::vector<uint8_t> solids;
     std::string decks, roads, buildings;
     Pack::Place at;
+    std::vector<std::pair<int, int>> bridged;  // its tiles with ground under a bridge (under.bin)
+    std::vector<glm::vec2> piers;                // the bridges' piers that stand in a road, to be left out
   };
   static SectorData readSector(std::string dir, Pack::Place at);
   /** The worlds the map's made of (the folder's own, then joined.json's), and which each sector is from. */

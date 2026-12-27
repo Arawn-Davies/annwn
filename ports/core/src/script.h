@@ -209,6 +209,8 @@ class Script {
 
   /** The trains (railway-built.json's text), on the floor; returns how many stations. */
   int createTrains(const std::string& railJson);
+  /** Another region's railway, moved to where it stands on the map. */
+  int joinRailway(const std::string& railJson, float x, float z);
 
   /** The people and the traffic (roads-public.json's text): their shapes once, then each frame each shape's instances. */
   void createTown(const std::string& roadsJson);

@@ -244,7 +244,7 @@ export function attachControls(
       // in a car (perhaps a wreck): out you get, and the car is brought to you
       const door = beside(car.x, car.z, car.heading, -2);
       yaw = car.heading;
-      startWalking(door.x, floorAt(door.x, door.z), door.z);
+      startWalking(door.x, floorAt(door.x, door.z, car.y), door.z);
       fresh = true;
     }
     const at = mode === "walk" ? walker.pos : camera.position;
@@ -365,7 +365,7 @@ export function attachControls(
         }
     x = out.x;
     z = out.z;
-    walker.pos.set(x, Math.max(floorAt(x, z), y), z);
+    walker.pos.set(x, Math.max(floorAt(x, z, y), y), z);
     walker.vy = 0;
     walker.grounded = false;
     onFoot.reset();
@@ -429,7 +429,7 @@ export function attachControls(
         const door = beside(car.x, car.z, car.heading, -2);
         yaw = car.heading;
         const v = car.speed;
-        if (Math.abs(v) <= STEP_OUT) startWalking(door.x, floorAt(door.x, door.z), door.z);
+        if (Math.abs(v) <= STEP_OUT) startWalking(door.x, floorAt(door.x, door.z, car.y), door.z);
         else {
           // out of it as it goes: thrown clear of the door, at its speed (it rolls on without you)
           const out = solidAt(door.x, door.z, WALKER_RADIUS, true);
@@ -530,7 +530,7 @@ export function attachControls(
       if (mode === "drive" && car) {
         const door = beside(car.x, car.z, car.heading, -2);
         yaw = car.heading;
-        startWalking(door.x, floorAt(door.x, door.z), door.z);
+        startWalking(door.x, floorAt(door.x, door.z, car.y), door.z);
       }
       placeCar(x, z, heading);
     },
@@ -683,7 +683,7 @@ export function attachControls(
           p.copy(carMesh.localToWorld(seatEye!.clone()));
         } else {
           p.copy(chaseCamera(behind, yaw, pitch + tilt, CHASE_DISTANCE * zoomed * view.back * (car.back ?? 1), CHASE_LIFT + (car.tracked ? TANK_LIFT : 0)));
-          keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
+          keepAboveGround(p, floorAt(p.x, p.z, car.y), CAMERA_CLEARANCE);
           clearOut({ x: car.x, y: behind.y + 1.2, z: car.z }, p, dt); // (not through a wall, a bank or a bus behind)
         }
       } else if (mode === "fly") {
@@ -701,7 +701,7 @@ export function attachControls(
           dt,
           flyVelocity,
         );
-        keepAboveGround(p, floorAt(p.x, p.z), EYE_CLEARANCE);
+        keepAboveGround(p, floorAt(p.x, p.z, p.y), EYE_CLEARANCE);
       } else {
         // on foot, the arrow keys turn and tilt the view too (for when the mouse can't: a mouse shared
         // from another computer stops at the screen's edge)
@@ -732,7 +732,7 @@ export function attachControls(
         );
         if (chute === "packed" && canopyUp()) tell("Parachute open");
         // (in the air from a jump, over a fence: fences aren't in your way)
-        const hopping = !walker.grounded && walker.pos.y - floorAt(walker.pos.x, walker.pos.z) > HOP_CLEAR;
+        const hopping = !walker.grounded && walker.pos.y - floorAt(walker.pos.x, walker.pos.z, walker.pos.y) > HOP_CLEAR;
         const clear = solidAt(walker.pos.x, walker.pos.z, WALKER_RADIUS, hopping ? "hop" : undefined, walker.pos.y);
         walker.pos.x = clear.x;
         walker.pos.z = clear.z;
@@ -758,10 +758,10 @@ export function attachControls(
           // out from your head as far as the first of them, 0.3 m short; in at once, eased back out; not under a
           // parachute (whatever's far below isn't behind you)
           const head = { x: walker.pos.x, y: walker.pos.y + 1.6, z: walker.pos.z };
-          keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE); // (where it wants to be: never under the ground)
+          keepAboveGround(p, floorAt(p.x, p.z, walker.pos.y), CAMERA_CLEARANCE); // (where it wants to be: never under the ground)
           if (!canopyUp()) clearOut(head, p, dt);
           else camReach = 1;
-          keepAboveGround(p, floorAt(p.x, p.z), CAMERA_CLEARANCE);
+          keepAboveGround(p, floorAt(p.x, p.z, walker.pos.y), CAMERA_CLEARANCE);
         }
       }
       camera.rotation.set(pitch + tilt, yaw, 0);

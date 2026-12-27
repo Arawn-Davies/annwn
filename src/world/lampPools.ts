@@ -39,7 +39,7 @@ export function lightMesh(name: string, shape: THREE.BufferGeometry, colour: num
   return mesh;
 }
 
-export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: number, z: number) => number, damage?: ReturnType<typeof import("./breakables").streetDamage>) {
+export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: number, z: number, up?: boolean) => number, damage?: ReturnType<typeof import("./breakables").streetDamage>) {
   let revision = 0;
   const pool = lightMesh("lamps:pools", new THREE.CircleGeometry(POOL_RADIUS, 8).rotateX(-Math.PI / 2), 0xffc070, 0.45, LAMPLIGHT.pool, CAPACITY);
   const glow = lightMesh("lamps:glow", new THREE.SphereGeometry(GLOW_RADIUS, 16, 12).translate(0, 5.85, 0), 0xffc070, 0.95, LAMPLIGHT.glow, CAPACITY);
@@ -59,7 +59,7 @@ export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: nu
     m.userData.still = true; // (the ports send their copies again only when placed again: port.ts moversFrame)
     add(m);
   }
-  let lamps: { x: number; z: number }[] = [];
+  let lamps: { x: number; z: number; up?: boolean }[] = [];
   let at = { x: Infinity, z: Infinity };
   let placing: Job | undefined;
   /** The lamps in reach of (x, z) placed, a few at a time: the ones before stand till all of these are ready. */
@@ -70,7 +70,7 @@ export function createLampPools(add: (o: THREE.Object3D) => void, ground: (x: nu
     const stands = new Float32Array(near.length * 16), m = new THREE.Matrix4();
     for (const [n, l] of near.entries()) {
       if (n % 24 === 23) yield;
-      m.makeTranslation(l.x, ground(l.x, l.z), l.z).toArray(stands, n * 16);
+      m.makeTranslation(l.x, ground(l.x, l.z, l.up), l.z).toArray(stands, n * 16);
     }
     for (const mesh of [pool, post, head, glow]) {
       mesh.count = near.length;

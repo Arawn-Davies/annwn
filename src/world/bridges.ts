@@ -193,15 +193,30 @@ export const DECK_REACH = 1.5;
 /** Whether someone at height `y` is up on a deck at `deck` (not on a way passing under it): unknown, no. */
 export const upOnDeck = (deck: number, y: number | undefined) => y !== undefined && y >= deck - DECK_REACH;
 
-/** The deck you stand on at (x, z), whichever is highest of a bridge's and a platform's; undefined off them all.
- * Over a way at ground level passing under a bridge, the bridge's deck is for whoever's up on it (`y`, their
- * height: a car crossing doesn't fall through where the lane runs underneath), the way's ground for the rest. The
- * world's floor and the ports' alike. */
-export function deckFloor(d: Decks, x: number, z: number, y?: number): number | undefined {
+/** Metres clear under a deck to walk there: less, where the bank comes up to meet it, and it's as a wall. */
+const HEADROOM = 1.9;
+
+/**
+ * The bridge's deck to stand on at (x, z), of a road's and the railway's over it: for someone at height `y`, the
+ * highest they're up on (a car crossing doesn't fall through where a lane runs underneath), or none if they're under
+ * them all, on a way at ground level (`level`) or anywhere there's room between the deck and the `ground`. For nobody
+ * in particular (no `y`), the top one, but the way's ground where one passes under.
+ */
+export function bridgeDeck(d: Decks, x: number, z: number, y?: number, ground?: () => number): number | undefined {
   const r = d.road ? deckAt(d.road, x, z) : undefined;
   const t = d.rail ? deckAt(d.rail, x, z) : undefined;
-  let top = r === undefined ? t : t === undefined ? r : Math.max(r, t);
-  if (top !== undefined && d.level && deckAt(d.level, x, z) !== undefined && !upOnDeck(top, y)) top = undefined;
+  const top = r === undefined ? t : t === undefined ? r : Math.max(r, t);
+  if (top === undefined || upOnDeck(top, y)) return top;
+  const low = r === undefined || t === undefined ? top : Math.min(r, t);
+  if (upOnDeck(low, y)) return low;
+  if (d.level && deckAt(d.level, x, z) !== undefined) return undefined;
+  return y !== undefined && ground && low - SLAB - ground() >= HEADROOM ? undefined : top;
+}
+
+/** The deck you stand on at (x, z), whichever is highest of a bridge's (bridgeDeck) and a platform's; undefined off
+ * them all. The world's floor and the ports' alike. `ground`: the ground's height there. */
+export function deckFloor(d: Decks, x: number, z: number, y?: number, ground?: number): number | undefined {
+  const top = bridgeDeck(d, x, z, y, ground === undefined ? undefined : () => ground);
   const pl = d.platforms ? deckAt(d.platforms, x, z) : undefined;
   return pl === undefined ? top : top === undefined ? pl : Math.max(pl, top);
 }
@@ -237,8 +252,19 @@ const SLAB = 0.9; // metres thick, under the deck
 const PIER_EVERY = 25;
 const PIER = 1.4; // metres square
 
-/** The bridges' structure: a slab under each deck and piers down to the ground, as one geometry. */
-export function bridgeGeometry(b: Bridges, ground: (x: number, z: number) => number): THREE.BufferGeometry {
+/** Whether a pier at (x, z) would stand in a road or a path passing under the bridge. */
+export const inWay = (level: Bridges, x: number, z: number): boolean =>
+  [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([i, j]) => deckAt(level, x + (i * PIER) / 2, z + (j * PIER) / 2) !== undefined);
+
+/** How far along each of a deck's piers stands: every PIER_EVERY metres. */
+export function* pierSpots(s: Segment): Generator<{ x: number; z: number; d: number }> {
+  const dx = s.bx - s.ax, dz = s.bz - s.az, len = Math.hypot(dx, dz);
+  if (!s.suspended) for (let d = PIER_EVERY / 2; d < len; d += PIER_EVERY) yield { x: s.ax + (dx * d) / len, z: s.az + (dz * d) / len, d };
+}
+
+/** The bridges' structure: a slab under each deck and piers down to the ground, none in a way passing under (`level`),
+ * as one geometry. */
+export function bridgeGeometry(b: Bridges, ground: (x: number, z: number) => number, level?: Bridges): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   for (const s of b.segments) {
     const dx = s.bx - s.ax, dz = s.bz - s.az;
@@ -256,9 +282,8 @@ export function bridgeGeometry(b: Bridges, ground: (x: number, z: number) => num
     slab.rotateY(angle);
     slab.translate((s.ax + s.bx) / 2, top - SLAB / 2, (s.az + s.bz) / 2);
     parts.push(slab);
-    if (s.suspended) continue;
-    for (let d = PIER_EVERY / 2; d < len; d += PIER_EVERY) {
-      const x = s.ax + (dx * d) / len, z = s.az + (dz * d) / len;
+    for (const { x, z, d } of pierSpots(s)) {
+      if (level && inWay(level, x, z)) continue;
       const deck = s.ya + ((s.yb - s.ya) * d) / len - 0.05 - SLAB;
       const foot = ground(x, z) - 1;
       if (deck - foot < 1.5) continue; // the deck is barely off the ground here

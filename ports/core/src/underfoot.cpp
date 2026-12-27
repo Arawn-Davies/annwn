@@ -1,11 +1,57 @@
 #include "underfoot.h"
+#include "render.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
 
 namespace {
 constexpr float CELL = 4;
+constexpr float ON_GROUND = 0.6f;  // a road's no higher over the ground than this
+constexpr float UP = 1.5f;         // and one this high over it is on a bridge
+constexpr float STEEP = 0.9f;      // metres up a metre: steeper than a footbridge's steps (bridges.ts STAIR)
+}
+
+void layUnderBridges(Geometry& g, const glm::vec3& at, const std::function<float(float, float)>& ground, bool pavements) {
+  const size_t n = g.v.size();
+  std::vector<float> over(n);
+  bool any = false;
+  for (size_t k = 0; k < n; k++) {
+    const float h = ground(g.v[k].x + at.x, g.v[k].z + at.z);
+    over[k] = std::isnan(h) ? 0 : g.v[k].y + at.y - h;
+    any |= over[k] > UP;
+  }
+  if (!any) return;
+  const size_t corners = g.i.empty() ? n : g.i.size();
+  auto corner = [&](size_t k) { return g.i.empty() ? uint32_t(k) : g.i[k]; };
+  // each way by itself: the triangles that share a corner
+  std::vector<uint32_t> way(n);
+  std::iota(way.begin(), way.end(), 0u);
+  auto of = [&](uint32_t k) {
+    while (way[k] != k) k = way[k] = way[way[k]];
+    return k;
+  };
+  for (size_t k = 0; k + 2 < corners; k += 3) way[of(corner(k + 1))] = of(corner(k)), way[of(corner(k + 2))] = of(corner(k));
+  std::vector<uint8_t> pulled(n, pavements ? 1 : 0);
+  if (!pavements)
+    for (size_t k = 0; k + 2 < corners; k += 3)
+      for (int e = 0; e < 3; e++) {
+        const uint32_t a = corner(k + size_t(e)), b = corner(k + size_t((e + 1) % 3));
+        if (std::min(over[a], over[b]) > ON_GROUND || std::max(over[a], over[b]) < UP) continue;
+        const Vertex &p = g.v[a], &q = g.v[b];
+        if (std::abs(p.y - q.y) > STEEP * std::hypot(p.x - q.x, p.z - q.z)) pulled[of(a)] = 1;
+      }
+  // (as far over the ground as the rest of it is)
+  std::vector<float> lift(n, ON_GROUND);
+  for (size_t k = 0; k < n; k++)
+    if (over[k] > 0.02f) lift[of(uint32_t(k))] = std::min(lift[of(uint32_t(k))], over[k]);
+  for (size_t k = 0; k < n; k++) {
+    const uint32_t w = of(uint32_t(k));
+    if (!pulled[w] || over[k] < ON_GROUND) continue;
+    g.v[k].y -= over[k] - (lift[w] < ON_GROUND ? lift[w] : 0.15f);
+    g.v[k].nx = 0, g.v[k].ny = 1, g.v[k].nz = 0;
+  }
 }
 
 void Underfoot::add(int unit, std::vector<glm::vec3> points, std::vector<uint32_t> index) {

@@ -773,6 +773,18 @@ int Script::createTrains(const std::string& railJson) {
   return n;
 }
 
+int Script::joinRailway(const std::string& railJson, float x, float z) {
+  JSContext* ctx = impl_->ctx;
+  JSValue rail = JS_ParseJSON(ctx, railJson.c_str(), railJson.size(), "railway-built.json");
+  check(ctx, rail, "railway-built.json");
+  JSValue args[4] = {rail, JS_NewCFunction(ctx, floorAtJs, "floorAt", 2), JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z)};
+  JSValue r = callMethod(ctx, impl_->game, "joinRailway", 4, args);
+  int32_t n = 0;
+  JS_ToInt32(ctx, &n, r);
+  JS_FreeValue(ctx, r);
+  return n;
+}
+
 void Script::setDecks(const std::string& decksJson) {
   JSContext* ctx = impl_->ctx;
   JSValue decks = JS_ParseJSON(ctx, decksJson.c_str(), decksJson.size(), "decks.json");

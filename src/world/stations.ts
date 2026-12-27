@@ -109,6 +109,7 @@ export function awayRailway(
   return {
     /** Its main line (none in a region without a railway). */
     line: r?.points,
+    rail: r,
     /** Every track of it, for branchTracks. */
     branches: [...((json.branches as number[][] | undefined) ?? []), ...(r ? [r.points, ...r.loops.map((l) => l.points), ...r.sidings.map((s) => s.points)] : [])],
     bridges: ((json.bridges as number[][] | undefined) ?? []).map((points) => ({ points, width: 6 })),
