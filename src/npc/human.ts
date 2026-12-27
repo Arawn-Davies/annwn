@@ -1,10 +1,10 @@
 import { choices, defaultLook, tones, hairDyes, fabric, type Appearance } from "./appearance";
 import { buildWeaponMesh, weaponGeometry } from "../combat/weaponMesh";
 import { createLocomotion } from "./locomotion";
-import { dressJob, putOn } from "./avatar";
+import { putOn } from "./avatar";
 import type { At } from "./body";
 import { BAR, type Grip, heldHand, looseHand } from "./hands";
-import { type Tailored, madeFrom } from "./tailor";
+import { type Tailored, clothesJob, keep, madeFor } from "./tailor";
 import type { Job } from "../shared/slices";
 import { type BodyPose, POSE as HELD } from "../player/poses";
 import { closeDetail } from "../render/closeDetail";
@@ -870,13 +870,13 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
           }
         } else for (const id of wanted) {
           // made on a thread of their own, where there's one (tailor.ts), and only put on here
-          const sent = tailored?.(id);
-          if (sent === null) continue;
+          const clothes = madeFor(id, tailored);
+          if (clothes === null) continue;
           const figure = bodies[id] ?? buildHumanFigure(id,true,true);
-          if (sent) {
-            putOn(profiles[id],"clear",madeFrom(sent),figure.group);
+          if (clothes) {
+            putOn(profiles[id],"clear",clothes,figure.group);
             ready(id,figure);
-          } else making = { id, figure, job: dressJob(profiles[id],"clear",figure.group) };
+          } else making = { id, figure, job: (function* () { putOn(profiles[id],"clear",keep(id,yield* clothesJob(id)),figure.group); })() };
           break;
         }
       }

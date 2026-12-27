@@ -67,6 +67,7 @@ import { MAX_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
 import { SEATED_DROP, SWIM_LIFT, buildHumanFigure, createCrowd } from "./npc/human";
+import { createRoomPeople } from "./npc/roomPeople";
 import {
   PEDESTRIANS,
   PEDESTRIAN_RANGE,
@@ -1137,7 +1138,7 @@ async function start(): Promise<void> {
       disposeTree(glimpse);
       glimpses.delete(b.id);
     }
-    const furnished = furnishRoom(b, world.groundHeight, pubNames.get(b.id), combatClock);
+    const furnished = furnishRoom(b, world.groundHeight, pubNames.get(b.id), combatClock, folk);
     hearing.play("door", { x: me.x, y: me.y + 1, z: me.z });
     const room = furnished.room;
     scene.add(room);
@@ -1411,6 +1412,7 @@ async function start(): Promise<void> {
   });
   const blastLights = [pointPool[3]];
   const roomLights = [pointPool[0]];
+  const folk = createRoomPeople();
   let nextBlastLight = 0;
   // the fireballs and the smoke off the fires (world/explosions.ts, shared), each blast with its light
   const explosions = createExplosions<THREE.PointLight>((o) => scene.add(o), (o) => scene.remove(o));
@@ -2979,7 +2981,7 @@ async function start(): Promise<void> {
       if (!near) return overlay.say("Nobody to talk to");
       const mind = { drunk: drunkWobble(drunk), on: habit.active.filter((h) => !h.down).map((h) => h.id) };
       talk = { who: -1, indoor: near, node: "start", tree: treeFor(near.speaker, near.seed, { mind }) };
-      near.figure.group.rotation.y = Math.atan2(-(me.x - near.figure.group.position.x), -(me.z - near.figure.group.position.z)); // they turn to you
+      folk.spokenTo(near); // (they turn to you)
       showTalk();
       return;
     }
@@ -3035,6 +3037,7 @@ async function start(): Promise<void> {
     ordering = false;
     hearing.play("door");
     scene.remove(indoors.room);
+    folk.leave(indoors.people); // (kept, for the next room they're in)
     disposeTree(indoors.room);
     indoors = undefined;
     world.setGroundCut(undefined);
@@ -3831,6 +3834,7 @@ async function start(): Promise<void> {
       player.hold(buildWeaponMesh(cur.id), cur.slot !== "melee");
     }
     loot.draw(now, controls.player());
+    if (indoors) folk.step(indoors.people, controls.player(), dt);
     robberies.step(dt, gameMinute(), indoors && { id: indoors.building.id, use: useOf(indoors.building), people: indoors.people, door: indoors.building.door }, { ...controls.player(), heading: controls.heading() }, combat.threat(combatClock));
     if (controls.mode() === "walk") {
       const me = controls.player();

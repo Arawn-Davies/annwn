@@ -160,6 +160,7 @@ import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
 import { type BusStop, COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
 import { SEATED_DROP, SWIM_LIFT, buildHumanFigure } from "../npc/human";
+import { createRoomPeople } from "../npc/roomPeople";
 import { BIKE_COLOURS, BIKES_PER_KM, BIKE_REACH, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "../items/bikes";
 import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_SEED, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "../items/motorbikes";
 import { buildMotorbikeMesh, turnMotorbike } from "../items/motorbikeMesh";
@@ -186,7 +187,7 @@ import { MATTER_GLSL } from "../world/matter";
 import type { Tailored } from "../npc/tailor";
 /** For the second engine, which makes the crowd's clothes (ports/core/src/tailor.cpp). */
 export { tailorFor } from "../npc/tailor";
-export { CROWD_LOOKS } from "../npc/human";
+export { TAILORED } from "../npc/looks";
 import { GLASS_GLSL, damagedPanes } from "../world/glass";
 import { CLOSE_DETAIL_GLSL as patterns } from "../render/closeDetail";
 import { CONTACT_GLSL } from "../render/contactShade";
@@ -760,6 +761,9 @@ let loot: ReturnType<typeof createLoot> | undefined;
 let downed: { word: string; cause: string; until: number; comeRound: () => void } | undefined;
 let clockNow = 0; // seconds since the start, for the combat's timings
 const WASTED_FOR = 4.5; // seconds the screen stays up (the web game's slow, dark and back)
+
+/** Whoever's in the rooms you go into, their clothes from the second engine where there is one. */
+const folk = createRoomPeople((id) => { const { tailored } = globalThis as { tailored?: Tailored }; return tailored ? tailored(id) : false; });
 
 /** Indoors, the box the ground isn't drawn in (the room: a hill behind a house on a steep plot was drawn up through
  * it): "cx,cz,ux,uz,hu,hv,floor" (groundCut.ts, as the web game's); outdoors, "". */
@@ -2143,6 +2147,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (!indoors) return;
     hearing.play("door");
     movers.remove(indoors.room);
+    folk.leave(indoors.people);
     indoors = undefined;
   };
   /** The next station train `k` calls at, the way it's going (none past the end of the line). */
@@ -2455,7 +2460,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const me0 = walker.pos;
       const b = doorNear(me0.x, me0.z, buildings);
       if (b) {
-        const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow);
+        const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow, folk);
         placedWhereItStands(f.room);
         movers.add(f.room);
         indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub, light: f.light };
@@ -2607,7 +2612,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           if (!near) say(t("Nobody to talk to"));
           else {
             talking = { who: -1, indoor: near, node: "start", tree: treeFor(near.speaker, near.seed, { mind: mindNow() }), pick: 0 };
-            near.figure.group.rotation.y = Math.atan2(-(me.x - near.figure.group.position.x), -(me.z - near.figure.group.position.z)); // they turn to you
+            folk.spokenTo(near); // (they turn to you)
           }
         }
       } else if (pad.b && mode === "walk" && timetable) {
@@ -4042,6 +4047,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         // what you have in hand, as the web game shows it
         const cur = combat.current();
         you.hold(cur.id, cur.slot !== "melee");
+        if (indoors) folk.step(indoors.people, you.controls.player(), dt);
         if (skyClock) robberies.step(dt, minutesNow(), indoors && { id: indoors.building.id, use: useOf(indoors.building), people: indoors.people, door: indoors.building.door }, { ...you.controls.player(), heading: you.controls.heading() }, combat.threat(clockSeconds));
         // walking over what's lying about takes it
         if (loot && you.controls.mode() === "walk") {

@@ -105,13 +105,19 @@ void Tailor::run() {
   }
   if (good) {
     // all of them, before they're near enough to be asked for
-    JSValue looks = JS_GetPropertyStr(ctx, game, "CROWD_LOOKS");
+    JSValue looks = JS_GetPropertyStr(ctx, game, "TAILORED"), length = JS_GetPropertyStr(ctx, looks, "length");
     int32_t n = 0;
-    JS_ToInt32(ctx, &n, looks);
-    JS_FreeValue(ctx, looks);
+    JS_ToInt32(ctx, &n, length);
+    JS_FreeValue(ctx, length);
     std::lock_guard<std::mutex> hold(lock_);
-    for (int id = 0; id < n; id++)
+    for (int k = 0; k < n; k++) {
+      int32_t id = 0;
+      JSValue one = JS_GetPropertyUint32(ctx, looks, uint32_t(k));
+      JS_ToInt32(ctx, &id, one);
+      JS_FreeValue(ctx, one);
       if (std::find(wanted_.begin(), wanted_.end(), id) == wanted_.end()) wanted_.push_back(id);
+    }
+    JS_FreeValue(ctx, looks);
   }
   while (good) {
     int id = 0;

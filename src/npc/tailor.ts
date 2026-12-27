@@ -1,7 +1,9 @@
 import * as T from "three";
 import { type Made, makeJob } from "./avatar";
-import { pedestrianLook } from "./human";
-import { finish } from "../shared/slices";
+import { withApron } from "./apron";
+import { lighterMade } from "./lighter";
+import { LIGHT, lookOf } from "./looks";
+import { type Job, finish } from "../shared/slices";
 
 /**
  * The clothes of the people you pass, made away from the game's own thread. Making one person's takes a script engine
@@ -17,9 +19,39 @@ type Kind = keyof typeof KINDS;
 type Part = { index: number; attributes: [name: string, size: number, kind: Kind, array: number][] };
 type Plan = { at: NonNullable<Made["worn"]>["form"]["at"]; parts: Record<string, Part> };
 
-/** Person `id` of the crowd (human.ts), dressed for a clear day: what the second engine's asked for. */
+/** The street's ten, lighter, kept from when each was made whole till it's asked for (looks.ts). */
+const spare = new Map<number, Made>();
+/** Person `id` (looks.ts), dressed for a clear day, a piece at a time: with fewer triangles from LIGHT on. */
+export function* clothesJob(id: number): Job<Made> {
+  const kept = spare.get(id);
+  if (kept) { spare.delete(id); return kept; }
+  const { who, apron } = lookOf(id), made = yield* makeJob(who, "clear");
+  yield;
+  if (id < LIGHT) return made;
+  if (apron !== undefined && made.worn) made.worn.sheets.cloth = withApron(made.worn.sheets.cloth, who, apron);
+  yield;
+  return lighterMade(made);
+}
+/** Everyone's clothes made so far, in the game's own engine: shared by whoever's wearing the same. */
+const made = new Map<number, Made>();
+/** Person `id`'s clothes, ready to put on: null while they're still being made, undefined if nobody's making them (`keep` them, then). */
+export function madeFor(id: number, tailored: Tailored | undefined): Made | null | undefined {
+  const had = made.get(id);
+  if (had) return had;
+  const sent = tailored?.(id);
+  if (!sent) return sent === null ? null : undefined;
+  return keep(id, madeFrom(sent));
+}
+export function keep(id: number, one: Made) {
+  made.set(id, one);
+  return one;
+}
+
+/** What the second engine's asked for. */
 export function tailorFor(id: number): Sent {
-  const { worn, head, lengths, short } = finish(makeJob(pedestrianLook(id), "clear"));
+  const whole = finish(clothesJob(id));
+  if (id < LIGHT) spare.set(id + LIGHT, lighterMade(whole));
+  const { worn, head, lengths, short } = whole;
   // (a skirt's shape is worked out as it hangs, by functions, and those can't be sent: none of the crowd has one)
   if (worn!.hanging.length) throw new Error(`person ${id} wears something that hangs`);
   const arrays: ArrayBuffer[] = [], parts: Plan["parts"] = {};
