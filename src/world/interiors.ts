@@ -524,6 +524,7 @@ export function buildInterior(
       mesh.name = "fitout";
       room.add(mesh);
     }
+    room.userData.tills = fitted.tills;
     room.userData.people = fitted.people.length ? fitted.people : (room.userData.people as Pt[]).filter((p) => { const q = holdOffWalls(p.x, p.z, 0.4, plan.walls); return q.x === p.x && q.z === p.z; });
   }
   const lightSpots: THREE.Vector3[] = [];

@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "vitest";
 import type { Building } from "./buildings";
 import { clearDevastation, devastate, stepDevastation } from "./devastation";
 import { buildInterior } from "./interiors";
-import { shopFronts, signsNear, tradeMarks } from "./shopFronts";
+import { doorWall, shopFronts, signsNear, tradeMarks } from "./shopFronts";
 import { TRADES, type Trade, calledOf, nameOf, tradeOf, useOf } from "./usage";
 
 afterEach(clearDevastation);
@@ -67,4 +67,33 @@ test("a sign over its door, out of the wall whichever way round the building's d
   devastate(0, 0, 1000);
   stepDevastation(5);
   expect(signsNear(fronts, 0, 0, 50, 5, () => 0)).toHaveLength(0);
+});
+
+test("a sign's no wider than its own wall, and stays on it with the door at one end", () => {
+  const at = (w: number, door: number, flip = false) => {
+    const b = shop(1, w, { name: "Barclays", door: [door, 0] });
+    if (flip) b.points = [0, w, w, w, w, 0, 0, 0];
+    const [s] = signsNear(shopFronts([b]), 0, 0, 90, 5, () => 0);
+    return { ...s, from: s.x - s.width / 2, to: s.x + s.width / 2 };
+  };
+  for (const flip of [false, true]) {
+    for (const [w, door] of [[12, 6], [12, 0.6], [12, 11.5], [5, 0.7], [3, 2.4], [2.2, 1.1]]) {
+      const s = at(w, door, flip);
+      expect(s.from, `${w} ${door}`).toBeGreaterThanOrEqual(0.05);
+      expect(s.to, `${w} ${door}`).toBeLessThanOrEqual(w - 0.05);
+      expect(s.width).toBeCloseTo(Math.min(4, w - 0.2));
+    }
+    expect(at(12, 6, flip).x).toBeCloseTo(6);
+    expect(at(12, 0.6, flip).x).toBeCloseTo(2.1);
+  }
+  // a point part way along a straight wall is no corner
+  expect(doorWall(shop(1, 10, { points: [0, 0, 4, 0, 10, 0, 10, 10, 0, 10], door: [2, 0] }))).toMatchObject({ left: expect.closeTo(8), right: expect.closeTo(2) });
+});
+
+test.each([[5, 14, 2.5, 0], [4, 9, 2, 0], [14, 5, 1, 0], [4.5, 14, 0, 7], [3.4, 7, 1.7, 0], [6, 14, 5, 0]])("a narrow shop, %d m by %d, has a counter with somebody behind it whatever it sells, stairs and all", (w, d, dx, dz) => {
+  for (const [kind, name] of [["bank", "Banc"], ["retail", "Bargain Booze"], ["fuel", "Shell"], ["fast_food", "KFC"], ["retail", "Crown Jewellers"], ["retail", "Cash Converters"], ["shop", "Siop"], ["cafe", "Caffi"]])
+    for (const top of [4, 11]) {
+      const room = buildInterior(shop(3, w, { kind, name, top, points: sq(w, d), door: [dx, dz] }));
+      expect(room.userData.tills, `${name} ${top}`).toBeGreaterThan(0);
+    }
 });

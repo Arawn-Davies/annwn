@@ -2193,13 +2193,14 @@ void App::drawBoards(int width, int height) {
     m[0] = glm::vec4(right * u, 0);
     m[1] = glm::vec4(glm::vec3(0, -u, 0), 0);
     m[2] = glm::vec4(out, 0);
-    m[3] = glm::vec4(at - right * 2.0f + glm::vec3(0, 0.5f, 0), 1);  // its top left corner
+    const float wide = b.width / u;
+    m[3] = glm::vec4(at - right * (b.width / 2) + glm::vec3(0, 0.5f, 0), 1);  // its top left corner
     text_->beginPlane(viewProj_ * m);
-    text_->rect(0, 0, 1024, 128, rgb(b.board), 1);
-    text_->rect(0, 108, 1024, 20, rgb(b.stripe), 1);
+    text_->rect(0, 0, wide, 128, rgb(b.board), 1);
+    text_->rect(0, 108, wide, 20, rgb(b.stripe), 1);
     float size = 72;
-    while (size > 28 && text_->width(b.name, size) > 980) size -= 4;
-    text_->write(b.name, 512, 56 + size * 0.35f, size, rgb(b.ink), 0.5f);
+    while (size > 16 && text_->width(b.name, size) > wide - 44) size -= 4;
+    text_->write(b.name, wide / 2, 56 + size * 0.35f, size, rgb(b.ink), 0.5f);
     text_->end();
   }
 }

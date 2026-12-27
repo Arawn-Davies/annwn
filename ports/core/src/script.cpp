@@ -1059,7 +1059,7 @@ std::vector<Script::ShopSign> Script::shopSigns(float x, float z) {
   JS_FreeValue(impl_->ctx, r);
   std::vector<ShopSign> out;
   for (const auto& b : j)
-    out.push_back({b[0].get<float>(), b[1].get<float>(), b[2].get<float>(), b[3].get<float>(), b[4].get<std::string>(), b[5].get<uint32_t>(), b[6].get<uint32_t>(), b[7].get<uint32_t>()});
+    out.push_back({b[0].get<float>(), b[1].get<float>(), b[2].get<float>(), b[3].get<float>(), b[4].get<std::string>(), b[5].get<uint32_t>(), b[6].get<uint32_t>(), b[7].get<uint32_t>(), b[8].get<float>()});
   return out;
 }
 
