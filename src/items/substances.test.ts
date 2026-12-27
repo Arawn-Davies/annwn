@@ -250,3 +250,18 @@ test("a joint or two is nowhere near an overdose", async () => {
   expect(h.warning).toBeUndefined();
   expect(h.harm).toBeLessThan(100);
 });
+
+test("flying, you never lose your grip: your sanity holds as it is, whatever you took before", () => {
+  const h = newHabit();
+  h.stash.cocaine = 1;
+  h.sanity = 12;
+  take(h, "cocaine");
+  for (let k = 0; k < 3600; k++) step(h, 1, true);
+  expect(h.sanity).toBe(12 + sanityLift("cocaine"));
+  expect(h.breakdown).toBe(false);
+  h.sanity = 0; // (an earthquake, the console)
+  step(h, 1 / 60, true);
+  expect(h).toMatchObject({ sanity: 1, breakdown: false });
+  for (let k = 0; k < 60; k++) step(h, 1); // down again, it runs out as ever
+  expect(h.breakdown).toBe(true);
+});

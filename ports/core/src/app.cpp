@@ -69,6 +69,7 @@ App::App(const AppConfig& cfg) {
     cfg.progress(f, script_->loadingLine(secs, lineStart, cfg.lang));
   };
   script_ = std::make_unique<Script>(cfg.logicSource, [this](float x, float z) { return floorAt(x, z); }, cfg.saveDir, cfg.region);
+  script_->drawnTop = [this](float x, float z, float low, float high) { return underfoot_.topAt(x, z, low, high); };
   if (cfg.tailor) script_->tailor = std::make_unique<Tailor>(cfg.logicSource);
   // your settings, God Mode and language, as you left them
   const std::string storedLang = script_->loadSettings();
@@ -507,6 +508,13 @@ void App::upload(LoadedUnit& l) {
         }
       }
     }
+    // (what you walk on, kept to stand on as it's drawn: the roads, the paths, the streets' pavements)
+    if (mesh.name.rfind("roads:", 0) == 0) {
+      std::vector<glm::vec3> points;
+      points.reserve(vertices.size());
+      for (const auto& v : vertices) points.push_back(glm::vec3(mesh.matrix * glm::vec4(v.x, v.y, v.z, 1)));
+      underfoot_.add(l.unit, std::move(points), l.geometry[k].i);
+    }
     u.drawn[k].mesh.upload(l.geometry[k]);
     u.drawn[k].mesh.twoSided = pu.meshes[k].twoSided;
     if (!l.instances[k].empty()) u.drawn[k].instanced.upload(u.drawn[k].mesh, l.instances[k], l.tints[k]);
@@ -600,6 +608,7 @@ void App::stream(float x, float z) {
           dr.farMesh.free();
         }
         u.drawn.clear();
+        underfoot_.remove(int(k));
         pack_->forget(int(k));
         u.state = Unit::Out;
       } else if (u.state == Unit::Loading && d2 > release * release && pack_->cancel(int(k)))

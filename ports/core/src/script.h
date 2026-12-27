@@ -322,6 +322,8 @@ class Script {
   std::unordered_map<std::string, uint32_t> coverColours();
 
   std::function<float(float, float)> floorAt;
+  /** The highest road, path or pavement being drawn at a place, between two heights (NaN: none there). */
+  std::function<float(float, float, float, float)> drawnTop;
   /** Makes the clothes of the people you pass, if the host has a thread for it (the script makes them itself otherwise). */
   std::unique_ptr<Tailor> tailor;
   std::function<bool(float, float, bool)> wooded;

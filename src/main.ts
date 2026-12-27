@@ -94,7 +94,7 @@ import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex,
 import { useOf } from "./world/usage";
 import { buildInterior, doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "./world/roadIndex";
-import { surfaceLift } from "./world/underfoot";
+import { liftOnto } from "./world/underfoot";
 import { type Job, batches, finish } from "./shared/slices";
 import { spreadJob } from "./world/layoutRun";
 import { type Building, isShopName } from "./world/buildings";
@@ -478,8 +478,8 @@ async function start(): Promise<void> {
   const disposeTree = (o: THREE.Object3D) => o.traverse((n) => (n as THREE.Mesh).geometry?.dispose());
   let leaveIndoors: () => void = () => {};
   let roadIndex: RoadIndex | undefined;
-  /** How far over the ground what's drawn underfoot is: the road, a path, a pavement. */
-  const underfoot = (x: number, z: number) => surfaceLift(x, z, roadIndex, world.pavedAt, world.terrainHeight);
+  /** How far over the floor (at a height) what's drawn underfoot is: feet go on top of it (underfoot.ts). */
+  const underfoot = (x: number, z: number, floor: number) => liftOnto(world.drawnTop, x, z, floor);
   let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
   let pedGrid: PoseGrid | undefined;
   const ON_FOOT = 0.5; // metres: bodies narrower than this are people (the car is wider)
@@ -3409,7 +3409,7 @@ async function start(): Promise<void> {
     if (!relayerBusy && world.layersVersion() !== seenLayers) void relayer(); // (a sector come or gone: the networks and indices made again)
     streamChunks(world.chunks, camera.position.x, camera.position.z, gfx.distance, CHUNKS_PER_FRAME);
     // what you have taken, and what you pick up
-    stepHabit(habit, dt);
+    stepHabit(habit, dt, controls.mode() === "pilot");
     const high = effects(habit);
     // what it does to your hands and feet: tripping over, nodding off, left and right swapped, the shakes
     {
@@ -4181,7 +4181,7 @@ async function start(): Promise<void> {
     const peopleNear = figures.update(
       pedestrians,
       walkGraph,
-      (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL) + underfoot(x, z),
+      (x, z) => { const y = Math.max(world.groundHeight(x, z), SEA_LEVEL); return y + underfoot(x, z, y); },
       camera.position.x,
       camera.position.z,
       PEDESTRIAN_RANGE,

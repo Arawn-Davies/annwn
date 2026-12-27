@@ -58,15 +58,6 @@ function nearCell(index: RoadIndex, cx: number, cz: number): Segment[] {
   return list;
 }
 
-/** The pieces of road that may be drawn at (x, z), or `within` metres of it. */
-export const roadsBy = (x: number, z: number, index: RoadIndex, within = 0): Iterable<Segment> => {
-  const cell = index.size / CELLS, x0 = Math.floor((x - within) / cell), x1 = Math.floor((x + within) / cell), z0 = Math.floor((z - within) / cell), z1 = Math.floor((z + within) / cell);
-  if (x0 === x1 && z0 === z1) return nearCell(index, x0, z0);
-  const all = new Set<Segment>();
-  for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) for (const s of nearCell(index, cx, cz)) all.add(s);
-  return all;
-};
-
 /** Whether (x, z) is on a carriageway. */
 export function onRoad(x: number, z: number, index: RoadIndex): boolean {
   const cell = index.size / CELLS;

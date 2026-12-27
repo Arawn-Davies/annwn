@@ -1,16 +1,15 @@
 import { test, expect } from "vitest";
 import * as T from "three";
 import { contactShade } from "./contactShade";
-import { buildRoadIndex } from "../world/roadIndex";
-import { ROAD_LIFT } from "../world/roads";
-import { surfaceLift } from "../world/underfoot";
+import { ROAD_LIFT, buildRoadGeometry } from "../world/roads";
+import { drawnTop, liftOnto } from "../world/underfoot";
 import { meshShape } from "../shared/port";
 
 test("contact shade follows the rendered carriageway and fades away in flight",()=>{
   const root=new T.Group(), subject=new T.Group();
   const update=contactShade(root,true);
-  const index=buildRoadIndex([{id:"1",kind:"residential",width:6,points:[0,-10,0,10]}],32);
-  const roads=(x:number,z:number)=>surfaceLift(x,z,index,()=>false,()=>3);
+  const drawn=[new T.Mesh(buildRoadGeometry([{id:"1",kind:"residential",width:6,points:[0,-10,0,10]}],()=>3,ROAD_LIFT))], top=drawnTop(()=>drawn);
+  const roads=(x:number,z:number,floor:number)=>liftOnto(top,x,z,floor);
   const mesh=root.children[0] as T.Mesh;
   subject.position.set(0,3,0);
   update(subject,()=>3,true,roads);
@@ -26,6 +25,17 @@ test("contact shade follows the rendered carriageway and fades away in flight",(
   expect(subject.position.y).toBe(10);
 });
 
+test("a road that's come in under you has you up on it at once, not down in it",()=>{
+  const root=new T.Group(), subject=new T.Group(), update=contactShade(root,false);
+  let lift=0;
+  for(let k=0;k<3;k++) {
+    subject.position.set(0,3,0);
+    update(subject,()=>3,true,()=>lift);
+    expect(subject.position.y).toBeCloseTo(3+lift);
+    lift=.15;
+  }
+});
+
 test("up a kerb you're raised over a step or two, on your feet either side of it",()=>{
   const root=new T.Group(), subject=new T.Group(), update=contactShade(root,false), up=(x:number)=>x>1 ? .24 : .15;
   let last=.15;
@@ -35,6 +45,7 @@ test("up a kerb you're raised over a step or two, on your feet either side of it
     const raised=subject.position.y-3;
     expect(raised).toBeGreaterThanOrEqual(last-1e-9);
     expect(raised-last).toBeLessThan(.04);
+    expect(raised).toBeGreaterThanOrEqual(up(x)-1e-9); // (never down in it)
     last=raised;
   }
   expect(last).toBeCloseTo(.24);

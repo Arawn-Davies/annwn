@@ -114,8 +114,9 @@ export function take(h: Habit, id: SubstanceId): boolean {
   return true;
 }
 
-/** Let `dt` seconds pass: effects wear off into their come-down, then end. */
-export function step(h: Habit, dt: number): void {
+/** Let `dt` seconds pass: effects wear off into their come-down, then end. `flying`: at an aircraft's controls your sanity
+ * doesn't run down, and never runs out (nothing can be taken there to lift it, and nobody'd be left flying). */
+export function step(h: Habit, dt: number, flying = false): void {
   h.clock += dt;
   const before = h.sanity;
   let highFor = 0; // seconds of this step anything was working
@@ -144,7 +145,7 @@ export function step(h: Habit, dt: number): void {
     if (downFor > 0) h.sanity -= COMEDOWN_DRAIN * downFor;
     else h.sanity -= CRAVING * Math.max(0, Math.min(soberFor, h.sober - SANITY_GRACE));
   }
-  h.sanity = Math.min(100, Math.max(0, h.sanity));
+  h.sanity = Math.min(100, flying ? Math.max(1, before, h.sanity) : Math.max(0, h.sanity));
   if (h.sanity === 0 && before > 0) h.breakdown = true;
 }
 

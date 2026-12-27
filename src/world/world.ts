@@ -24,6 +24,7 @@ import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWaysJob, doorsOf, buil
 import { addSkins } from "./skins";
 import { addToIndex, buildObstacleIndex, insideAny } from "./obstacles";
 import { buildStreets, streetGroundJob } from "./streets";
+import { type DrawnTop, drawnTop } from "./underfoot";
 import { glassMaterial } from "./glass";
 import { buildingOnFloor } from "./storeys";
 import { roadRoom, roadRoomJob } from "./roadRoom";
@@ -136,6 +137,8 @@ export type LoadResult = {
   solidBottoms: number[];
   /** The land cover at (x, z) by the coarse grid (8 m): "field", "grass", "woodland"..., or undefined off the map. */
   coverAt: (x: number, z: number) => string | undefined;
+  /** The top of the road, path or pavement at a place, as it's drawn now. */
+  drawnTop: DrawnTop;
   /** Whether a pavement's been laid there (near you). */
   pavedAt: (x: number, z: number) => boolean;
   /** Every building that was read, with its kind and door. */
@@ -1933,7 +1936,7 @@ export async function loadWorld(
     const wet = wetRoad(rain);
     roadMaterials.paved.roughness = wet.roughness;
     roadMaterials.paved.color.setHex(ROAD_COLOURS.paved).multiplyScalar(wet.shade);
-  }, groundHeight, terrainHeight, floorHeight, detailed, readGround, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), get roads() {
+  }, groundHeight, terrainHeight, floorHeight, detailed, readGround, chunks, solid, solidTops, solidBottoms, coverAt, pavedAt: (x, z) => pavements.has(x, z), drawnTop: drawnTop(() => roadGroup.children), get roads() {
       return roadList;
     },
     get buildings() {

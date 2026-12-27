@@ -108,8 +108,8 @@ import { CRIME } from "../combat/wanted";
 import { type Mind, treeFor } from "../npc/dialogue";
 import { type Building, isCanopy, parseBuildings, parseBuildingsJob } from "../world/buildings";
 import { landmarkBlocks } from "../world/landmarks";
-import { hasRoof, matchRoofs, setRoof } from "../world/roofs";
-import { onPavementJob, surfaceLift } from "../world/underfoot";
+import { matchRoofs, setRoof } from "../world/roofs";
+import { type DrawnTop, liftOnto } from "../world/underfoot";
 import { clearToWalls } from "../world/fitout";
 import { doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
@@ -791,28 +791,12 @@ function followWaypoint(you: { x: number; z: number }, dt: number, say: (text: s
 
 /** The traffic and the roads, once the town's made (for taking cars, and the car's grip on the road). */
 let town: { traffic: ReturnType<typeof createTraffic>; roadIndex: RoadIndex } | undefined;
-/** How wide the pavement is at a point (0: none): the streets were drawn by the bake, so it's worked out again here. */
-let paved: (x: number, z: number) => number = () => 0;
-/** The ground alone, without the bridges' decks: what the roads were laid on. */
+/** The ground alone, without the bridges' decks. */
 let bareGround: (x: number, z: number) => number = () => NaN;
-/** How far over the ground what's drawn underfoot is: the road, a path, a pavement (underfoot.ts). */
-const underfoot = (x: number, z: number) => surfaceLift(x, z, town?.roadIndex, paved, bareGround);
-/** The same for the crowd: each half-metre square looked up once. */
-const footings = new Map<number, number>();
-function crowdFooting(x: number, z: number): number {
-  const key = Math.round(x * 2) * 4194304 + Math.round(z * 2);
-  let up = footings.get(key);
-  if (up === undefined) {
-    if (footings.size > 8000) footings.clear();
-    footings.set(key, (up = underfoot(x, z)));
-  }
-  return up;
-}
-function* pavementsJob(roads: Road[]): Job {
-  const stops = (f: number[]) => hasRoof(f) || !!hopObstacles?.except?.has(f); // (a building or a garden wall)
-  paved = yield* onPavementJob(roads, buildings, (x, z) => !!obstacles && insideAny(x, z, obstacles, stops));
-  footings.clear();
-}
+/** The top of the road, path or pavement at a place, as the host's drawing it now. */
+let hostTop: DrawnTop | undefined;
+/** How far over the floor (at a height) what's drawn underfoot is: feet go on top of it (underfoot.ts). */
+const underfoot = (x: number, z: number, floor: number) => liftOnto(hostTop, x, z, floor);
 /** The town's roads given again (a sector come or gone): set once the town's made. */
 let townSetRoads: (roads: Road[]) => Job = function* () {};
 /** The squares held having changed: everything that uses them brought up to date, a little a frame (sectorWork). */
@@ -1375,7 +1359,8 @@ const deadzone = (v: number) => (Math.abs(v) < settings.deadzone ? 0 : (v - Math
  * camera), drawn as its own figure and car through the movers. Y gets you into your car, or hauls the
  * driver out of a car in the traffic near you and takes theirs.
  */
-export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJson: unknown, language: Lang = "en") {
+export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJson: unknown, language: Lang = "en", drawnTop?: DrawnTop) {
+  hostTop = drawnTop;
   indoors = undefined; // (a new player starts outdoors, wherever the last was left)
   const floorAt = onDecks(hostFloor);
   bareGround = hostFloor;
@@ -3635,7 +3620,6 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     };
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
-  finish(pavementsJob(roads));
   finish(furniture(town.roadIndex));
   finish(roadsideDetail.setRoads(roads, town.roadIndex));
   officers = () => people.peds.flatMap((p) => {
@@ -3655,7 +3639,6 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     yield* pools.setRoadsJob(next);
     if (loot) yield* loot.holdJob(next, buildings, (b) => floorLevel(b as Building, floorAt)); // (and what lies on them, and in their houses)
     town = { traffic, roadIndex: yield* roadIndexJob(next, 256) };
-    yield* pavementsJob(next);
     yield* furniture(town.roadIndex);
     yield* roadsideDetail.setRoads(next, town.roadIndex);
   };
@@ -3877,7 +3860,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         if (pub.dropped && pub.dropAt !== undefined && inFor > pub.dropAt + 3) pub.crowd.forEach((f) => f.cheer(false));
       }
       // what you've taken: its effects, the harm an overdose does, and losing your grip
-      stepHabit(habit, dt);
+      stepHabit(habit, dt, you?.controls.mode() === "pilot");
       high = effects(habit);
       // what it does to your hands and feet: tripping over, nodding off, left and right swapped, the shakes
       if (you) {
@@ -4024,7 +4007,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
       for (const p of peds) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
       // the named characters run their haunts wherever you are (they're on the map), not only when they're near
       for (const i of named.keys()) if (!peds[i].down && near.indexOf(peds[i]) < 0) stepPedestrians([peds[i]], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
-      crowd.update(near, graph, (px, pz) => ground(px, pz) + crowdFooting(px, pz), x, z, PEDESTRIAN_RANGE, dt);
+      crowd.update(near, graph, (px, pz) => { const y = ground(px, pz); return y + underfoot(px, pz, y); }, x, z, PEDESTRIAN_RANGE, dt);
     },
   };
 }

@@ -5,3 +5,9 @@ cd "$(dirname "$0")/../../.."
 mkdir -p ports/build/tests
 c++ -std=c++17 -O1 -Wall -Wextra -o ports/build/tests/mixer ports/core/test/mixer_test.cpp ports/core/src/mixer.cpp
 ports/build/tests/mixer
+# (glm as a build here fetched it)
+glm=$(find ports/desktop/out -maxdepth 2 -name CMakeCache.txt -exec sed -n 's/^glm_SOURCE_DIR:STATIC=//p' {} + 2>/dev/null | head -1)
+if [ -n "$glm" ]; then
+  c++ -std=c++17 -O1 -Wall -Wextra -isystem "$glm" -o ports/build/tests/underfoot ports/core/test/underfoot_test.cpp ports/core/src/underfoot.cpp
+  ports/build/tests/underfoot
+fi

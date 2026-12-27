@@ -67,6 +67,14 @@ JSValue floorAtJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   return JS_NewFloat64(ctx, self->floorAt(float(x), float(z)));
 }
 
+// drawnTop(x, z, low, high): the top of what's drawn there
+JSValue drawnTopJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto* self = static_cast<Script*>(JS_GetContextOpaque(ctx));
+  double v[4] = {0, 0, 0, 0};
+  for (int k = 0; k < std::min(argc, 4); k++) JS_ToFloat64(ctx, &v[k], argv[k]);
+  return JS_NewFloat64(ctx, self->drawnTop ? self->drawnTop(float(v[0]), float(v[1]), float(v[2]), float(v[3])) : std::nan(""));
+}
+
 template <typename T>
 std::vector<T> typedArrayOf(JSContext* ctx, JSValueConst v) {
   std::vector<T> out;
@@ -282,9 +290,9 @@ void Script::createPlayer(float x, float z, const std::string& placesJson, const
   JSValue places = JS_ParseJSON(ctx, placesJson.c_str(), placesJson.size(), "places.json");
   check(ctx, places, "places.json");
   JSValue fn = JS_GetPropertyStr(ctx, impl_->game, "createPlayer");
-  JSValue args[5] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z), JS_NewCFunction(ctx, floorAtJs, "floorAt", 2), places,
-                     JS_NewString(ctx, lang.c_str())};
-  JSValue p = JS_Call(ctx, fn, impl_->game, 5, args);
+  JSValue args[6] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z), JS_NewCFunction(ctx, floorAtJs, "floorAt", 2), places,
+                     JS_NewString(ctx, lang.c_str()), JS_NewCFunction(ctx, drawnTopJs, "drawnTop", 4)};
+  JSValue p = JS_Call(ctx, fn, impl_->game, 6, args);
   for (JSValue& a : args) JS_FreeValue(ctx, a);
   JS_FreeValue(ctx, fn);
   check(ctx, p, "createPlayer");

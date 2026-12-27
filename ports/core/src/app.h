@@ -24,6 +24,7 @@
 #include "render.h"
 #include "body.h"
 #include "script.h"
+#include "underfoot.h"
 #include "text.h"
 
 struct AppConfig {
@@ -169,6 +170,7 @@ class App {
   void drawPerf(int width, int height);
 
   std::unique_ptr<Pack> pack_;
+  Underfoot underfoot_;  // the roads and pavements being drawn, to stand on
   std::unique_ptr<Script> script_;
   std::unique_ptr<Renderer> renderer_;
   std::unique_ptr<Skins> skins_, eryriSkins_;  // the buildings' scans, at 512 and (ERYRI, full textures) 1024
