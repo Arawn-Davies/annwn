@@ -1,6 +1,6 @@
 """A made-up island, small enough to come with the game: its roads, houses, shops, fields, woods, railway, airfield
 and castle, laid out here on the ground island_land.py makes, and written as the snapshots the pipeline reads for the
-real regions (regions/ynys-afallon/). Nothing on it is taken from a map: every name and outline is this file's.
+real regions (regions/afallon/). Nothing on it is taken from a map: every name and outline is this file's.
 
     python -m ardudwy_pipeline.island [PACK_DIR]     (numpy only: no GDAL, no network)
 
@@ -17,7 +17,7 @@ import numpy as np
 
 from . import island_land as land
 
-ID = "ynys-afallon"
+ID = "afallon"
 ORIGIN_E, ORIGIN_N = 200000, 320000  # where the grid has it: open sea, west of Llŷn, clear of every real region
 FIRST_ID = 900_000_000_000  # (past any OpenStreetMap way's, short of its relations': osm.py RELATION_ID_BASE)
 LICENCE = "Made for this game"

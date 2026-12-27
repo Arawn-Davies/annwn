@@ -12,7 +12,7 @@ areas = [
 ]
 
 [region]
-id = "ynys-afallon"
+id = "afallon"
 name_en = "Afallon Island"
 name_cy = "Ynys Afallon"
 languages = ["en", "cy"]

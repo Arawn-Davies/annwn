@@ -103,3 +103,21 @@ test("Load Game opens the region the game was in, not the one it began in", () =
   on.load(on.list()[0]);
   expect(d.getItem(REGION_KEY)).toBe(le);
 });
+
+test("the island is offered where it's installed, and its games are kept as its own", () => {
+  const isle = "afallon", d = disk(), games = saveGames(cy, d);
+  const named = (installed: string[]) => {
+    const m = createMenuModel();
+    gameMenu(m, games, () => true, () => games.rules, () => {}, (r) => installed.includes(r));
+    m.show("creative");
+    return m.pages.get("creative")!.items.map((i) => i.text());
+  };
+  expect(named([cy, le])).not.toContain("Afallon Island");
+  expect(named([cy, isle])).toContain("Afallon Island");
+  expect(named([cy, isle]).slice(0, 3)).toEqual(["Cymru", "Leicestershire", "Afallon Island"]);
+  games.start(isle, "Creative");
+  const there = saveGames(isle, d);
+  d.setItem(there.key, at(7, isle));
+  expect(saveGames(isle, d).current()).toMatchObject({ cash: 7, region: isle });
+  expect(saveGames(cy, d).list()[0].region).toBe(isle);
+});

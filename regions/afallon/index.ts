@@ -4,11 +4,11 @@ import { REGION_API, type Region } from "../../src/region/api";
  * made). No survey and no map's data in it: x is metres east of its middle, z metres south. */
 export const ynysAfallon: Region = {
   api: REGION_API,
-  id: "ynys-afallon",
+  id: "afallon",
   teleportNames: ["Ynys Afallon", "Afallon Island", "Afallon"],
   names: { en: "Afallon Island", cy: "Ynys Afallon" },
   languages: ["en", "cy"],
-  worldPath: "regions/ynys-afallon/",
+  worldPath: "regions/afallon/",
   seaLevel: 0,
   bridgeDatum: 0,
   start: { x: 230, z: 1950, y: 150, yaw: 0, pitch: -0.12 }, // (off the south beach: the town, and Carn Gwyn behind it)
