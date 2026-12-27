@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import type { Building } from "./buildings";
 import { planOf } from "./storeys";
-import { ROOM_LAMPS, ROOM_NUMBERS, ROOM_WINDOWS, clearInside, roomLight, roomNumbers } from "./roomLight";
+import { ROOM_LAMPS, ROOM_NUMBERS, ROOM_WINDOWS, type RoomLamp, clearInside, roomLight, roomNumbers } from "./roomLight";
 
 const shop = (w = 12, d = 9, top = 4): Building => ({ id: 41, base: 0, top, points: [0, 0, w, 0, w, d, 0, d], kind: "retail", door: [w / 2, d] }) as Building;
 const lit = (b: Building, lights?: unknown) => {
@@ -20,7 +20,7 @@ test("a room nobody's put lamps in has enough of its own: nowhere on its floor i
 
 test("a room's own lamps are the ones it's lit by", () => {
   const own = [{ x: 3, y: 2.2, z: 3, colour: 0xffd090, power: 2, reach: 6, kind: "pendant" }];
-  expect(lit(shop(), own).lamps).toEqual(own);
+  expect(lit(shop(), own).lamps).toEqual([{ ...own[0], power: expect.any(Number) }]);
 });
 
 test("what goes to the shader: the nearest lamps of a long shop, the last of them faded out so none is seen to come on", () => {
@@ -55,4 +55,20 @@ test("daylight comes in by the building's own windows, each looking into the roo
   expect(l.windows.length).toBeGreaterThan(0);
   expect(n[1]).toBe(Math.min(ROOM_WINDOWS, l.windows.length));
   for (const w of l.windows) expect(clearInside(b.points, w.x + w.nx * 0.5, w.z + w.nz * 0.5)).toBe(true);
+});
+
+test("whatever its lamps are given as, a room comes out lit for an eye used to it: brighter shops brighter, none burnt out", () => {
+  const at = (power: number, apart: number) => {
+    const lights: RoomLamp[] = [];
+    for (let x = 1; x < 12; x += apart) for (let z = 1; z < 9; z += apart) lights.push({ x, y: 2.4, z, colour: 0xffffff, power, reach: 8, kind: "strip" });
+    return lit(shop(), lights);
+  };
+  const plain = lit(shop()).mean[0], dim = at(3, 4), usual = at(10, 3), bright = at(10, 1.5);
+  for (const l of [dim, usual, bright]) {
+    expect(l.mean[0]).toBeGreaterThan(plain * 0.5);
+    expect(l.mean[0]).toBeLessThan(plain * 2);
+    for (const p of l.lamps) expect(p.power).toBeLessThanOrEqual(2.2);
+  }
+  expect(dim.mean[0]).toBeLessThan(usual.mean[0]);
+  expect(usual.mean[0]).toBeLessThan(bright.mean[0]);
 });

@@ -31,6 +31,8 @@ const HEAD = 16, EACH = 8;
 export const ROOM_NUMBERS = HEAD + EACH * (ROOM_LAMPS + ROOM_WINDOWS);
 
 const APART = 3.6; // metres between a plain room's own lamps
+const USUAL = 0.066, GIVEN = 0.4; // how much light a square metre of floor has, usually; and what a room's own lamps add up to for that
+const BRIGHTEST = 2.2; // a lamp
 const OFF_WALLS = 0.7; // and off its walls
 
 /** Whether (x, z) is inside the footprint `p` and `off` metres clear of its walls. */
@@ -73,7 +75,7 @@ function plainLamps(b: Building, plan: Plan, box: CutBox): RoomLamp[] {
 export function roomLight(b: Building, room: THREE.Object3D, plan: Plan, ground: (x: number, z: number) => number): RoomLight {
   const box = cutBox(b.points, plan.floor0, -0.1);
   const given = room.userData.lights as RoomLamp[] | undefined;
-  const lamps = given?.length ? given : plainLamps(b, plan, box);
+  let lamps = given?.length ? given : plainLamps(b, plan, box);
   const windows = facadeLayout(b, ground).windows.map((w) => ({ x: w.x, y: (w.y0 + w.y1) / 2, z: w.z, ux: w.ux, uz: w.uz, nx: -w.nx, nz: -w.nz, w: w.w, h: w.y1 - w.y0 }));
   const floors = Math.max(8, areaOf(b.points)) * plan.storeys, c = new THREE.Color();
   const mean: [number, number, number] = [0, 0, 0];
@@ -82,6 +84,13 @@ export function roomLight(b: Building, room: THREE.Object3D, plan: Plan, ground:
     mean[0] += c.r;
     mean[1] += c.g;
     mean[2] += c.b;
+  }
+  if (given?.length) {
+    // (as an eye used to the room has it: a jeweller's ten times as brightly lit as a pub looks a third brighter, not
+    // white all over; and nothing right by a lamp burnt out)
+    const much = 0.3 * mean[0] + 0.59 * mean[1] + 0.11 * mean[2] || 1, eye = (USUAL * (much / GIVEN) ** 0.12) / much;
+    lamps = lamps.map((p) => ({ ...p, power: Math.min(BRIGHTEST, p.power * eye) }));
+    for (let k = 0; k < 3; k++) mean[k] *= eye;
   }
   return { lamps, windows, box, top: plan.floor0 + (plan.storeys - 1) * STOREY + 2.7, mean, day: windows.reduce((s, w) => s + w.w * w.h, 0) / floors, given: !!given?.length };
 }

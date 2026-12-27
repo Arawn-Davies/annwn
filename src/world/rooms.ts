@@ -37,6 +37,8 @@ export function pubNamesOf(buildings: Building[]): Map<number, string> {
     b.name = pub.name; // (the game's name for it everywhere: inside, on its sign, on the map)
     names.set(b.id, pub.name);
   }
+  // and every other pub on the map, by its own name
+  for (const b of buildings) if (b.kind === "pub" && b.door && !names.has(b.id)) names.set(b.id, b.name ?? "The pub");
   return names;
 }
 
@@ -52,23 +54,11 @@ export function furnishRoom(b: Building, ground: (x: number, z: number) => numbe
   roomFinish(room, light);
   const use = useOf(b), speaker = speakerIn(use), door = b.door;
   const toDoor = (p: { x: number; z: number }) => (door ? Math.atan2(-(door[0] - p.x), -(door[1] - p.z)) : 0);
-  let places: RoomPlace[];
   const given = ((room.userData.people as Partial<RoomPlace>[] | undefined) ?? []) as (Partial<RoomPlace> & { x: number; z: number })[];
   const spots = room.userData.spots as Spots;
-  if (pubName && !given.some((p) => p.role)) {
-    // the barman behind the bar, and the regulars at the tables and the bar
-    places = [
-      ...(spots.bar ? [{ x: spots.bar.x, z: spots.bar.z, yaw: spots.bar.yaw, role: "bar" as const }] : []),
-      ...spots.tables.flatMap((t, i) => [
-        { x: t.x + 0.7, z: t.z, yaw: Math.PI / 2, role: "customer" as const },
-        ...(i % 2 ? [] : [{ x: t.x - 0.7, z: t.z, yaw: -Math.PI / 2, role: "customer" as const }]),
-      ]),
-    ];
-  } else {
-    // at home, or at work: some houses are empty; at work, whoever there's a place for
-    const n = pubName || given.some((p) => p.role) ? given.length : speaker === "resident" ? b.id % 3 : speaker ? 3 : 0;
-    places = given.slice(0, n).map((p) => ({ x: p.x, z: p.z, yaw: p.yaw ?? toDoor(p), role: p.role ?? "floor", seat: p.seat }));
-  }
+  // a shop or a pub that's been fitted out says who's in it; at home there may be nobody, or one or two; anywhere else, whoever's at work
+  const n = given.some((p) => p.role) ? given.length : speaker === "resident" ? b.id % 3 : speaker ? 3 : 0;
+  const places: RoomPlace[] = given.slice(0, n).map((p) => ({ x: p.x, z: p.z, yaw: p.yaw ?? toDoor(p), role: p.role ?? "floor", seat: p.seat }));
   // staff in what they wear to work there; anyone else as they'd be in the street, no two the same till there's ten
   let staff = 0, others = 0;
   const people: Occupant[] = places.map((place, i) => {

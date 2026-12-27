@@ -29,11 +29,15 @@ function vehicle(kind: Kind) {
 const TOUGH: Record<Kind, number> = { helicopter: 600, fighter: 800, jumpjet: 800 };
 const BODY: Record<Kind, number> = { helicopter: 2.6, fighter: 3.2, jumpjet: 3 };
 
+/** A jet's speed, m/s: after you on the ground, slow enough for a homing missile (mounted.ts) to run it down; in the air,
+ * enough to keep up with whatever you're flying. And how quickly it goes from one to the other. */
+export const JET_SPEED = { ground: 70, air: 190, change: 40 };
+
 /** Seconds before another's sent for one shot down. */
 const RELIEF = 30;
 export const SHOT_DOWN: Record<Kind, string> = { helicopter: "Helicopter shot down", fighter: "Fighter shot down", jumpjet: "Jump jet shot down" };
 
-type Unit = { kind: Kind; model: THREE.Group; next: number; angle: number; back: number; left: number };
+type Unit = { kind: Kind; model: THREE.Group; next: number; angle: number; back: number; left: number; speed: number };
 export function response(scene: THREE.Scene, ground: (x: number, z: number) => number) {
   const pool = new Map<string, Unit>();
   let last: Point | undefined;
@@ -102,19 +106,20 @@ export function response(scene: THREE.Scene, ground: (x: number, z: number) => n
           const model = vehicle(kind);
           model.visible = false;
           scene.add(model);
-          u = { kind, model, next: 0, angle: 0, back: -Infinity, left: 0 };
+          u = { kind, model, next: 0, angle: 0, back: -Infinity, left: 0, speed: 0 };
           pool.set(key, u);
         }
         if (now < u.back) return;
         const { model } = u,
           p = model.position;
-        const jet = kind !== "helicopter";
+        const jet = kind !== "helicopter", pace = airborne ? JET_SPEED.air : JET_SPEED.ground;
         if (!model.visible) {
           // (each from its own way: two of a kind flew as one)
           const from = 0.4 + i * 2.1, far = jet ? 300 : 140;
           p.set(target.x + Math.cos(from) * far, target.y + (jet ? 35 : 60), target.z + Math.sin(from) * far);
           model.visible = true;
           u.left = TOUGH[kind];
+          u.speed = pace;
           u.next = now + (jet ? 0.65 : 3);
           u.angle = Math.atan2(p.x - target.x, p.z - target.z);
         }
@@ -132,7 +137,8 @@ export function response(scene: THREE.Scene, ground: (x: number, z: number) => n
             u.angle += Math.max(-1.55 * dt, Math.min(1.55 * dt, error));
             model.rotation.z = -0.8 * Math.sin(error);
           }
-          const speed = 190 * dt;
+          u.speed += Math.max(-JET_SPEED.change * dt, Math.min(JET_SPEED.change * dt, pace - u.speed));
+          const speed = u.speed * dt;
           p.x -= Math.sin(u.angle) * speed;
           p.z -= Math.cos(u.angle) * speed;
           p.y = Math.max(ground(p.x, p.z) + 32, p.y + Math.max(-65 * dt, Math.min(65 * dt, target.y + 20 - p.y)));

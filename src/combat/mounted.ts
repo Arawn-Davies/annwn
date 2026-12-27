@@ -25,7 +25,7 @@ export const MINIGUN = { name: "Minigun, rockets", speed: 380, wait: 0.065, radi
  * turns after what it's locked on to (radians a second); `trips`: how near sets it off, where it lies. */
 export const HAND_ROUNDS: Record<HandRound, { speed: number; fall: number; life: number; radius: number; harm: number; bounce?: number; burns?: number; up?: number; steer?: number; trips?: { person: number; vehicle: number } }> = {
   rocket: { speed: 120, fall: 0, life: 6, radius: 13, harm: 400 },
-  missile: { speed: 95, fall: 0, life: 10, radius: 13, harm: 400, steer: 2.6 },
+  missile: { speed: 120, fall: 0, life: 10, radius: 13, harm: 400, steer: 3.2 },
   shell40: { speed: 62, fall: 9.8, life: 8, radius: 10, harm: 330 },
   grenade: { speed: 17, fall: 9.8, life: 3, radius: 11, harm: 340, bounce: 0.32, up: 0.22 },
   petrol: { speed: 15, fall: 9.8, life: 6, radius: 4.5, harm: 150, burns: 16, up: 0.22 },

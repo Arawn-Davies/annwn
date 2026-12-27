@@ -53,9 +53,13 @@ test("a building in the shape of an H: a way through into each of its wings", ()
   const h: Building = { id: 63670125, kind: "office", base: 0, top: 6, floor: 0, points: [0, 0, 10.5, 0, 10.5, 5, 30, 5, 30, 0, 40, 0, 40, 19.6, 29, 19.6, 29, 13.9, 9.3, 13.9, 9.3, 19.6, 0, 19.6], door: [34.4, 19.6] };
   expect(reach(h).share).toBeGreaterThan(0.93);
 });
-test.each(["Spar", "Tesco Express", "Caffi Mawr", "Llyfrgell", "Village Hall", "Smith Motors", "St Mary's Church", "Masjid Umar", "The Surgery", "Barn", "Ysgol Fach", "Swyddfa"])("%s is fitted out, all of it between its walls and under its ceiling, its faces outward", (name) => {
+test.each(["Spar", "Tesco", "Tafarn y Bont", "Tesco Express", "Caffi Mawr", "Llyfrgell", "Village Hall", "Smith Motors", "St Mary's Church", "Masjid Umar", "The Surgery", "Barn", "Ysgol Fach", "Swyddfa"])("%s is fitted out, all of it between its walls and under its ceiling, its faces outward", (name) => {
   for (const b of [box(name, 16, 9), box(name, 45, 30, 8), box(name, 7, 6)]) {
-    const g = (buildInterior(b).getObjectByName("fitout") as THREE.Mesh).geometry;
+    const meshes = buildInterior(b).children.filter((o): o is THREE.Mesh => /^(fitout|roomGlow)/.test(o.name));
+    expect(meshes.length).toBeGreaterThan(0);
+    expect(meshes.length, "a draw for each material").toBeLessThan(12);
+    expect(meshes.reduce((n, m) => n + m.geometry.getIndex()!.count / 3, 0), "triangles").toBeLessThan(150000);
+    for (const { geometry: g } of meshes) {
     const p = g.getAttribute("position"), n = g.getAttribute("normal"), ix = g.getIndex()!;
     const [w, , , d] = [b.points[2], 0, 0, b.points[5]];
     for (let i = 0; i < p.count; i++) {
@@ -66,7 +70,7 @@ test.each(["Spar", "Tesco Express", "Caffi Mawr", "Llyfrgell", "Village Hall", "
       const a = v(i), face = v(i + 1).sub(a).cross(v(i + 2).sub(a));
       expect(face.dot(new THREE.Vector3().fromBufferAttribute(n, ix.getX(i)))).toBeGreaterThan(0);
     }
-    expect(p.count).toBeLessThan(85000);
+    }
   }
 });
 test("an inner wall holds you off it, and the camera stays on your side", () => {

@@ -1329,6 +1329,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     const glm::mat4 back = glm::inverse(f.viewProjRel);
     post_.shadeRoom(&back[0][0]);
   }
+  // the station boards and the shops' signs, while the scene's depth is there to hide them behind what's in front
+  if (!preview) drawBoards(width, height);
   if (filtered && title) post_.endSoft(width, height);
   else if (filtered) post_.end(view_.colour, view_.offset, view_.blur * scale, width, height);
   if (!preview && !title) hud(width, height);
@@ -1408,7 +1410,6 @@ void App::hud(int width, int height) {
     text_->rect(0, 0, float(width), float(height), glm::vec3(1), std::min(1.0f, sky_.whiteout));
     text_->end();
   }
-  drawBoards(width, height);  // (first: in the world, under the HUD, each in a draw of its own)
   map_->waste = view_.waste;
   if (cornerShown_) map_->draw(width, height, 8 * s, 56 * s, mapSize, view_.x, view_.z, view_.yaw);
   text_->begin(width, height);

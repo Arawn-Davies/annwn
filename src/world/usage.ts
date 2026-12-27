@@ -7,13 +7,39 @@ import type { Building } from "./buildings";
  */
 export type Use =
   | "home" | "shop" | "cafe" | "pub" | "chapel" | "mosque" | "clinic" | "office" | "school" | "library"
-  | "hall" | "workshop" | "hotel" | "station" | "store" | Trade;
+  | "hall" | "workshop" | "hotel" | "station" | "store" | Retail | Trade;
+/** Shops that are fitted out as what they sell. */
+export type Retail = "garage" | "showroom" | "salon" | "clothes" | "chemist" | "baker" | "butcher" | "florist" | "hardware" | "furniture" | "bookmaker";
 /** The places with money in the till: each fitted out, signed and marked on the map as what it is. */
 export type Trade = "bank" | "supermarket" | "offlicence" | "petrol" | "fastfood" | "jeweller" | "pawn";
+/** What the maps mark and their key lists: the trades, and every other business by the sort of place it is. */
+export type Listed = Trade | "garage" | "showroom" | "shop" | "cafe" | "pub";
+export const RETAIL: readonly Use[] = ["garage", "showroom", "salon", "clothes", "chemist", "baker", "butcher", "florist", "hardware", "furniture", "bookmaker"];
 export const TRADES: readonly Trade[] = ["bank", "supermarket", "offlicence", "petrol", "fastfood", "jeweller", "pawn"];
+export const LISTED: readonly Listed[] = [...TRADES, "garage", "showroom", "shop", "cafe", "pub"];
 const isTrade = (use: Use): use is Trade => (TRADES as readonly Use[]).includes(use);
 
+// (OpenStreetMap's own words for a business too: shop=, amenity= and craft=, businesses.ts)
 const KINDS: [RegExp, Use][] = [
+  [/^(car_repair|tyres|car_parts|motorcycle_repair|car_wash|repair)$/, "garage"],
+  [/^(car|motorcycle|caravan|car_rental|truck|boat)$/, "showroom"],
+  [/^(hairdresser|beauty|massage|tattoo|cosmetics|perfumery|hairdresser_supply|nails)$/, "salon"],
+  [/^(clothes|shoes|boutique|fashion|fashion_accessories|bag|charity|second_hand|tailor|baby_goods|outdoor|sports|fabric|dry_cleaning|laundry)$/, "clothes"],
+  [/^(pharmacy|chemist|optician|medical_supply|hearing_aids|health_food|nutrition_supplements|mobility|herbalist)$/, "chemist"],
+  [/^(bakery|pastry|confectionery|chocolate|deli|cheese)$/, "baker"],
+  [/^(butcher|seafood)$/, "butcher"],
+  [/^(florist|garden_centre|garden_furniture)$/, "florist"],
+  [/^(doityourself|hardware|trade|paint|tool_hire|electrical|locksmith|agrarian|builder|building_materials|plumber|craft|fireplace|glaziery)$/, "hardware"],
+  [/^(furniture|kitchen|bed|carpet|flooring|tiles|interior_decoration|houseware|curtain|window_blind|bathroom_furnishing|antiques|lighting|appliance|frame)$/, "furniture"],
+  [/^(bookmaker|gambling|lottery|amusement_arcade)$/, "bookmaker"],
+  [/^(alcohol|wine|beverages)$/, "offlicence"],
+  [/^(jewelry|watches)$/, "jeweller"],
+  [/^(pawnbroker|money_lender|gold_buyer|bureau_de_change)$/, "pawn"],
+  [/^(dentist|veterinary)$/, "clinic"],
+  [/^(cinema)$/, "hall"],
+  [/^(estate_agent|travel_agency|funeral_directors|ticket|employment_agency|insurance)$/, "office"],
+  [/^(storage_rental|wholesale)$/, "workshop"],
+  [/^(coffee|tea|ice_cream)$/, "cafe"],
   [/^(pub|bar|nightclub)$/, "pub"],
   [/^(hotel|hostel|guest_house|dormitory)$/, "hotel"],
   [/^(house|detached|semidetached_house|terrace|apartments|flats|bungalow|farm|cottage|cabin|chalet|static_caravan|mobile_home|park_home|houseboat|residential)$/, "home"],
@@ -21,7 +47,7 @@ const KINDS: [RegExp, Use][] = [
   [/^bank$/, "bank"],
   [/^fuel$/, "petrol"],
   [/^fast_food$/, "fastfood"],
-  [/^(retail|shop|kiosk)$/, "shop"],
+  [/^(retail|shop|kiosk|convenience|newsagent|variety_store|general|department_store|mall|frozen_food|greengrocer|farm|food|grocery|gift|books|stationery|toys|games|model|music|musical_instrument|hifi|video_games|video|electronics|computer|mobile_phone|photo|copyshop|art|craft_supplies|pottery|pet|pet_grooming|bicycle|e-cigarette|tobacco|cannabis|post_office|party|trophy|collector|sewing|fishing|hunting|catalogue|mobility_scooter|religion|souvenir|rental)$/, "shop"],
   [/^(restaurant|cafe)$/, "cafe"],
   [/^(church|chapel|cathedral|monastery)$/, "chapel"],
   [/^mosque$/, "mosque"],
@@ -77,29 +103,11 @@ function footprint(points: number[]) {
 type Known = Pick<Building, "kind" | "name" | "points"> & { id?: number; region?: string };
 const SUPER = 280; // square metres: a Tesco Express is a corner shop
 
-/** 0 to 1, always the same for a building: in any order, whichever others are loaded. */
-function lot(id: number, salt: number): number {
-  let h = Math.imul((id % 0x7fffffff) ^ Math.imul(salt, 0x9e3779b1), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 0x100000000;
-}
-/** How many in a hundred of the shops the map leaves unnamed are each trade, by size; the rest are just shops. */
-const SMALL: [Trade, number][] = [["fastfood", 16], ["offlicence", 13], ["bank", 8], ["jeweller", 8], ["pawn", 8], ["petrol", 4]];
-const LARGE: [Trade, number][] = [["supermarket", 60], ["bank", 15], ["petrol", 5]];
-function supposed(b: Known): Use {
-  const area = footprint(b.points);
-  if (b.id === undefined || area < 25) return "shop";
-  let n = lot(b.id, 1) * 100;
-  for (const [trade, share] of area > SUPER ? LARGE : SMALL) if ((n -= share) < 0) return trade;
-  return "shop";
-}
-
 export function useOf(b: Known): Use {
   const kind = b.kind ?? "yes";
   const named = b.name && VAGUE.has(kind) ? NAMES.find(([k]) => k.test(b.name!.toLowerCase()))?.[1] : undefined;
   if (named) return named === "supermarket" && footprint(b.points) < SUPER ? "shop" : named;
   const known = KINDS.find(([k]) => k.test(kind))?.[1];
-  if (known === "shop" && !b.name && kind !== "kiosk") return supposed(b);
   if (known) return known;
   return footprint(b.points) > BIG ? "office" : "home";
 }
@@ -109,6 +117,8 @@ const CALLED: Record<Use, string> = {
   office: "offices", school: "a school", library: "a library", hall: "a hall", workshop: "a workshop", hotel: "a hotel",
   station: "a station", store: "a store", bank: "a bank", supermarket: "a supermarket", offlicence: "an off-licence",
   petrol: "a petrol station", fastfood: "a takeaway", jeweller: "a jeweller's", pawn: "a pawnbroker's",
+  garage: "a garage", showroom: "a car showroom", salon: "a hairdresser's", clothes: "a clothes shop", chemist: "a chemist's", baker: "a baker's",
+  butcher: "a butcher's", florist: "a florist's", hardware: "a hardware shop", furniture: "a furniture shop", bookmaker: "a bookmaker's",
 };
 
 /** The trade a building's in, if it's one of them. Quick for the thousands that aren't. */
@@ -118,23 +128,23 @@ export function tradeOf(b: Known): Trade | undefined {
   return isTrade(use) ? use : undefined;
 }
 
-/** Made-up names, for those the map gives none: in Gwynedd, and anywhere else. */
-const NAMED: Record<Trade, { cy: string[]; en: string[] }> = {
-  bank: { cy: ["Banc y Ddraig Werdd", "Banc Tair Afon", "Banc y Bobl Fach"], en: ["Three Rivers Bank", "Greenwyvern Bank", "Old Penny Building Society"] },
-  supermarket: { cy: ["Basged Lawn", "Troli Mawr", "Digonedd"], en: ["Basket & Barrow", "Big Trolley", "Plentimart"] },
-  offlicence: { cy: ["Y Botel Olaf", "Corcyn", "Diferyn Bach"], en: ["The Last Bottle", "Corks & Cans", "Wobbly Shelf Wines"] },
-  petrol: { cy: ["Petrol Pen y Bryn", "Tanwydd y Ddraig", "Pwmp a Phaned"], en: ["Longmile Fuels", "Wyvern Petrol", "Pump & Pasty"] },
-  fastfood: { cy: ["Byrgyrs Dai Mawr", "Sglods y Sgwâr", "Cyw Poeth"], en: ["Big Dai's Burgers", "Chips Ahoy There", "Cluck Yeah Chicken"] },
-  jeweller: { cy: ["Tlysau Tegwen", "Aur ac Arian", "Gemau Gwenllian"], en: ["Carrington Carat", "Glint & Daughters", "The Gilded Magpie"] },
-  pawn: { cy: ["Arian Sydyn", "Pres Poced", "Ail Gyfle"], en: ["Fast Cash Corner", "Dosh Today", "Second Chance Pawn"] },
+/** What the map's key has a building under, if it's a business. */
+export function listedAs(b: Known): Listed | undefined {
+  if (!b.name && (!b.kind || b.kind === "yes" || b.kind === "house")) return undefined;
+  const use = useOf(b);
+  return (LISTED as readonly Use[]).includes(use) ? (use as Listed) : RETAIL.includes(use) ? "shop" : undefined;
+}
+
+/** What goes over the door where the map has no name for it: what it is, in Welsh in the north-west and English anywhere else. */
+const PLAIN: Record<Trade, { cy: string; en: string }> = {
+  bank: { cy: "Banc", en: "Bank" }, supermarket: { cy: "Archfarchnad", en: "Supermarket" }, offlicence: { cy: "Gwinoedd a Chwrw", en: "Off-licence" },
+  petrol: { cy: "Petrol", en: "Petrol" }, fastfood: { cy: "Bwyd Parod", en: "Takeaway" }, jeweller: { cy: "Gemydd", en: "Jeweller" }, pawn: { cy: "Gwystlwr", en: "Pawnbroker" },
 };
-/** A building's name: the map's, or a made-up one for a trade with none. */
+/** A building's name: the map's, or for a trade with none, what it is. */
 export function nameOf(b: Known): string | undefined {
   if (b.name) return b.name;
-  const trade = b.id === undefined ? undefined : tradeOf(b);
-  if (!trade) return undefined;
-  const names = NAMED[trade][(b.region ?? region().id) === "gogledd-cymru" ? "cy" : "en"];
-  return names[Math.floor(lot(b.id!, 2) * names.length)];
+  const trade = tradeOf(b);
+  return trade && PLAIN[trade][(b.region ?? region().id) === "gogledd-cymru" ? "cy" : "en"];
 }
 /** What a building is called as you go in: its name, or what it is. */
 export function calledOf(b: Known): string {

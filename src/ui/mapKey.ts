@@ -1,6 +1,6 @@
 import type { Character } from "../region/api";
 import { TRADE_MARKS } from "../world/shopFronts";
-import type { Trade } from "../world/usage";
+import { LISTED } from "../world/usage";
 import type { MapMarker, Shape } from "./minimap";
 import type { ListedShop } from "../world/shopList";
 import { devastated } from "../world/devastation";
@@ -14,13 +14,11 @@ export const MAP_KEY = "ardudwy-map-key";
  * (app.cpp's drawMarks has the same number). */
 export const LOOKED_FOR = 7;
 
-const TRADES = Object.keys(TRADE_MARKS) as Trade[];
 /** What a named character's marked as. */
 export const namedKind = (name: string) => `named:${name}`;
 
 export const keyRows = (characters: Character[]): KeyRow[] => [
-  ...TRADES.map((id): KeyRow => ({ id, ...TRADE_MARKS[id], shape: "till" })),
-  { id: "pub", colour: "#e0a020", shape: "pint", text: "Pub or bar" },
+  ...LISTED.map((id): KeyRow => ({ id, shape: "till", ...TRADE_MARKS[id] })),
   { id: "weapon", colour: "#ff3b3b", shape: "weapon", text: "Weapon" },
   { id: "cash", colour: "#7ee07a", shape: "square", text: "Cash dropped" },
   { id: "packet", colour: "#ffffff", shape: "dot", text: "Drug packets" },
@@ -92,7 +90,7 @@ export function createMapKey(characters: Character[], kept: () => string | null,
       const h = hidden();
       return [
         { id: "all", text: "Show everything", on: only(0) },
-        { id: "shops", text: "Shops only", on: only(1) },
+        { id: "shops", text: "Shops, cafés and pubs only", on: only(1) },
         ...kinds.map((r) => ({ ...r, on: !h.has(r.id) })),
       ] as (Partial<KeyRow> & { id: string; text: string; on: boolean })[];
     },
@@ -146,7 +144,7 @@ export function createMapKey(characters: Character[], kept: () => string | null,
       const h = hidden(), large = looking();
       return shops()
         .filter((s) => !h.has(s.trade) && !devastated(s.x, s.z))
-        .map((s) => ({ kind: s.trade, x: s.x, z: s.z, colour: TRADE_MARKS[s.trade].colour, size: large || 3.2, shape: "till", label: large ? s.name : undefined }));
+        .map((s) => ({ kind: s.trade, x: s.x, z: s.z, colour: TRADE_MARKS[s.trade].colour, size: large || 3.2, shape: TRADE_MARKS[s.trade].shape ?? "till", label: large ? s.name : undefined }));
     },
   };
 }

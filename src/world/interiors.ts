@@ -1,9 +1,11 @@
 import { isRuined } from "./ruins";
 import { type Wall, fitOut, holdOffWalls } from "./fitout";
+import { FINISH } from "./shopRooms";
 import { useOf } from "./usage";
 import { WALKER_RADIUS } from "../player/walker";
 import { around, spatialCells } from "./spatialCells";
 import * as THREE from "three";
+import { clearInside } from "./roomLight";
 import { type Building, gardenEntrance, rectangleOf, roofOf } from "./buildings";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RECESS } from "./buildings";
@@ -40,19 +42,6 @@ function inside(poly: Pt[], x: number, z: number): boolean {
 }
 
 /** The wall nearest (x, z): the closest point on it and the unit normal pointing into the building. */
-/** Whether (x, z) is inside the footprint and `off` metres clear of its walls (asked thousands of times a building). */
-function clearInside(p: number[], x: number, z: number, off: number): boolean {
-  let within = false;
-  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
-    const ax = p[j], az = p[j + 1], ex = p[i] - ax, ez = p[i + 1] - az, qx = x - ax, qz = z - az;
-    if (az > z !== p[i + 1] > z && qx < (ex * qz) / ez) within = !within;
-    const t = Math.max(0, Math.min(1, (qx * ex + qz * ez) / (ex * ex + ez * ez || 1)));
-    const dx = qx - ex * t, dz = qz - ez * t;
-    if (dx * dx + dz * dz < off * off) return false;
-  }
-  return within;
-}
-
 /** `keepInside`, and off the walls between the rooms (\`plan.walls\`). */
 export function keepInRoom(x: number, z: number, radius: number, points: number[], walls: Wall[] | undefined): Pt {
   const held = keepInside(x, z, radius, points);
@@ -273,7 +262,9 @@ export function buildInterior(
     g.computeVertexNormals();
     return g;
   };
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.8 });
+  const finish = FINISH[useOf(b)];
+  const floorMat = new THREE.MeshStandardMaterial({ color: finish?.floor ?? 0x8a6a4a, roughness: finish?.laid === 21 ? 0.35 : finish?.laid === 22 ? 1 : 0.6 });
+  floorMat.userData.detailKind = finish?.laid ?? 20;
   const ceilMat = new THREE.MeshStandardMaterial({ color: 0xf2eee6, roughness: 1 });
   for (let k = 0; k < plan.storeys; k++) {
     const f = new THREE.Mesh(flat(floorY + k * STOREY, true, k > 0), floorMat);
@@ -369,7 +360,9 @@ export function buildInterior(
   const wg = new THREE.BufferGeometry();
   wg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(wallPos), 3));
   wg.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(wallNor), 3));
-  const walls = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: 0xe6dccb, roughness: 1 }));
+  const wallColour = finish?.walls ?? 0xe6dccb;
+  const walls = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: wallColour, roughness: 1 }));
+  walls.material.userData.detailKind = 23;
   walls.name = "walls";
   room.add(walls);
 
@@ -401,7 +394,7 @@ export function buildInterior(
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
     g.computeVertexNormals();
-    const reveals = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xe6dccb, roughness: 1, side: THREE.DoubleSide }));
+    const reveals = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: wallColour, roughness: 1, side: THREE.DoubleSide }));
     reveals.name = "reveals";
     room.add(reveals);
   }
@@ -501,7 +494,7 @@ export function buildInterior(
     room.userData.people = spots;
   }
   const use = useOf(b);
-  const dwelt = use === "home" || use === "pub"; // (their own furniture; everything else is fitted out for its use)
+  const dwelt = use === "home"; // (its own furniture; everything else is fitted out for its use)
   room.userData.spots = dwelt ? furnish(room, b, poly, floorY, use, clear) : { tables: [] };
   if (!dwelt) {
     let area = 0;
@@ -519,18 +512,16 @@ export function buildInterior(
       windows: layout.windows.map((w) => ({ x: w.x, z: w.z, w: w.w })),
     }, floors, floors.map((y, k) => (k === plan.storeys - 1 ? ceilY : y + STOREY - 0.05)), b.id % 97);
     plan.walls = fitted.walls;
-    if (fitted.mesh) {
-      const mesh = new THREE.Mesh(fitted.mesh, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }));
-      mesh.name = "fitout";
-      room.add(mesh);
-    }
+    if (fitted.meshes.length) room.add(...fitted.meshes);
+    room.userData.lights = fitted.lamps;
+    room.userData.spots = { tables: fitted.tables, ...(fitted.bar ? { bar: fitted.bar } : {}) } satisfies Spots;
     room.userData.tills = fitted.tills;
     room.userData.people = fitted.people.length ? fitted.people : (room.userData.people as Pt[]).filter((p) => { const q = holdOffWalls(p.x, p.z, 0.4, plan.walls); return q.x === p.x && q.z === p.z; });
   }
   const lightSpots: THREE.Vector3[] = [];
   for (let k = 0; k < plan.storeys; k++) {
     const y = floorY + k * STOREY;
-    if (k > 0 && dwelt) furnish(room, b, poly, y, "bedroom", clear);
+    if (k > 0 && (dwelt || use === "pub")) furnish(room, b, poly, y, "bedroom", clear);
     if (k < 3) {
       const at = new THREE.Vector3(centre.x, (k === plan.storeys - 1 ? ceilY : y + STOREY - 0.05) - 0.3, centre.z);
       lightSpots.push(at);
@@ -621,21 +612,7 @@ function furnish(
   const len = a1 - a0;
   const dep = b1 - b0;
 
-  if (kind === "pub") {
-    const barLen = Math.min(4, len * 0.6);
-    const bar = piece("bar", ma, b0 + 0.4, barLen, 0.7, 1.1, wood);
-    if (bar) {
-      const [bx, , bz] = r.at(ma, b0 - 0.35, 0);
-      spots.bar = { x: bx, z: bz, yaw: Math.atan2(-r.v[0], -r.v[2]) + Math.PI };
-      const bottles = new THREE.MeshStandardMaterial({ color: 0x3d6a3a, roughness: 0.2, metalness: 0.2 });
-      piece("backbar", ma, b0 - 0.6, barLen, 0.25, 1.9, bottles);
-      for (let a = ma - barLen / 2 + 0.4; a < ma + barLen / 2; a += 0.8) piece("stool", a, b0 + 1.15, 0.35, 0.35, 0.75, wood);
-    }
-    for (let a = a0 + 1; a < a1 - 0.5; a += 2.2) {
-      const t = piece("table", a, b1 - 1, 0.8, 0.8, 0.75, wood);
-      if (t) spots.tables.push(t);
-    }
-  } else if (kind === "bedroom") {
+  if (kind === "bedroom") {
     piece("bed", ma, b1 - 1.0, 2.0, 1.5, 0.55, cloth);
     piece("wardrobe", a0 + 0.3, b0 + 0.3, 1.0, 0.6, 1.9, wood);
   } else {

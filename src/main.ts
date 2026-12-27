@@ -711,7 +711,7 @@ async function start(): Promise<void> {
   groundAt = world.groundHeight;
   onDeck = world.onBridge;
   floorAt = (x, z, y) => (indoors ? floorUnder(indoors.plan, x, z, controls.player().y) : Math.max(world.floorHeight(x, z, y), SEA_LEVEL));
-  // The pubs and bars, where OpenStreetMap has them, under made-up names, with a sign over the door.
+  // The pubs and bars, where OpenStreetMap has them.
   let pubNames = pubNamesOf(world.buildings); // (and the buildings marked as pubs: again when they're laid out again)
   const signs: THREE.Object3D[] = [];
   const forecourts = createForecourts({
@@ -733,32 +733,6 @@ async function start(): Promise<void> {
       });
     }
     signs.length = 0;
-    for (const pub of PUBS) {
-      const b = world.buildings.find((x) => x.id === pub.building);
-      if (!b?.door) continue;
-      const sign = document.createElement("canvas");
-      sign.width = 512;
-      sign.height = 128;
-      const g = sign.getContext("2d")!;
-      g.fillStyle = "#1d2a1f";
-      g.fillRect(0, 0, 512, 128);
-      g.strokeStyle = "#c9a24a";
-      g.lineWidth = 8;
-      g.strokeRect(6, 6, 500, 116);
-      g.fillStyle = "#e8c66a";
-      g.font = "bold 64px Georgia, serif";
-      g.textAlign = "center";
-      g.textBaseline = "middle";
-      g.fillText(pub.name, 256, 68);
-      const out = stepOutside(b); // just outside the door: hang the sign out over the pavement, square to the wall
-      const ox = (out.x - b.door[0]) / 1.2;
-      const oz = (out.z - b.door[1]) / 1.2;
-      const sprite = signBoard(new THREE.CanvasTexture(sign), 2.4, 0.6, { facing: Math.atan2(oz, -ox), bottom: 0, posts: false });
-      sprite.position.set(b.door[0] + ox * 0.9, Math.max(world.groundHeight(b.door[0], b.door[1]), b.base) + 2.6, b.door[1] + oz * 0.9);
-      sprite.name = `sign:${pub.name}`;
-      scene.add(sprite);
-      signs.push(sprite);
-    }
     // the shops, by their names, each in its trade's colours (world/shopFronts.ts)
     const fronts = shopFronts(world.buildings);
     shopSigns.set(fronts);
@@ -3846,7 +3820,6 @@ async function start(): Promise<void> {
       const car = controls.car();
       const marks: MapMarker[] = mapMarkers({
         radar: combat.radar(),
-        pubs: PUBS.map((pub) => ({ name: pub.name, door: world.buildings.find((x) => x.id === pub.building)?.door })),
         shops: tradeMarks(shopSigns.fronts()),
         packets: pickups.map((p) => ({ x: p.x, z: p.z, taken: p.taken, colour: PACKET_CSS[p.id] })),
         weapons: weaponPickups,
