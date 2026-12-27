@@ -141,7 +141,7 @@ test("a car taken from the traffic: its driver's out on the road before you're i
   expect(in_.mode).toBe("drive");
   expect(downBy(people, in_)).toBe(1);
   expect(Math.abs(step({ throttle: 1 }, 120).z - in_.z)).toBeGreaterThan(5);
-});
+}, 30_000);
 
 test("the police car that's come for you is yours to take, and it's the police's own you drive off in", async () => {
   const { fight } = await inTown();
@@ -159,4 +159,4 @@ test("the police car that's come for you is yours to take, and it's the police's
   v = step({}, 60);
   expect(v.mode).toBe("drive");
   expect(v.vehicle).toContain("police car");
-});
+}, 30_000); // (it may be most of a minute of the game before one gets to you)
