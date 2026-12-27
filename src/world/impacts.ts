@@ -62,7 +62,7 @@ export function windowDamage(buffer = damagedPanes, shatter?: (x: number, y: num
         if (w !== best && w.wall === best.wall && Math.abs(w.y0 - best.y0) < 0.5 && Math.abs(w.along - best.along) < 4.5)
           mark(w, false, hit);
       }
-    return changed ? (broken ? "shatter" : "crack") : undefined;
+    return changed ? (broken ? "shatter" : "crack") : shot ? "gone" : undefined; // (gone: a shot through a window already out)
   };
   function blast(origin: Point, buildings: Building[], ground: (x: number, z: number) => number, magnitude?: number) {
     const radius = magnitude === undefined ? 12 : Math.min(90, quakeForce(magnitude, 0) / 0.3);

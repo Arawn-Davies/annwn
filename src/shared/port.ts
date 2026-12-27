@@ -79,6 +79,7 @@ import { type Water, type WaterIndex, indexWater, parseWater, waterSurface } fro
 import { PUBLIC_WAYS, RESERVOIR_WATER } from "../world/publicLand";
 import { floorLevel } from "../world/storeys";
 import { windowDamage } from "../world/impacts";
+import { bulletHoles, groundFacing } from "../combat/bulletHoles";
 import { MAX_POLICE, createCombat } from "../combat/session";
 import { MAX_LEVEL as MAX_WANTED } from "../combat/wanted";
 import type { Actor } from "../npc/behaviour";
@@ -3705,6 +3706,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   gateMesh = zone.buildGate(ground);
   if (gateMesh) movers.add(gateMesh.group);
   for (const m of loot.meshes) movers.add(m);
+  const holes = bulletHoles((o) => movers.add(o), 64);
   let dropSeed = 1;
   let resetHospitals = () => {};
   if (you) {
@@ -3724,7 +3726,17 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       obstacles: () => obstacles,
       tops: () => spans,
       blood: (x, y, z) => scenery.burst("blood", x, y, z),
-      wallImpact: at => { if (hitPane(at, 0, buildings, ground, true)) hearing.play("smash", at); },
+      wallImpact: at => {
+        const pane = hitPane(at, 0, buildings, ground, true);
+        if (pane === "shatter") hearing.play("smash", at);
+        return !!pane;
+      },
+      hole: (at, facing, now, scale) => {
+        if (facing) return holes.mark(at, { ...facing, y: 0 }, now, scale);
+        if (wetAt(floorAt, at.x, at.z)) return;
+        const y = ground(at.x, at.z);
+        holes.mark({ x: at.x, y: y + underfoot(at.x, at.z, y), z: at.z }, groundFacing(ground, at.x, at.z), now, scale);
+      },
       controls: me.controls as never,
       respawnAt: () => wakePoint!(),
       message: (text) => me.say(t(text)),
@@ -3872,6 +3884,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         }
         const tc = Date.now();
         combat.update(dt, clockSeconds);
+        holes.update(clockSeconds);
         kick = upheaval?.step(dt) ?? 0;
         timing.combat += Date.now() - tc;
         // what you have in hand, as the web game shows it

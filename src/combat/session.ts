@@ -85,7 +85,10 @@ export function createCombat(opts: {
   /** How high the buildings are: what an aircraft sees you over. */
   tops?: () => Spans | undefined;
   blood?: (x: number, y: number, z: number) => void;
-  wallImpact?: (at: THREE.Vector3) => void;
+  /** A shot in a wall: whether there was a window there (so no hole). */
+  wallImpact?: (at: THREE.Vector3) => boolean | void;
+  /** A bullet in a building's wall (`facing` out of it), or in the ground: its hole (bulletHoles.ts). `scale`: a pellet's smaller. */
+  hole?: (at: THREE.Vector3, facing: { x: number; z: number } | undefined, now: number, scale: number) => void;
   controls: Controls;
   /** Where you come round after being knocked out, and what that place is called. */
   respawnAt: () => { x: number; z: number; name: string };
@@ -228,7 +231,9 @@ export function createCombat(opts: {
         opts.shotDown?.(up.place);
       }
       offend(down ? shotDownCrime(up.kind) : CRIME.policeAssault, true);
-    } else if (hit.kind === "wall") opts.wallImpact?.(end);
+    } else if (hit.kind === "wall") {
+      if (!opts.wallImpact?.(end) && hit.facing) opts.hole?.(end, hit.facing, now, w.pellets ? 0.6 : 1);
+    } else if (hit.kind === "ground") opts.hole?.(end, undefined, now, w.pellets ? 0.6 : 1);
     tracer(me.x, me.y + 1.3, me.z, end.x, end.y, end.z, now);
     if (hit.kind === "person" && hit.index !== undefined) {
       hurt(actors[standing[hit.index]], w.damage, now);

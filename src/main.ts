@@ -57,6 +57,7 @@ import { bustedWord, createWastedScreen, wastedWord } from "./ui/wasted";
 import { lang, t, tLines } from "./ui/lang";
 import { type SpawnKind, runCommand } from "./game/runCommand";
 import { windowDamage } from "./world/impacts";
+import { bulletHoles, groundFacing } from "./combat/bulletHoles";
 import { MAX_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
@@ -843,6 +844,7 @@ async function start(): Promise<void> {
   /** The combat's clock, in seconds: game time (it stops while paused and slows with the weapon wheel). */
   let combatClock = 0;
   const hitPane = windowDamage(undefined, (x, y, z) => scenery.burst("glass", x, y, z));
+  const holes = bulletHoles((o) => scene.add(o));
   const combat = createCombat({
     scene,
     camera,
@@ -855,7 +857,17 @@ async function start(): Promise<void> {
     obstacles: () => obstacles,
     tops: () => spans,
     blood: (x, y, z) => scenery.burst("blood", x, y, z),
-    wallImpact: at => { if (hitPane(at, 0, world.buildings, world.groundHeight, true)) hearing.play("smash", at); },
+    wallImpact: at => {
+      const pane = hitPane(at, 0, world.buildings, world.groundHeight, true);
+      if (pane === "shatter") hearing.play("smash", at);
+      return !!pane;
+    },
+    hole: (at, facing, now, scale) => {
+      if (facing) return holes.mark(at, { ...facing, y: 0 }, now, scale);
+      if (wet(at.x, at.z)) return;
+      const y = world.groundHeight(at.x, at.z);
+      holes.mark({ x: at.x, y: y + underfoot(at.x, at.z, y), z: at.z }, groundFacing(world.groundHeight, at.x, at.z), now, scale);
+    },
     controls: { ...controls, respawn: (x: number, z: number) => (leaveEverything(), controls.respawn(x, z)) },
     respawnAt: () => hospitalWake() ?? nearbyStreet(),
     message: (text) => overlay.say(text),
@@ -4265,6 +4277,7 @@ async function start(): Promise<void> {
       sightOverlay.draw(minimap.bigOpen() || wheel.isOpen() || wastedScreen.active() ? [] : mount ? mounted.sights() : own && boating < 0 && !riding && onBus === undefined ? [own, ...mounted.locked()] : [], camera);
     }
     combat.update(dt, combatClock);
+    holes.update(combatClock);
     kick = upheaval.step(dt);
     // the sheep near the view: who's near looked at once a second, those walked and drawn
     sheepSince += dt;

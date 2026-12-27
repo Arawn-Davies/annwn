@@ -2,14 +2,16 @@ import { type ObstacleIndex, type Spans, eachAlong } from "../world/obstacles";
 import { heightOn } from "../world/roofs";
 
 type V3 = { x: number; y: number; z: number };
-export type Hit = { kind: "person" | "wall" | "ground" | "nothing"; index?: number; distance: number };
+export type Hit = { kind: "person" | "wall" | "ground" | "nothing"; index?: number; distance: number;
+  /** The building wall hit: which way it faces, towards the shot (nothing for a fence or a trunk). */
+  facing?: { x: number; z: number } };
 
 const BODY_RADIUS = 0.35;
 const BODY_HEIGHT = 1.8; // people are life-size (npc/human.ts FIGURE_SCALE)
 const GROUND_STEP = 1; // metres between checks against the terrain
 
 /** Each place (x0,z0)-(x1,z1) crosses a footprint's edge, as the fraction along it; until `each` says stop (true). */
-function crossings(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1: number, each: (f: number[], t: number) => boolean | void): void {
+function crossings(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1: number, each: (f: number[], t: number, edge: number) => boolean | void): void {
   const rx = x1 - x0;
   const rz = z1 - z0;
   eachAlong(walls, x0, z0, x1, z1, (f) => {
@@ -21,17 +23,17 @@ function crossings(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1:
       if (Math.abs(den) < 1e-12) continue;
       const t = ((ax - x0) * sz - (az - z0) * sx) / den;
       const u = ((ax - x0) * rz - (az - z0) * rx) / den;
-      if (t >= 0 && t <= 1 && u >= 0 && u <= 1 && each(f, t)) return true;
+      if (t >= 0 && t <= 1 && u >= 0 && u <= 1 && each(f, t, i)) return true;
     }
   });
 }
 
 const FENCE_TOP = 3; // metres over the ground: a shot any higher clears what has no height of its own (a fence, a trunk)
-/** Fraction along (x0,z0)-(x1,z1) where it first crosses a building wall, or undefined; `over`: it passes over (or under) that one there. */
-function firstWall(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1: number, over?: (f: number[], t: number) => boolean): number | undefined {
-  let best: number | undefined;
-  crossings(walls, x0, z0, x1, z1, (f, t) => {
-    if ((best === undefined || t < best) && !over?.(f, t)) best = t;
+/** Which building wall (x0,z0)-(x1,z1) first crosses, by which edge, and the fraction along it, or undefined; `over`: it passes over (or under) that one there. */
+function firstWall(walls: ObstacleIndex, x0: number, z0: number, x1: number, z1: number, over?: (f: number[], t: number) => boolean): { t: number; f: number[]; edge: number } | undefined {
+  let best: { t: number; f: number[]; edge: number } | undefined;
+  crossings(walls, x0, z0, x1, z1, (f, t, edge) => {
+    if ((best === undefined || t < best.t) && !over?.(f, t)) best = { t, f, edge };
   });
   return best;
 }
@@ -76,16 +78,30 @@ export function firstHit(
   }
 
   if (walls) {
-    const f = firstWall(walls, origin.x, origin.z, origin.x + dir.x * range, origin.z + dir.z * range, tops && ((f, t) => {
+    const met = firstWall(walls, origin.x, origin.z, origin.x + dir.x * range, origin.z + dir.z * range, tops && ((f, t) => {
       const x = origin.x + dir.x * range * t, y = origin.y + dir.y * range * t, z = origin.z + dir.z * range * t, s = tops.get(f);
       return s ? y < s.bottom || y > heightOn(f, x, z, s.top) : y > groundHeight(x, z) + FENCE_TOP;
     }));
-    if (f !== undefined && f * range < best.distance) best = { kind: "wall", distance: f * range };
+    if (met && met.t * range < best.distance) {
+      best = { kind: "wall", distance: met.t * range };
+      if (tops?.has(met.f)) {
+        const { f, edge } = met, j = (edge + 2) % f.length, nx = f[edge + 1] - f[j + 1], nz = f[j] - f[edge], l = Math.hypot(nx, nz);
+        const to = (nx * dir.x + nz * dir.z > 0 ? -1 : 1) / l;
+        best.facing = { x: nx * to, z: nz * to };
+      }
+    }
   }
 
   for (let t = GROUND_STEP; t < best.distance; t += GROUND_STEP) {
     if (origin.y + dir.y * t < groundHeight(origin.x + dir.x * t, origin.z + dir.z * t)) {
-      best = { kind: "ground", distance: t };
+      // (somewhere in that last step: where)
+      let near = t - GROUND_STEP, far = t;
+      while (far - near > 0.02) {
+        const mid = (near + far) / 2;
+        if (origin.y + dir.y * mid < groundHeight(origin.x + dir.x * mid, origin.z + dir.z * mid)) far = mid;
+        else near = mid;
+      }
+      best = { kind: "ground", distance: far };
       break;
     }
   }

@@ -86,3 +86,17 @@ test("a sight line looks only in the squares it passes through, and misses nothi
   expect(open).toBeGreaterThan(40);
   expect(looked / lines, "squares looked in for each line").toBeLessThan(80);
 });
+
+test("a shot into a building says which way the wall faces, towards you; a fence, no way at all", () => {
+  const house = [-5, -6, 5, -6, 5, -5, -5, -5], walls = buildObstacleIndex([house], 256), spans = new Map([[house, { bottom: 0, top: 6 }]]);
+  const from = (z: number, dz: number) => firstHit({ x: 0, y: 1.5, z }, { x: 0, y: 0, z: dz }, 50, nobody, flat, walls, spans);
+  expect(from(0, -1).facing).toEqual({ x: expect.closeTo(0), z: expect.closeTo(1) });
+  expect(from(-12, 1).facing).toEqual({ x: expect.closeTo(0), z: expect.closeTo(-1) });
+  expect(firstHit({ x: 0, y: 1.5, z: 0 }, { x: 0, y: 0, z: -1 }, 50, nobody, flat, walls, new Map()).facing).toBeUndefined();
+});
+
+test("a shot into the ground lands on it, not under it", () => {
+  const l = Math.hypot(1, 3), hit = firstHit({ x: 0, y: 1.6, z: 0 }, { x: 0, y: -1 / l, z: -3 / l }, 50, nobody, flat, undefined);
+  expect(hit.kind).toBe("ground");
+  expect(1.6 - hit.distance / l).toBeCloseTo(0, 1);
+});

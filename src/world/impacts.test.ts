@@ -26,6 +26,7 @@ it("distinguishes a shot through a pane from a shot into masonry", () => {
   const impact = windowDamage(buffer);
   expect(impact({ ...hit, y: 0 }, 0, [house], flat, true)).toBeUndefined();
   expect(impact(hit, 0, [house], flat, true)).toBe("shatter");
+  expect(impact(hit, 0, [house], flat, true)).toBe("gone"); // (nothing there to mark)
   expect(buffer[11]).toBe(0);
 });
 it("propagates high speed damage along the same row", () => {
