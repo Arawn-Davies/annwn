@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_NATIVE_VIDEO, nativeVideoFailed, parseNativeVideo } from "./nativeVideo";
+import { DEFAULT_NATIVE_VIDEO, FAR_REACH, hostVideo, nativeVideoFailed, parseNativeVideo } from "./nativeVideo";
 
 describe("the native ports' renderer settings", () => {
   it("start on ERYRI, the scans at full size", () => {
@@ -42,4 +42,12 @@ it("persists the render distance within the web slider range across renderer cha
   expect(parseNativeVideo('{"distance":0}').distance).toBe(0.5);
   expect(parseNativeVideo('{"distance":100}').distance).toBe(1.5);
   expect(parseNativeVideo('{"distance":"bad"}')).toEqual(DEFAULT_NATIVE_VIDEO);
+});
+
+it("draws everything in view only if asked, kept across renderer changes, and tells the host how far", () => {
+  expect(hostVideo(parseNativeVideo(null))).toMatchObject({ wide: 1, blocks: 1 });
+  expect(parseNativeVideo('{"everything":"yes"}')).toEqual(DEFAULT_NATIVE_VIDEO);
+  const on = parseNativeVideo('{"everything":true}');
+  expect(nativeVideoFailed(on, "fallback").video.everything).toBe(true);
+  expect(hostVideo(on)).toMatchObject({ everything: true, ...FAR_REACH });
 });
