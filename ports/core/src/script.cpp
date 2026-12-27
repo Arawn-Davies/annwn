@@ -395,6 +395,7 @@ View Script::step(const PadInput& pad, float dt) {
   const auto modeName = str(ctx, r, "mode");
   v.treeFalls = typedArray<float>(ctx, r, "treeFalls");
   v.paneHits = typedArray<float>(ctx, r, "paneHits");
+  v.fallen = typedArray<float>(ctx, r, "fallen");
   v.sight = typedArray<float>(ctx, r, "sight");
   v.driving = modeName == "drive";
   if (v.driving) {
@@ -534,7 +535,7 @@ static float surfaceValue(JSContext* ctx, JSValueConst m, const char* name, floa
 // silently turn every patterned surface into cloth.
 static float detailKind(JSContext* ctx, JSValueConst m) {
   const double v = num(ctx, m, "detailKind");
-  return v >= 1 && v <= 11 && v == std::floor(v) ? float(v) : 0.f;  // (the last: LAMPLIGHT's, world/lampPools.ts)
+  return v >= 1 && v <= 14 && v == std::floor(v) ? float(v) : 0.f;  // (the last: LAMPLIGHT's, world/lampPools.ts, and flames' and smoke's, world/fire.ts)
 }
 
 void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed, std::vector<MoverSkin>* skins) {

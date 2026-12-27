@@ -1,3 +1,4 @@
+import type { Fire } from "../world/explosions";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
 import { releaseWreck, setWrecked } from "../world/wreck";
@@ -134,7 +135,7 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
   for (const spot of parkingSlots) wheelOut(spot);
   // wrecks: burnt black and broken up where they came down, cleared after two minutes; and their fires
   const debris: { mesh: THREE.Group; until: number }[] = [];
-  const fires: { x: number; y: number; z: number; until: number }[] = [];
+  const fires: Fire[] = [];
   /** A plane mesh, wrecked, flat on the ground at (x, z). */
   const groundWreck = (mesh: THREE.Object3D, x: number, z: number, heading: number, seed: number, kind: AircraftKind = "light") => {
     setWrecked(mesh, true, { seed, crumple: kind === "light" ? 0.35 : 1.2, throwOff: PLANE_THROWN_OFF });

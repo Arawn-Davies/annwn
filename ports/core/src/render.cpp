@@ -97,6 +97,7 @@ out vec3 vLeaf;  // a plant (world/foliage.ts): 1 a leafy card (u, v), 2 the lea
 #ifdef INSTANCED
 out vec3 vDetailPosition;
 uniform float uTime;
+uniform vec3 uSurface;
 #endif
 out vec3 vColour;
 out vec3 vWorld;
@@ -105,8 +106,10 @@ out vec3 vLocal;
 out float vGlow;
 void main() {
   vLocal = aPos - uOrigin;
+  vec3 corner = aPos;
 #ifdef INSTANCED
   mat4 m = uModel * mat4(aM0, aM1, aM2, aM3);
+  if (uSurface.z > 11.5 && uSurface.z < 12.5) corner = flameLick(aPos, m[3].xz + uEye.xz, uTime);  // (world/fire.ts)
   for (int i = 0; i < uTreeCount; ++i) {
     vec4 tree = uTreeFalls[i];
     vec2 delta = m[3].xz + uEye.xz - tree.xy;
@@ -125,7 +128,13 @@ void main() {
   mat4 m = uModel;
   vColour = aColour;
 #endif
-  vec4 w = m * vec4(aPos, 1.0);  // (relative to the camera: uModel has the camera taken out, Renderer::relative)
+  vec4 w = m * vec4(corner, 1.0);  // (relative to the camera: uModel has the camera taken out, Renderer::relative)
+#ifndef INSTANCED
+  if (uFallenCount > 0) {
+    vec3 stood = w.xyz + uEye;
+    w.xyz += fallenPlace(stood) - stood;
+  }
+#endif
   vWorld = w.xyz + uEye;
   vNormal = mat3(m) * aNormal;
   vGlow = aGlow;
@@ -241,6 +250,14 @@ void main() {
 #ifdef INSTANCED
   if (uSurface.z > 7.5 && uSurface.z < 8.5) {
     outColour = vec4(pow(vColour,vec3(1.0/2.2)),uMat.x*contactOpacity(vDetailPosition.xz));
+    return;
+  }
+  if (uSurface.z > 11.5) {
+    // flames, and what's soft at its edges: smoke, dust, a fireball (world/fire.ts)
+    float facing = abs(dot(normalize(vNormal), normalize(uEye - vWorld)));
+    vec4 fire = uSurface.z < 12.5 ? flameShade(vColour.r, facing) : uSurface.z < 13.5 ? vec4(vColour, softEdge(facing)) : smokeShade(vColour, facing, uLight.z);
+    float haze = fogAmount(uFog.x, uFog.y, length(vWorld - uEye), uEye.y - uFog.z, vWorld.y - uFog.z);
+    outColour = vec4(pow(mix(fire.rgb, uSky, haze), vec3(1.0 / 2.2)), uMat.x * fire.a);
     return;
   }
   if (uSurface.z > 9.5) {
@@ -576,7 +593,7 @@ Renderer::~Renderer() {
   if (lampMap_) glDeleteTextures(1, &lampMap_);
 }
 
-Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl) : fs_(fogGlsl + waterGlsl + FS) {
+Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl, const std::string& fallenGlsl) : vs_(fallenGlsl + VS), fs_(fogGlsl + waterGlsl + FS) {
   plain_ = make(false, false);
   instanced_ = make(true, false);
   plainP_ = &plain_;
@@ -587,7 +604,7 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
   {
     Program p;
     p.id = glCreateProgram();
-    glAttachShader(p.id, compile(GL_VERTEX_SHADER, VS, instanced, eryri));
+    glAttachShader(p.id, compile(GL_VERTEX_SHADER, vs_.c_str(), instanced, eryri));
     glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs_.c_str(), instanced, eryri));
     glLinkProgram(p.id);
     int ok = 0;
@@ -614,6 +631,8 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     p.cutB = glGetUniformLocation(p.id, "uCutB");
     p.trees = glGetUniformLocation(p.id, "uTreeFalls[0]");
     p.treeCount = glGetUniformLocation(p.id, "uTreeCount");
+    p.fallen = glGetUniformLocation(p.id, "uFallen[0]");
+    p.fallenCount = glGetUniformLocation(p.id, "uFallenCount");
     p.paneHits = glGetUniformLocation(p.id, "uPaneHits[0]");
     p.beam = glGetUniformLocation(p.id, "uBeam");
     p.forward = glGetUniformLocation(p.id, "uForward");
@@ -791,6 +810,9 @@ void Renderer::use(const Program& p) {
   glUniform4fv(p.groundK, 1, groundK_);
   // (indoors, what's drawn as copies is the room and who's in it: the street's lamps don't reach in)
   if (p.trees >= 0 && !frame_.treeFalls.empty()) glUniform4fv(p.trees, GLsizei(frame_.treeFalls.size()/4), frame_.treeFalls.data());
+  if (p.fallen >= 0 && !frame_.fallen.empty()) glUniform4fv(p.fallen, GLsizei(frame_.fallen.size() / 4), frame_.fallen.data());
+  if (p.fallenCount >= 0) glUniform1i(p.fallenCount, 0);
+  if (&p == plainP_) fallen_ = 0;
   if (frame_.paneHits.empty()) glUniform4f(p.paneHits, 0, 0, 0, 0);
   else glUniform4fv(p.paneHits, GLsizei(frame_.paneHits.size()/4), frame_.paneHits.data());
   glUniform4fv(p.beam, 1, glm::value_ptr(frame_.lamps ? frame_.beam : glm::vec4(0)));
@@ -933,6 +955,14 @@ void Renderer::setFlood(float x, float z, float foot, float strength) {
   glUseProgram(bound_->id);
 }
 
+void Renderer::setFallen(bool buildings) {
+  const int want = buildings ? int(frame_.fallen.size() / 8) : 0;
+  if (want == fallen_ || !plainP_->id || plainP_->fallenCount < 0) return;
+  fallen_ = want;
+  bind(*plainP_);
+  glUniform1i(plainP_->fallenCount, want);
+}
+
 void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod, int lk) {
   if (!m.ready()) return;
   bind(*plainP_);
@@ -1055,7 +1085,7 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
   if (see) {
     // see-through (drawn after everything solid): blended, and not hiding what's behind it
     glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, m.shape.surface.z > 9.5f ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);  // (lamplight adds)
+    glBlendFunc(GL_SRC_ALPHA, m.shape.surface.z > 9.5f && m.shape.surface.z < 11.5f ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);  // (lamplight adds)
     glDepthMask(GL_FALSE);
   }
   glBindVertexArray(m.vao);

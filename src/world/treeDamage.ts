@@ -100,6 +100,12 @@ export function treeDamage(ground: Ground, sound: Sound) {
         car.damage = Math.min(100,car.damage + crashDamage(speed*0.48));
       }
     },
+    /** An earthquake brings down up to `count` of the trees within `reach` of `at`. */
+    quake(index: ObstacleIndex, at: Point, reach: number, count: number, rand: () => number = Math.random) {
+      sweep(index, at, at, reach);
+      const standing = hits.filter((t) => !index.felled?.has(t.footprint));
+      for (let k = 0; k < count && standing.length; k++) knock(index, standing.splice(Math.floor(rand() * standing.length), 1)[0], rand() * Math.PI * 2, true);
+    },
     wood(at?: Point) {
       const p = woodContact;
       woodContact = undefined;

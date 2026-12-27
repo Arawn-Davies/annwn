@@ -62,16 +62,17 @@ export function grove(points: Float32Array, ground: (x: number, z: number) => nu
       return m;
     });
     if (!near) return;
-    // (until it's first sorted, all as from a way off; once whoever's making the tile is done with it: recentre.ts)
+    let from: Float32Array | undefined, green: Float32Array | undefined, x = Infinity, z = Infinity;
+    // (until it's first sorted, all as from a way off; once whoever's making the tile is done with it: recentre.ts, which
+    // moves its plants to be about its middle; and none has been knocked down yet)
     queueMicrotask(() => {
+      from = (all[0].instanceMatrix.array as Float32Array).slice();
       if (x === Infinity) all.forEach((m, s) => (m.count = s === 2 ? n : 0));
     });
-    let from: Float32Array | undefined, green: Float32Array | undefined, x = Infinity, z = Infinity;
     all[0].onBeforeRender = (_r, _s, camera) => {
       const e = camera.matrixWorld.elements, o = group.matrixWorld.elements, cx = e[12] - o[12], cz = e[14] - o[14];
       if (Math.hypot(cx - x, cz - z) < MOVED) return;
-      // (as they stand now: a tile's plants are moved to be about its middle once they're made)
-      from ??= (all[0].instanceMatrix.array as Float32Array).slice();
+      if (!from) return;
       green ??= (all[0].instanceColor!.array as Float32Array).slice();
       (x = cx), (z = cz);
       for (const m of all) m.count = 0;
@@ -80,7 +81,10 @@ export function grove(points: Float32Array, ground: (x: number, z: number) => nu
         for (let j = 0; j < 16; j++) m.instanceMatrix.array[at * 16 + j] = from[k * 16 + j];
         for (let j = 0; j < 3; j++) m.instanceColor!.array[at * 3 + j] = green[k * 3 + j];
       }
-      for (const m of all) (m.instanceMatrix.needsUpdate = true), (m.instanceColor!.needsUpdate = true);
+      for (const m of all) {
+        m.instanceMatrix.needsUpdate = m.instanceColor!.needsUpdate = true;
+        (m.userData.replanted as (() => void) | undefined)?.(); // (those lying down: fallenTrees.ts)
+      }
     };
   });
   return group;

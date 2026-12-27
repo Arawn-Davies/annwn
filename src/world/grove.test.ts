@@ -12,9 +12,10 @@ test("ERYRI's near trees: one tree for each point given, on the ground there", (
   expect(box.max.y).toBeGreaterThan(10); // (trees, not shrubs)
 });
 
-test("a tile's trees are sorted by how far each is: leaf and branch beside you, a lump of leaves far off", () => {
+test("a tile's trees are sorted by how far each is: leaf and branch beside you, a lump of leaves far off", async () => {
   const points = new Float32Array([0, 0, 10, 80, 0, 10, 200, 0, 10, 700, 0, 10]);
   const g = grove(points, () => 0, "tree");
+  await Promise.resolve(); // (the tile's made)
   const camera = new THREE.PerspectiveCamera(), drawn = () => {
     camera.updateMatrixWorld(true);
     g.updateMatrixWorld(true);

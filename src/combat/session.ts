@@ -322,9 +322,10 @@ export function createCombat(opts: {
         const at = pedestrianPose(a, graph);
         return [{ x: at.x, y: groundHeight(at.x, at.z), z: at.z }];
       }),
-    /** A shell or a rocket going off at `at`: `amount` of harm in the middle of it, none past `radius`. */
-    blast(at: { x: number; y: number; z: number }, radius: number, amount: number, now: number) {
-      let worst: Crime = CRIME.shooting, hit = false;
+    /** A shell or a rocket going off at `at`: `amount` of harm in the middle of it, none past `radius`. With a `cause`
+     * it's nobody's doing (an earthquake's), and no crime. How many people went down. */
+    blast(at: { x: number; y: number; z: number }, radius: number, amount: number, now: number, cause?: string): number {
+      let worst: Crime = CRIME.shooting, hit = false, went = 0;
       for (const kind of support.strike(at, radius, now)) {
         opts.message(SHOT_DOWN[kind]);
         worst = worse(worst, kind === "helicopter" ? CRIME.policeKilling : CRIME.military);
@@ -343,17 +344,18 @@ export function createCombat(opts: {
         hit = true;
         opts.blood?.(p.x, y + 1.1, p.z);
         const out = damage(a, h, at, graph);
-        if (out) opts.onKnockOut?.(p.x, p.z);
+        if (out) opts.onKnockOut?.(p.x, p.z), went++;
         worst = worse(worst, against(a, out));
       }
-      const heard = hit || actors.some((a) => {
+      const heard = cause ? false : hit || actors.some((a) => {
         const p = pedestrianPose(a, graph);
         return !a.down && Math.hypot(p.x - at.x, p.z - at.z) <= BLAST_HEARD;
       });
-      crime(wanted, worst, heard);
-      alarm(actors, graph, at.x, at.z, BLAST_ALARM, Math.random);
+      if (!cause) crime(wanted, worst, heard);
+      alarm(actors, graph, at.x, at.z, BLAST_ALARM, cause ? () => 1 : Math.random); // (nobody to fight for what the ground does)
       const me = controls.player(), mine = harm(me.x, me.y, me.z);
-      if (mine > 0 && controls.mode() === "walk") this.hurt(mine, now, "Blown up");
+      if (mine > 0 && controls.mode() === "walk") this.hurt(mine, now, cause ?? "Blown up");
+      return went;
     },
 
     /** Aiming down the sights (steadier shots), or from the hip. */

@@ -3,9 +3,11 @@ import type { Building } from "./buildings";
 import { facadeLayout, type Opening } from "./facades";
 import { boundsOf, spatialCells } from "./spatialCells";
 import { damagedPanes, MAX_PANES } from "./glass";
+import { isRuined } from "./ruins";
 
 type Point = { x: number; y: number; z: number };
-const nearby = spatialCells<Building>(32, (b) => boundsOf(b.points));
+const cells = spatialCells<Building>(32, (b) => boundsOf(b.points));
+const nearby = (...a: Parameters<typeof cells>) => cells(...a).filter((b) => !isRuined(b)); // (no panes left in a ruin)
 
 /** A ring of facade openings, independent of streamed meshes. No geometry rebuild when hit. */
 export function windowDamage(buffer = damagedPanes, shatter?: (x: number, y: number, z: number) => void) {

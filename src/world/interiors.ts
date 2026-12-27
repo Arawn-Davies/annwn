@@ -1,3 +1,4 @@
+import { isRuined } from "./ruins";
 import { type Wall, fitOut, holdOffWalls } from "./fitout";
 import { useOf } from "./usage";
 import { WALKER_RADIUS } from "../player/walker";
@@ -131,7 +132,7 @@ export function doorNear(x: number, z: number, buildings: Building[]): Building 
   let bestD = DOOR_REACH;
   const at = {x,z};
   for (const b of nearbyDoors(buildings, x, z)) {
-    if (!b.door) continue;
+    if (!b.door || isRuined(b)) continue;
     const entrance = nearestEntrance(b,at);
     const d = distanceTo(at,entrance);
     if (d <= bestD && entryPoint(entrance)) {

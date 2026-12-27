@@ -1,13 +1,22 @@
 import { type Building, roofHeight } from "./buildings";
+import { isRuined, rehouse } from "./ruins";
 
 /**
  * The roofs you stand on. A solid is a footprint with one height, its top: for a building with a pitched roof that's
  * its ridge, and stood on as a flat one it left you in the air over the eaves. So a building's footprint knows its
  * building, and how high it is under you is asked of the roof as it's drawn.
  */
-const over = new WeakMap<number[], Building>();
+const over = new WeakMap<number[], Building>(), beneath = new WeakMap<Building, number[]>();
 /** Footprint `f` is under `b`'s roof. */
-export const setRoof = (f: number[], b: Building): void => void over.set(f, b);
+export const setRoof = (f: number[], b: Building): void => {
+  beneath.set(b, f);
+  if (isRuined(b)) rehouse(b); // (come down: a heap, not a roof)
+  else over.set(f, b);
+};
+/** The footprint that's under `b`'s roof, or its own corners. */
+export const blockOf = (b: Building): number[] => beneath.get(b) ?? b.points;
+/** What's on `f` is flat now, at its top: a building that's come down. */
+export const clearRoof = (f: number[]): void => void over.delete(f);
 /** Whether footprint `f` has a roof of its own shape (else it's flat, at its top). */
 export const hasRoof = (f: number[]): boolean => over.has(f);
 /** How high the solid on `f` is at (x, z): its roof there, or its `top`. */

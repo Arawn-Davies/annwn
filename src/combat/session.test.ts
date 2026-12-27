@@ -242,6 +242,13 @@ test("a blast hurts those near it, the nearer the worse, and it's a crime", () =
   expect(combat.view().wanted).toBeGreaterThanOrEqual(3);
 });
 
+test("what an earthquake blows up is nobody's crime: people go down, and nobody stops to fight", () => {
+  const { combat, victim } = atTheWheel();
+  expect(combat.blast({ x: 1, y: 0, z: -11 }, 9, 200, 1, "Blown up in the earthquake")).toBe(1);
+  expect(victim.health).toBe(0);
+  expect(combat.view().wanted).toBe(0);
+});
+
 test("the aircraft sent after you can be shot down; another comes, but not at once", () => {
   const { combat, messages } = atTheWheel();
   let t = 0;

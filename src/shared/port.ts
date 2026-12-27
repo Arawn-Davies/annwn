@@ -19,7 +19,7 @@ import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
-import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topUnder } from "../world/obstacles";
+import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topUnder, lowerBlock } from "../world/obstacles";
 import { batches, finish, type Job } from "./slices";
 import { type Decks, bridgeAt, deckAt, deckFloor, decksFromJson, decksJob } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
@@ -100,6 +100,8 @@ import { AIRCRAFT } from "../air/types";
 import { alarm, damage } from "../npc/behaviour";
 import { createDisasterRun } from "../world/disasters";
 import { createExplosions } from "../world/explosions";
+import { clearRuins, ruinData } from "../world/ruins";
+import { createUpheaval } from "../world/upheaval";
 import { setWrecked } from "../world/wreck";
 import { createImpairment } from "../items/impairment";
 import { CAR_POUND, recover, recoveryLines } from "../game/recovery";
@@ -167,6 +169,8 @@ import { CLOSE_DETAIL_GLSL as patterns } from "../render/closeDetail";
 import { CONTACT_GLSL } from "../render/contactShade";
 import { PLANTS, PLANT_GREENS, plantShape } from "../world/foliage";
 /** The buildings' and streets' scans and the rooms behind their windows, for the native renderer (skins.ts, glass.ts). */
+export { FALLEN_GLSL } from "../world/ruins";
+export { FIRE_GLSL } from "../world/fire";
 export const SURFACE_GLSL = "uniform sampler2D uLeaves;\n#define SKIN_LEAVES uLeaves\n" + MATTER_GLSL + SKIN_GLSL + GLASS_GLSL;
 export const SKIN_TABLE = JSON.stringify(skinTable());
 export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL + LAMPLIGHT_GLSL;
@@ -286,6 +290,8 @@ export type View = {
   target: { x: number; y: number; z: number };
   treeFalls?: Float32Array;
   paneHits?: Float32Array;
+  /** The buildings that have come down (world/ruins.ts). */
+  fallen?: Float32Array;
   /** The crosshair's strokes (ui/sights.ts), for the port to draw. */
   sight?: Float32Array;
   beamYaw?: number;
@@ -598,16 +604,20 @@ let skyWeather: ReturnType<typeof newWeather> | undefined;
 /** The natural disasters (world/disasters.ts, the web game's), and how far a surge has the sea up. */
 const disasters = createDisasterRun({
   say: (text) => you?.say(t(text)),
-  quakeStarts: (magnitude) => {
+  quakeStarts: (magnitude, seconds) => {
     const me = you?.controls.player();
     if (me && streetProps) {
       streetProps.quake(me.x, me.z, magnitude);
       hitPane.blast({ ...me, y: streetProps.ground(me.x, me.z) }, buildings, streetProps.ground, magnitude);
     }
-    if (me && townPeople) alarm(townPeople.peds, townPeople.graph, me.x, me.z, 120, Math.random); // everyone runs
+    if (me && townPeople) alarm(townPeople.peds, townPeople.graph, me.x, me.z, 120, () => 1); // everyone runs
+    upheaval?.start(magnitude, seconds);
   },
 });
 let floodRise = 0;
+/** What an earthquake breaks (world/upheaval.ts, the web game's), and how hard the ground's kicking from it. */
+let upheaval: ReturnType<typeof createUpheaval> | undefined;
+let kick = 0;
 /** A fireball, and its bang. */
 const explode = (x: number, y: number, z: number, at: number) => {
   explosions.explode(x, y, z, at);
@@ -3066,6 +3076,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         target,
         treeFalls: streetProps?.trees.data,
         paneHits: damagedPanes[3] ? damagedPanes : undefined,
+        fallen: ruinData(),
         sight: sightStrokes(sights()),
         beamYaw: mode === "drive" && !cycling ? car.heading : undefined,
         beamPitch: car.pitch + car.dive,
@@ -3242,7 +3253,7 @@ export function createSky(minutes = 9 * 60, day = today()) {
         night: light.night,
         lampsOn: light.lampsOn,
         floodRise: now.floodRise,
-        quake: now.quake,
+        quake: Math.max(now.quake, kick),
         lightning: now.lightning,
       };
     },
@@ -3617,8 +3628,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   const groundCover = wooded && meadow(movers, {
     groundHeight: laid,
     coverAt: (x,z) => wooded(x,z,true) ? undefined : "grass",
-    layersVersion: () => 0,
-  }, (x,z) => !!(town && onRoad(x,z,town.roadIndex)) || paved(x,z) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z), 0.48, true);
+    layersVersion: () => upheaval?.version() ?? 0,
+  }, (x,z) => !!upheaval?.split(x,z) || !!(town && onRoad(x,z,town.roadIndex)) || paved(x,z) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z), 0.48, true);
   const roadsideDetail = roadside(o => movers.add(o), laid,
     (x,z) => wetAt(floorAt,x,z) || !!(obstacles && insideAny(x,z,obstacles)), () => video.engine === "eryri");
   const scenery = streetProps = streetDamage(o => movers.add(o), ground, false, () => settings.blood, at => hearing.play("timber", at));
@@ -3697,16 +3708,46 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       onKnockOut: (x, z) => dropCash(loot!.cashDrops, x, z, dropSeed++),
     });
     const fight = combat;
+    const carsNow = () => traffic.poses().map((p, i) => ({ x: p.x, y: traffic.vehicles[i]?.y ?? ground(p.x, p.z), z: p.z }));
+    const wreckCar = (i: number) => {
+      const p = traffic.poses()[i];
+      if (p) airport?.fires.push({ x: p.x, y: ground(p.x, p.z), z: p.z, until: clockNow + 30 });
+      traffic.remove(i);
+    };
+    clearRuins(); // (a new game: the town as it was)
+    upheaval = createUpheaval({
+      add: (m) => movers.add(m),
+      remove: (m) => movers.remove(m),
+      ground: laid,
+      wet: (px, pz) => wetAt(floorAt, px, pz),
+      buildings: () => buildings,
+      player: () => (me.controls.mode() === "drive" ? me.controls.car()! : me.controls.player()),
+      spare: (b) => b.id === indoors?.building.id || landmarksHere().some((l) => l.replaces?.includes(b.id)),
+      explode: (px, py, pz) => explode(px, py, pz, clockNow),
+      burn: (at, seconds, size) => void airport?.fires.push({ ...at, until: clockNow + seconds, size }),
+      dust: (at, size, seconds) => explosions.dust(at, size, seconds),
+      harm: (at, radius, amount, cause) => {
+        const car = me.controls.mode() === "drive" && !god.on ? me.controls.car() : undefined;
+        if (car) car.damage = Math.min(100, car.damage + Math.max(0, amount * 0.35 * (1 - Math.hypot(car.x - at.x, car.z - at.z) / radius)));
+        return fight.blast(at, radius, amount, clockNow, cause);
+      },
+      fires: () => airport?.fires ?? [],
+      scorch: (amount) => void (me.controls.mode() === "walk" && fight.hurt(amount, clockNow, "Burned in the earthquake")),
+      people: () => fight.standing(),
+      panic: () => alarm(people.peds, people.graph, me.controls.player().x, me.controls.player().z, 170, () => 1),
+      cars: carsNow,
+      wreckCar,
+      lower: (b, top) => lowerBlock(airTops, spans, b, top),
+      trees: (at, reach, count) => void (obstacles && scenery.trees.quake(obstacles, at, reach, count)),
+      sound: (name, at) => hearing.play(name, at),
+      say: (text) => me.say(t(text)),
+    });
     mounted = createMounted({
       add: (m) => movers.add(m),
       ground,
       solids: () => (obstacles ? { index: obstacles, spans } : undefined),
-      cars: () => traffic.poses().map((p, i) => ({ x: p.x, y: traffic.vehicles[i]?.y ?? ground(p.x, p.z), z: p.z })),
-      wreckCar: (i) => {
-        const p = traffic.poses()[i];
-        if (p) airport?.fires.push({ x: p.x, y: ground(p.x, p.z), z: p.z, until: clockNow + 30 });
-        traffic.remove(i);
-      },
+      cars: carsNow,
+      wreckCar,
       parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...me.wreckable(), ...fight.pursuers.targets()],
       combat: fight,
       explode: (x, y, z) => explode(x, y, z, clockNow),
@@ -3782,6 +3823,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         }
         const tc = Date.now();
         combat.update(dt, clockSeconds);
+        kick = upheaval?.step(dt) ?? 0;
         timing.combat += Date.now() - tc;
         // what you have in hand, as the web game shows it
         const cur = combat.current();
@@ -3923,7 +3965,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
           }
         });
         airport.stepWrecks(clockSeconds);
-        explosions.step(dt, clockSeconds, airport.fires);
+        explosions.step(dt, clockSeconds, airport.fires, undefined, { x, z });
         for (const a of unpiloted) {
           if (a.wrecked) {
             unpiloted.delete(a);

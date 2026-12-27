@@ -1,3 +1,4 @@
+import { isRuined } from "./ruins";
 import type * as THREE from "three";
 import { PUBS, planVisit } from "../items/pubs";
 import { buildHumanFigure } from "../npc/human";
@@ -18,7 +19,7 @@ const GLIMPSE_RANGE = 40; // metres: ready before the glass turns clear (GLASS_O
 export function glimpsed(buildings: Building[], at: { x: number; z: number }, max: number, inside?: number): Building[] {
   const away = (b: Building) => Math.hypot(b.points[0] - at.x, b.points[1] - at.z);
   return buildings
-    .filter((b) => away(b) < GLIMPSE_RANGE && b.id !== inside && !isCanopy(b))
+    .filter((b) => away(b) < GLIMPSE_RANGE && b.id !== inside && !isCanopy(b) && !isRuined(b))
     .sort((a, b) => away(a) - away(b))
     .slice(0, max);
 }

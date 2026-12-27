@@ -208,7 +208,7 @@ App::App(const AppConfig& cfg) {
 #endif
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
-  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL") + "\n" + script_->text("FOLIAGE_GLSL") + "\n" + script_->text("SURFACE_GLSL"));
+  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL") + "\n" + script_->text("FOLIAGE_GLSL") + "\n" + script_->text("SURFACE_GLSL") + "\n" + script_->text("FIRE_GLSL"), script_->text("FALLEN_GLSL") + "\n" + script_->text("FIRE_GLSL"));
 #ifdef ARDUDWY_LOOKS
   // what the surfaces are made of (the web game's photos and details), where this build draws them
   looks_ = std::make_unique<Looks>(cfg.worldDir);
@@ -1028,6 +1028,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   f.night = sky_.night;
   f.treeFalls = view_.treeFalls;
   f.paneHits = view_.paneHits;
+  f.fallen = view_.fallen;
   f.lamps = sky_.lampsOn;
   if (f.lamps && view_.headlights) {
     f.beam = glm::vec4(view_.x, view_.y, view_.z, 55.f);
@@ -1128,6 +1129,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         if (fogAmount(f, std::sqrt(dx * dx + dy * dy + dz * dz), eye.y, pm.hi.y) > 0.997f) continue;
       }
       renderer_->cutGround(pm.name.rfind("tile", 0) == 0);
+      renderer_->setFallen(!f.fallen.empty() && pm.name.rfind("buildings", 0) == 0);
       if (pm.name.rfind("structure", 0) == 0) {
         // a castle: floodlit after dark (main.ts world.floodlit), its lamps placed the first time it's seen
         const float cx = (pm.lo.x + pm.hi.x) / 2, cz = (pm.lo.z + pm.hi.z) / 2;
@@ -1171,6 +1173,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     }
   }
   renderer_->setFlood(0, 0, 0, 0);
+  renderer_->setFallen(false);
   renderer_->cutGround(false);  // (nothing after the world's units is ground)
   for (const Instanced& t : town_)
     if (t.count) renderer_->draw(t);

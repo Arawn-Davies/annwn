@@ -1,3 +1,4 @@
+import { addFallen, fallenShadow } from "./ruins";
 import { cutRailBed } from "./railBed";
 import * as THREE from "three";
 import { tileExtent } from "./tileExtent";
@@ -264,6 +265,7 @@ function shade<T extends THREE.Object3D>(root: T): T {
     const name = o.name || root.name;
     o.castShadow = /^(buildings|structure|vegetation:trees|barriers:(wall|hedge|barbed|fence))/.test(name);
     o.receiveShadow = !name.startsWith("backdrop");
+    if (name.startsWith("buildings")) o.customDepthMaterial = fallenShadow();
   });
   return root;
 }
@@ -1389,6 +1391,7 @@ export async function loadWorld(
   // window glass: clear up close where the rooms behind are furnished, else with a room of its own behind it (glass.ts)
   const windowGlass = glassMaterial(GLASS_CLEAR, GLASS_OPAQUE, GLASS_NEAR_OPACITY);
   const doorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+  for (const m of [wallMaterial, roofMaterial, windowGlass, doorMaterial]) addFallen(m); // (an earthquake's: ruins.ts)
   if (manifest.buildings) group.add(buildingGroup);
   const barrierGroup = new THREE.Group();
   barrierGroup.name = "barriers";

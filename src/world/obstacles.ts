@@ -1,4 +1,5 @@
-import { heightOn } from "./roofs";
+import type { Building } from "./buildings";
+import { blockOf, clearRoof, heightOn, setRoof } from "./roofs";
 
 /**
  * Solid footprints (flattened x, z corners, not closed), found by chunk: the large in chunks of `size`, the
@@ -262,6 +263,18 @@ export function addTops(index: TopIndex, footprints: number[][], tops: number[])
 }
 export function removeTops(index: TopIndex, footprints: number[][]): void {
   unfile(index.size, index.cells, index.fine, footprints, (t) => t.f);
+}
+
+/** A building come down to `top`, a flat heap, or stood up again (no `top`): what you walk into and stand on is that. */
+export function lowerBlock(index: TopIndex | undefined, spans: Spans, b: Building, top: number | undefined): void {
+  const f = blockOf(b), was = spans.get(f), now = top ?? b.top;
+  if (!was || was.top === now) return; // (its square of the map isn't here, or it's done)
+  spans.set(f, { bottom: was.bottom, top: now });
+  if (top === undefined) setRoof(f, b);
+  else clearRoof(f);
+  if (!index) return;
+  removeTops(index, [f]);
+  addTops(index, [f], [now]);
 }
 
 /** The highest top of any footprint within `radius` of (x, z), or -Infinity if there's none. */

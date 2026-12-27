@@ -97,7 +97,7 @@ struct View {
   std::string place;
   bool driving = false, flying = false;
   float mph = 0;
-  std::vector<float> treeFalls, paneHits;
+  std::vector<float> treeFalls, paneHits, fallen;
   std::vector<float> sight;  // the crosshair's strokes (src/ui/sights.ts), nine numbers each
   bool headlights = false;
   float beamYaw = 0, beamPitch = 0;

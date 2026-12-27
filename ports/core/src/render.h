@@ -58,6 +58,7 @@ struct Frame {
   glm::vec3 sky;     // fog and sky colour
   float fogBeta = 0, fogHeight = 1000;  // the fog (world/fog.ts): extinction at sea level, how fast it thins with height
   std::vector<float> treeFalls, paneHits;
+  std::vector<float> fallen;  // the buildings an earthquake's brought down (world/ruins.ts): eight numbers each
   glm::vec4 beam{0};  // centre at road level and range
   glm::vec3 forward{0};
   float seaLevel = 0;
@@ -83,7 +84,7 @@ class Renderer {
  public:
   /** `fogGlsl`: the fog's function (world/fog.ts's FOG_GLSL, from the bundle); `waterGlsl`: the water's look
    * (world/waterLook.ts's WATER_GLSL), the same both renderers. */
-  Renderer(const std::string& fogGlsl, const std::string& waterGlsl);
+  Renderer(const std::string& fogGlsl, const std::string& waterGlsl, const std::string& fallenGlsl);
   ~Renderer();
   Renderer(const Renderer&) = delete;
   Renderer& operator=(const Renderer&) = delete;
@@ -110,6 +111,8 @@ class Renderer {
   /** The castle's walls, floodlit from round (x, z), their foot at `foot` where the ground under them isn't known,
    * this brightly (0: not, and nothing else is). */
   void setFlood(float x, float z, float foot, float strength);
+  /** What's drawn next is buildings, those that have come down (Frame::fallen) drawn as they lie; or it isn't. */
+  void setFallen(bool buildings);
   /** `alpha` below 1: see-through (draw it after the solid things); `unlit`: its own colour, as a flame. */
   void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false, int look = -1, bool trees = false);
   /** The world's looks (their photos and details), for draws that name one; none: everything plain. */
@@ -126,10 +129,12 @@ class Renderer {
     int viewProj = -1, model = -1, sun = -1, sky = -1, eye = -1, fog = -1, light = -1, mat = -1;
     int surface = -1;
     int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
-    int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1, flood = -1, lampsK = -1, beam = -1, forward = -1, paneHits = -1, trees = -1, treeCount = -1;
+    int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1, flood = -1, lampsK = -1, beam = -1, forward = -1, paneHits = -1, trees = -1, treeCount = -1, fallen = -1, fallenCount = -1;
     int origin = -1, skins = -1, skinMean = -1, skinDepth = -1;  // the buildings' scans (looks.h Skins)
     int packed = -1, weather = -1, cliff = -1;  // ERYRI's (-1 in Classic's)
   };
+  std::string vs_;  // the vertex shader's source (world/ruins.ts's in front)
+  int fallen_ = 0;  // how many ruins what's drawn now is told of (setFallen)
   std::string fs_;  // the fragment shader's source (the fog's and the water's functions in front)
   Program make(bool instanced, bool eryri) const;
   unsigned ground_ = 0;          // the ground window's texture (unit 4)

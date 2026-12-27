@@ -89,10 +89,12 @@ import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "./world/fares";
 import { type BusStop, COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
 import { type Disaster, createDisasterRun } from "./world/disasters";
 import { createExplosions } from "./world/explosions";
+import { setFireNight } from "./world/fire";
+import { createUpheaval } from "./world/upheaval";
 import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
-import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, addTops, buildTopIndex, insideAny, moveBody, resolve, topUnder } from "./world/obstacles";
+import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, addTops, buildTopIndex, insideAny, moveBody, resolve, topUnder, lowerBlock } from "./world/obstacles";
 import { useOf } from "./world/usage";
 import { buildInterior, doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "./world/roadIndex";
@@ -1697,17 +1699,47 @@ async function start(): Promise<void> {
   let wasTank = false;
   let planeAim: THREE.Vector3 | undefined; // where you're looking, flying
   const sightOverlay = createSightOverlay();
+  const carsNow = () => trafficPoses.map((p, i) => ({ x: p.x, y: traffic[i]?.y ?? airGround(p.x, p.z), z: p.z }));
+  const wreckCar = (i: number) => {
+    const p = trafficPoses[i], secs = performance.now() / 1000;
+    if (p) airport.fires.push({ x: p.x, y: airGround(p.x, p.z), z: p.z, until: secs + 30 });
+    trafficSystem.remove(i);
+    trafficPoses = trafficSystem.poses();
+  };
+  // what an earthquake breaks (world/upheaval.ts, shared)
+  const upheaval = createUpheaval({
+    add: (m) => scene.add(m),
+    remove: (m) => scene.remove(m),
+    ground: (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
+    wet,
+    buildings: () => world.buildings,
+    player: () => (controls.mode() === "drive" ? controls.car()! : controls.player()),
+    spare: (b) => b.id === indoors?.building.id || !!region().landmarks?.some((l) => l.replaces?.includes(b.id)),
+    explode: (x, y, z) => explode(x, y, z, performance.now() / 1000),
+    burn: (at, seconds, size) => void airport.fires.push({ ...at, until: performance.now() / 1000 + seconds, size }),
+    dust: (at, size, seconds) => explosions.dust(at, size, seconds),
+    harm: (at, radius, amount, cause) => {
+      const car = controls.mode() === "drive" && !god.on ? controls.car() : undefined;
+      if (car) car.damage = Math.min(100, car.damage + Math.max(0, amount * 0.35 * (1 - Math.hypot(car.x - at.x, car.z - at.z) / radius)));
+      return combat.blast(at, radius, amount, combatClock, cause);
+    },
+    fires: () => airport.fires,
+    scorch: (amount) => void (controls.mode() === "walk" && combat.hurt(amount, combatClock, "Burned in the earthquake")),
+    people: () => combat.standing(),
+    panic: () => alarm(pedestrians, walkGraph, controls.player().x, controls.player().z, 170, () => 1),
+    cars: carsNow,
+    wreckCar,
+    lower: (b, top) => lowerBlock(airTops, spans, b, top),
+    trees: (at, reach, count) => void (obstacles && scenery.trees.quake(obstacles, at, reach, count)),
+    sound: (name, at) => hearing.play(name, at),
+    say: (text) => overlay.say(text),
+  });
   const mounted = createMounted({
     add: (m) => scene.add(m),
     ground: airGround,
     solids: () => (obstacles ? { index: obstacles, spans } : undefined),
-    cars: () => trafficPoses.map((p, i) => ({ x: p.x, y: traffic[i]?.y ?? airGround(p.x, p.z), z: p.z })),
-    wreckCar: (i) => {
-      const p = trafficPoses[i], secs = performance.now() / 1000;
-      if (p) airport.fires.push({ x: p.x, y: airGround(p.x, p.z), z: p.z, until: secs + 30 });
-      trafficSystem.remove(i);
-      trafficPoses = trafficSystem.poses();
-    },
+    cars: carsNow,
+    wreckCar,
     parked: () => {
       const car = controls.car();
       const yours = car && controls.mode() !== "drive" && !cycling && car.damage < 100 ? [{ x: car.x, y: car.y + 1, z: car.z, r: 2 + (car.ends ?? 0), wreck: () => void (car.damage = 100) }] : [];
@@ -1750,7 +1782,7 @@ async function start(): Promise<void> {
     airport.stepWrecks(at);
     explosions.step(dt, at, fires, (light, age, gone) => {
       if (light) light.intensity = gone ? 0 : Math.max(0, 60 - age * 50); // back to the pool when it's gone
-    });
+    }, camera.position);
   };
   let carShell = false; // the car's mesh is showing a burnt-out shell
   // the car you're in: its kind and year (a new car brought with V gets its own year)
@@ -2860,16 +2892,17 @@ async function start(): Promise<void> {
       controls.setPiloting(besideOwnPlane());
     }
   };
-  let quake = 0;
+  let quake = 0, kick = 0; // (a disaster's shaking; a building coming down by you)
   let lightningUntil = 0;
   const gameMinute = () => (clock.day ?? 0) * 1440 + clock.minutes;
   const disasters = createDisasterRun({
     say: (text) => overlay.say(text),
-    quakeStarts: (magnitude) => {
+    quakeStarts: (magnitude, seconds) => {
       const me = controls.player();
       scenery.quake(me.x, me.z, magnitude);
       hitPane.blast({ ...me, y: world.groundHeight(me.x, me.z) }, world.buildings, world.groundHeight, magnitude);
-      alarm(pedestrians, walkGraph, me.x, me.z, 120, Math.random);
+      alarm(pedestrians, walkGraph, me.x, me.z, 120, () => 1);
+      upheaval.start(magnitude, seconds);
     },
   });
   const startDisaster = (d: Disaster) => disasters.start(d);
@@ -3066,7 +3099,7 @@ async function start(): Promise<void> {
   roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
   // ERYRI: grass and flowers round you on the grassy ground (meadow.ts), off the roads and out of buildings;
   // not made at all on Classic
-  const groundCover = eryri() && gfx.eryriGrass !== "off" ? meadow(scene, { groundHeight: world.laidHeight, coverAt: world.coverAt, layersVersion: world.layersVersion }, (x, z) => !!(roadIndex && onRoad(x, z, roadIndex)) || world.pavedAt(x, z) || world.platformAt(x, z) !== undefined || !!(obstacles && insideAny(x, z, obstacles)), gfx.eryriGrass === "dense" ? 1.7 : 1) : undefined;
+  const groundCover = eryri() && gfx.eryriGrass !== "off" ? meadow(scene, { groundHeight: world.laidHeight, coverAt: world.coverAt, layersVersion: () => world.layersVersion() + upheaval.version() / 1024 }, (x, z) => upheaval.split(x, z) || !!(roadIndex && onRoad(x, z, roadIndex)) || world.pavedAt(x, z) || world.platformAt(x, z) !== undefined || !!(obstacles && insideAny(x, z, obstacles)), gfx.eryriGrass === "dense" ? 1.7 : 1) : undefined;
   // sheep in the fields: flocks over the farmland and meadows, not on a road, in a building or in water
   const flocks = createFlocks(mapGround.has, manifest.tileSize, world.coverAt, (x, z) =>
     wet(x, z) || (roadIndex ? onRoad(x, z, roadIndex) : false) || (obstacles ? insideAny(x, z, obstacles) : false));
@@ -3756,10 +3789,12 @@ async function start(): Promise<void> {
       setGroundWindow(WATER, waterWindow);
     }
     fogColour.copy(daySky).lerp(greySky, Math.min(1, light.fog * 900)).lerp(nightSky, light.night);
+    setFireNight(light.night);
     setFog(scene.fog as THREE.Fog, fogModel(light.fog, light.night), fogColour);
     renderer.toneMappingExposure = (0.9 + 0.2 * light.night) * (now < lightningUntil ? 3.5 : 1); // let the eye adjust a little at night; lightning lights everything
     // not while paused (nothing shakes behind the menu), nor flying (the free camera keeps its place, so the
     // shake added up into a drift)
+    quake = Math.max(quake, kick);
     if (quake > 0 && dt > 0 && controls.mode() !== "fly") {
       camera.position.x += (Math.random() - 0.5) * quake;
       camera.position.y += (Math.random() - 0.5) * quake;
@@ -4175,6 +4210,7 @@ async function start(): Promise<void> {
       sightOverlay.draw(minimap.bigOpen() || wheel.isOpen() || wastedScreen.active() ? [] : mount ? mounted.sights() : own && boating < 0 && !riding && onBus === undefined ? [own] : [], camera);
     }
     combat.update(dt, combatClock);
+    kick = upheaval.step(dt);
     // the sheep near the view: who's near looked at once a second, those walked and drawn
     sheepSince += dt;
     if (sheepSince > 1) {
