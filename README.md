@@ -40,7 +40,7 @@ Leicester. Drive it, fly it, take the train or a boat, or just wander about.
 - **You.** One continuous body with a wardrobe to match: men and women, five builds, and every top, coat, skirt and
   pair of trousers cut from the body that wears it.
 - **Drive, ride, sail and fly.** Cars, bicycles, motorbikes, buses, trains you sit inside, boats, light aircraft,
-  airliners, a fighter, a jump jet and a jetpack. Bail out of any of them at any speed.
+  airliners, a fighter, a jump jet, a military helicopter and a jetpack. Bail out of any of them at any speed.
 - **A living town.** 1,400 people on the streets, traffic that follows the rush hour, pubs with regulars, people
   indoors to talk to, sheep in the fields.
 - **Trouble.** Weapons from a pistol to a frozen leek, a wanted level and the Heddlu, cars to take, and things to buy
@@ -61,7 +61,8 @@ Leicester. Drive it, fly it, take the train or a boat, or just wander about.
 | Browser | the whole joined map |
 | macOS app | the whole joined map, and the fastest way to play |
 | Switch (homebrew) | the same game code; not yet tried on a console with the newest maps, buildings and figures ([details](ports/switch/README.md)) |
-| Windows and Linux | the native code is written to build there too (Linux does, in Docker), but Windows isn't checked and nothing is packaged |
+| Windows | the native game, with the whole joined map; built in Docker and started on Windows by CI. Nothing is packaged to download yet ([build it](docs/building.md#the-native-game-on-windows)) |
+| Linux | the native code builds in Docker; nothing is packaged |
 
 ## Play it
 

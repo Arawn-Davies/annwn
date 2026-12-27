@@ -125,7 +125,7 @@ Press Enter to submit or Esc to close. Up and Down recall lines and Tab complete
 | `/help` | the list of commands |
 | `/tp harlech` or `/tp leics` | go to Harlech or Leicester on foot, opening the other map if you're in a browser |
 | `/tp <place>` or `/tp <x> <z>` | go to a town, village or station by name, or to world x, z |
-| `/spawn car\|plane\|jet\|widebody\|fighter\|vtol\|bike\|motorbike\|jetpack` | a vehicle beside you (plane: light aircraft; jet: twin-jet; widebody: tri-jet; vtol or jumpjet: the jump jet), or the jetpack on |
+| `/spawn car\|plane\|jet\|widebody\|fighter\|vtol\|helicopter\|bike\|motorbike\|jetpack` | a vehicle beside you (plane: light aircraft; jet: twin-jet; widebody: tri-jet; vtol or jumpjet: the jump jet), or the jetpack on |
 | `/give <weapon>\|all\|ammo` | a weapon, every weapon, or full ammunition |
 | `/give <drug> [n]`, `/give drugs` | a substance (n of it, default 5; by name or street name: `/give coke 3`, `/give shrooms`), or five of each |
 | `/refuel` | buy fuel while stopped in a motor vehicle, boat or grounded aircraft. Creative starts with Unlimited fuel enabled in God Mode. |

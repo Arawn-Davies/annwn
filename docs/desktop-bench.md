@@ -80,9 +80,17 @@ Stops "in places" while driving came from work done for the whole map at once as
 buses set off: the traffic's roads, the walkers' paths, the lamps, and a train's carriage built again for every train.
 They're now done a little a frame, and trains share one carriage.
 
-A change of clothes is still a stop: cutting an outfit from the body takes QuickJS a quarter to three quarters of a
-second.
+A change of your own clothes is still a stop: cutting an outfit from the body takes QuickJS a quarter to three quarters of
+a second. Other people's are made on their own thread.
 
 ## Windows
 
-Not measured: there's no packaged Windows build yet.
+Not measured with `--bench` yet. Checks made while the build was got going (2026-12-26 and 27), on a laptop with an Intel
+Core 3 100U and its built-in graphics, desktop OpenGL 3.3, at 1280 × 720:
+
+- **In Dolgellau,** about 97 fps without vsync, in a hidden window.
+- **Wanted at five stars there,** the game's own work on the town took about 51 ms a frame, and takes about 8 ms now: whether
+  each officer could see you had searched everything round the line of sight, not along it.
+- **Stops of 2.5 to 3.9 seconds** as people came near are gone: their clothes are made on a thread of their own
+  (`src/npc/tailor.ts`, `ports/core/src/tailor.cpp`).
+- **Left:** single frames of 60 to 225 ms in the first few seconds.

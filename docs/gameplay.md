@@ -37,7 +37,8 @@ from OpenStreetMap. The hills beyond come from OS Terrain 50.
   shelters are solid on foot and in a car. You stop against them and slide along them. What you see
   is what's solid: a building or the castle is a block from the ground (or an arch) to its top. Below
   that top you're stopped, from a step under it you stand on it, and under an arch you walk through.
-  Come down onto a wall or a roof (out of the free camera) and you can walk along it, and off its end.
+  Come down onto a wall or a roof (out of the free camera) and you can walk along it, and off its end. A pitched roof is
+  walked as it slopes: up from the eaves, over the ridge and down the other side.
   A small closed ring of wall (a plinth, a bin store) is one solid block.
 - **Ways through.** Walls and fences always have a gap where a road or path crosses them. Every
   field and yard has at least one gateway.
@@ -208,10 +209,12 @@ There's also a **fighter jet**, the quickest thing to turn or roll, which lifts 
 jet**. T (RB) switches it between hover mode, where it rises, hangs and lands straight up and down, and jet mode, where
 it flies like the others and lifts off a runway at about 115 knots.
 
+The **military helicopter** rises, hangs and lands straight up and down, and has no gear to raise.
+
 G (X) raises and lowers the landing gear on the jets. Gear up there's less drag; land without it and you're down on the
 belly.
 
-- **Parked planes.** The apron has an airliner, a wide-body, a fighter, a jump jet and light aircraft, as room allows,
+- **Parked planes.** The apron has an airliner, a wide-body, a fighter, a jump jet, a military helicopter and light aircraft, as room allows,
   and more stand outside the hangars. Take one and another is wheeled out shortly.
 - **The tug.** Stopped on the ground at the airfield, V (R3) calls the tug. It tows you out to the
   end of the runway and lines you up for take-off. It takes the straight way there, across the
@@ -299,13 +302,23 @@ Witnessed crimes raise your wanted level, up to five stars (Police, on the HUD).
 proportion: at one star they come to grab you, from two they shoot. Stay out of sight for 20
 seconds to drop a level. One shotgun blast is one crime, however many pellets hit.
 
+Once you're wanted, only the police fight you on the ground: bright yellow jackets with POLICE front and back, and a
+chequered cap. Everyone else runs, and soldiers and airmen keep to their posts. From three stars the armed forces come by
+air, and shoot. They see you over the roofs, but not through a building or a hill:
+
+| Stars | You're on the ground | You're flying |
+|---|---|---|
+| 3 | a helicopter | a fighter |
+| 4 | and a fighter | and a jump jet |
+| 5 | and a jump jet | and a second fighter |
+
 Smashing into other people's cars, walls and buildings counts too. A knock or two is let go; about half a car's
 worth of damage in a minute or so (one crash at 35 mph, three at 22) and someone calls them. A driver you've hit
 always does. A wall's only reported if somebody's near enough to hear it.
 
 ### People in a fight
 
-People who see trouble run, and about one in four comes at you. Knocked down, they go as ragdolls,
+People who see trouble run, and while you're not wanted about one in four comes at you. Knocked down, they go as ragdolls,
 thrown the way the blow came, and are back on their feet elsewhere after a while. Anyone you knock
 out drops some cash.
 
