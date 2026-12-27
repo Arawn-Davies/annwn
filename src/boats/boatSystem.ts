@@ -3,6 +3,7 @@ import { chaseCamera } from "../player/walker";
 import { BOATS, type Boat, type BoatKind, newBoat, stepBoat, windAt } from "./boat";
 import { buildBoat, trimToWind } from "./boatModel";
 import { moorings } from "./moorings";
+import { devastated } from "../world/devastation";
 
 /** How far from a boat's middle, beyond half its length, you can board it, metres (from a quay or the bank, or
  * swimming alongside). */
@@ -33,8 +34,10 @@ export function createBoats(add: (o: THREE.Object3D) => void) {
   const put = (kind: BoatKind, x: number, z: number, heading: number, mooring: number) => {
     const mesh = buildBoat(kind);
     add(mesh);
-    return { mooring, boat: newBoat(kind, x, z, heading) as Boat, mesh };
+    return { mooring, boat: newBoat(kind, x, z, heading) as Boat, mesh, late: devastated(x, z) && mooring < 0 };
   };
+  /** Sunk: a bomb's been over it (one you've had brought since then is sound). */
+  const sunk = (b: { boat: Boat; late: boolean }) => !b.late && devastated(b.boat.x, b.boat.z);
   const list = moorings.map((m, mooring) => put(m.kind, m.x, m.z, m.heading, mooring));
   let stroke = 0;
   return {
@@ -62,7 +65,9 @@ export function createBoats(add: (o: THREE.Object3D) => void) {
     /** The boat within reach of (x, z), or -1. */
     near(x: number, z: number): number {
       let best = -1, bestD = Infinity;
-      for (const [i, { boat }] of list.entries()) {
+      for (const [i, entry] of list.entries()) {
+        const { boat } = entry;
+        if (sunk(entry)) continue;
         const d = Math.hypot(boat.x - x, boat.z - z);
         if (d < BOATS[boat.kind].length / 2 + BOARD_REACH && d < bestD) {
           best = i;
@@ -76,7 +81,10 @@ export function createBoats(add: (o: THREE.Object3D) => void) {
       const wind = windAt(minutes);
       let out: "grounded" | undefined;
       stroke += dt * 2.5 * Math.abs(input.throttle);
-      for (const [i, { boat, mesh }] of list.entries()) {
+      for (const [i, entry] of list.entries()) {
+        const { boat, mesh } = entry;
+        mesh.visible = i === boarded || !sunk(entry);
+        if (!mesh.visible) continue;
         const r = stepBoat(boat, i === boarded ? input : { throttle: 0, steer: 0 }, dt, surface, wind, t);
         if (i === boarded) out = r;
         mesh.position.set(boat.x, boat.y, boat.z);

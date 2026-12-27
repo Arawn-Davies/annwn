@@ -3,6 +3,8 @@ import type { DriveGraph } from "../npc/traffic";
 import { type Actor, type CombatEvent, HOLD, alarm, damage, newPlayer, spawnPolice, stepBehaviour } from "../npc/behaviour";
 import { haulOut, someDriver } from "../npc/hauledOut";
 import { type WalkGraph, knockDown, pedestrianPose } from "../npc/pedestrians";
+import { newRagdoll } from "../npc/ragdoll";
+import { devastated } from "../world/devastation";
 import type { Car } from "../player/car";
 import type { SoundName } from "../audio/catalogue";
 import { type ObstacleIndex, type Spans, resolve } from "../world/obstacles";
@@ -439,6 +441,29 @@ export function createCombat(opts: {
       return went;
     },
 
+    /** A bomb's front has been over (world/devastation.ts): everyone where it's been is dead, and what was after you
+     * there is wrecked. How many people, and how many vehicles. */
+    raze(now: number): { people: number; vehicles: number } {
+      const me = controls.player(), done = { people: 0, vehicles: 0 };
+      for (const a of actors) {
+        if (a.down && a.health <= 0) continue;
+        const p = pedestrianPose(a, graph);
+        if (!devastated(p.x, p.z)) continue;
+        done.people++;
+        a.health = 0;
+        delete a.free;
+        delete a.mood;
+        // (thrown off their feet if you're near enough to see it; hundreds of them are too many to throw)
+        a.down = { x: p.x, z: p.z, heading: p.heading, elapsed: 0, lasts: Infinity,
+          ...(Math.hypot(p.x - me.x, p.z - me.z) < 150 ? { rag: newRagdoll(p.x, 0, p.z, { x: Math.sin(a.seed) * 3, y: 2, z: Math.cos(a.seed) * 3 }, a.seed) } : {}) };
+      }
+      for (const u of [...units.list()]) if (devastated(u.x, u.z)) for (const w of units.strike({ x: u.x, y: groundHeight(u.x, u.z), z: u.z }, 6)) opts.wrecked?.(w, u), done.vehicles++;
+      for (const u of support.aloft()) if (devastated(u.x, u.z)) done.vehicles += support.strike({ x: u.x, y: u.y, z: u.z }, 1, now).length;
+      return done;
+    },
+    /** Whether anyone's still on their feet. */
+    anyoneLeft: () => actors.some((a) => !a.down),
+
     /** Aiming down the sights (steadier shots), or from the hip. */
     setAiming(on: boolean) {
       aimingDown = on;
@@ -640,7 +665,8 @@ export function createCombat(opts: {
       const airborne = !!aircraft && !aircraft.grounded && me.y - groundHeight(me.x,me.z)>15;
       player.x = me.x;
       player.z = me.z;
-      player.wantedLevel = controls.mode() === "fly" ? 0 : wanted.level;
+      const wasteland = devastated(me.x, me.z); // (nobody comes for you there: there's nobody to)
+      player.wantedLevel = controls.mode() === "fly" || wasteland ? 0 : wanted.level;
       if (dt > 0) {
         const gone = lastMe ? Math.hypot(me.x - lastMe.x, me.z - lastMe.z) / dt : 0;
         pace = lastMe && gone < 400 ? { x: (me.x - lastMe.x) / dt, z: (me.z - lastMe.z) / dt } : { x: 0, z: 0 }; // (put somewhere else: not a speed)
@@ -671,7 +697,7 @@ export function createCombat(opts: {
         baseList = places;
         bases = places?.filter(p=>p.kind==="aerodrome" && /^RAF\b/i.test(p.name));
       }
-      const base = bases?.find(b=>Math.hypot(me.x-b.x,me.z-b.z)<550);
+      const base = bases?.find(b=>!devastated(b.x,b.z) && Math.hypot(me.x-b.x,me.z-b.z)<550);
       if (base !== stationed) {
         for (let i=actors.length-1;i>=0;i--) if (actors[i].post) actors.splice(i,1);
         stationed = base;
@@ -702,7 +728,7 @@ export function createCombat(opts: {
       const turnOut = airborne ? TURN_OUT[0] : TURN_OUT[wanted.level], wantedPolice = turnOut[0] + turnOut[1] + turnOut[2];
       const due = wantedPolice > searched.wanted || Math.abs(now - searched.at) >= POLICE_SEARCH;
       if (wantedPolice < searched.wanted) searched.wanted = wantedPolice;
-      if (due && after.length < wantedPolice && actors.length < crowd.capacity) {
+      if (due && !wasteland && after.length < wantedPolice && actors.length < crowd.capacity) {
         searched = { at: now, wanted: wantedPolice };
         SORTS.forEach((sort, k) => {
           let short = turnOut[k] - after.filter((a) => a.service === sort).length;

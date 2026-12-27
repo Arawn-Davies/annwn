@@ -10,7 +10,7 @@ import type { SoundName } from "../audio/catalogue";
 export const SLOTS = ["melee", "pistol", "shotgun", "smg", "rifle", "heavy"] as const;
 export type Slot = (typeof SLOTS)[number];
 /** What flies from the hand, or from a launcher, instead of a bullet (mounted.ts HAND_ROUNDS). */
-export type HandRound = "rocket" | "missile" | "shell40" | "grenade" | "petrol" | "flame" | "mine";
+export type HandRound = "rocket" | "missile" | "shell40" | "grenade" | "petrol" | "flame" | "mine" | "nuke";
 
 export type Weapon = {
   id: string;
@@ -36,6 +36,8 @@ export type Weapon = {
   magazine?: number;
   /** Seconds to reload. */
   reload?: number;
+  /** Magazines that come with it, past the one in it (PICKUP_MAGS, if not said). */
+  spares?: number;
   /** Through its telescopic sight: how much of the view is left. */
   zoom?: number;
   /** What it sends flying, if not a bullet. */
@@ -95,6 +97,8 @@ export const WEAPONS: Weapon[] = [
   { id: "heavy_sniper", name: "Heavy sniper rifle", slot: "rifle", damage: 330, range: 900, cooldown: 1.9, spread: 0.0005, loud: true, magazine: 5, reload: 3.4, zoom: 0.12 },
   { id: "marksman", name: "Marksman rifle", slot: "rifle", damage: 68, range: 380, cooldown: 0.28, spread: 0.0025, loud: true, magazine: 10, reload: 2.4, zoom: 0.24 },
   { id: "crossbow", name: "Crossbow", slot: "rifle", damage: 130, range: 110, cooldown: 0.5, spread: 0.002, loud: false, magazine: 1, reload: 1.8, zoom: 0.45 },
+  // (one shot, and that's all there is: what it does is world/devastation.ts and combat/nuke.ts)
+  { id: "nuke", name: "Nuclear launcher", slot: "heavy", damage: 0, range: 2500, cooldown: 20, spread: 0, loud: true, magazine: 1, reload: 45, spares: 0, round: "nuke", sound: "chute" },
 ];
 
 export function weapon(id: string): Weapon {
@@ -187,11 +191,11 @@ export function stepReload(a: Arsenal, now: number): void {
 export function give(a: Arsenal, id: string): boolean {
   const w = weapon(id);
   if (a.owned.has(id)) {
-    if (w.magazine) (a.ammo[id] ??= { mag: 0, spare: 0 }).spare += w.magazine * PICKUP_MAGS;
+    if (w.magazine) (a.ammo[id] ??= { mag: 0, spare: 0 }).spare += w.magazine * Math.max(1, w.spares ?? PICKUP_MAGS);
     return false;
   }
   a.owned.add(id);
-  if (w.magazine) a.ammo[id] = { mag: w.magazine, spare: w.magazine * PICKUP_MAGS };
+  if (w.magazine) a.ammo[id] = { mag: w.magazine, spare: w.magazine * (w.spares ?? PICKUP_MAGS) };
   a.picked[w.slot] ??= id;
   return true;
 }

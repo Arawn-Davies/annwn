@@ -3,6 +3,7 @@ import { readGarage, type Garage } from "./player/garage";
 import { appearanceFrom, type Appearance } from "./npc/appearance";
 import { DEFAULT_REGION, PACKS } from "./region/active";
 import { SUBSTANCE_IDS } from "./items/substances";
+import { type Devastation, parseDevastation } from "./world/devastation";
 
 export type SavedCar = { x: number; z: number; heading: number; speed: number; damage?: number; fuel?: number };
 
@@ -47,6 +48,8 @@ export type SaveState = {
   minutes?: number;
   /** The weather. */
   weather?: "clear" | "cloudy" | "rain" | "fog" | "snow" | "thunderstorm";
+  /** What's been laid waste (world/devastation.ts), by region: places on its map. */
+  waste?: Record<string, Devastation[]>;
   /** Saved while down (the Wasted screen up): you come round at a health centre, not where you fell. */
   down?: boolean;
   /** Saved in a boat: which mooring's boat (boats/moorings.json), or past them one you'd spawned, of this kind; and where it lay. */
@@ -133,6 +136,12 @@ export function parseSave(text: string | null): SaveState | undefined {
   if (Number.isInteger(o.day)) s.day = o.day as number;
   if (finite(o.minutes)) s.minutes = ((o.minutes % 1440) + 1440) % 1440;
   if (o.weather === "clear" || o.weather === "cloudy" || o.weather === "rain" || o.weather === "fog" || o.weather === "snow" || o.weather === "thunderstorm") s.weather = o.weather;
+  if (typeof o.waste === "object" && o.waste !== null) {
+    for (const [id, all] of Object.entries(o.waste)) {
+      const kept = isRegion(id) ? parseDevastation(all) : [];
+      if (kept.length) (s.waste ??= {})[id] = kept;
+    }
+  }
   if (o.down === true) s.down = true;
   if (finite(o.jetFuel)) s.jetFuel = Math.max(0, Math.min(1, o.jetFuel));
   if (finite(o.jetNitrous)) s.jetNitrous = Math.max(0, Math.min(1, o.jetNitrous));

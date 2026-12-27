@@ -108,6 +108,8 @@ export function createExplosions<D = undefined>(add: (o: THREE.Object3D) => void
         puff({ x: x + Math.cos(a) * r, y: y + 1 + k * 0.4, z: z + Math.sin(a) * r, age: -0.12 * k, life: 5 + (k % 3), size: 2, grow: 5, rise: 2.6 + (k % 4) * 0.5, light: 0.03, thick: 0.75, hot: 0.8, turn: a });
       }
     },
+    /** One puff of smoke, just as it's given. */
+    puff,
     /** Dust thrown up at `p`, `size` across, gone in `life` seconds. */
     dust(p: { x: number; y: number; z: number }, size: number, life: number) {
       puff({ ...p, age: 0, life: life * (0.8 + Math.random() * 0.4), size: size * 0.7, grow: size * 1.6, rise: 0.5, light: 0.3 + Math.random() * 0.08, thick: 0.62, hot: 0, turn: Math.random() * 6.28 });

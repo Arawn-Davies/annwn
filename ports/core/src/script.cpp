@@ -396,6 +396,7 @@ View Script::step(const PadInput& pad, float dt) {
   v.treeFalls = typedArray<float>(ctx, r, "treeFalls");
   v.paneHits = typedArray<float>(ctx, r, "paneHits");
   v.fallen = typedArray<float>(ctx, r, "fallen");
+  v.waste = typedArray<float>(ctx, r, "waste");
   v.sight = typedArray<float>(ctx, r, "sight");
   v.driving = modeName == "drive";
   if (v.driving) {
@@ -1167,6 +1168,7 @@ Sky Script::tickSky(float dt) {
   s.fogHeight = float(num(ctx, r, "fogHeight"));
   s.quake = float(num(ctx, r, "quake"));
   s.groundQuake = float(num(ctx, r, "groundQuake"));
+  s.whiteout = float(num(ctx, r, "whiteout"));
   {
     JSValue l = JS_GetPropertyStr(ctx, r, "lightning");
     s.lightning = JS_ToBool(ctx, l);

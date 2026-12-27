@@ -1,3 +1,4 @@
+import { devastated, passes } from "./devastation";
 import { quakeForce } from "./disasters";
 import { treeDamage } from "./treeDamage";
 import { fragments } from "./fragments";
@@ -51,7 +52,8 @@ export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: numbe
     until = -1,
     cx = Infinity,
     cz = Infinity,
-    revision = 0;
+    revision = 0,
+    swept = 0;
   const pivot = new THREE.Object3D();
   const axis = new THREE.Vector3();
   const tilt = new THREE.Quaternion();
@@ -122,10 +124,10 @@ export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: numbe
       cx = Infinity;
     },
     brokenLamp(p: Point) {
-      return fallen.has("lamp" + key(p));
+      return fallen.has("lamp" + key(p)) || devastated(p.x, p.z);
     },
     get revision() {
-      return revision;
+      return revision + swept;
     },
     strike(x: number, z: number, radius: number, car: { speed: number; y: number; heading: number }, index?: ObstacleIndex) {
       const speed = Math.abs(car.speed);
@@ -141,7 +143,9 @@ export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: numbe
     update(x: number, z: number, dt: number, index?: ObstacleIndex) {
       trees.update(x,z,dt);
       effects.update(dt);
-      const refresh = index !== held || (x - cx) ** 2 + (z - cz) ** 2 > 20 ** 2;
+      const over = passes(x, z), just = over !== swept; // (a bomb's front gone over: everything on the street gone with it)
+      swept = over;
+      const refresh = just || index !== held || (x - cx) ** 2 + (z - cz) ** 2 > 20 ** 2;
       const animate = time <= until;
       time += dt;
       if (!refresh && !animate) return;
@@ -153,7 +157,7 @@ export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: numbe
         cx = x;
         cz = z;
         active = [...nearby(props, x, z, range), ...nearby(lamps, x, z, range)];
-        active = active.filter((p) => (p.x - x) ** 2 + (p.z - z) ** 2 <= range * range);
+        active = active.filter((p) => (p.x - x) ** 2 + (p.z - z) ** 2 <= range * range && !devastated(p.x, p.z));
         collisions = active.filter((p) => (p.x - x) ** 2 + (p.z - z) ** 2 <= 32 * 32);
         if (active.length > capacity) active.sort((a, b) => (a.x - x) ** 2 + (a.z - z) ** 2 - (b.x - x) ** 2 - (b.z - z) ** 2);
       }

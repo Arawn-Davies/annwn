@@ -242,6 +242,7 @@ uniform vec3 uSurface;
 #endif
 out vec3 vColour;
 out vec3 vWorld;
+uniform int uWasteKind;  // what a bomb makes of what's drawn now (world/devastation.ts WASTE), 0 with none gone off
 uniform vec3 uOrigin;  // the mesh's own corner: what its scans are laid from, so they're sharp 80 km out
 out vec3 vLocal;
 out float vGlow;
@@ -276,6 +277,14 @@ void main() {
     w.xyz += fallenPlace(stood) - stood;
   }
 #endif
+  float burnt = 0.0;
+  vec3 whole = w.xyz + uEye;
+  if (uWasteKind > 0) {
+    // (from the camera, as all of it is: moved by as much as it's moved in the world)
+    vec3 foot = m[3].xyz + uEye;
+    burnt = wasteBurnt(uWasteKind == 2 ? foot.xz : whole.xz);
+    if (burnt > 0.0) w.xyz += wastePlace(whole, foot, uWasteKind) - whole;
+  }
   vWorld = w.xyz + uEye;
   vNormal = mat3(m) * aNormal;
   vGlow = aGlow;
@@ -301,6 +310,12 @@ void main() {
     vWorld = w.xyz + uEye;
   }
 #endif
+  if (burnt > 0.0) {
+    // (no glass, no scan and no light in it now: soot)
+    vColour = wasteColour(vColour, whole.xz, uWasteKind, burnt);
+    vGlow = 0.0;
+    if (uWasteKind == 1) vNormal = mix(vNormal, vec3(0.0, 1.0, 0.0), 0.7 * burnt);
+  }
   gl_Position = uViewProj * w;
 }
 )";
@@ -732,6 +747,7 @@ Renderer::~Renderer() {
   if (skyVao_) glDeleteVertexArrays(1, &skyVao_);
   if (cloud_) glDeleteTextures(1, &cloud_);
   if (ground_) glDeleteTextures(1, &ground_);
+  if (wasteGround_) glDeleteTextures(1, &wasteGround_);
   if (lampMap_) glDeleteTextures(1, &lampMap_);
 }
 
@@ -775,6 +791,11 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     p.treeCount = glGetUniformLocation(p.id, "uTreeCount");
     p.fallen = glGetUniformLocation(p.id, "uFallen[0]");
     p.fallenCount = glGetUniformLocation(p.id, "uFallenCount");
+    p.waste = glGetUniformLocation(p.id, "uWaste[0]");
+    p.wasteCount = glGetUniformLocation(p.id, "uWasteCount");
+    p.wasteKind = glGetUniformLocation(p.id, "uWasteKind");
+    p.wasteGroundK = glGetUniformLocation(p.id, "uWasteGroundK");
+    p.farGroundK = glGetUniformLocation(p.id, "uFarGroundK");
     p.paneHits = glGetUniformLocation(p.id, "uPaneHits[0]");
     p.beam = glGetUniformLocation(p.id, "uBeam");
     p.forward = glGetUniformLocation(p.id, "uForward");
@@ -787,6 +808,8 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     glUniform1i(glGetUniformLocation(p.id, "uPhotoNormal"), 2);
     glUniform1i(glGetUniformLocation(p.id, "uDetailMap"), 3);
     glUniform1i(glGetUniformLocation(p.id, "uGround"), 4);
+    glUniform1i(glGetUniformLocation(p.id, "uFarGround"), 4);  // (the same one, from the vertex shader)
+    glUniform1i(glGetUniformLocation(p.id, "uWasteGround"), 13);
     glUniform1i(glGetUniformLocation(p.id, "uLamps"), 11);
     glUniform1i(glGetUniformLocation(p.id, "uLeaves"), 12);
     glUniform1i(p.water, 0);
@@ -955,6 +978,16 @@ void Renderer::use(const Program& p) {
   if (p.fallen >= 0 && !frame_.fallen.empty()) glUniform4fv(p.fallen, GLsizei(frame_.fallen.size() / 4), frame_.fallen.data());
   if (p.fallenCount >= 0) glUniform1i(p.fallenCount, 0);
   if (&p == plainP_) fallen_ = 0;
+  glUniform1i(p.wasteKind, 0);
+  wasteKind_ = 0;
+  glUniform1i(p.wasteCount, GLsizei(frame_.waste.size() / 4));
+  if (!frame_.waste.empty()) {
+    glUniform4fv(p.waste, GLsizei(frame_.waste.size() / 4), frame_.waste.data());
+    glUniform4fv(p.wasteGroundK, 1, wasteGroundK_);
+    glUniform4fv(p.farGroundK, 1, groundK_);
+    glActiveTexture(GL_TEXTURE13);
+    glBindTexture(GL_TEXTURE_2D, wasteGround_);
+  }
   if (frame_.paneHits.empty()) glUniform4f(p.paneHits, 0, 0, 0, 0);
   else glUniform4fv(p.paneHits, GLsizei(frame_.paneHits.size()/4), frame_.paneHits.data());
   glUniform4fv(p.beam, 1, glm::value_ptr(frame_.lamps ? frame_.beam : glm::vec4(0)));
@@ -980,10 +1013,12 @@ void Renderer::use(const Program& p) {
   glActiveTexture(GL_TEXTURE0);
 }
 
-void Renderer::setGround(const std::vector<float>& heights, int size, float x0, float z0, float step) {
-  if (!ground_) glGenTextures(1, &ground_);
-  glActiveTexture(GL_TEXTURE4);
-  glBindTexture(GL_TEXTURE_2D, ground_);
+void Renderer::setGround(const std::vector<float>& heights, int size, float x0, float z0, float step, bool fine) {
+  unsigned& texture = fine ? wasteGround_ : ground_;
+  float* k = fine ? wasteGroundK_ : groundK_;
+  if (!texture) glGenTextures(1, &texture);
+  glActiveTexture(fine ? GL_TEXTURE13 : GL_TEXTURE4);
+  glBindTexture(GL_TEXTURE_2D, texture);
   // (one float a texel, read with texelFetch and blended in the shader: no float filtering needed)
   glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, size, size, 0, GL_RED, GL_FLOAT, heights.data());
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -991,10 +1026,10 @@ void Renderer::setGround(const std::vector<float>& heights, int size, float x0, 
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   glActiveTexture(GL_TEXTURE0);
-  groundK_[0] = x0;
-  groundK_[1] = z0;
-  groundK_[2] = 1.0f / step;
-  groundK_[3] = float(size);
+  k[0] = x0;
+  k[1] = z0;
+  k[2] = 1.0f / step;
+  k[3] = float(size);
 }
 
 /** How far out (metres) a street lamp lights the ground (world/lampPools.ts POOL_RADIUS). */
@@ -1103,6 +1138,17 @@ void Renderer::setFallen(bool buildings) {
   fallen_ = want;
   bind(*plainP_);
   glUniform1i(plainP_->fallenCount, want);
+}
+
+void Renderer::setWaste(int kind) {
+  const int want = frame_.waste.empty() ? 0 : kind;
+  if (want == wasteKind_) return;
+  wasteKind_ = want;
+  for (const Program* p : {plainP_, instancedP_}) {
+    if (!p->id || p->wasteKind < 0) continue;
+    bind(*p);
+    glUniform1i(p->wasteKind, want);
+  }
 }
 
 void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod, int lk) {

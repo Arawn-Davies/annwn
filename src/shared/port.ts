@@ -106,6 +106,8 @@ import { createDisasterRun, shaken } from "../world/disasters";
 import { createExplosions } from "../world/explosions";
 import { clearRuins, ruinData } from "../world/ruins";
 import { createUpheaval } from "../world/upheaval";
+import { createNuke, razeVehicles } from "../combat/nuke";
+import { devastated, passes, restoreWaste, savedWaste, setWasteGround, wasteData } from "../world/devastation";
 import { setWrecked } from "../world/wreck";
 import { createImpairment } from "../items/impairment";
 import { CAR_POUND, recover, recoveryLines } from "../game/recovery";
@@ -178,6 +180,7 @@ import { CONTACT_GLSL } from "../render/contactShade";
 import { PLANTS, PLANT_GREENS, plantShape } from "../world/foliage";
 /** The buildings' and streets' scans and the rooms behind their windows, for the native renderer (skins.ts, glass.ts). */
 export { FALLEN_GLSL } from "../world/ruins";
+export { WASTE_GLSL } from "../world/devastation";
 export { FIRE_GLSL } from "../world/fire";
 export const SURFACE_GLSL = "uniform sampler2D uLeaves;\n#define SKIN_LEAVES uLeaves\n" + MATTER_GLSL + SKIN_GLSL + GLASS_GLSL;
 export const SKIN_TABLE = JSON.stringify(skinTable());
@@ -300,6 +303,8 @@ export type View = {
   paneHits?: Float32Array;
   /** The buildings that have come down (world/ruins.ts). */
   fallen?: Float32Array;
+  /** What a bomb's laid waste (world/devastation.ts). */
+  waste?: Float32Array;
   /** The crosshair's strokes (ui/sights.ts), for the port to draw. */
   sight?: Float32Array;
   beamYaw?: number;
@@ -637,6 +642,8 @@ const groundMoving = (quake: number): { quake: number; groundQuake: number } => 
 /** What an earthquake breaks (world/upheaval.ts, the web game's), and how hard the ground's kicking from it. */
 let upheaval: ReturnType<typeof createUpheaval> | undefined;
 let kick = 0;
+/** A nuclear bomb going off (combat/nuke.ts, the web game's). */
+let nuke: ReturnType<typeof createNuke> | undefined;
 /** A fireball, and its bang. */
 const explode = (x: number, y: number, z: number, at: number) => {
   explosions.explode(x, y, z, at);
@@ -661,7 +668,7 @@ export function saveGame(verify = false) {
   if (leftForAnother) return; // (on your way to another region: this one's last save stands, as the web game's)
   if (!you || !combat) return;
   const weather = skyWeather ? (skyWeather.blend >= 1 ? skyWeather.kind : skyWeather.next) : undefined;
-  const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...you.snapshot(), ...(you.jetpack() ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), minutes: skyClock?.minutes, day: skyClock?.day, weather });
+  const state = serialiseSave({ version: 1, region: region().id, elsewhere, garage, appearance, ...you.snapshot(), ...(you.jetpack() ? { jetpack: true } : {}), ...combat.snapshot(), ...(combat.isDown() ? { down: true } : {}), stash: { ...habit.stash }, sanity: habit.sanity, cash: wallet.balance(), waste: savedWaste(region().id), minutes: skyClock?.minutes, day: skyClock?.day, weather });
   games.keep(state);
   if (verify) games.keepGod(god);
   return !verify || kept(games.key) === state;
@@ -676,6 +683,7 @@ export function loadGame(): [number, number] | null {
   elsewhere = { ...saved.elsewhere };
   if (saved.garage) { Object.assign(garage,saved.garage); selectCar(garage.kind); }
   dressPlayer(appearanceFrom(saved.appearance));
+  restoreWaste(saved.waste, region().id);
   // (saved in the other region: you stay where this one starts you, your car where you last left it here)
   if (here) you.restore(saved);
   else if (saved.car) {
@@ -3141,6 +3149,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         treeFalls: streetProps?.trees.data,
         paneHits: damagedPanes[3] ? damagedPanes : undefined,
         fallen: ruinData(),
+        waste: wasteData(),
         sight: sightStrokes(sights()),
         beamYaw: mode === "drive" && !cycling ? car.heading : undefined,
         beamPitch: car.pitch + car.dive,
@@ -3319,6 +3328,8 @@ export function createSky(minutes = 9 * 60, day = today()) {
         floodRise: now.floodRise,
         ...groundMoving(Math.max(now.quake, kick)),
         lightning: now.lightning,
+        // (a bomb's flash, 0 to 1: how white the screen is)
+        whiteout: nuke?.flash() ?? 0,
       };
     },
     setTime: (m: number) => (clock.minutes = m),
@@ -3685,7 +3696,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   finish(placeBikes(roads, ground));
   // the lamps' pools of light after dark, and the castles' floodlights (the web game's: lampPools.ts, floodlights.ts)
   hitPane = windowDamage(undefined, (x, y, z) => streetProps?.burst("glass", x, y, z));
-  const wildlife = wooded && woodlandWildlife(o => movers.add(o), (x,z) => wooded(x,z)
+  const wildlife = wooded && woodlandWildlife(o => movers.add(o), (x,z) => wooded(x,z) && !devastated(x,z)
     && !(town && onRoad(x,z,town.roadIndex)) && !(obstacles && insideAny(x,z,obstacles)), ground);
   birdContact = wildlife?.strike;
   const meadowEye = new THREE.Vector3();
@@ -3693,8 +3704,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   const groundCover = wooded && meadow(movers, {
     groundHeight: laid,
     coverAt: (x,z) => wooded(x,z,true) ? undefined : "grass",
-    layersVersion: () => upheaval?.version() ?? 0,
-  }, (x,z) => !!upheaval?.split(x,z) || !!(town && onRoad(x,z,town.roadIndex)) || paved(x,z) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z), 0.48, true);
+    layersVersion: () => (upheaval?.version() ?? 0) + 4096 * passes(meadowEye.x, meadowEye.z),
+  }, (x,z) => devastated(x,z) || !!upheaval?.split(x,z) || !!(town && onRoad(x,z,town.roadIndex)) || paved(x,z) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z), 0.48, true);
   const roadsideDetail = roadside(o => movers.add(o), laid,
     (x,z) => wetAt(floorAt,x,z) || !!(obstacles && insideAny(x,z,obstacles)), () => video.engine === "eryri");
   const scenery = streetProps = streetDamage(o => movers.add(o), ground, false, () => settings.blood, at => hearing.play("timber", at));
@@ -3816,10 +3827,33 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     const wreckCar = (i: number, from?: { x: number; z: number }) => road.wreckTraffic(i, from);
     parkedForces = createParked(road.loose, (p) => {
       const at = clearAt(p.x, p.z, sizeOf(p.kind).width / 2);
-      return Math.hypot(at.x - p.x, at.z - p.z) < 0.3 && !wetAt(floorAt, p.x, p.z);
+      return Math.hypot(at.x - p.x, at.z - p.z) < 0.3 && !wetAt(floorAt, p.x, p.z) && !devastated(p.x, p.z);
     });
     parkedForces.set([...policePosts(roads, me.places.places), ...armyPosts(airfieldData?.aprons ?? [], me.places.places, airport?.parkingSlots ?? [])]);
     clearRuins(); // (a new game: the town as it was)
+    restoreWaste(undefined, region().id);
+    setWasteGround(ground);
+    nuke = createNuke({
+      add: (m) => movers.add(m),
+      remove: (m) => movers.remove(m),
+      ground,
+      you: () => me.controls.player(),
+      raze: () => {
+        const { people: dead, vehicles } = fight.raze(clockNow);
+        return { people: dead, vehicles: vehicles + razeVehicles({ cars: carsNow, wreckCar, trains: trainService?.trains ?? [], coaches: coaches?.coaches ?? [], aboard: { train: riding?.train, coach: onBus },
+          parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...road.targets()], explode: (x, y, z) => explode(x, y, z, clockNow) }) };
+      },
+      caught: () => {
+        if (god.on && god.infiniteHealth) return;
+        const car = me.controls.car(), plane = me.flying();
+        if (car) car.damage = 100;
+        if (plane) plane.wrecked = true;
+        fight.hurt(1000, clockNow, "Caught in a nuclear explosion");
+      },
+      after: () => void (fight.anyoneLeft() && fight.offend(CRIME.military)),
+      sound: (name, at) => hearing.play(name, at),
+      say: (text) => me.say(t(text)),
+    });
     upheaval = createUpheaval({
       add: (m) => movers.add(m),
       remove: (m) => movers.remove(m),
@@ -3856,6 +3890,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...me.wreckable(), ...fight.pursuers.targets(), ...road.targets()],
       combat: fight,
       explode: (x, y, z) => explode(x, y, z, clockNow),
+      nuke: (at) => nuke?.detonate(at),
       burn: (at, seconds) => void airport?.fires.push({ ...at, until: clockNow + seconds }),
       sound: (name, at) => hearing.play(name, at),
     });
@@ -3929,7 +3964,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         }
         const tc = Date.now();
         combat.update(dt, clockSeconds);
-        kick = upheaval?.step(dt) ?? 0;
+        kick = Math.max(upheaval?.step(dt) ?? 0, nuke?.step(dt) ?? 0);
         timing.combat += Date.now() - tc;
         // what you have in hand, as the web game shows it
         const cur = combat.current();
@@ -3977,7 +4012,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         me: { x, z },
         camera: { x: camX, z: camZ },
         minutes,
-        scale: god.on ? god.traffic : 1,
+        scale: devastated(x, z) ? 0 : god.on ? god.traffic : 1,
         inTheWay: [...people.positions(), { x, z }, ...(combat?.pursuers.list() ?? []), ...(wrecks?.loose.list().filter((l) => !l.place) ?? [])],
         dt,
         now: clockSeconds,
@@ -3997,13 +4032,14 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       }
       // the trains: sent out by the timetable, run on along the line (drawn with the movers)
       const tTrains = Date.now();
+      const wasteland = devastated(x, z); // (nothing runs there now)
       if (trainService && skyClock) {
         // what's due goes out; a coach by road for each one cancelled
         // (the signals work from where you are: the train you're riding, else you; signalling.ts, as the web game's)
         const viewer = riding ? trainService.pose(riding.train, 0) : you?.controls.player();
-        for (const { svc, minutesIn, stations } of trainService.dispatch(skyClock.day ?? 0, skyClock.minutes, viewer)) if (minutesIn < 30) if (coaches) outings.push(coaches.sendViaJob(svc.dir === 1 ? stations : [...stations].reverse(), svc.id, false));
+        for (const { svc, minutesIn, stations } of wasteland ? [] : trainService.dispatch(skyClock.day ?? 0, skyClock.minutes, viewer)) if (minutesIn < 30) if (coaches) outings.push(coaches.sendViaJob(svc.dir === 1 ? stations : [...stations].reverse(), svc.id, false));
         // the regular bus, both ways every hour (only what's just due, as the web game's)
-        if (coaches && busRoute.length > 1) {
+        if (coaches && busRoute.length > 1 && !wasteland) {
           if (busesSentTo < 0 || skyClock.minutes < busesSentTo || skyClock.minutes - busesSentTo > 30) busesSentTo = skyClock.minutes;
           for (const b of busesDue(skyClock.day ?? 0, busesSentTo, skyClock.minutes)) outings.push(coaches.sendViaJob(b.dir === 1 ? busRoute : [...busRoute].reverse(), b.id, true));
           busesSentTo = skyClock.minutes;
