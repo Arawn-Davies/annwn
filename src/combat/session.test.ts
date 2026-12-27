@@ -256,3 +256,25 @@ test("the aircraft sent after you can be shot down; another comes, but not at on
   run(40);
   expect(combat.hostiles().length).toBe(1);
 });
+
+test("the whole map's paths aren't searched for more police every frame, with no room for them or none near enough", () => {
+  const searches = (z: number, capacity: number) => {
+    const paths = buildWalkGraph([{ id: "1:0", kind: "footway", width: 1, points: [0, z, 0, z - 100] }]);
+    let looked = 0;
+    const counted = Object.create(paths, { count: { get: () => (looked++, paths.count) } }) as typeof paths;
+    const combat = createCombat({
+      scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), actors: [], graph: counted, crowd: { capacity, dress() {} },
+      groundHeight: () => 0, obstacles: () => undefined,
+      controls: { mode: () => "walk", player: () => ({ x: 0, y: 0, z: 0 }), heading: () => 0, car: () => undefined, respawn() {} },
+      respawnAt: () => ({ x: 0, z: 0, name: "Harlech" }), message() {},
+    });
+    combat.setWanted(5);
+    combat.update(1 / 60, 0); // (the first lot turn out)
+    const once = looked;
+    looked = 0;
+    for (let k = 1; k <= 120; k++) combat.update(1 / 60, k / 60);
+    return looked / once;
+  };
+  expect(searches(0, 3), "no room").toBe(0);
+  expect(searches(-900, 20), "too far off").toBe(1);
+});

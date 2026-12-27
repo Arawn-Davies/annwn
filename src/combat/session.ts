@@ -16,6 +16,7 @@ const POLICE_BY_LEVEL = [0, 1, 2, 4, 7, 10];
 export const MAX_POLICE = 14; // ten responders plus four base personnel
 const ADS_SPREAD = 0.35; // a gun's spread, aimed down the sights
 const POLICE_SIGHT = 60; // metres
+const POLICE_SEARCH = 2; // seconds between looks for more police: each goes through the whole map's paths
 const POLICE_REHOME = 350; // metres: an officer further off than this is no use to the chase
 const WITNESS = 30; // metres within which a pedestrian sees a quiet crime
 const HEARD = 60; // metres within which a gunshot is heard
@@ -103,6 +104,7 @@ export function createCombat(opts: {
   /** Where you can use what's in your hand: on foot, and out of the window of a car. */
   const armed = () => !mount && (controls.mode() === "walk" || controls.mode() === "drive");
   let policeSeed = 7;
+  let searched = { at: -Infinity, wanted: 0 }; // when more police were last looked for, and how many were wanted
   const tracers: { line: THREE.Line; until: number }[] = [];
   const tracerMaterial = new THREE.LineBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0.9 });
 
@@ -492,7 +494,10 @@ export function createCombat(opts: {
       // the police turn out in proportion to the wanted level
       const police = actors.filter((a) => a.police && !a.post && !a.down); // (one knocked out is no use to the chase)
       const wantedPolice = airborne ? 0 : POLICE_BY_LEVEL[wanted.level];
-      if (police.length < wantedPolice) {
+      const due = wantedPolice > searched.wanted || Math.abs(now - searched.at) >= POLICE_SEARCH;
+      if (wantedPolice < searched.wanted) searched.wanted = wantedPolice;
+      if (police.length < wantedPolice && actors.length < crowd.capacity && due) {
+        searched = { at: now, wanted: wantedPolice };
         const fresh = spawnPolice(graph, player.x, player.z, wantedPolice - police.length, policeSeed++);
         for (const p of fresh) {
           if (actors.length >= crowd.capacity) break;
