@@ -54,8 +54,7 @@ export function fireMaterial(kind: typeof FLAMES | typeof SOFT | typeof SMOKE, o
         #ifdef USE_INSTANCING
           placed = modelMatrix * instanceMatrix;
         #endif
-        vUp = color.r;
-        ${flame ? "transformed = flameLick(transformed, placed[3].xz, uFireTime);" : ""}`)
+        ${flame ? "vUp = color.r;\ntransformed = flameLick(transformed, placed[3].xz, uFireTime);" : "vUp = 0.0;"}`)
       .replace("#include <project_vertex>", `#include <project_vertex>
         vFacing = abs(dot(normalize(mat3(viewMatrix) * mat3(placed) * normal), normalize(mvPosition.xyz)));`);
     shader.fragmentShader = shader.fragmentShader
