@@ -613,7 +613,10 @@ void App::upload(LoadedUnit& l) {
     }
     const bool bushes = mesh.name.rfind("vegetation:bushes", 0) == 0;
     if (plants_.ready() && mesh.name.rfind("vegetation:", 0) == 0) tintPlants(plants_, l.instances[k], l.tints[k], bushes, mesh.matrix[3].x, mesh.matrix[3].z);
-    u.drawn[k].mesh.upload(l.geometry[k]);
+    // the ground far off, in small pieces: many to a buffer, drawn together
+    const bool afar = mesh.name.rfind("tile:", 0) == 0 && l.geometry[k].v.size() < 4096 && l.instances[k].empty() && !mesh.twoSided && mesh.hi.x - mesh.lo.x <= BIG &&
+                      glm::mat3(mesh.matrix) == glm::mat3(1);
+    if (!afar || !groundPages().add(u.drawn[k].mesh, l.geometry[k], glm::vec3(mesh.matrix[3]), lookOf(mesh))) u.drawn[k].mesh.upload(l.geometry[k]);
     u.drawn[k].mesh.twoSided = pu.meshes[k].twoSided;
     if (!l.instances[k].empty()) u.drawn[k].instanced.upload(u.drawn[k].mesh, l.instances[k], l.tints[k]);
     if (k < l.far.size() && !l.far[k].empty()) {
@@ -1168,12 +1171,15 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
             lod = std::min(int(dr.mesh.lods.size()), want >= 8 ? 3 : want >= 4 ? 2 : want >= 2 ? 1 : 0);
           }
         }
-        renderer_->draw(dr.mesh, pm.matrix, big, lod, lookOf(pm));
+        if (dr.mesh.page >= 0) groundPages().queue(dr.mesh, lod);
+        else renderer_->draw(dr.mesh, pm.matrix, big, lod, lookOf(pm));
       }
     }
   }
   renderer_->setFlood(0, 0, 0, 0);
   renderer_->setFallen(false);
+  renderer_->cutGround(true);
+  renderer_->drawGround();
   renderer_->cutGround(false);  // (nothing after the world's units is ground)
   for (const Instanced& t : town_)
     if (t.count) renderer_->draw(t);
@@ -1222,10 +1228,11 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     moversFormMs_ = std::chrono::duration<double, std::milli>(formed - f4).count() - moversScriptMs_;
     moversBendMs_ = std::chrono::duration<double, std::milli>(Clock::now() - formed).count();
     moversBent_ = int(skins.size());
-    for (auto& [id, inst] : movers_) inst.count = 0;
+    moversListed_ = int(draws.size());
+    moversDrawn_ = moversSent_ = 0;
     // the solid ones first, then the see-through (flames, smoke) over them
     for (int pass = 0; pass < 2; pass++)
-      for (const auto& d : draws) {
+      for (auto& d : draws) {
         if ((d.alpha < 1) != (pass == 1)) continue;
         auto shape = moverShapes_.find(d.id);
         if (shape == moverShapes_.end() || !shape->second.ready()) continue;
@@ -1234,7 +1241,11 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
           continue;
         }
         Instanced& inst = movers_[d.id];
-        inst.update(shape->second, d.matrices, d.colours.size() * 16 == d.matrices.size() * 3 ? d.colours : std::vector<float>(d.matrices.size() / 16 * 3, 1.0f));
+        inst.place(shape->second, d.matrices, d.colours);
+        // (behind you, or to the side: neither sent nor drawn)
+        if (!renderer_->visible(inst.lo, inst.hi, 1e9f)) continue;
+        moversDrawn_++;
+        moversSent_ += inst.send(shape->second);
         renderer_->draw(inst, glm::mat4(1), d.alpha, d.unlit, shape->second.worldLook);
       }
   }
@@ -1250,8 +1261,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   if (static const bool hitches = std::getenv("ARDUDWY_HITCHES") != nullptr; hitches) {
     const size_t due = script_->cleanUpDueAt();
     if (ms(f0, f6) > 10 || due != cleanUpDueAt_)
-      std::printf("hitch: %.1f ms  script %.1f other %.1f town %.1f world %.1f (sectors %.1f, uploads %d, %.1f ms) movers %.1f (script %.1f, %d new %.1f, %d bodies %.1f) hud %.1f%s\n", ms(f0, f6),
-                  ms(f0, f1), ms(f1, f2), ms(f2, f3), ms(f3, f4), sectorMs_, uploads_, uploadMs_, ms(f4, f5), moversScriptMs_, moversAdded_, moversFormMs_, moversBent_, moversBendMs_, ms(f5, f6),
+      std::printf("hitch: %.1f ms  script %.1f other %.1f town %.1f world %.1f (sectors %.1f, uploads %d, %.1f ms) movers %.1f (script %.1f, %d new %.1f, %d bodies %.1f, %d drawn of %d, %d sent) hud %.1f%s\n", ms(f0, f6),
+                  ms(f0, f1), ms(f1, f2), ms(f2, f3), ms(f3, f4), sectorMs_, uploads_, uploadMs_, ms(f4, f5), moversScriptMs_, moversAdded_, moversFormMs_, moversBent_, moversBendMs_, moversDrawn_, moversListed_, moversSent_, ms(f5, f6),
                   due != cleanUpDueAt_ ? (" CLEAN-UP, next at " + std::to_string(due >> 20) + " MB").c_str() : "");
     cleanUpDueAt_ = due;
   }

@@ -281,6 +281,7 @@ class App {
   double moversScriptMs_ = 0;  // the game's movers this frame, read from the script
   int moversAdded_ = 0;        // and how many shapes were new
   double moversFormMs_ = 0;    // making those
+  int moversListed_ = 0, moversDrawn_ = 0, moversSent_ = 0;  // how many shapes there were to draw, were in view, and had moved
   int moversBent_ = 0;         // the bodies that moved
   double moversBendMs_ = 0;    // bending them
   float perfAge_ = 0;  // seconds of lightning's flash left

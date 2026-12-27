@@ -62,7 +62,145 @@ void Mesh::upload(const Geometry& g) {
   count = g.lods.empty() ? int(g.i.size()) : g.lods[0].first;  // the full detail (the coarser versions follow it)
 }
 
+GroundPages& groundPages() {
+  static GroundPages pages;
+  return pages;
+}
+
+#ifndef __SWITCH__
+bool GroundPages::add(Mesh& m, const Geometry& g, const glm::vec3& shift, int look) {
+  m.free();
+  if (g.empty()) return false;
+  const int nv = (int(g.v.size()) + 63) / 64 * 64, ni = (int(g.i.size()) + 191) / 192 * 192;
+  int at = -1, spare = -1;
+  for (size_t k = 0; k < pages_.size() && at < 0; k++) {
+    Page& p = pages_[k];
+    if (!p.vao) spare = int(k);
+    else if (p.vertices == nv && p.indices == ni && p.look == look) {
+      for (size_t r = 0; r < p.resting.size();)
+        if (frame_ - p.resting[r].second > REST) {
+          p.open.push_back(p.resting[r].first);
+          p.resting.erase(p.resting.begin() + long(r));
+        } else r++;
+      if (!p.open.empty()) at = int(k);
+    }
+  }
+  if (at < 0) {
+    if (spare < 0) {
+      spare = int(pages_.size());
+      pages_.emplace_back();
+    }
+    Page& p = pages_[size_t(at = spare)];
+    p = Page{};
+    p.vertices = nv, p.indices = ni, p.look = look;
+    for (int s = SLOTS - 1; s >= 0; s--) p.open.push_back(s);
+    glGenVertexArrays(1, &p.vao);
+    glBindVertexArray(p.vao);
+    glGenBuffers(1, &p.vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, p.vbo);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(SLOTS) * nv * GLsizeiptr(sizeof(Vertex)), nullptr, GL_STATIC_DRAW);
+    glGenBuffers(1, &p.ibo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, p.ibo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(SLOTS) * ni * 4, nullptr, GL_STATIC_DRAW);
+    for (int a = 0; a < 4; a++) {
+      glEnableVertexAttribArray(GLuint(a));
+      glVertexAttribPointer(GLuint(a), a < 3 ? 3 : 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(a * 12)));
+    }
+    glBindVertexArray(0);
+    gpuBytes += (long long)(SLOTS) * (nv * (long long)(sizeof(Vertex)) + ni * 4LL);
+  }
+  Page& p = pages_[size_t(at)];
+  const int slot = p.open.back();
+  // (not waiting for the card: nothing it's drawing is in this slot)
+  const GLbitfield how = GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT;
+  glBindVertexArray(0);
+  glBindBuffer(GL_ARRAY_BUFFER, p.vbo);
+  auto* v = static_cast<Vertex*>(glMapBufferRange(GL_ARRAY_BUFFER, GLintptr(slot) * nv * GLintptr(sizeof(Vertex)), GLsizeiptr(g.v.size() * sizeof(Vertex)), how));
+  bool sound = v != nullptr;
+  glm::vec3 lo(1e9f), hi(-1e9f);
+  if (v) {
+    for (size_t k = 0; k < g.v.size(); k++) {
+      Vertex a = g.v[k];
+      a.x += shift.x, a.y += shift.y, a.z += shift.z;
+      v[k] = a;
+      lo = glm::min(lo, glm::vec3(a.x, a.y, a.z));
+      hi = glm::max(hi, glm::vec3(a.x, a.y, a.z));
+    }
+    sound = glUnmapBuffer(GL_ARRAY_BUFFER) == GL_TRUE;
+  }
+  // (bound as an array buffer: which it is makes no odds to the copying, and no vertex array's in the way)
+  glBindBuffer(GL_ARRAY_BUFFER, p.ibo);
+  if (void* i = sound ? glMapBufferRange(GL_ARRAY_BUFFER, GLintptr(slot) * ni * 4, GLsizeiptr(g.i.size() * 4), how) : nullptr) {
+    const uint32_t base = uint32_t(slot) * uint32_t(nv);
+    std::transform(g.i.begin(), g.i.end(), static_cast<uint32_t*>(i), [base](uint32_t k) { return base + k; });
+    sound = glUnmapBuffer(GL_ARRAY_BUFFER) == GL_TRUE;
+  } else sound = false;
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  if (!sound) return false;
+  p.open.pop_back();
+  p.used++;
+  m.page = at, m.slot = slot;
+  m.lo = lo, m.hi = hi;
+  m.lods = g.lods;
+  m.gridStep = g.gridStep;
+  m.count = g.lods.empty() ? int(g.i.size()) : g.lods[0].first;
+  return true;
+}
+
+void GroundPages::remove(Mesh& m) {
+  Page& p = pages_[size_t(m.page)];
+  p.resting.push_back({m.slot, frame_});
+  m.page = -1;
+  if (--p.used) return;
+  glDeleteVertexArrays(1, &p.vao);
+  glDeleteBuffers(1, &p.vbo);
+  glDeleteBuffers(1, &p.ibo);
+  gpuBytes -= (long long)(SLOTS) * (p.vertices * (long long)(sizeof(Vertex)) + p.indices * 4LL);
+  p = Page{};
+}
+
+void GroundPages::queue(const Mesh& m, int lod) {
+  Page& p = pages_[size_t(m.page)];
+  const bool coarse = lod > 0 && lod <= int(m.lods.size());
+  p.counts.push_back(coarse ? m.lods[size_t(lod - 1)].second : m.count);
+  p.starts.push_back(reinterpret_cast<const void*>((uintptr_t(m.slot) * uintptr_t(p.indices) + uintptr_t(coarse ? m.lods[size_t(lod - 1)].first : 0)) * 4));
+}
+
+void Renderer::drawGround() {
+  GroundPages& ground = groundPages();
+  ground.frame_++;
+  for (auto& p : ground.pages_) {
+    if (p.counts.empty()) continue;
+    bind(*plainP_);
+    if (p.look != plainLook_) {
+      instanceLook_ = -2;
+      look(*plainP_, p.look);
+      plainLook_ = p.look;
+    }
+    const glm::mat4 rel = relative(glm::mat4(1));
+    glUniformMatrix4fv(plainP_->model, 1, GL_FALSE, glm::value_ptr(rel));
+    plainModelSet_ = false;
+    glUniform3f(plainP_->origin, 0, 0, 0);  // (only walls and windows go by it)
+    glBindVertexArray(p.vao);
+#ifdef ARDUDWY_DESKTOP_GL
+    glMultiDrawElements(GL_TRIANGLES, p.counts.data(), GL_UNSIGNED_INT, p.starts.data(), GLsizei(p.counts.size()));
+#else
+    for (size_t k = 0; k < p.counts.size(); k++) glDrawElements(GL_TRIANGLES, p.counts[k], GL_UNSIGNED_INT, p.starts[k]);
+#endif
+    draws++;
+    for (int n : p.counts) triangles += n / 3;
+    p.counts.clear(), p.starts.clear();
+  }
+}
+#else
+bool GroundPages::add(Mesh&, const Geometry&, const glm::vec3&, int) { return false; }
+void GroundPages::remove(Mesh&) {}
+void GroundPages::queue(const Mesh&, int) {}
+void Renderer::drawGround() {}
+#endif
+
 void Mesh::free() {
+  if (page >= 0) groundPages().remove(*this);
   if (vao) glDeleteVertexArrays(1, &vao);
   if (vbo) glDeleteBuffers(1, &vbo);
   if (ibo) glDeleteBuffers(1, &ibo);
@@ -1051,6 +1189,37 @@ void Instanced::update(const Mesh& s, const std::vector<float>& matrices, const 
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STREAM_DRAW);
   gpuBytes += (long long)(data.size() * sizeof(float)) - (long long)bytes;
   bytes = data.size() * sizeof(float);
+}
+
+void Instanced::place(const Mesh& s, std::vector<float>& matrices, std::vector<float>& colours) {
+  count = int(matrices.size() / 16);
+  if (matrices == placed && colours == tinted) return;  // (most of what's about stands still)
+  placed.swap(matrices);
+  tinted.swap(colours);
+  unsent = true;
+  // the box they're all in: each copy's middle, as far about as its shape goes however it's turned; and some to spare,
+  // for a body bent out of the form it was made in, or a flame
+  const glm::vec3 middle = (s.lo + s.hi) * 0.5f;
+  const float half = glm::length(s.hi - s.lo) * 0.5f;
+  lo = glm::vec3(1e9f);
+  hi = glm::vec3(-1e9f);
+  for (int k = 0; k < count; k++) {
+    const glm::mat4 m = glm::make_mat4(&placed[size_t(k) * 16]);
+    const glm::vec3 at(m * glm::vec4(middle, 1));
+    const float r = half * std::max({glm::length(glm::vec3(m[0])), glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2]))}) * 1.25f + 1.5f;
+    lo = glm::min(lo, at - r);
+    hi = glm::max(hi, at + r);
+  }
+}
+
+bool Instanced::send(const Mesh& s) {
+  if (!unsent) return false;
+  unsent = false;
+  const glm::vec3 a = lo, b = hi;
+  const size_t n = placed.size() / 16;
+  update(s, placed, tinted.size() == n * 3 ? tinted : std::vector<float>(n * 3, 1.0f));
+  lo = a, hi = b;  // (what's drawn is told by these)
+  return true;
 }
 
 void Instanced::free() {
