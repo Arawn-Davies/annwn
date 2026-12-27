@@ -24,7 +24,8 @@ export const tiedStyle = (style:Style) => ["Ponytail","Low ponytail","Plait","Tw
 export const locks = (style: Appearance["hair"], dye: number, female: boolean, form?: Form, heightScale = 1) =>
   finish(locksJob(style,dye,female,form,heightScale));
 /** locks a piece at a time (slices.ts). */
-export function* locksJob(style: Appearance["hair"], dye: number, female: boolean, form?: Form, heightScale = 1): Job<T.BufferGeometry> {
+/** `cloth`: how far off the chest what they're wearing is. */
+export function* locksJob(style: Appearance["hair"], dye: number, female: boolean, form?: Form, heightScale = 1, cloth = 0.008): Job<T.BufferGeometry> {
   const cut = cuts[style], long = !!cut;
   const pixie=style==="Textured pixie", crop=style==="French crop", slick=style==="Slick back";
   const quiff=style==="Quiff", bangs=style==="French bob" || crop;
@@ -113,7 +114,7 @@ export function* locksJob(style: Appearance["hair"], dye: number, female: boolea
       const shoulder=1-T.MathUtils.smoothstep(atY,-0.115,0.038);
       const fall=1-T.MathUtils.smoothstep(atY,-0.04,0.026);
       const backZ=0.119-0.077*side**3+shoulder*(0.05+0.04*side);
-      const frontZ=-0.056-0.063*shoulder;
+      const frontZ=form ? -0.056 : -0.056-0.063*shoulder;
       const drape=T.MathUtils.smoothstep(y-atY,0,0.105);
       const target=(front?frontZ:backZ)+wave*0.007+curl*0.009;
       const fringe = Math.min(i,n-i);
@@ -123,24 +124,27 @@ export function* locksJob(style: Appearance["hair"], dye: number, female: boolea
       const wrap = front ? 0.009*Math.sin((fringe-18)*Math.PI/9) : 0;
       const k=points.length/3;
       const level = atY + fall*(front ? 0.022 : -0.006);
+      const across = x*spread*width+0.013*release*t*curl*Math.sin(angle)-Math.sin(angle)*inlet;
       let depth = T.MathUtils.lerp(z,target,drape)+Math.cos(angle)*inlet-wrap*t;
       // Route the two sets of locks around opposite sides of the torso.
       // Fit once to the build, leaving room for breathing and stride motion.
       if (sections && level < 0.075) {
         const centre = Math.round((0.35 + level*heightScale)/0.005);
-        let chest=0, back=0;
-        for (let row=centre-4;row<=centre+4;row++) {
-          const section=sections[row];
-          if (!section) continue;
-          chest=Math.min(chest,section[1]);
-          back=Math.max(back,section[2]);
+        let safe=depth;
+        if (front) {
+          // Plumb from the temple until it meets the chest, then down that:
+          // eased from the one to the other, as a lock bends.
+          const rest=form!.hang(Math.abs(across),0.62+level*heightScale)-cloth-0.014-(j<=rows ? 0.012*(1-t**5) : 0);
+          const h=T.MathUtils.clamp(0.5+(rest-depth)/0.05,0,1);
+          safe=T.MathUtils.lerp(rest,depth,h)-0.025*h*(1-h);
+        } else {
+          let back=0;
+          for (let row=centre-4;row<=centre+4;row++) back=Math.max(back,sections[row]?.[2]??0);
+          safe=Math.max(depth,back+0.016+(j<=rows ? 0.014*(1-t**5) : 0));
         }
-        const clearance = 0.016 + (j<=rows ? 0.014*(1-t**5) : 0);
-        const safe = front ? Math.min(depth,chest-clearance) : Math.max(depth,back+clearance);
         depth = T.MathUtils.lerp(depth,safe,1-T.MathUtils.smoothstep(level,0,0.075));
       }
-      vertex(x*spread*width+0.013*release*t*curl*Math.sin(angle)-Math.sin(angle)*inlet,
-        level, depth,
+      vertex(across, level, depth,
         shade*(j>rows?0.56:0.91+t*(0.16+0.09*wave)+0.055*Math.sin(angle*47+t*3)));
       // Share crown vertices so normals flow uninterrupted into the lengths.
       const split = i===splitAt-1 || i===n-splitAt;

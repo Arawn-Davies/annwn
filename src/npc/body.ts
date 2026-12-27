@@ -43,6 +43,8 @@ export type Form = {
   pit: number;
   /** Its size at a height above the hips, without the arms: half its width, and its front (-) and back. */
   girth: (y: number) => [width: number, front: number, back: number];
+  /** How far forward (-) it comes `x` from its middle at a height above the hips, or anywhere straight above there: what hangs down in front of it rests on that. */
+  hang: (x: number, y: number) => number;
   /** How much fuller than an oval of that size a thigh is there, between front and side. */
   full: (y: number) => number;
 };
@@ -265,6 +267,7 @@ export function* bodyFormJob(sex: Sex, build: Build): Job<Form> {
   for (let i = 0; i < reach.length; i++) if (s.arm[i] > 0.33 && s.arm[i] < 0.67) pit = Math.min(pit, skin[3 * i + 1] - HIP);
   // where the surface crosses each of a run of heights (its points alone leave gaps between them)
   const LOW = -0.84, STEP = 0.012, ROWS = 131, rows = Array.from({ length: ROWS }, (): [number, number, number] => [0, Infinity, -Infinity]), across: number[] = [];
+  const WIDE = 22, front = new Float32Array(ROWS * WIDE).fill(Infinity); // (its front, a centimetre at a time out from the middle)
   for (let i = 0; i < realFine; i++) {
     if (i % 32768 === 32767) yield;
     const a = fine[i], b = fine[i % 3 === 2 ? i - 2 : i + 1], ya = (skin[3 * a + 1] - HIP - LOW) / STEP, yb = (skin[3 * b + 1] - HIP - LOW) / STEP;
@@ -275,12 +278,23 @@ export function* bodyFormJob(sex: Sex, build: Build): Job<Form> {
       if (x > row[0]) row[0] = x;
       if (z < row[1]) row[1] = z;
       if (z > row[2]) row[2] = z;
+      const c = Math.round(x * 100);
+      if (c < WIDE && z < front[k * WIDE + c]) front[k * WIDE + c] = z;
       if (k >= 20 && k <= 71 && x > 0.1) across.push(k, x - 0.1, z);
     }
   }
   const girth = (y: number): [number, number, number] => {
     const u = T.MathUtils.clamp((y - LOW) / STEP, 0, ROWS - 1.001), k = Math.floor(u), t = u - k;
     return [0, 1, 2].map((i) => rows[k][i] * (1 - t) + rows[k + 1][i] * t) as [number, number, number];
+  };
+  for (let k = ROWS - 1; k >= 0; k--) for (let c = 0; c < WIDE; c++) {
+    const o = k * WIDE + c;
+    if (front[o] === Infinity) front[o] = c && front[o - 1] < 0 ? front[o - 1] : 0; // (past its side: nothing there to rest on)
+    if (k < ROWS - 1) front[o] = Math.min(front[o], front[o + WIDE]);
+  }
+  const hang = (x: number, y: number): number => {
+    const u = T.MathUtils.clamp((y - LOW) / STEP, 0, ROWS - 1.001), k = Math.floor(u), t = u - k, w = T.MathUtils.clamp(x * 100, 0, WIDE - 1.001), c = Math.floor(w), s = w - c, o = k * WIDE + c;
+    return (front[o] * (1 - s) + front[o + 1] * s) * (1 - t) + (front[o + WIDE] * (1 - s) + front[o + WIDE + 1] * s) * t;
   };
   const fuller = new Float32Array(ROWS + 1);
   for (let i = 0; i < across.length; i += 3) {
@@ -332,7 +346,7 @@ export function* bodyFormJob(sex: Sex, build: Build): Job<Form> {
   // (made meanwhile for someone who couldn't wait: that one, so everyone of a build shares it)
   const made = forms.get(key);
   if (made) return made;
-  const form: Form = { facing, pit, girth, full, sex, at, cage, skin, normal, index: fine.subarray(0, realFine), whole: fine, ...rig, reach };
+  const form: Form = { facing, pit, girth, hang, full, sex, at, cage, skin, normal, index: fine.subarray(0, realFine), whole: fine, ...rig, reach };
   forms.set(key, form);
   return form;
 }

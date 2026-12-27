@@ -486,6 +486,11 @@ function round(over: Over[], [tw, back, front]: [number, number, number], square
 }
 const SINE = Array.from({ length: ROUND }, (_, i) => Math.sin((i * 2 * Math.PI) / ROUND));
 
+/** How far off their chest the outermost of what they're wearing is, metres. */
+export const chestEase = (a: Appearance, weather: string): number => {
+  const layer = weatherLayer(a, weather);
+  return (TOPS[layer === "None" ? a.top : layer] ?? TEE).ease;
+};
 /** `wearJob`, all at once. */
 export const wear = (base: Appearance, weather: string): Worn => finish(wearJob(base, weather));
 /** What someone's wearing, made a piece at a time (slices.ts). */

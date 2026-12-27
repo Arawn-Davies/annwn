@@ -5,7 +5,7 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { weatherLayer, type Appearance, tones, fabric, hairDyes } from "./appearance";
 import { BONE_COUNT, HIP, bodyFormJob, boneMatrices, rimJob, type Form } from "./body";
-import { box, cord, loft, oval, tint, wearJob, type Worn } from "./clothes";
+import { box, chestEase, cord, loft, oval, tint, wearJob, type Worn } from "./clothes";
 import { type Job, finish } from "../shared/slices";
 import { hair } from "./wardrobe";
 import { buildSkirt } from "./skirt";
@@ -479,7 +479,9 @@ export function dressForWeather(a: Appearance, weather: string, ...groups: T.Gro
 }
 const bodyKeyOf = (a: Appearance, weather: string) => [a.sex,a.build,a.skin,a.top,a.topColour,a.legs,a.legColour,a.hosiery,
   a.shoes,a.shoeColour,a.shoeTrim,a.accessory,a.accent,weatherLayer(a,weather)].join("/");
-const headKeyOf = (a: Appearance) => [a.sex,a.build,a.skin,a.face,a.eyes,a.hair,a.dye,a.hat,a.beard,a.glasses,a.accent].join("/");
+const headKeyOf = (a: Appearance, weather: string) => [a.sex,a.build,a.skin,a.face,a.eyes,a.hair,a.dye,a.hat,a.beard,a.glasses,a.accent,
+  // (long hair lies on what they're wearing)
+  looseStyle(a.hair) ? chestEase(a,weather) : 0].join("/");
 
 /** Someone's clothes, head and hair, made and not yet on anyone. The slow part of dressing them: `putOn` is the rest. */
 export type Made = { worn?: Omit<Worn,"form"> & { form: Pick<Form,"at"> }; head?: G; lengths?: G; short?: G };
@@ -491,7 +493,7 @@ export function* makeJob(a: Appearance, weather: string, body = true, portrait =
   const tied = tiedStyle(a.hair);
   const lengths = tied ? tiedLengths(a) : looseStyle(a.hair)
     ? (yield* locksJob(a.hair,hairDyes[a.dye],a.sex === "Female",yield* bodyFormJob(a.sex,a.build),
-        a.face === "Long" ? 1.06 : a.face === "Round" ? 0.97 : 1))
+        a.face === "Long" ? 1.06 : a.face === "Round" ? 0.97 : 1, chestEase(a,weather)))
       .scale(a.face === "Round" ? 1.085 : a.face === "Long" ? 0.94 : 1,
         a.face === "Long" ? 1.06 : a.face === "Round" ? 0.97 : 1,1)
     : undefined;
@@ -509,7 +511,7 @@ export function* makeJob(a: Appearance, weather: string, body = true, portrait =
 /** dressForWeather a piece at a time (slices.ts): the groups are as they were until its last step. */
 export function* dressJob(a: Appearance, weather: string, ...groups: T.Group[]): Job {
   // Keep the existing body and its GPU buffers when editing only the portrait.
-  const bodyKey = bodyKeyOf(a,weather), headKey = headKeyOf(a);
+  const bodyKey = bodyKeyOf(a,weather), headKey = headKeyOf(a,weather);
   const keepBody = groups.every(group => group.userData.bodyKey === bodyKey);
   const keepHead = groups.every(group => group.getObjectByName("head")?.userData.headKey === headKey);
   if (keepBody && keepHead) return;
@@ -517,7 +519,7 @@ export function* dressJob(a: Appearance, weather: string, ...groups: T.Group[]):
 }
 /** Dress `groups` in what's been made for them (makeJob, or tailor.ts). */
 export function putOn(a: Appearance, weather: string, { worn, head, lengths, short }: Made, ...groups: T.Group[]) {
-  const bodyKey = bodyKeyOf(a,weather), headKey = headKeyOf(a), keepHead = !head;
+  const bodyKey = bodyKeyOf(a,weather), headKey = headKeyOf(a,weather), keepHead = !head;
   const parts: Record<string,G> = head ? { head } : {};
   if (worn) Object.assign(parts,{ leftShoe: worn.leftShoe, rightShoe: worn.rightShoe });
   const cloth = new T.MeshStandardMaterial({vertexColors:true, roughness:0.82});

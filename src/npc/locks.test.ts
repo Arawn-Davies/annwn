@@ -61,7 +61,7 @@ test("turning the head leaves the loose lengths outside the chest and back", () 
     for (let i=0;i<attr.count;i++) {
       if (attr.getY(i)>-0.015) continue;
       hair.getVertexPosition(i,v).applyMatrix4(relative);
-      const [,front,back] = form.girth(v.y);
+      const back = form.girth(v.y)[2], front = form.hang(Math.abs(v.x),v.y); // (the chest where the lock is, not at its fullest)
       clearance = Math.min(clearance,attr.getZ(i)<0 ? front-v.z : v.z-back);
       count++;
     }
@@ -106,3 +106,37 @@ test("all haircuts survive customisation and have a seated version", () => {
     detail(false);
   }
 },30000);
+
+test.each(["Long", "Sleek centre part", "Beach waves", "Butterfly layers", "Deep side part"] as const)("%s falls straight down at the front, onto the chest, and lies against it", (hair) => {
+  for (const build of ["Regular", "Slim", "Broad", "Full"] as const) {
+    const f = buildHumanFigure(4242, true, true);
+    dressFigures({ ...defaults, sex: "Female", hair, build, top: "Vest", outerwear: "None" }, f.group);
+    const mesh = f.group.getObjectByName("lengths") as T.SkinnedMesh, form = bodyForm("Female", build);
+    const p = mesh.geometry.attributes.position, v = new T.Vector3(), ahead: string[] = [];
+    let least = Infinity, count = 0;
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      // (the front locks, from under the jaw down; the face's own hairline is no part of it)
+      if (v.z > 0 || v.y > -0.03) continue;
+      const body = form.hang(Math.abs(v.x), 0.62 + v.y), off = Math.min(body, -0.056) - v.z;
+      count++;
+      least = Math.min(least, body - v.z);
+      if (off > 0.05) ahead.push(`${v.x.toFixed(3)} ${v.y.toFixed(3)} ${off.toFixed(3)}`);
+    }
+    expect(count).toBeGreaterThan(200);
+    expect(ahead, `${build}: hung out in front of where it'd rest`).toEqual([]);
+    expect(least, `${build}: into the chest`).toBeGreaterThan(0.004);
+  }
+});
+
+test("over a thick coat the hair lies on the coat", () => {
+  const f = buildHumanFigure(4242, true, true), form = bodyForm("Female", "Regular");
+  const least = (outerwear: "None" | "Puffer") => {
+    dressFigures({ ...defaults, sex: "Female", hair: "Long", build: "Regular", top: "Vest", outerwear }, f.group);
+    const p = (f.group.getObjectByName("lengths") as T.SkinnedMesh).geometry.attributes.position;
+    let n = Infinity;
+    for (let i = 0; i < p.count; i++) if (p.getZ(i) < 0 && p.getY(i) < -0.12) n = Math.min(n, form.hang(Math.abs(p.getX(i)), 0.62 + p.getY(i)) - p.getZ(i));
+    return n;
+  };
+  expect(least("Puffer")).toBeGreaterThan(least("None") + 0.015);
+});
