@@ -124,7 +124,12 @@ export function weatherLayer(a: Appearance, weather: string) {
   return weather === "snow" || weather === "thunderstorm" ? "Wool coat" : weather === "rain" ? "Raincoat" : "None";
 }
 
-export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a: Appearance) => void) {
+/** How long a slider stands still before the face is made again as it says (ms): the whole figure's dressed each time. */
+const SETTLES = 250;
+
+/** The Character page, and the Face page off it. What it returns is asked every frame: how the preview's seen, while
+ * either's open. */
+export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a: Appearance) => void, clock: () => number = Date.now) {
   const page = model.makePage("character", "Character");
   const ui = model.uiFor(page);
   const views = ["Full body", "Face", "Outfit"];
@@ -135,7 +140,19 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
   let original = get();
   let selected: string | undefined;
   const looks = new Map<Appearance["sex"],Appearance>();
-  page.onShow = () => { original = get(); selected = undefined; angle = zoom = headYaw = 0; view = 0; };
+  // the sliders as they're being moved, not on the figure yet, and when they last were
+  let moving: Appearance | undefined, movedAt = 0;
+  const settle = () => {
+    const a = moving;
+    moving = undefined;
+    if (a) apply(a);
+  };
+  let within = false; // (on the Face page, or just back from it: still the one visit, for Undo)
+  page.onShow = () => {
+    settle();
+    if (within) return;
+    original = get(); selected = undefined; angle = zoom = headYaw = 0; view = 0;
+  };
   ui.cycle("View", views, v => v, () => views[view], v => { view = views.indexOf(v); zoom = framing[view]; });
   const nearest = () => radians.reduce((best, r, i) =>
     Math.cos(angle-r) > Math.cos(angle-radians[best]) ? i : best, 0);
@@ -177,11 +194,28 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
       zoom = framing[view];
     });
   }
+  ui.action("Face…", () => model.show("face"));
+  facePage();
   ui.action("Undo changes", () => { selected = undefined; apply(original); view = angle = zoom = headYaw = 0; });
   ui.action("Reset to defaults", () => { selected = undefined; apply(defaultLook(get().sex)); view = angle = zoom = headYaw = 0; });
   model.link("Character…", "character");
+  function facePage() {
+    const face = model.makePage("face", "Face"), ui = model.uiFor(face);
+    face.onShow = () => { within = true; view = 1; zoom = framing[1]; };
+    // (a face just chosen is seen as it is, with none of the last one's changes)
+    ui.cycle<string>(labels.features, [...choices.features], v => v, () => get().features,
+      v => { moving = undefined; apply({ ...get(), ...noSliders, features: v as Appearance["features"] }); });
+    for (const k of sliderKeys)
+      ui.slider(sliders[k], leastOf(k), 1, 0.02, () => (moving ?? get())[k], v => {
+        moving = { ...(moving ?? get()), [k]: Math.round(v * 100) / 100 + 0 };
+        movedAt = clock();
+      }, v => `${v > 0 && k !== "age" ? "+" : ""}${Math.round(v * 100)}%`);
+    ui.action("Reset sliders", () => { moving = undefined; apply({ ...get(), ...noSliders }); });
+  }
   return (travel = 0, vertical = 0, horizontal = 0) => {
-    if (model.current() !== page) return;
+    const on = model.current(), here = on === page || on?.id === "face";
+    if (moving && (on?.id !== "face" || clock() - movedAt >= SETTLES)) settle();
+    if (!here) return void (within = false);
     if (travel && Number.isFinite(travel)) angle = (angle - travel * Math.PI * 0.8) % (2 * Math.PI);
     if (vertical && Number.isFinite(vertical)) zoom = Math.min(2.3,Math.max(0,zoom-vertical*1.55));
     if (horizontal && Number.isFinite(horizontal)) headYaw = Math.max(-0.92, Math.min(0.92, headYaw-horizontal*2.1));
