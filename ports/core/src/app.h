@@ -27,6 +27,7 @@
 #include "body.h"
 #include "script.h"
 #include "underfoot.h"
+#include "underpass.h"
 #include "text.h"
 #include "throng.h"
 
@@ -121,6 +122,8 @@ class App {
   std::vector<glm::vec3> railProfile_;
   /** Where the map has a structure that isn't there (world/notStructures.ts): x and z from, x and z to. */
   std::vector<glm::vec4> notStructures_;
+  /** The roads that go under a junction (underpass.h): opened as each tile comes in. */
+  std::vector<Underpass> underpasses_;
   float cutBed(float x, float z, float terrain) const;
   /** The tiles with ground under a bridge: their roads laid on it as they come in (underfoot.h layUnderBridges). */
   std::set<std::pair<int, int>> bridged_;

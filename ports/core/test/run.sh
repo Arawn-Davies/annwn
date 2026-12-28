@@ -16,4 +16,6 @@ if [ -n "$glm" ]; then
   ports/build/tests/distant
   c++ -std=c++17 -O1 -Wall -Wextra -isystem "$glm" -o ports/build/tests/waste ports/core/test/waste_test.cpp
   ports/build/tests/waste
+  c++ -std=c++17 -O1 -Wall -Wextra -isystem "$glm" -o ports/build/tests/underpass ports/core/test/underpass_test.cpp ports/core/src/underpass.cpp
+  ports/build/tests/underpass
 fi

@@ -110,6 +110,16 @@ App::App(const AppConfig& cfg) {
     railProfile_.emplace_back(p.at(0).get<float>(),p.at(2).get<float>(),p.at(1).get<float>());
   const auto none = nlohmann::json::parse(script_->text("NOT_STRUCTURES"), nullptr, false);
   if (none.is_array()) for (const auto& r : none) notStructures_.emplace_back(r.at("x0"), r.at("z0"), r.at("x1"), r.at("z1"));
+  const auto under = nlohmann::json::parse(script_->text("UNDERPASSES"), nullptr, false);
+  if (under.is_array()) for (const auto& u : under) {
+    const auto &a = u.at("from"), &b = u.at("to");  // (x, z, and the road's height there)
+    Underpass p{{a.at(0), a.at(2), a.at(1)}, {b.at(0), b.at(2), b.at(1)}, u.at("half"), u.at("headroom"), {}};
+    for (const auto& w : u.at("ways")) {
+      const auto& c = w.at("points");
+      p.ways.push_back({{c.at(0), c.at(1)}, {c.at(c.size() - 2), c.at(c.size() - 1)}, w.at("width")});
+    }
+    underpasses_.push_back(std::move(p));
+  }
   sectored_ = pack_->sectored();
   if (sectored_) {
     // (named as src/world/joined.ts names them: a square an earlier world has too, with this world's number after)
@@ -568,6 +578,12 @@ void App::upload(LoadedUnit& l) {
         if (x >= r.x && x <= r.z && z >= r.y && z <= r.w) l.geometry[k] = {};
     }
     auto& vertices = l.geometry[k].v;
+    for (const Underpass& p : underpasses_) {
+      const glm::vec3 lo = glm::min(p.from, p.to) - 20.f, hi = glm::max(p.from, p.to) + 20.f;
+      if (mesh.hi.x < lo.x || mesh.lo.x > hi.x || mesh.hi.z < lo.z || mesh.lo.z > hi.z) continue;
+      if (mesh.name.rfind("tile:", 0) == 0) openMouths(l.geometry[k], glm::vec3(mesh.matrix[3]), p);
+      else if (mesh.name.rfind("roads:", 0) == 0) dropWays(l.geometry[k], glm::vec3(mesh.matrix[3]), p, mesh.name.rfind("roads:street", 0) == 0);
+    }
     if (mesh.lod && !railProfile_.empty() && mesh.hi.z >= railProfile_.front().z && mesh.lo.z <= railProfile_.back().z) {
       for (size_t i=1; i<railProfile_.size(); ++i) {
         if (mesh.hi.x < std::min(railProfile_[i-1].x,railProfile_[i].x)-11 ||
