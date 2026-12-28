@@ -1,14 +1,14 @@
 # Annwn: handoff
 
-Brought up to date 2026-12-25. State of the project for whoever picks it up next, human or agent. `README.md` and the
+Brought up to date 2026-12-28. State of the project for whoever picks it up next, human or agent. `README.md` and the
 rest of `docs/` cover how to build and play; this covers where things stand, what was decided and why, and what to do
 next.
 
 ## What this is
 
 An open-world sandbox game set in real places, built from open geodata. It began as Harlech and the Ardudwy coast, in
-the browser. It's now all of North Wales, the Marches and Leicestershire, in the browser, as a native macOS app, and as
-a homebrew port for the Switch. It is an original game in the third-person driving-sandbox genre: nothing is taken from
+the browser. It's now all of North Wales, the Marches and Leicestershire, and Avalon, a made-up island, in the browser,
+as native macOS and Windows apps, and as a homebrew port for the Switch. It is an original game in the third-person driving-sandbox genre: nothing is taken from
 any existing game, and the title must not be patterned on one.
 
 The measure of success is that someone who knows Harlech recognises it.
@@ -19,10 +19,11 @@ The measure of success is that someone who knows Harlech recognises it.
 |---|---|
 | **Gogledd Cymru** | All six counties built: 139,025 tiles of 256 m, 615,000 buildings. Ardudwy has hand-made content; elsewhere it's the land, streets, buildings, traffic and people the data gives |
 | **Y Gororau** | Built: 63,844 tiles, from Newtown and Welshpool to Shrewsbury, Chester and the Wirral. No content of its own yet |
-| **Leicestershire** | Built: 51,920 tiles, 658,000 buildings. The Clock Tower and the city's own mix of house styles; no other content yet |
-| **One map** | In the browser and the native game: Leicestershire joined on east of Shrewsbury by the A5. The Switch still has separate maps with a flight between them. Trains run on the Cambrian line alone |
+| **Leicestershire** | Built: 51,920 tiles, 658,000 buildings. The Clock Tower and the city's own mix of house styles, an underpass you can go down into (natively without a bake), a coast of its own. The cathedral, the two stadiums and the market are models drawn as the game runs, with no new bake |
+| **Avalon** | A made-up island with towns, mountains, lakes and a railway round it, south of Leicestershire across a channel. Its files are made by code. It's meant to be the whole of an offline game with a small download; the online game has every region |
+| **One map** | In the browser and the native game: Leicestershire joined on east of Shrewsbury by the A5, Avalon south of it, and sea with a ragged coast wherever no region has ground. The Switch still has separate maps with a flight between them. Each region's trains run on one line only |
 | **Buildings and streets** | Scanned brick, stone, render and roofs by place; set-in windows with rooms; kerbs, pavements and markings; interiors by what a building is |
-| **The player** | One continuous MakeHuman body, five builds, both sexes, all clothes cut from it. The crowd still has the older figure |
+| **The player** | One continuous MakeHuman body, five builds, both sexes, all clothes cut from it, a face with ready-made choices and sliders. Everyone out of doors has the same body, police and army too |
 | **macOS app** | The best version: the joined map, about 60 fps at 1280 × 720 in Harlech and Welshpool on an M1 Pro |
 | **Switch** | Builds in CI. Not tried on a console since the counties, the new buildings and the new body went in |
 | **Windows** | Builds in Docker (`ports/desktop/windows/build.sh`), and CI starts it on Windows. Plays the joined map on a laptop with Intel graphics. Nothing packaged |
@@ -30,16 +31,18 @@ The measure of success is that someone who knows Harlech recognises it.
 | **Xbox** | The browser version runs in Edge; a native build is only a plan (`ports/xbox/README.md`) |
 | **PC VR (Oculus Quest 2)** | Only a note of what it needs (`ports/openxr/README.md`) |
 
+Volumetric clouds are in the native games only (ERYRI, with a setting to turn them off); the browser keeps its own clouds.
+
 `main` is protected by a ruleset: changes go through pull requests, and CI runs on each (the web game's types, tests
 and build; the pipeline's tests; the Switch `.nro`; the macOS app; the Windows game, built and started). Changes to docs alone don't run it. There are about
-1,730 web tests and 360 pipeline and bake tests.
+2,470 web tests and 360 pipeline and bake tests.
 
 ## How it is put together
 
 ```
 regions/<id>/               a place: region.toml (origin, bounds, detailed areas, joins), sources.toml (its data),
                             osm/ (snapshots, ODbL), index.ts and content/ (the game's side of it)
-  gogledd-cymru/  y-gororau/  leicestershire/     the maps      test-dolgellau/   a 5 km² one, for trying things
+  gogledd-cymru/  y-gororau/  leicestershire/     the maps      avalon/   test-dolgellau/   a 5 km² one, for trying things
 pipeline/ardudwy_pipeline/  Python and GDAL, run only inside Docker: data in, public/regions/<id>/ out
 src/                        the game. src/main.ts is the browser's; src/shared/port.ts the native ports' way in
   region/                   what a region is (api.ts), which one is played, travel and joins
@@ -58,7 +61,7 @@ Conventions worth knowing before touching anything:
 
 - **Coordinates:** British National Grid metres minus the region's origin. X east, Y up, **Z south**. Heading 0 faces
   north (−Z); positive turns left. On the joined map Leicestershire is moved by x +131072, z +8192, whole sectors, so
-  its files don't change.
+  its files don't change; Avalon by x +131072, z +45056.
 - **Heights on disk:** little-endian uint16, `metres = v * 0.02 − 100`. Tiles are 257 × 257 with shared edges.
 - **Sectors:** 4096 m squares (16 × 16 tiles). Everything near you is loaded and dropped by sector.
 - **`groundHeight` follows the triangles actually drawn** at stride 2, not a smooth blend. Things are draped on that
@@ -68,6 +71,9 @@ Conventions worth knowing before touching anything:
 - **The figure:** its front is −Z and its joints turn in the order YXZ. `src/npc/body.ts` is the body and the cutting of
   cloth, `clothes.ts` every garment, `skirt.ts` skirts and dresses, `avatar.ts` puts them on. The web skins it on the
   GPU; the native ports bend it on the CPU (`ports/core/src/body.cpp`).
+- **A landmark needs no bake.** One without `baked: true` in its region's `landmarks` is drawn as the game runs, and the
+  outlines in its `site` say which of the map's buildings it stands in place of (`src/world/landmarks.ts`,
+  `builtOver.ts`, `ports/core/src/sites.h`). A later bake leaves it out of the baked files.
 - **QuickJS has no JIT.** What's quick in a browser can be a visible stop natively. A new outfit costs a quarter to
   three quarters of a second there; keep per-frame work out of closures that refer to themselves
   (`docs/desktop-bench.md`).
@@ -106,6 +112,7 @@ and named residents.
 ## Known problems
 
 **The map**
+- From high up, specks of sand show through the sea off Harlech.
 - Only the A5 is laid across the join. The other roads there (about 18 on Leicestershire's side, 49 on Y Gororau's)
   stop at it, because the places they'd lead to aren't next to each other.
 - North and south of the join, where one map reaches further than the other, only the backdrop is drawn.
@@ -120,8 +127,7 @@ and named residents.
 - The browser's Classic renderer and night haven't been checked with the new surfaces as closely as the native game.
 
 **People**
-- The crowd has the old jointed figure, not the new body.
-- The hairline is jagged close up, and long hair can show through a top.
+- The hairline is jagged close up, and long hair can go into a backpack.
 - The new body hasn't been checked in the game in every pose: driving, cycling, swimming, parachuting, the jetpack,
   and holding each weapon.
 - Bailing out of boats, trains and buses hasn't been tried.
@@ -140,15 +146,19 @@ and named residents.
 
 ## What to do next
 
-1. **The new body in the streets:** proper men and women, with something to keep the crowd cheap.
+1. **Railways:** trains on the lines that are drawn but empty (Leicester's other tracks, the Great Central,
+   Shrewsbury's), which needs no bake.
 2. **Rebuild time:** a Gogledd Cymru build with nothing changed takes an hour, 39 minutes of it levelling every tile
    across its roads again (`ports/INCREMENTAL.md`).
-3. **Bake Gogledd Cymru again** with today's code (Leicestershire was rebuilt and baked on 2026-12-25).
+3. **Bake Gogledd Cymru again** with today's code, and lay more roads over the joins, which can't be done without a
+   build. Both take hours: only with the owner's yes to the time.
 4. **The joined map on the Switch,** and rules by place.
 5. **More sound** (`docs/superpowers/specs/2026-12-24-audio-design.md`): the effects are in, all made in code. Still to
    come: recordings where those sound like toys. No music or car radio: the owner doesn't want them. Ask before voices.
-6. **Volumetric clouds** (the one-map design's last section).
-7. **The Switch on a console:** measure, then fix what that shows.
+6. **The rest of Leicester:** the National Space Centre, the universities, the Golden Mile. The county cricket ground and
+   Saffron Lane's stadium are still plain blocks.
+7. **The town's frame rate** natively, with a crowd about.
+8. **The Switch on a console:** measure, then fix what that shows.
 
 The regions still to come are in the [roadmap](superpowers/specs/2026-12-15-regions-toolkit-roadmap.md).
 
