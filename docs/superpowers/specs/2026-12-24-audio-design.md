@@ -1,7 +1,8 @@
 # Sound: effects, ambience and music
 
 Status, 2026-12-25: the effects are built, on the web and natively (stages 1 to 5 below), every one of them made in
-code. No recordings are used yet, so there's no `audio/sources.toml`. Music, the radio and voices haven't been started.
+code. No recordings are used yet, so there's no `audio/sources.toml`. There's no music or
+car radio, and there won't be: the owner doesn't want them (2026-12-28). Voices haven't been started: ask first.
 
 ## Today
 

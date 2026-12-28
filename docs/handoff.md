@@ -146,7 +146,7 @@ and named residents.
 3. **Bake Gogledd Cymru again** with today's code (Leicestershire was rebuilt and baked on 2026-12-25).
 4. **The joined map on the Switch,** and rules by place.
 5. **More sound** (`docs/superpowers/specs/2026-12-24-audio-design.md`): the effects are in, all made in code. Still to
-   come: recordings where those sound like toys, music, the car radio and voices.
+   come: recordings where those sound like toys. No music or car radio: the owner doesn't want them. Ask before voices.
 6. **Volumetric clouds** (the one-map design's last section).
 7. **The Switch on a console:** measure, then fix what that shows.
 
