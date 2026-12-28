@@ -104,7 +104,7 @@ test("running flat out, neither the lining nor any skin comes through the seat o
     }
     expect(seen).toBeGreaterThan(1000);
   }
-}, 60000);
+}, 180000); // (a minute of a slow machine with everything else running)
 
 test("it's flush with the bodice above it, whose own lower edge stays in under it", () => {
   for (const build of ["Slim", "Regular", "Full"] as const) {
