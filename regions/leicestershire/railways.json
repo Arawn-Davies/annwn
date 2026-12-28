@@ -1,0 +1,169 @@
+{
+ "links": [
+  [
+   -1038.11,
+   7050,
+   -1025.8,
+   6950
+  ],
+  [
+   2133.48,
+   -600,
+   2133.7,
+   -750,
+   2129.27,
+   -900
+  ],
+  [
+   -701.14,
+   10500,
+   -717.01,
+   10700
+  ],
+  [
+   -5600.39,
+   -8960,
+   -5589.36,
+   -8900
+  ]
+ ],
+ "lines": [
+  {
+   "name": "Midland Main Line",
+   "stock": "intercity",
+   "speed": 45,
+   "runOn": 2500,
+   "stations": [
+    {
+     "name": "East Midlands Parkway",
+     "x": -10276,
+     "z": -19653
+    },
+    {
+     "name": "Loughborough",
+     "x": -5721,
+     "z": -10538
+    },
+    {
+     "name": "Leicester",
+     "x": -587,
+     "z": 5821
+    },
+    {
+     "name": "Market Harborough",
+     "x": 14186,
+     "z": 22494
+    }
+   ],
+   "every": 120
+  },
+  {
+   "name": "Loughborough line",
+   "stock": "unit",
+   "main": true,
+   "speed": 33,
+   "runOn": 2500,
+   "stations": [
+    {
+     "name": "Loughborough",
+     "x": -5688,
+     "z": -10497
+    },
+    {
+     "name": "Barrow-upon-Soar",
+     "x": -2222,
+     "z": -7207
+    },
+    {
+     "name": "Sileby",
+     "x": 242,
+     "z": -5193
+    },
+    {
+     "name": "Syston",
+     "x": 2110,
+     "z": -1108
+    },
+    {
+     "name": "Leicester",
+     "x": -512,
+     "z": 5745
+    }
+   ],
+   "every": 120
+  },
+  {
+   "name": "Birmingham line",
+   "stock": "express",
+   "speed": 36,
+   "runOn": 2500,
+   "stations": [
+    {
+     "name": "Hinckley",
+     "x": -17230,
+     "z": 16775
+    },
+    {
+     "name": "Narborough",
+     "x": -5875,
+     "z": 12643
+    },
+    {
+     "name": "South Wigston",
+     "x": -1220,
+     "z": 11361
+    },
+    {
+     "name": "Leicester",
+     "x": -512,
+     "z": 5745
+    },
+    {
+     "name": "Melton Mowbray",
+     "x": 15302,
+     "z": -8739
+    },
+    {
+     "name": "Oakham",
+     "x": 25678,
+     "z": 958
+    }
+   ],
+   "every": 120
+  },
+  {
+   "name": "Great Central Railway",
+   "stock": "steam",
+   "speed": 20,
+   "every": 288,
+   "turns": [
+    true,
+    true
+   ],
+   "runOn": 70,
+   "stations": [
+    {
+     "name": "Loughborough Central",
+     "x": -5658,
+     "z": -9402
+    },
+    {
+     "name": "Quorn and Woodhouse",
+     "x": -5055,
+     "z": -6111
+    },
+    {
+     "name": "Rothley",
+     "x": -3117,
+     "z": -2155
+    },
+    {
+     "name": "Leicester North",
+     "x": -1283,
+     "z": 1814
+    }
+   ],
+   "down": 134
+  }
+ ]
+}

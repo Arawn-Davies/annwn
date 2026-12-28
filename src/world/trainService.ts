@@ -1,186 +1,15 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { CAR_LENGTH, CEILING, INNER_HALF_WIDTH, SEAT_HEIGHT, seatsIn } from "./carriage";
+import { CAR_LENGTH } from "./carriage";
 import { SEA_LEVEL } from "../shared/look";
-import { BRAKE, DWELL, LINE_SPEED, type Railway, type Train, newTrain, roadAt, roadOf, stepTrain } from "./railway";
+import { BRAKE, DWELL, LINE_SPEED, type Railway, type Train, endsOf, newTrain, roadAt, roadOf, stepTrain } from "./railway";
+import { aheadOf, carsOf, trainLength } from "./rollingStock";
 import { FOLLOW_GAP, crowdsSight, limits, meetingInSight, resolve, sightWindow } from "./signalling";
 import { alongAfter, servicesAround, type servicesFor, timeAt } from "./timetable";
+import { turnWheels } from "./steamEngine";
+import { buildCar, buildTrainCar, lightCar } from "./trainCars";
 
-/** Metres: one car of the two-car diesel unit (defined with the carriage's layout). */
-export { CAR_LENGTH };
-
-/**
- * One car of the two-car diesel unit, its front along -Z: its body's section (straight sides, a curved roof)
- * along its length, the red stripe, the window band (`trainWindows`: lit after dark), two doors a side, the
- * underframe and two bogies on their wheels; on the front car, a nose sloping back to the cab's screen, in the
- * yellow warning paint, with its lights.
- *
- * Every train's the same two carriages, so each is made once and the rest are copies sharing its shapes and paint (the
- * lamps go on in all of them together): made again for each train, a morning's timetable held the native game up a second.
- */
-export const buildTrainCar = (front: boolean): THREE.Group => (moulds[front ? 0 : 1] ??= makeTrainCar(front)).clone();
-const moulds: THREE.Group[] = [];
-function makeTrainCar(front: boolean): THREE.Group {
-  const g = new THREE.Group();
-  const len = CAR_LENGTH - 0.6, W = 2.8, FLOOR = 1.0, TOP = 3.85;
-  const grey = new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.4, metalness: 0.3 });
-  const red = new THREE.MeshStandardMaterial({ color: 0xb8202a, roughness: 0.5 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x1b2530, roughness: 0.1, metalness: 0.5, emissive: 0x000000 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 });
-  const steel = new THREE.MeshStandardMaterial({ color: 0x6a6e73, roughness: 0.4, metalness: 0.7 });
-  const yellow = new THREE.MeshStandardMaterial({ color: 0xf2c21a, roughness: 0.5 });
-  const lamp = new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0x605a40 });
-  const doorM = new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.5 });
-  const named = <T extends THREE.Object3D>(o: T, name: string) => ((o.name = name), o);
-  // the body's section (x across, y up): its outline at each end
-  const section = new THREE.Shape();
-  section.moveTo(-W / 2 + 0.05, FLOOR);
-  section.lineTo(W / 2 - 0.05, FLOOR);
-  section.lineTo(W / 2, 3.0);
-  section.quadraticCurveTo(W / 2 - 0.1, TOP - 0.05, 0, TOP);
-  section.quadraticCurveTo(-W / 2 + 0.1, TOP - 0.05, -W / 2, 3.0);
-  section.closePath();
-  const noseLen = front ? 1.6 : 0;
-  // the body, hollow (you ride inside it): the sides below the windows, the roof over them, the pillars between,
-  // and an end wall at each end with a doorway through; the stripe and the window band on each side
-  const zA = -len / 2 + noseLen, zB = len / 2, bodyLen = zB - zA, zMid = (zA + zB) / 2;
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-  const shell: THREE.BufferGeometry[] = [];
-  const BAND_LO = 2.1, BAND_HI = 2.9, SIDE = W / 2 - 0.05;
-  for (const s of [-1, 1]) shell.push(box(0.08, BAND_LO - FLOOR, bodyLen, s * SIDE, (FLOOR + BAND_LO) / 2, zMid));
-  // (the roof: the section's top as a thin shell, its outer curve out and its inner one back)
-  const T = 0.08;
-  const roof = new THREE.Shape();
-  roof.moveTo(W / 2 - 0.05, BAND_HI);
-  roof.lineTo(W / 2, 3.0);
-  roof.quadraticCurveTo(W / 2 - 0.1, TOP - 0.05, 0, TOP);
-  roof.quadraticCurveTo(-W / 2 + 0.1, TOP - 0.05, -W / 2, 3.0);
-  roof.lineTo(-W / 2 + 0.05, BAND_HI);
-  roof.lineTo(-W / 2 + 0.05 + T, BAND_HI);
-  roof.lineTo(-W / 2 + T, 3.0);
-  roof.quadraticCurveTo(-W / 2 + 0.1 + T, TOP - 0.05 - T, 0, TOP - T);
-  roof.quadraticCurveTo(W / 2 - 0.1 - T, TOP - 0.05 - T, W / 2 - T, 3.0);
-  roof.lineTo(W / 2 - 0.05 - T, BAND_HI);
-  roof.closePath();
-  shell.push(new THREE.ExtrudeGeometry(roof, { depth: bodyLen, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, zA));
-  // (the pillars between the windows, at the ends of each bay, and solid where the glass stops short of the ends)
-  const glassLen = len - 4;
-  const pillarZ = new Set<number>();
-  for (const st of seatsIn(front)) pillarZ.add(Math.round((st.z - st.facing * 0.45) * 100) / 100);
-  for (const z of pillarZ) for (const s of [-1, 1]) shell.push(box(0.08, BAND_HI - BAND_LO, 0.12, s * SIDE, (BAND_LO + BAND_HI) / 2, z));
-  for (const [a, b] of [[zA, noseLen / 2 - glassLen / 2], [noseLen / 2 + glassLen / 2, zB]])
-    if (b > a) for (const s of [-1, 1]) shell.push(box(0.08, BAND_HI - BAND_LO, b - a, s * SIDE, (BAND_LO + BAND_HI) / 2, (a + b) / 2));
-  // (each end: the section, with a doorway through it)
-  const end = new THREE.Shape(section.getPoints(6));
-  const doorway = new THREE.Path();
-  doorway.moveTo(-0.45, FLOOR);
-  doorway.lineTo(-0.45, FLOOR + 2.0);
-  doorway.lineTo(0.45, FLOOR + 2.0);
-  doorway.lineTo(0.45, FLOOR);
-  end.holes.push(doorway);
-  for (const z of [zA + 0.03, zB - 0.03]) shell.push(new THREE.ExtrudeGeometry(end, { depth: 0.06, bevelEnabled: false }).translate(0, 0, z - 0.03));
-  const bodyG = mergeGeometries(shell.map((g) => (g.index ? g.toNonIndexed() : g)).map((g) => { g.deleteAttribute("uv"); return g; }))!;
-  bodyG.computeVertexNormals();
-  g.add(named(new THREE.Mesh(bodyG, grey), "body"));
-  const stripe = new THREE.Mesh(mergeGeometries([-1, 1].map((s) => box(0.04, 0.35, bodyLen, s * (SIDE + 0.05), 1.45, zMid)))!, red);
-  // (its own glass, see-through: lit after dark, which the doors' panes and the cab's screen aren't)
-  // (each pane one-sided, twice: its outside face lit after dark, as the whole band was; its inside one plain glass,
-  // so from your seat you see out, not into a lit amber sheet)
-  const pane = (s: number, out: boolean) =>
-    new THREE.PlaneGeometry(glassLen, BAND_HI - BAND_LO)
-      .rotateY(s * (out ? 1 : -1) * (Math.PI / 2))
-      .translate(s * (SIDE + (out ? 0.015 : -0.015)), (BAND_LO + BAND_HI) / 2, noseLen / 2);
-  const glassLook = { color: 0x2a3a48, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.35, depthWrite: false };
-  const windows = named(new THREE.Mesh(mergeGeometries([-1, 1].map((s) => pane(s, true)))!, new THREE.MeshStandardMaterial(glassLook)), "trainWindows");
-  const inside = named(new THREE.Mesh(mergeGeometries([-1, 1].map((s) => pane(s, false)))!, new THREE.MeshStandardMaterial(glassLook)), "trainWindowsInside");
-  g.add(stripe, windows, inside);
-  // inside: the floor, the lining, the seats in their bays, the racks over the windows, the lights down the middle
-  const interior = named(new THREE.Group(), "interior");
-  const lining = new THREE.MeshStandardMaterial({ color: 0xe8e2d0, roughness: 0.8 });
-  const floorM = new THREE.MeshStandardMaterial({ color: 0x3c4652, roughness: 0.9 });
-  const moquette = new THREE.MeshStandardMaterial({ color: 0x2e4a7a, roughness: 0.95 });
-  const inLen = bodyLen - 0.12, inZ = zMid;
-  interior.add(named(new THREE.Mesh(box(INNER_HALF_WIDTH * 2, 0.05, inLen, 0, FLOOR + 0.025, inZ), floorM), "carFloor"));
-  const liningG = [box(INNER_HALF_WIDTH * 2, 0.03, inLen, 0, CEILING + 0.015, inZ)];
-  for (const s of [-1, 1]) liningG.push(box(0.02, BAND_LO - FLOOR, inLen, s * (INNER_HALF_WIDTH + 0.01), (FLOOR + BAND_LO) / 2, inZ));
-  interior.add(named(new THREE.Mesh(mergeGeometries(liningG)!, lining), "lining"));
-  const seatG: THREE.BufferGeometry[] = [];
-  for (const st of seatsIn(front)) {
-    seatG.push(box(0.42, SEAT_HEIGHT - FLOOR, 0.45, st.x, (FLOOR + SEAT_HEIGHT) / 2, st.z));
-    seatG.push(box(0.42, 0.65, 0.1, st.x, SEAT_HEIGHT + 0.325, st.z - st.facing * 0.25));
-  }
-  interior.add(named(new THREE.Mesh(mergeGeometries(seatG)!, moquette), "seats"));
-  const racks = mergeGeometries([-1, 1].map((s) => box(0.3, 0.03, glassLen, s * (INNER_HALF_WIDTH - 0.15), BAND_HI + 0.05, noseLen / 2)))!;
-  interior.add(named(new THREE.Mesh(racks, steel), "racks"));
-  const ceilingLights = named(new THREE.Mesh(box(0.25, 0.02, inLen - 1, 0, CEILING - 0.01, inZ), new THREE.MeshStandardMaterial({ color: 0xd8d4c8, emissive: 0x000000 })), "ceilingLights");
-  interior.add(ceilingLights);
-  g.add(interior);
-  // two doors a side, a quarter of the way in from each end
-  const doors = named(new THREE.Group(), "doors");
-  for (const s of [-1, 1]) {
-    for (const z of [-len / 4, len / 4]) {
-      const d = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.1, 1.3), doorM);
-      d.position.set(s * (W / 2 + 0.03), FLOOR + 1.1, z + noseLen / 2);
-      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.7, 0.9), glass);
-      pane.position.set(s * (W / 2 + 0.04), FLOOR + 1.55, z + noseLen / 2);
-      doors.add(d, pane);
-    }
-  }
-  g.add(doors);
-  // the underframe and the bogies, each on four wheels
-  const under = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, len - 6), dark);
-  under.position.y = 0.75;
-  g.add(under);
-  const bogies = named(new THREE.Group(), "bogies");
-  const wheelG = new THREE.CylinderGeometry(0.42, 0.42, 0.14, 14).rotateZ(Math.PI / 2);
-  for (const bz of [-len / 2 + 3.2, len / 2 - 3.2]) {
-    const frame = new THREE.Mesh(mergeGeometries([
-      new THREE.BoxGeometry(2.2, 0.35, 2.9),
-      ...[-1, 1].flatMap(side => [-1.05, 1.05].map(z =>
-        new THREE.CylinderGeometry(0.145, 0.145, 0.25, 10).rotateZ(Math.PI / 2).translate(side * 1.06, -0.18, z))),
-    ]), dark);
-    frame.position.set(0, 0.6, bz);
-    bogies.add(frame);
-    for (const az of [-1.05, 1.05]) {
-      for (const s of [-1, 1]) {
-        const w = named(new THREE.Mesh(wheelG, steel), "wheel");
-        w.position.set(s * 0.72, 0.42, bz + az);
-        bogies.add(w);
-      }
-    }
-  }
-  g.add(bogies);
-  if (front) {
-    // the nose: from the floor sloping back to the roof, yellow; the cab's screen in it, the lights below
-    const nose = new THREE.Shape();
-    nose.moveTo(0, FLOOR);
-    nose.lineTo(noseLen, FLOOR);
-    nose.lineTo(noseLen, TOP - 0.1);
-    nose.lineTo(0.5, 3.1);
-    nose.lineTo(0, 2.0);
-    nose.closePath();
-    const noseG = new THREE.ExtrudeGeometry(nose, { depth: W - 0.1, bevelEnabled: false });
-    noseG.rotateY(-Math.PI / 2); // (its x along -z, extruded across)
-    noseG.translate((W - 0.1) / 2, 0, -len / 2);
-    noseG.computeVertexNormals();
-    const noseMesh = new THREE.Mesh(noseG, yellow);
-    noseMesh.name = "nose";
-    g.add(noseMesh);
-    const screen = named(new THREE.Mesh(new THREE.BoxGeometry(W - 0.5, 0.9, 0.05), glass), "cabScreen");
-    screen.position.set(0, 2.65, -len / 2 + 0.28);
-    screen.rotation.x = 0.55;
-    g.add(screen);
-    const heads = named(new THREE.Group(), "headlights");
-    for (const s of [-1, 1]) {
-      const h = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.2, 0.05), lamp);
-      h.position.set(s * 0.9, 1.55, -len / 2 - 0.01);
-      heads.add(h);
-    }
-    g.add(heads);
-  }
-  g.traverse((o) => (o.castShadow = true));
-  return g;
-}
+/** Metres: a carriage (defined with its layout). */
+export { CAR_LENGTH, buildTrainCar };
 
 /** A train on the line: its state, its cars, its service, and `order`, when that service left (minutes): the later waits. */
 export type RunningTrain = {
@@ -208,10 +37,10 @@ export type RunningTrain = {
  * take 3 m, and within 6 m of its middle line. (Within 9 m of its centre missed most of a carriage, and the
  * station's own spot, where teleports put you, was out of reach of both.)
  */
-export function besideCar(p: { x: number; z: number; heading: number }, x: number, z: number): boolean {
+export function besideCar(p: { x: number; z: number; heading: number }, x: number, z: number, length = CAR_LENGTH): boolean {
   const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading);
   const ax = x - p.x, az = z - p.z;
-  return Math.abs(ax * fx + az * fz) <= CAR_LENGTH / 2 + 3 && Math.abs(-ax * fz + az * fx) <= 6;
+  return Math.abs(ax * fx + az * fz) <= length / 2 + 3 && Math.abs(-ax * fz + az * fx) <= 6;
 }
 
 /** Which car (its index) you're beside, nearest middle first, or -1 if neither: the one you board. */
@@ -234,42 +63,56 @@ const JUMP_CLEAR = 100;
 
 /** Metres from you a train's drawn at all (as railways.ts RUN_NEAR has a line run at all). */
 const SEEN = 4000;
+/** Metres from you an engine's wheels and rods go round. */
+const WHEELS_SEEN = 180;
+/** Metres off that a car's height on its rails is looked up every frame; further, when it's gone HEIGHT_EVERY on, or every
+ * HEIGHT_FRAMES frames (looking them all up took most of the time that running trains did). */
+const HEIGHT_NEAR = 300, HEIGHT_EVERY = 4, HEIGHT_FRAMES = 16;
 /** Seconds between looks at the signals and at the trains too far off to see (thirty of them on a long line). */
 const LOOK_EVERY = 0.25;
 /** Metres you move (a jump, a fast plane) that has them looked at now. */
 const LOOK_MOVED = 50;
 
-/** Whether each of the moulds is lit: every car shares its mould's paint, so it's painted when the lamps change, once. */
-const lit: (boolean | undefined)[] = [];
-/** The windows and the lights inside, on with the street lamps. */
-function light(car: THREE.Group, on: boolean): void {
-  const w = (car.getObjectByName("trainWindows") as THREE.Mesh).material as THREE.MeshStandardMaterial;
-  w.emissive.setHex(on ? 0xffe0a0 : 0x000000);
-  w.emissiveIntensity = on ? 0.6 : 0;
-  // (the lights inside: their colour too, which the native renderer draws)
-  const l = (car.getObjectByName("ceilingLights") as THREE.Mesh | undefined)?.material as THREE.MeshStandardMaterial | undefined;
-  l?.emissive.setHex(on ? 0xfff2d0 : 0x000000);
-  l?.color.setHex(on ? 0xfffaf0 : 0xd8d4c8);
+type Due = { svc: ReturnType<typeof servicesFor>[number]; leaves: number; ends: number; /** The service whose train it goes on with, back the way it came. */ takes?: string };
+/** Where a line's trains turn back: each that leaves from there is given the one that came in last, which stands there
+ * till it goes. */
+function turnRound(timetable: Due[], rail: Railway): void {
+  for (const dir of [1, -1] as const) {
+    if (!rail.turns?.[dir === 1 ? 0 : 1]) continue;
+    const into = timetable.filter((d) => d.svc.dir !== dir).map((d) => ({ d, at: d.ends - d.svc.delay, gone: false })).sort((a, b) => a.at - b.at);
+    for (const out of timetable.filter((d) => d.svc.dir === dir).sort((a, b) => a.leaves - b.leaves)) {
+      const last = into.filter((i) => !i.gone && i.at <= out.svc.depart).pop();
+      if (!last) continue;
+      last.gone = true;
+      last.d.ends = out.leaves;
+      out.takes = last.d.svc.id;
+    }
+    for (const i of into) if (!i.gone) i.d.ends = Infinity;
+  }
 }
 
 export function createTrainService(rail: Railway, railHeight: (x: number, z: number) => number, add: (car: THREE.Group) => void) {
   const trains: RunningTrain[] = [];
+  const cars = carsOf(rail), length = trainLength(rail);
   let timetableDay: number | undefined;
-  let timetable: { svc: ReturnType<typeof servicesFor>[number]; leaves: number; ends: number }[] = [];
+  let timetable: Due[] = [];
   const sent = new Set<string>(); // services already under way today
+  let frame = 0;
   let since = Infinity; // seconds since the signals were looked at (Infinity: look now, a train's come or gone)
   let window: ReturnType<typeof sightWindow>;
   let from: { x: number; z: number } | undefined; // where you were then
   const pose = (k: number, car: number) => {
     const t = trains[k].t;
-    // the front car leads in the direction of travel
-    const along = t.along + t.dir * (car === 0 ? CAR_LENGTH / 2 : -CAR_LENGTH / 2);
+    // the front car leads in the direction of travel (the back one's cab faces the other way)
+    const along = t.along + t.dir * aheadOf(cars, car);
     // on its own road through a passing loop (keeping left), else the line's
     const p = roadAt(rail, along, roadOf(rail, along, t.dir));
-    return { ...p, heading: t.dir === 1 ? p.heading : p.heading + Math.PI };
+    return { ...p, heading: p.heading + ((t.dir === 1) === !cars[car].turned ? 0 : Math.PI) };
   };
   return {
     trains,
+    /** What each of its trains is made up of, front first. */
+    cars,
     /** The stations along the line. */
     stations: rail.stations,
     /** Where car `car` (0 the front) of train `k` is. */
@@ -292,15 +135,27 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
         timetable = servicesAround(day,rail).map(svc => {
           const terminal = rail.stations[svc.dir === 1 ? rail.stations.length-1 : 0];
           const arrival = terminal ? timeAt(svc,rail,terminal.name) : undefined;
-          return {svc, leaves:svc.depart+svc.delay, ends:(arrival ?? svc.depart)+svc.delay};
+          return {svc, leaves:svc.depart+svc.delay, ends:(arrival ?? svc.depart)+svc.delay} as Due;
         });
+        turnRound(timetable, rail);
         timetableDay = day;
       }
       const replaced: { svc: ReturnType<typeof servicesFor>[number]; minutesIn: number }[] = [];
       let window: ReturnType<typeof sightWindow>;
       let checked = false;
-      for (const {svc,leaves,ends} of timetable) {
+      for (const {svc,leaves,ends,takes} of timetable) {
         if (minutes < leaves || minutes > ends || sent.has(svc.id)) continue;
+        // (made up of the train that came in last, where it turned back: off it goes, once it's in)
+        const stood = takes === undefined ? undefined : trains.find((x) => !x.done && x.service === takes);
+        if (stood) {
+          if (stood.t.waiting !== Infinity) continue;
+          Object.assign(stood.t, { dir: svc.dir, waiting: 1e-3 });
+          stood.service = svc.id;
+          stood.order = leaves;
+          sent.add(svc.id);
+          since = Infinity;
+          continue;
+        }
         if (!checked) {
           window = sightWindow(rail,viewer);
           checked = true;
@@ -310,7 +165,7 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
           // (where the timetable has it: running, and stood at each station it's passed; but further back along
           // its run, out of a meeting in sight with a train coming the other way; back past its start, it
           // hasn't left yet, and goes when it's clear)
-          let along = Math.min(rail.length, Math.max(0, alongAfter(svc, rail, minutesIn * 2)));
+          let along = alongAfter(svc, rail, minutesIn * 2);
           const live = trains.filter((x) => !x.done).map((x) => x.t);
           const meets = (a: number) => {
             const c = newTrain(a, svc.dir);
@@ -327,14 +182,14 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
             const st = rail.stations.find((x) => Math.abs(x.along - along) < 1);
             if (st) {
               t.at = st.name;
-              t.waiting = DWELL / 2;
+              t.waiting = rail.turns?.[svc.dir === 1 ? 1 : 0] && st.along === endsOf(rail)[svc.dir === 1 ? 1 : 0] ? Infinity : DWELL / 2;
             } else {
               // at speed, but no faster than it can still stop at the next station from (placed just short of
               // one at full speed, it ran straight through)
               const ahead = rail.stations.filter((x) => (x.along - along) * svc.dir > 0.5);
               const next = svc.dir === 1 ? ahead[0] : ahead[ahead.length - 1];
               const togo = Math.abs((next ? next.along : svc.dir === 1 ? rail.length : 0) - along);
-              t.speed = Math.min(LINE_SPEED * 0.8, Math.sqrt(2 * BRAKE * Math.max(0, togo - 0.5)));
+              t.speed = Math.min((rail.speed ?? LINE_SPEED) * 0.8, Math.sqrt(2 * BRAKE * Math.max(0, togo - 0.5)));
             }
             return t;
           };
@@ -348,9 +203,9 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
             slot.owed = 0;
             slot.cars.forEach((c) => (c.visible = true));
           } else {
-            const cars = [buildTrainCar(true), buildTrainCar(false)];
-            cars.forEach(add);
-            trains.push({ t: placed(), cars, service: svc.id, order: leaves });
+            const made = cars.map((c) => buildCar(c, rail.stock));
+            made.forEach(add);
+            trains.push({ t: placed(), cars: made, service: svc.id, order: leaves });
           }
         } else {
           sent.add(svc.id);
@@ -363,10 +218,11 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
      * Run each train on for `dt` seconds and put its cars on the line, windows lit after dark. A run is
      * over at the end of the line (unless `keep(k)`, someone riding it). Returns each train's event.
      */
-    step(dt: number, lampsOn: boolean, keep: (k: number) => boolean = () => false, viewer?: { x: number; z: number }) {
+    step(dt: number, lampsOn: boolean, keep: (k: number) => boolean = () => false, viewer?: { x: number; z: number }, hold: (k: number) => number | undefined = () => undefined) {
       // the signals (signalling.ts), from where you are: a meeting in sight resolved (the later service moved
       // back out of sight, or its run over), then how far each may go. A few times a second, or as you jump
       since += dt;
+      frame++;
       const look = !viewer || !from || since >= LOOK_EVERY || Math.hypot(viewer.x - from.x, viewer.z - from.z) > LOOK_MOVED;
       if (look) {
         since = 0;
@@ -380,11 +236,14 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
           tr.cars.forEach((c) => (c.visible = false));
         }
         const running = live.filter(({ tr }) => !tr.done);
-        limits(rail, running.map(({ tr }) => tr), window).forEach((l, i) => (running[i].tr.limit = l));
+        limits(rail, running.map(({ tr }) => tr), window).forEach((l, i) => {
+          const { tr, k } = running[i], other = hold(k); // (a train of another line's in its way)
+          tr.limit = other === undefined ? l : l === undefined ? other : tr.t.dir === 1 ? Math.min(l, other) : Math.max(l, other);
+        });
       }
       const step = dt;
       return trains.map((tr, k) => {
-        const { t, cars } = tr;
+        const { t, cars: made } = tr;
         if (tr.done) return undefined;
         const dt = step + (tr.owed ?? 0);
         // (too far off to see: run on at the next look)
@@ -405,11 +264,11 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
           let to = t.dir === 1 ? window[1] + JUMP_CLEAR : window[0] - JUMP_CLEAR;
           // (clear of any train already there: a following gap from those going its way, ahead or behind, so it
           // isn't bunched at the edge and holding up the ones in sight; a train's length from those coming)
-          const crowded = (a: number) => trains.some((o) => o !== tr && !o.done && Math.abs(o.t.along - a) < (o.t.dir === t.dir ? FOLLOW_GAP : 2 * CAR_LENGTH));
-          while (crowded(to) && to >= 0 && to <= rail.length) to += t.dir * 2 * CAR_LENGTH;
+          const crowded = (a: number) => trains.some((o) => o !== tr && !o.done && Math.abs(o.t.along - a) < (o.t.dir === t.dir ? FOLLOW_GAP : length));
+          while (crowded(to) && to >= 0 && to <= rail.length) to += t.dir * length;
           if (to < 0 || to > rail.length) {
             tr.done = true;
-            cars.forEach((c) => (c.visible = false));
+            made.forEach((c) => (c.visible = false));
             return undefined;
           }
           t.along = to;
@@ -417,10 +276,10 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
         // at the end of the line, its run is over: the slot waits for the next service
         if (!t.at && t.waiting > 0 && (t.along <= 0.5 || t.along >= rail.length - 0.5) && !keep(k) && t.waited > 0) {
           tr.done = true;
-          cars.forEach((c) => (c.visible = false));
+          made.forEach((c) => (c.visible = false));
           return undefined;
         }
-        cars.forEach((g, c) => {
+        made.forEach((g, c) => {
           const p = pose(k, c);
           g.position.x = p.x;
           g.position.z = p.z;
@@ -428,9 +287,15 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
           g.visible = !viewer || keep(k) || Math.hypot(p.x - viewer.x, p.z - viewer.z) < SEEN;
           tr.near = c === 0 ? g.visible : tr.near || g.visible;
           if (!g.visible) return;
-          g.position.y = Math.max(railHeight(p.x, p.z), SEA_LEVEL) + 0.3;
+          const was = (g.userData.stoodAt ??= { x: Infinity, z: Infinity }) as { x: number; z: number };
+          if (!viewer || (frame + k * 5 + c) % HEIGHT_FRAMES === 0 || Math.abs(p.x - was.x) + Math.abs(p.z - was.z) > HEIGHT_EVERY || Math.hypot(p.x - viewer.x, p.z - viewer.z) < HEIGHT_NEAR) {
+            was.x = p.x;
+            was.z = p.z;
+            g.position.y = Math.max(railHeight(p.x, p.z), SEA_LEVEL) + 0.3;
+          }
           g.rotation.y = p.heading;
-          if (lit[c] !== lampsOn) light(g, (lit[c] = lampsOn));
+          lightCar(g, lampsOn);
+          if (cars[c].kind === "engine") turnWheels(g, t.along * t.dir * (cars[c].turned ? -1 : 1), !!viewer && Math.hypot(p.x - viewer.x, p.z - viewer.z) < WHEELS_SEEN);
         });
         return ev;
       });

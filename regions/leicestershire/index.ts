@@ -1,11 +1,14 @@
 import gardens from "./gardens.json";
 import infill from "./west-knighton.json";
+import railLines from "./lines.json";
+import type { RailLines } from "../../src/world/railLines";
 import { REGION_API, type Region } from "../../src/region/api";
 import { busEncounters, dialogue } from "./content/talk";
 
 /** Leicestershire: made by the starter kit, from national data alone (no content of its own yet). */
 export const leicestershire: Region = {
   api: REGION_API,
+  railLines: railLines as RailLines,
   // (both fitted to the map's own houses by scripts/fit-gardens.mjs)
   infill,
   gardens,

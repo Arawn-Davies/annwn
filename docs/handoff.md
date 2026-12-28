@@ -21,7 +21,7 @@ The measure of success is that someone who knows Harlech recognises it.
 | **Y Gororau** | Built: 63,844 tiles, from Newtown and Welshpool to Shrewsbury, Chester and the Wirral. No content of its own yet |
 | **Leicestershire** | Built: 51,920 tiles, 658,000 buildings. The Clock Tower and the city's own mix of house styles, an underpass you can go down into (natively without a bake), a coast of its own. The cathedral, the two stadiums and the market are models drawn as the game runs, with no new bake |
 | **Avalon** | A made-up island with towns, mountains, lakes and a railway round it, south of Leicestershire across a channel. Its files are made by code. It's meant to be the whole of an offline game with a small download; the online game has every region |
-| **One map** | In the browser and the native game: Leicestershire joined on east of Shrewsbury by the A5, Avalon south of it, and sea with a ragged coast wherever no region has ground. The Switch still has separate maps with a flight between them. Each region's trains run on one line only |
+| **One map** | In the browser and the native game: Leicestershire joined on east of Shrewsbury by the A5, Avalon south of it, and sea with a ragged coast wherever no region has ground. The Switch still has separate maps with a flight between them. Gogledd Cymru's and Avalon's trains run on one line each; Leicestershire's and Y Gororau's on several |
 | **Buildings and streets** | Scanned brick, stone, render and roofs by place; set-in windows with rooms; kerbs, pavements and markings; interiors by what a building is |
 | **The player** | One continuous MakeHuman body, five builds, both sexes, all clothes cut from it, a face with ready-made choices and sliders. Everyone out of doors has the same body, police and army too |
 | **macOS app** | The best version: the joined map, about 60 fps at 1280 × 720 in Harlech and Welshpool on an M1 Pro |
@@ -118,7 +118,10 @@ and named residents.
 - North and south of the join, where one map reaches further than the other, only the backdrop is drawn.
 - How people talk, what's said at a bus stop, and how houses are built go by where you are on the joined map
   (`regionAt` in `src/region/active.ts`). The Welsh words for the screen are still one set for the whole map.
-- Shrewsbury's railway has one line where several meet.
+- Trains can still meet head-on where two lines share a road: about 1 km at Syston, and 800 m south of Shrewsbury.
+- The new lines' trains have been looked at natively, by day, at Quorn and Leicester. Not tried yet: riding one, one
+  turning back at the end of its line, night, and the web game. At Shrewsbury they took 1 ms of script a frame before
+  far-off cars' heights were asked for less often, and that hasn't been timed again.
 - Region packs' attribution text for buildings' heights names Welsh Government LiDAR even in Leicestershire.
 
 **Buildings and streets**
@@ -146,8 +149,10 @@ and named residents.
 
 ## What to do next
 
-1. **Railways:** trains on the lines that are drawn but empty (Leicester's other tracks, the Great Central,
-   Shrewsbury's), which needs no bake.
+1. **Railways:** finish the lines added with no bake: Leicester's three, the Great Central's steam trains and
+   Shrewsbury's three (`regions/*/railways.json` says what runs; `node scripts/rail-lines.mjs <region> <world folder>`
+   finds the way through the tracks and writes `lines.json`). What's left is under known problems. A steam engine has no
+   sound of its own.
 2. **Rebuild time:** a Gogledd Cymru build with nothing changed takes an hour, 39 minutes of it levelling every tile
    across its roads again (`ports/INCREMENTAL.md`).
 3. **Bake Gogledd Cymru again** with today's code, and lay more roads over the joins, which can't be done without a

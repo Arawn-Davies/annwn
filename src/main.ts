@@ -100,6 +100,7 @@ import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "./world/fares";
 import { type BusStop, COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
 import { type Disaster, createDisasterRun, shaken } from "./world/disasters";
 import { createExplosions } from "./world/explosions";
+import { createSteam } from "./world/steam";
 import { setFireNight } from "./world/fire";
 import { createUpheaval } from "./world/upheaval";
 import { clearWrecks, createNuke, razeVehicles } from "./combat/nuke";
@@ -163,12 +164,13 @@ import { swingGate } from "./world/reservoirGate";
 import { regionZone } from "./region/zones";
 import { type Railway, hasRailway, parseRailway, trimRailway } from "./world/railway";
 import { dressBallast, dressRails, dressedMaterial, sleeperShape } from "./world/dress";
-import { type AwayRailway, awayRailway, platformMesh, stationThings } from "./world/stations";
+import { type AwayRailway, awayRailway, nameSign, platformMesh, stationThings } from "./world/stations";
 import { trackGeometry } from "./world/trackMesh";
-import { CAR_LENGTH, besideCar, carBeside } from "./world/trainService";
+import { laidLines } from "./world/railLines";
+import { lineStations } from "./world/lineStations";
 import { createRailways } from "./world/railways";
 import { type Box, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear, insideYou } from "./camera/clearView";
-import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "./world/carriage";
+import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld } from "./world/carriage";
 import { createPassengers } from "./world/passengers";
 import { type KeyCommand, MAP_KEY, createMapKey } from "./ui/mapKey";
 import { shopList } from "./world/shopList";
@@ -1108,7 +1110,7 @@ async function start(): Promise<void> {
       else overlay.say(`No ticket · next stop: ${to?.name ?? "the end of the line"}`);
       // (sat in the car you were beside: placed in your seat each frame, below)
       const me = controls.player();
-      riding = { train: k, from: t.at ?? "", car: Math.max(0, carBeside([0, 1].map((c) => trainPose(k, c)), me.x, me.z)) };
+      riding = { train: k, from: t.at ?? "", car: trainService.beside(k, me.x, me.z) };
       return true;
     }
     // a bus or coach standing at a stop: on, to the next stop
@@ -1413,6 +1415,7 @@ async function start(): Promise<void> {
   let nextBlastLight = 0;
   // the fireballs and the smoke off the fires (world/explosions.ts, shared), each blast with its light
   const explosions = createExplosions<THREE.PointLight>((o) => scene.add(o), (o) => scene.remove(o));
+  const steam = createSteam(explosions.puff);
   const blasts = explosions.blasts;
   const explode = (x: number, y: number, z: number, at: number) => {
     const light = blastLights[nextBlastLight++ % blastLights.length];
@@ -1561,7 +1564,17 @@ async function start(): Promise<void> {
   // trains and rail replacement coaches, sent out by the timetable (a slot is reused once its run is done)
   const trainService = createRailways((car) => scene.add(car)); // (every region's line)
   const { trains } = trainService;
-  const boards: { name: string; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; shown: string }[] = [];
+  const boards: { name: string; x: number; z: number; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; shown: string }[] = [];
+  /** A departure board (its words drawn below, as they change), its foot at its origin: facing the line, as the nameboard;
+   * the native game's stands the same way. */
+  const departureBoard = (spot: { name: string; x: number; z: number; facing: number }) => {
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 256;
+    const tex = new THREE.CanvasTexture(c);
+    boards.push({ name: spot.name, x: spot.x, z: spot.z, canvas: c, tex, shown: "" });
+    return signBoard(tex, 2.4, 1.2, { facing: spot.facing, bottom: 1.1 });
+  };
   // Bus stops: at every station (where the replacement coach calls) and on the main road through each town
   // and village, a pole and a sign, with someone waiting who may have a word
   let busStops: BusStop[] = [];
@@ -1590,7 +1603,28 @@ async function start(): Promise<void> {
   const railGround = (x: number, z: number) => Math.max(world.railHeight(x, z), SEA_LEVEL);
   const onPlatform = (x: number, z: number) => world.platformAt(x, z) ?? railGround(x, z); // (on the platform, where it's on one)
   const awayRails: AwayRailway[] = [];
-  stationSolids = () => [...shelterSolids, ...awayRails.flatMap((a) => a.solids())];
+  const newSolids = new Set<number[]>();
+  stationSolids = () => [...shelterSolids, ...awayRails.flatMap((a) => a.solids()), ...newSolids];
+  /** The stations the regions' added lines call at that their maps were built without. */
+  const newStations = lineStations({
+    add: (o) => scene.add(o),
+    stand: onPlatform,
+    ready: groundIn,
+    sign: nameSign,
+    board: departureBoard,
+    solid: (points, up) => (up ? newSolids.add(points) : newSolids.delete(points), solidRebuild?.()),
+  });
+  /** A region's lines laid: its own trains (`own`, but where another line's run in their place) and the added ones'. */
+  const layLines = (own: Railway | undefined, more: ReturnType<typeof laidLines>) => {
+    if (own && more.own) trainService.add(own, world.railHeight);
+    newStations.has(own?.stations ?? []);
+    for (const line of more.lines) {
+      trainService.add(line, world.railHeight);
+      newStations.call(line);
+      minimap.addLine(line.points, "#2a2a2a", 3);
+      minimap.addLine(line.points, "#e8e8e8", 1.5, [6, 6]);
+    }
+  };
   /** The platforms of every railway: the map's own, and those near you of the regions joined on. */
   const setPlatforms = () => {
     const all = [...(rail ? [{ lines: rail.platforms, widths: rail.platformWidths }] : []), ...awayRails.map((a) => a.lines())];
@@ -1616,8 +1650,9 @@ async function start(): Promise<void> {
         const away = awayRailway(scene, j, { ground: railGround, stand: onPlatform, keep: (x, z) => mapGround.at(x, z) >= 0 });
         awayRails.push(away);
         if (away.bridges.length) world.addBridges(away.bridges, "rail", true);
-        nearbyTracks.push(branchTracks(scene, { branches: away.branches }, railGround, groundIn));
-        if (away.rail) trainService.add(away.rail, world.railHeight);
+        const more = laidLines(PACKS[joins[k].region]?.railLines, joins[k]);
+        nearbyTracks.push(branchTracks(scene, { branches: [...away.branches, ...more.links] }, railGround, groundIn));
+        layLines(away.rail, more);
         setRailLines();
         if (away.line) {
           minimap.addLine(away.line, "#2a2a2a", 3);
@@ -1636,12 +1671,13 @@ async function start(): Promise<void> {
       // only the stations in the built world (the line runs on south, to Dyffryn and beyond, off the map)
       const r = trimRailway(parseRailway(j), (x, z) => mapGround.at(x, z) >= 0);
       rail = r;
-      trainService.add(r, world.railHeight);
+      const more = laidLines(region().railLines);
+      layLines(r, more);
       const ground = railGround;
       // the line's bridges (Pont Briwet): the ground follows their decks, so the track and trains cross them
       const bridgesOfLine = (j as { bridges?: number[][] }).bridges ?? [];
       if (bridgesOfLine.length) world.addBridges(bridgesOfLine.map((points) => ({ points, width: 6 })), "rail");
-      nearbyTracks.push(branchTracks(scene,j,ground,groundIn));
+      nearbyTracks.push(branchTracks(scene, { branches: [...((j as { branches?: number[][] }).branches ?? []), ...more.links] }, ground, groundIn));
       setRailLines();
       // the track (trackMesh.ts): ballast, sleepers and two rails along every road: the line, each passing
       // loop's other road, the sidings
@@ -1677,15 +1713,9 @@ async function start(): Promise<void> {
       }
       // departure boards under each station's sign, kept up to date from the timetable
       for (const spot of boardSpots(r)) {
-        const c = document.createElement("canvas");
-        c.width = 512;
-        c.height = 256;
-        const tex = new THREE.CanvasTexture(c);
-        // standing on the platform, facing the line (as the nameboard; the native game's stands the same way)
-        const board = signBoard(tex, 2.4, 1.2, { facing: spot.facing, bottom: 1.1 });
+        const board = departureBoard(spot);
         board.position.set(spot.x, stand(spot.x, spot.z), spot.z);
         scene.add(board);
-        boards.push({ name: spot.name, canvas: c, tex, shown: "" });
       }
       solidRebuild?.();
       minimap.addLine(r.points, "#2a2a2a", 3);
@@ -1715,10 +1745,7 @@ async function start(): Promise<void> {
     if (!rail || riding || controls.mode() !== "walk") return undefined;
     const me = controls.player();
     // a train stood at a station, with you within a few metres of either car
-    return trains.findIndex(({ t }, k) => t.waiting > 0 && !!t.at && [0, 1].some((c) => {
-      const p = trainPose(k, c);
-      return besideCar(p, me.x, me.z);
-    }));
+    return trains.findIndex(({ t, done }, k) => !done && t.waiting > 0 && !!t.at && trainService.beside(k, me.x, me.z) >= 0);
   };
 
   // Rooms you can see into: the furnished interiors of the buildings nearest you, built a few at a time.
@@ -3218,7 +3245,7 @@ async function start(): Promise<void> {
         overlay.setDialogue(undefined);
       } else {
         const me = controls.player();
-        overlay.setDialogue(`${timetableText(trainService.nearest(me.x, me.z) ?? rail, busStops, me.x, me.z, clock.minutes, clock.day ?? 0)}\n\n(J to close)`);
+        overlay.setDialogue(`${timetableText(trainService.at(me.x, me.z) ?? { name: "", lines: [rail] }, busStops, me.x, me.z, clock.minutes, clock.day ?? 0)}\n\n(J to close)`);
         timetableOpen = true;
       }
     }
@@ -3423,8 +3450,7 @@ async function start(): Promise<void> {
     if (mine && near(mine.x, mine.z)) boxes.push({ x: mine.x, y: mine.y, z: mine.z, heading: mine.heading, ...CAR_BOX });
     for (const c of coachService.coaches)
       if (near(c.mesh.position.x, c.mesh.position.z)) boxes.push({ ...carPose(c.mesh), ...COACH_BOX });
-    for (const tr of trains)
-      for (const car of tr.cars) if (near(car.position.x, car.position.z)) boxes.push({ ...carPose(car), ...TRAIN_BOX });
+    trains.forEach((tr, k) => tr.done || tr.cars.forEach((car, c) => near(car.position.x, car.position.z) && boxes.push({ ...carPose(car), ...TRAIN_BOX, halfL: trainService.carLength(k, c) / 2 })));
     const room = viewIn(unders, me.x, me.z, me.y); // (down in an underpass: its walls and ceiling, not what's built on top)
     if (room) return { room, floor: (x, z) => floorAt(x, z, me.y), boxes };
     return { solids: obstacles ? { index: obstacles, spans } : undefined, boxes };
@@ -4216,8 +4242,9 @@ async function start(): Promise<void> {
       // the departure boards, redrawn when what they say changes (checked once a second)
       const boardsDue = now >= boardsAt;
       if (boardsDue) boardsAt = now + 1000;
+      if (boardsDue) newStations.look(camera.position.x, camera.position.z, devastated);
       for (const b of boardsDue ? boards : NO_BOARDS) {
-        const rows = boardLines(b.name, clock.minutes, day, rail);
+        const rows = boardLines(b.name, clock.minutes, day, trainService.linesAt(b.name, b.x, b.z));
         const text = rows.map((r) => `${r.due} ${r.to} ${r.status}`).join("|");
         if (text === b.shown) continue;
         b.shown = text;
@@ -4276,8 +4303,9 @@ async function start(): Promise<void> {
         camera.updateProjectionMatrix();
       }
       // the passengers sat in the cars near the view (placed as the cars are now)
-      passengers ??= createPassengers(scene, 32);
-      passengers.update(trains, (k, c) => carPose(trains[k].cars[c]), camera.position);
+      passengers ??= createPassengers(scene, 48, 2);
+      passengers.update(trains, (k, c) => carPose(trains[k].cars[c]), trainService.seats, camera.position);
+      steam.step(dt, trains, camera.position);
       trains.forEach((tr, k) => {
         const { t } = tr;
         if (tr.done) return;
@@ -4285,7 +4313,7 @@ async function start(): Promise<void> {
         if (riding?.train === k) {
           if (ev?.arrived) {
             // off on the platform side, beside the train
-            const p = trainPose(k, 0);
+            const p = trainPose(k, riding.car);
             const st = trainService.station(k, ev.arrived)!;
             const rx = Math.cos(p.heading);
             const rz = -Math.sin(p.heading);
@@ -4298,21 +4326,14 @@ async function start(): Promise<void> {
           } else {
             // sat in your seat in the car you boarded, carried with it; the camera inside it
             const car = carPose(tr.cars[riding.car]);
-            const seat = seatInWorld(car, seatsIn(riding.car === 0)[PLAYER_SEAT]);
+            const seat = seatInWorld(car, trainService.seats(k, riding.car)[PLAYER_SEAT]);
             controls.seatAt({ ...seat, y: seat.y - SEATED_DROP }, (_feet, yaw, pitch) => ridingCamera(car, seat, yaw, pitch));
           }
         } else if (controls.mode() === "walk" && t.speed > 2) {
           // standing on the line in front of a moving train is the end of you
-          for (let c = 0; c < 2; c++) {
-            const p = trainPose(k, c);
-            const fx = -Math.sin(p.heading);
-            const fz = -Math.cos(p.heading);
-            const ax = me.x - p.x;
-            const az = me.z - p.z;
-            if (Math.abs(ax * fx + az * fz) < CAR_LENGTH / 2 && Math.abs(-ax * fz + az * fx) < 1.8) {
-              combat.hurt(100, combatClock, "Hit by a train");
-              overlay.say("Hit by a train");
-            }
+          if (trainService.over(k, me.x, me.z)) {
+            combat.hurt(100, combatClock, "Hit by a train");
+            overlay.say("Hit by a train");
           }
         }
       });

@@ -64,6 +64,7 @@ import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeV
 import { alignSpans } from "../world/spanGrade";
 import { suspensionBridge } from "../world/suspensionBridge";
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Road } from "../world/roads";
 import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeJob, spawnPedestrians, stepPedestrians, stranded } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
@@ -78,11 +79,12 @@ import { type Land, landOf } from "../world/channel";
 import { type Squares, squaresOf, type At, joinedWorld, moveAll, moveFootprints, moveSector } from "../world/joined";
 import type { Character } from "../region/api";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
-import { CAR_LENGTH, besideCar, carBeside } from "../world/trainService";
+import { laidLines } from "../world/railLines";
+import { lineStations } from "../world/lineStations";
 import { type Railways, createRailways } from "../world/railways";
 import { createDryKeeper } from "../world/keepDry";
 import { type Box, type Probe, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear, insideYou } from "../camera/clearView";
-import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "../world/carriage";
+import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld } from "../world/carriage";
 import { createPassengers } from "../world/passengers";
 import { avoidPedestrians } from "../npc/pedestrians";
 import { zoneTest } from "../world/reservoir";
@@ -121,6 +123,7 @@ import { AIRCRAFT } from "../air/types";
 import { alarm, damage } from "../npc/behaviour";
 import { createDisasterRun, shaken } from "../world/disasters";
 import { createExplosions } from "../world/explosions";
+import { createSteam } from "../world/steam";
 import { clearRuins, ruinData } from "../world/ruins";
 import { createUpheaval } from "../world/upheaval";
 import { clearWrecks, createNuke, razeVehicles } from "../combat/nuke";
@@ -188,6 +191,7 @@ import { TAKES } from "../npc/hauledOut";
 import { BOAT_SPAWNS, CAR_SPAWNS } from "../game/spawnKinds";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "../world/roadIndex";
 import { PACKS, region, setRegionAt, walkingStart } from "../region/active";
+import type { Region } from "../region/api";
 
 export { look };
 /** The fog's GLSL (world/fog.ts): the native shader uses the very same function. */
@@ -958,6 +962,7 @@ let nearbyHouses: ReturnType<typeof infillBlocks> | undefined;
 let nearbyTracks: ReturnType<typeof branchTracks>[] = [];
 /** The fireballs and the smoke off the fires (world/explosions.ts, the web game's), drawn with the movers. */
 const explosions = createExplosions((o) => movers.add(o), (o) => movers.remove(o));
+const steam = createSteam(explosions.puff);
 /** The boats at their moorings (boats/boatSystem.ts, the web game's), drawn with the movers; made the first time asked. */
 let boats: Boats | undefined;
 const theBoats = () => (boats ??= createBoats((o) => movers.add(o)));
@@ -2481,15 +2486,12 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     const me = walker.pos;
     // a train stood at a station, with you within a few metres of either car: aboard (a ticket if you can)
     if (trainService && !riding) {
-      const k = trainService.trains.findIndex(({ t }, i) => !!t.at && t.waiting > 0 && [0, 1].some((c) => {
-        const p = trainService!.pose(i, c);
-        return besideCar(p, me.x, me.z);
-      }));
+      const k = trainService.trains.findIndex(({ t, done }, i) => !done && !!t.at && t.waiting > 0 && trainService!.beside(i, me.x, me.z) >= 0);
       if (k >= 0) {
         const to = nextStation(k);
         if (pay(wallet, TRAIN_FARE)) say(t(`Ticket £${TRAIN_FARE.toFixed(2)} · next stop: ${to?.name ?? "the end of the line"}`));
         else say(t(`No ticket · next stop: ${to?.name ?? "the end of the line"}`));
-        riding = { train: k, car: Math.max(0, carBeside([0, 1].map((c) => trainService!.pose(k, c)), me.x, me.z)) }; // (in the car you were beside)
+        riding = { train: k, car: trainService.beside(k, me.x, me.z) }; // (in the car you were beside)
         return;
       }
     }
@@ -2766,7 +2768,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // the timetable for the nearest station (or the bus stop you're at): D-pad down, as the web game's J
       if (pad.down && !talking && !ordering && !wheelOpen && railway && skyClock) {
-        timetable = timetable ? undefined : `${t(timetableText(trainService?.nearest(walker.pos.x, walker.pos.z) ?? railway, busStops, walker.pos.x, walker.pos.z, skyClock.minutes, skyClock.day ?? 0))}\n\n${keyboardLast ? t("(J or C to close)") : t("(D-pad down or B to close)")}`;
+        timetable = timetable ? undefined : `${t(timetableText(trainService?.at(walker.pos.x, walker.pos.z) ?? { name: "", lines: [railway] }, busStops, walker.pos.x, walker.pos.z, skyClock.minutes, skyClock.day ?? 0))}\n\n${keyboardLast ? t("(J or C to close)") : t("(D-pad down or B to close)")}`;
       }
       // whoever's waiting at the bus stop you've come to may have a word
       if (mode === "walk" && skyClock) {
@@ -2814,7 +2816,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const tr = trainService.trains[riding.train];
         const now = carPose(tr.cars[riding.car]), on = tr.t.speed * dt;
         ridingCar = { ...now, x: now.x - Math.sin(now.heading) * on, z: now.z - Math.cos(now.heading) * on };
-        ridingSeat = seatInWorld(ridingCar, seatsIn(riding.car === 0)[PLAYER_SEAT]);
+        ridingSeat = seatInWorld(ridingCar, trainService.seats(riding.train, riding.car)[PLAYER_SEAT]);
         walker.pos.x = ridingSeat.x; // (the walker's place is a plain point here, not a three.js vector)
         walker.pos.y = ridingSeat.y - SEATED_DROP;
         walker.pos.z = ridingSeat.z;
@@ -2956,7 +2958,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           for (const v of town?.traffic.poses() ?? []) if (near(v.x, v.z)) boxes.push({ x: v.x, y: ground(v.x, v.z, me.y), z: v.z, heading: v.heading, ...CAR_BOX });
           if (near(car.x, car.z)) boxes.push({ x: car.x, y: car.y, z: car.z, heading: car.heading, ...CAR_BOX });
           for (const c of coaches?.coaches ?? []) if (near(c.mesh.position.x, c.mesh.position.z)) boxes.push({ ...carPose(c.mesh), ...COACH_BOX });
-          for (const tr of trainService?.trains ?? []) for (const k of tr.cars) if (near(k.position.x, k.position.z)) boxes.push({ ...carPose(k), ...TRAIN_BOX });
+          trainService?.trains.forEach((tr, n) => tr.done || tr.cars.forEach((k, c) => near(k.position.x, k.position.z) && boxes.push({ ...carPose(k), ...TRAIN_BOX, halfL: trainService!.carLength(n, c) / 2 })));
         }
         // (down in an underpass: its walls and ceiling, not what's built on top of it)
         const room = viewIn(unders, me.x, me.z, me.y);
@@ -3206,10 +3208,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // the reservoir's gate; a train stood at a station (its next stop and fare); the bar, indoors (as the web game's)
         const atGate = !indoors && zone.nearGate(me.x, me.z);
         const boardable = trainService && !riding
-          ? trainService.trains.findIndex(({ t: tr }, i) => !!tr.at && tr.waiting > 0 && [0, 1].some((c) => {
-              const p = trainService!.pose(i, c);
-              return besideCar(p, me.x, me.z);
-            }))
+          ? trainService.trains.findIndex(({ t: tr, done }, i) => !done && !!tr.at && tr.waiting > 0 && trainService!.beside(i, me.x, me.z) >= 0)
           : -1;
         const trainLine = (() => {
           if (boardable < 0) return "";
@@ -3416,51 +3415,85 @@ let trainService: Railways | undefined;
  * boards and the replacement coaches: the web game's own (world/busService.ts). */
 let railway: Railway | undefined;
 let busStops: BusStop[] = [];
-let boardAt: { name: string; x: number; y?: number; z: number; facing: number; rail: Railway }[] = [];
+let boardAt: { name: string; x: number; y?: number; z: number; facing: number }[] = [];
+/** The stations the added lines call at that the map was built without, and their nameboards. */
+let newStations: ReturnType<typeof lineStations> | undefined;
+let nameBoards: { name: string; facing: number; o: THREE.Object3D }[] = [];
+/** A sign's posts and frame, `width` by `height`, its foot at its origin: what's written on it is the host's (boards, shopSigns). */
+function signFrame(width: number, height: number, bottom: number, facing: number): THREE.Object3D {
+  const bar = (w: number, h: number, x: number, y: number) => new THREE.BoxGeometry(w, h, 0.08).translate(x, y, 0);
+  const g = new THREE.Mesh(
+    mergeGeometries([bar(0.08, bottom + height + 0.04, -width / 2 - 0.04, (bottom + height + 0.04) / 2), bar(0.08, bottom + height + 0.04, width / 2 + 0.04, (bottom + height + 0.04) / 2), bar(width + 0.16, 0.06, 0, bottom + height + 0.03), bar(width + 0.16, 0.06, 0, bottom - 0.03)])!,
+    new THREE.MeshStandardMaterial({ color: 0x2b2f2e, roughness: 0.7 }),
+  );
+  g.rotation.y = facing;
+  return g;
+}
 let boardGround: (x: number, z: number) => number = () => 0;
 let coaches: ReturnType<typeof createCoaches> | undefined;
 
-/** One region's railway laid: every track of it near you, its trains, and its stations' boards. */
-function layRailway(railJson: unknown, hostFloor: FloorAt): Railway {
+/** One region's railway laid, `at` where it stands: every track of it near you, its trains, and its stations' boards; and
+ * the other lines its pack has trains on. */
+function layRailway(railJson: unknown, hostFloor: FloorAt, pack?: Region, at?: { x: number; z: number }): Railway {
   const floorAt = onDecks(hostFloor);
   const rail = parseRailway(railJson);
+  const more = laidLines(pack?.railLines, at);
   // the line's own heights, baked every 2 m (x, z, height): the nearest, by a 10 m grid (made when first asked: a line
   // 130 km off isn't)
   const h = (railJson as { heights?: number[] }).heights ?? [];
-  let grid: Map<string, number[]> | undefined;
+  let grid: Map<number, number[]> | undefined;
+  const cell = (i: number, j: number) => i * 65536 + j; // (a number: asked nine times for every car, every frame)
   const byPlace = () => {
-    const out = new Map<string, number[]>();
+    const out = new Map<number, number[]>();
     for (let i = 0; i + 2 < h.length; i += 3) {
-      const key = `${Math.floor(h[i] / 10)}_${Math.floor(h[i + 1] / 10)}`;
+      const key = cell(Math.floor(h[i] / 10), Math.floor(h[i + 1] / 10));
       (out.get(key) ?? out.set(key, []).get(key)!).push(i);
     }
     return out;
   };
-  const railHeight = (x: number, z: number) => {
+  const builtHeight = (x: number, z: number, within: number) => {
     grid ??= byPlace();
     let best = -1, bestD = Infinity;
     const cx = Math.floor(x / 10), cz = Math.floor(z / 10);
     for (let i = cx - 1; i <= cx + 1; i++)
       for (let j = cz - 1; j <= cz + 1; j++)
-        for (const k of grid.get(`${i}_${j}`) ?? []) {
+        for (const k of grid.get(cell(i, j)) ?? []) {
           const d = (h[k] - x) ** 2 + (h[k + 1] - z) ** 2;
           if (d < bestD) {
             bestD = d;
             best = k;
           }
         }
-    return best >= 0 ? h[best + 2] : floorAt(x, z);
+    return best >= 0 && bestD < within * within ? h[best + 2] : undefined;
   };
+  const railHeight = (x: number, z: number) => builtHeight(x, z, Infinity) ?? floorAt(x, z);
   // (every other track by the ground and its own bridges, never a road's bridge over it: the web game's railHeight)
   const trackHeight = (x: number, z: number) => Math.max(hostFloor(x, z), (decks?.rail && deckAt(decks.rail, x, z)) ?? -Infinity, look.SEA_LEVEL);
-  nearbyTracks.push(branchTracks(movers, railJson, trackHeight, groundHeld));
+  const { branches = [] } = railJson as { branches?: number[][] };
+  nearbyTracks.push(branchTracks(movers, { branches: [...branches, ...more.links] }, trackHeight, groundHeld));
   trainService ??= createRailways((car) => movers.add(car));
-  trainService.add(rail, railHeight);
+  if (more.own) trainService.add(rail, railHeight);
+  // (the others on their own tracks, where the map's line isn't)
+  for (const line of more.lines) trainService.add(line, (x, z) => builtHeight(x, z, 1.5) ?? trackHeight(x, z));
   // centred where the web game's board is (1.7 m up its posts), on the floor there: the platform's top, where
   // it stands on one (the posts, from the scenery capture, stand on it too)
   // (once its ground's in)
-  boardAt.push(...boardSpots(rail).map((b) => ({ ...b, rail })));
+  boardAt.push(...boardSpots(rail));
   boardGround = (x, z) => Math.max(floorAt(x, z), look.SEA_LEVEL) + 1.7;
+  newStations ??= lineStations({
+    add: (o) => movers.add(o),
+    stand: (x, z) => Math.max(floorAt(x, z), look.SEA_LEVEL),
+    ready: groundHeld,
+    sign: (name, facing) => {
+      const o = signFrame(4, 0.5, 2.6, facing);
+      nameBoards.push({ name, facing, o });
+      return o;
+    },
+    board: (spot) => (boardAt.push({ ...spot }), signFrame(2.4, 1.2, 1.1, spot.facing)),
+    solid: (points, up) => obstacles && (up ? addToIndex : removeFromIndex)(obstacles, [points]),
+  });
+  newStations.has(rail.stations);
+  more.lines.forEach(newStations.call);
   return rail;
 }
 
@@ -3470,16 +3503,19 @@ export function joinRailway(railJson: unknown, hostFloor: FloorAt, x: number, z:
   const { heights, ...rest } = railJson as { heights?: number[] } & Record<string, unknown>;
   for (const v of Object.values(rest)) moveAll(v, { x, z });
   for (let i = 0; heights && i + 2 < heights.length; i += 3) (heights[i] += x), (heights[i + 1] += z);
-  return layRailway(railJson, hostFloor).stations.length;
+  const id = joins.find((j) => j.x === x && j.z === z)?.region;
+  return layRailway(railJson, hostFloor, id === undefined ? undefined : PACKS[id], { x, z }).stations.length;
 }
 
 /** The railway (the bake's railway-built.json): the web game's own trains, to its timetable. */
 export function createTrains(railJson: unknown, hostFloor: FloorAt) {
   nearbyTracks = [];
   boardAt = [];
+  nameBoards = [];
+  newStations = undefined;
   trainService = undefined;
   const ground = (x: number, z: number) => Math.max(onDecks(hostFloor)(x, z), look.SEA_LEVEL);
-  const rail = (railway = layRailway(railJson, hostFloor));
+  const rail = (railway = layRailway(railJson, hostFloor, region()));
   if (town && you) {
     busStops = placeBusStops(rail.stations, you.places, town.traffic.driveGraph, ground, () => {}).stops;
     busRoute = stopsInOrder(busStops, rail);
@@ -4321,28 +4357,23 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         }
         const events = trainService.step(dt, lampsOn, (k) => riding?.train === k, viewer);
         // the passengers sat in the cars near the view (drawn with the movers, as the cars are)
-        passengers ??= createPassengers(movers, 32);
-        passengers.update(trainService.trains, (k, c) => carPose(trainService!.trains[k].cars[c]), { x: camX, z: camZ });
+        passengers ??= createPassengers(movers, 48, 2);
+        passengers.update(trainService.trains, (k, c) => carPose(trainService!.trains[k].cars[c]), trainService.seats, { x: camX, z: camZ });
+        steam.step(dt, trainService.trains, { x: camX, z: camZ });
         // standing on the line in front of a moving train is the end of you (as the web game's)
         if (you && !riding && you.controls.mode() === "walk") {
           const me = you.controls.player();
           trainService.trains.forEach(({ t: tr }, k) => {
             if (tr.speed <= 2) return;
-            for (let c = 0; c < 2; c++) {
-              const p = trainService!.pose(k, c);
-              const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading);
-              const ax = me.x - p.x, az = me.z - p.z;
-              if (Math.abs(ax * fx + az * fz) < CAR_LENGTH / 2 && Math.abs(-ax * fz + az * fx) < 1.8) {
-                combat?.hurt(100, clockSeconds, "Hit by a train");
-                you!.say(t("Hit by a train"));
-              }
-            }
+            if (!trainService!.over(k, me.x, me.z)) return;
+            combat?.hurt(100, clockSeconds, "Hit by a train");
+            you!.say(t("Hit by a train"));
           });
         }
         // riding: off on the platform side at the next stop
         const ev = riding ? events[riding.train] : undefined;
         if (riding && ev?.arrived && you) {
-          const p = trainService.pose(riding.train, 0);
+          const p = trainService.pose(riding.train, riding.car);
           const st = trainService.station(riding.train, ev.arrived)!;
           const rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
           const side = Math.sign((st.x - p.x) * rx + (st.z - p.z) * rz) || 1;
@@ -4587,16 +4618,22 @@ export function keymap(): string {
  */
 export function boards(x: number, z: number, range = 80): string {
   if (!railway || !skyClock) return "[]";
-  const near = boardAt.filter((b) => Math.hypot(b.x - x, b.z - z) < range && groundHeld(b.x, b.z));
+  newStations?.look(x, z, devastated);
+  const near = boardAt.filter((b) => Math.hypot(b.x - x, b.z - z) < range && groundHeld(b.x, b.z) && !devastated(b.x, b.z));
   for (const b of near) b.y ??= boardGround(b.x, b.z);
-  return JSON.stringify(near.map((b) => [b.x, b.y, b.z, b.name, b.facing, boardLines(b.name, skyClock!.minutes, skyClock!.day ?? 0, b.rail).map((r) => [r.due, r.to, t(r.status), r.onTime])]));
+  return JSON.stringify(near.map((b) => [b.x, b.y, b.z, b.name, b.facing, boardLines(b.name, skyClock!.minutes, skyClock!.day ?? 0, trainService?.linesAt(b.name, b.x, b.z) ?? []).map((r) => [r.due, r.to, t(r.status), r.onTime])]));
 }
 
 /** The shops' signs near (x, z), as JSON: [x, y, z, facing, name, its board, letters and stripe (sRGB), its width] each. */
 export function shopSigns(x: number, z: number): string {
   const cm = (n: number) => Math.round(n * 100) / 100;
   const near = indoors ? [] : signsNear(fronts, x, z, 90, 24, signGround);
-  return JSON.stringify(near.map((s) => [cm(s.x), cm(s.y), cm(s.z), s.facing, s.name, s.board, s.ink, s.stripe, cm(s.width)]));
+  // (and the nameboards of the stations put up as you come to them, read from either side)
+  const names = nameBoards.filter(({ o }) => !indoors && o.visible && Math.hypot(o.position.x - x, o.position.z - z) < 90);
+  return JSON.stringify([
+    ...near.map((s) => [cm(s.x), cm(s.y), cm(s.z), s.facing, s.name, s.board, s.ink, s.stripe, cm(s.width)]),
+    ...names.flatMap(({ name, facing, o }) => [facing, facing + Math.PI].map((f) => [cm(o.position.x), cm(o.position.y + 2.6), cm(o.position.z), f, name, 0xf4f4f4, 0x1a1a1a, 0xb8202a, 4])),
+  ]);
 }
 
 /**

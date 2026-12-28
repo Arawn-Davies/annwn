@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { DELAY_CHANCE, REPLACE_CHANCE, boardFor, servicesFor, timeAt } from "./timetable";
+import { parseRailway } from "./railway";
+import { DELAY_CHANCE, REPLACE_CHANCE, alongAfter, boardFor, servicesFor, timeAt } from "./timetable";
 
 const rail = {
   points: [0, 0, 10000, 0],
@@ -85,4 +86,33 @@ test("times wrap round midnight: yesterday's late trains read 23:53, and 1439.6 
   expect(hhmm(-7)).toBe("23:53");
   expect(hhmm(1439.6)).toBe("00:00");
   expect(hhmm(9 * 60 + 5)).toBe("09:05");
+});
+
+test("a line with its own times and trains: every two hours, faster, none of them coaches, and named apart", () => {
+  const slow = parseRailway({ line: [0, 0, 0, 40000], stations: [{ name: "A", x: 0, z: 2000 }, { name: "B", x: 0, z: 38000 }] });
+  const fast = { ...slow, name: "Main line", speed: 44, every: 120 };
+  const of = servicesFor(2, fast);
+  expect(of.filter((s) => s.dir === 1).map((s) => s.depart)).toEqual([360, 480, 600, 720, 840, 960, 1080, 1200, 1320]);
+  for (let day = 0; day < 40; day++) expect(servicesFor(day, fast).some((s) => s.replaced)).toBe(false);
+  expect(of.some((s) => servicesFor(2, slow).some((o) => o.id === s.id))).toBe(false);
+  const s = of.find((x) => x.dir === 1)!;
+  expect(timeAt(s, fast, "B")! - s.depart).toBeLessThan((timeAt(s, slow, "B")! - s.depart) * 0.6);
+});
+
+test("where a line's trains turn back, they leave from the last station, day and night, as many each way", () => {
+  const r = { ...parseRailway({ line: [0, 0, 0, 10000], stations: [{ name: "A", x: 0, z: 70 }, { name: "B", x: 0, z: 9930 }] }), name: "Steam", every: 288, down: 134, turns: [true, true] as [boolean, boolean] };
+  const of = servicesFor(1, r), up = of.filter((s) => s.dir === 1), down = of.filter((s) => s.dir === -1);
+  expect([up.length, down.length]).toEqual([5, 5]);
+  expect(down[0].depart - up[0].depart).toBe(134);
+  expect(servicesFor(2, r).filter((s) => s.dir === 1)[0].depart + 1440 - up[4].depart).toBe(288); // (no gap at night)
+  expect(timeAt(down[0], r, "B")).toBe(down[0].depart);
+  expect(alongAfter(up[0], r, 0)).toBeCloseTo(70);
+  expect(alongAfter(up[0], r, 1e6)).toBeCloseTo(9930);
+});
+
+test("a station's board has the trains of every line that calls there, in order", () => {
+  const line = (name: string, to: string) => ({ ...parseRailway({ line: [0, 0, 0, 20000], stations: [{ name: "Here", x: 0, z: 1000 }, { name: to, x: 0, z: 19000 }] }), name, every: 120 });
+  const rows = boardFor("Here", 0, 1, [line("One", "There"), { ...line("Two", "Yonder"), speed: 30 }], 40);
+  expect(new Set(rows.map((r) => r.to))).toEqual(new Set(["There", "Yonder"]));
+  expect(rows.map((r) => r.due)).toEqual(rows.map((r) => r.due).sort((a, b) => a - b));
 });

@@ -25,10 +25,11 @@ vec4 flameShade(float up, float facing) {
 }
 /** How thick smoke is, by the same. */
 float softEdge(float facing) { return smoothstep(0.3, 1.0, facing); }
-/** A puff of smoke or dust: how light it is in \`puff.r\` (the lightest are dust, and brown), how thick in .g, and how
+/** A puff of smoke or dust: how light it is in \`puff.r\` (from about 0.3 it is dust, and
+ * brown; from 0.6 steam, and white), how thick in .g, and how
  * much fire's still in it in .b. */
 vec4 smokeShade(vec3 puff, float facing, float night) {
-  vec3 c = puff.r * mix(vec3(1.0), vec3(1.1, 0.95, 0.76), smoothstep(0.16, 0.32, puff.r)) * (1.0 - 0.86 * night);
+  vec3 c = puff.r * mix(vec3(1.0), vec3(1.1, 0.95, 0.76), smoothstep(0.16, 0.32, puff.r) * (1.0 - smoothstep(0.45, 0.6, puff.r))) * (1.0 - 0.86 * night);
   return vec4(c + vec3(1.0, 0.24, 0.02) * puff.b, puff.g * softEdge(facing));
 }
 `;

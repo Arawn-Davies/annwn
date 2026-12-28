@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { CAR_LENGTH, JUMP_AFTER, buildTrainCar, createTrainService } from "./trainService";
+import { buildCar, carParts } from "./trainCars";
+import { TRAINS, seatsOf, trainLength } from "./rollingStock";
 import { alongAfter, servicesFor } from "./timetable";
 import { type Train, parseRailway, trackAt } from "./railway";
 import { SIGHT, SIGHT_EDGE, sightWindow } from "./signalling";
@@ -73,14 +75,14 @@ test("every train's carriages are the same two shapes: made once, not again for 
     const [a, b] = [buildTrainCar(front), buildTrainCar(front)];
     expect(a).not.toBe(b); // (each its own place on the line)
     const parts = (g: THREE.Group) => { const out: THREE.Mesh[] = []; g.traverse((o) => { if ((o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh); }); return out; };
-    expect(parts(a).length).toBeGreaterThan(10);
+    expect(parts(a).length).toBeLessThan(6); // (one shape, its lights and its glass: not seventeen draws a car)
     parts(a).forEach((m, k) => expect(m.geometry).toBe(parts(b)[k].geometry));
   }
 });
 
 test("a carriage is modelled: a curved roof, bogies on wheels, doors, its lit windows; the front one's nose, screen and lights", () => {
   for (const front of [false, true]) {
-    const car = buildTrainCar(front);
+    const car = carParts(front);
     let wheels = 0;
     car.traverse((o) => o.name === "wheel" && wheels++);
     expect(wheels).toBe(8);
@@ -93,7 +95,7 @@ test("a carriage is modelled: a curved roof, bogies on wheels, doors, its lit wi
 });
 
 test("the front car's nose is at its front, ahead of the body, and its lit windows don't light the cab", () => {
-  const car = buildTrainCar(true);
+  const car = carParts(true);
   const nose = car.getObjectByName("nose")!;
   const box = new THREE.Box3().setFromObject(nose);
   expect(box.min.z, "out at the front").toBeLessThan(-(CAR_LENGTH / 2) + 0.4);
@@ -286,7 +288,7 @@ test.skipIf(!realRail)("standing at Harlech all day you see trains both ways, an
 });
 
 test("a carriage is hollow: from a seat you see out through the window band, not into the body", () => {
-  const car = buildTrainCar(false);
+  const car = carParts(false);
   car.updateMatrixWorld(true);
   const lit = new THREE.Raycaster();
   for (const seat of seatsIn(false).filter((s) => Math.abs(s.x) > 0.9)) {
@@ -308,7 +310,7 @@ test("a carriage is hollow: from a seat you see out through the window band, not
 });
 
 test("inside: seats, racks and ceiling lights, one mesh each, and the lights come on with the street lamps", () => {
-  const car = buildTrainCar(false);
+  const car = carParts(false);
   for (const n of ["seats", "racks", "ceilingLights"]) expect(car.getObjectByName(n)).toBeInstanceOf(THREE.Mesh);
   const day = 3;
   const svc = servicesFor(day, rail).find((s) => !s.replaced && s.dir === 1)!;
@@ -341,4 +343,87 @@ test.skipIf(!realRail)("the line the game runs (trimmed to the built world) runs
   // signalling above holds on the line the game runs, not just the one in the file)
   expect(RUN_ON).toBeGreaterThan(SIGHT + SIGHT_EDGE);
   expect(t.length).toBeGreaterThan(r.length - 1);
+});
+
+test("each kind of train is its own cars, a cab or an engine at each end, and stands its length along the line", () => {
+  for (const stock of ["unit", "express", "intercity", "steam"] as const) {
+    const r = { ...parseRailway({ line: [0, 0, 0, -9000], stations: [{ name: "South", x: -5, z: -2000 }, { name: "North", x: -5, z: -7000 }] }), name: stock, stock };
+    const service = createTrainService(r, () => 0, () => {});
+    service.dispatch(3, 60 * 12);
+    const k = 0, { t, cars } = service.trains[k], n = TRAINS[stock].length;
+    expect(cars).toHaveLength(n);
+    const at = cars.map((_, c) => service.pose(k, c));
+    expect(Math.abs(at[0].z - at[n - 1].z)).toBeCloseTo(trainLength(r) - TRAINS[stock][0].length, 3);
+    expect((at[0].z - at[n - 1].z) * -t.dir, "the first in front").toBeGreaterThan(0);
+    expect(Math.abs(Math.cos(at[0].heading - at[n - 1].heading) + 1), "the back one faces back").toBeLessThan(1e-6);
+    // (car to car, none overlapping)
+    for (let c = 1; c < n; c++) expect(Math.abs(at[c].z - at[c - 1].z)).toBeCloseTo((TRAINS[stock][c].length + TRAINS[stock][c - 1].length) / 2, 3);
+  }
+});
+
+test("a steam engine stands on its wheels at its length, turns them as it goes, and has no seats; its coaches do", () => {
+  const e = buildCar(TRAINS.steam[0], "steam");
+  const box = new THREE.Box3().setFromObject(e), size = box.getSize(new THREE.Vector3());
+  expect(box.min.y).toBeCloseTo(0, 1);
+  expect(size.z).toBeCloseTo(TRAINS.steam[0].length, 1);
+  expect(size.y).toBeGreaterThan(3.6);
+  expect(size.x).toBeLessThan(3);
+  expect(TRAINS.steam.map((c) => seatsOf(c).length > 0)).toEqual([false, true, true, true, false]);
+});
+
+test("where a line's trains turn back, one stands at the end till it's time, then sets off back the way it came: the same one", () => {
+  const r = { ...parseRailway({ line: [0, 0, 0, -12000], stations: [{ name: "South", x: -5, z: -70 }, { name: "North", x: -5, z: -11930 }] }), name: "Steam", stock: "steam" as const, speed: 20, every: 288, down: 134 + 288, turns: [true, true] as [boolean, boolean] };
+  const service = createTrainService(r, () => 0, () => {}), me = { x: 30, z: -11930 };
+  let stood = 0, left = 0, was: { along: number; dir: number }[] = [];
+  for (let m = 1440; m < 3 * 1440; m += 0.25) {
+    service.dispatch(Math.floor(m / 1440), m % 1440, me);
+    const events = service.step(0.5, false, () => false, me);
+    const live = service.trains.filter((x) => !x.done);
+    if (m > 1500) expect(live.length).toBeLessThanOrEqual(4);
+    service.trains.forEach(({ t, done }, k) => {
+      if (done) return;
+      expect(t.along).toBeGreaterThan(69);
+      expect(t.along).toBeLessThan(11931);
+      if (t.waiting === Infinity && t.along > 11000) stood++;
+      if (events[k]?.departed === "North") left++, expect(t.dir).toBe(-1);
+      // (never one that's come from nowhere, in sight: it was there, or a step from there, the look before)
+      if (was[k] && t.along > 10000) expect(Math.abs(t.along - was[k].along)).toBeLessThan(15);
+    });
+    was = service.trains.map(({ t }) => ({ along: t.along, dir: t.dir }));
+  }
+  expect(stood).toBeGreaterThan(200);
+  expect(left).toBeGreaterThanOrEqual(8);
+});
+
+test("a train waits short of one of another line's that's in its way", () => {
+  const r = parseRailway({ line: [0, 0, 0, -9000], stations: [{ name: "South", x: -5, z: -100 }, { name: "North", x: -5, z: -8900 }] });
+  const service = createTrainService(r, () => 0, () => {}), me = { x: 0, z: -4500 };
+  service.trains.push({ t: { along: 4000, dir: 1, speed: 20, waiting: 0, waited: 0 }, cars: [], order: 0 });
+  for (let k = 0; k < 600; k++) service.step(0.1, false, () => false, me, () => 4600);
+  expect(service.trains[0].t.along).toBeGreaterThan(4590);
+  expect(service.trains[0].t.along).toBeLessThanOrEqual(4600);
+});
+
+test("a car's height on its rails is asked for every frame near you, and now and then far off", () => {
+  const day = 3, svc = servicesFor(day, rail).find((s) => !s.replaced && s.dir === 1)!;
+  let m = 0;
+  while (Math.abs(alongAfter(svc, rail, m * 2) - 5000) > 1) m += 0.05;
+  const asked = (viewer: { x: number; z: number }, slope = 0) => {
+    let n = 0;
+    const service = createTrainService(rail, (x) => (n++, x * slope), () => {});
+    service.dispatch(day, svc.depart + svc.delay + m, viewer);
+    service.step(1 / 60, false, undefined, viewer);
+    n = 0;
+    for (let k = 0; k < 64; k++) service.step(1 / 60, false, undefined, viewer);
+    return { n, cars: service.trains.filter((t) => !t.done && t.near).reduce((s, t) => s + t.cars.length, 0), service };
+  };
+  const near = asked({ x: 5000, z: 20 }), far = asked({ x: 5000, z: 2000 });
+  expect(near.cars).toBeGreaterThan(1);
+  expect(near.n).toBeGreaterThan(100);
+  expect(far.cars).toBeGreaterThan(1);
+  expect(far.n).toBeLessThanOrEqual(far.cars * 14); // (64 frames of standing: each once in sixteen; one going at full speed, every 4 m)
+  // (and it's still on its rails, near enough)
+  const sloping = asked({ x: 5000, z: 2000 }, 0.02);
+  for (let k = 0; k < 1800; k++) sloping.service.step(1 / 60, false, undefined, { x: 5000, z: 2000 });
+  for (const t of sloping.service.trains) if (!t.done && t.near) for (const c of t.cars) expect(Math.abs(c.position.y - 0.3 - c.position.x * 0.02)).toBeLessThan(0.12);
 });

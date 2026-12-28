@@ -156,3 +156,4 @@ export function createExplosions<D = undefined>(add: (o: THREE.Object3D) => void
     },
   };
 }
+export type Explosions = ReturnType<typeof createExplosions>;

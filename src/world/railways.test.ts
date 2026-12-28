@@ -1,6 +1,6 @@
 import type { Mesh, MeshStandardMaterial } from "three";
 import { expect, test } from "vitest";
-import { parseRailway } from "./railway";
+import { type Railway, parseRailway } from "./railway";
 import { createRailways } from "./railways";
 
 const line = (x: number, names: string[]) =>
@@ -20,7 +20,7 @@ test("a joined region's line runs its own trains when you're near it, and the fi
   r.add(line(0, ["Harlech", "Tygwyn", "Pensarn"]), () => 5);
   r.add(line(130000, ["Syston", "Sileby", "Leicester"]), () => 60);
   expect(r.stations.map((s) => s.name)).toEqual(["Harlech", "Tygwyn", "Pensarn", "Syston", "Sileby", "Leicester"]);
-  expect(r.nearest(129000, 50)!.stations[0].name).toBe("Syston");
+  expect(r.at(129000, 50)!.lines[0].stations[0].name).toBe("Syston");
   const leicester = { x: 130050, z: 18000 };
   untilOne(r, leicester);
   r.step(0.1, false, () => false, leicester);
@@ -95,4 +95,52 @@ test("the trains too far off to see are run on a few times a second, no slower f
   for (let k = 0; k < 10; k++) seldom.step(1, false, () => false, me);
   expect(still).toBeGreaterThan(moved);
   often.trains.forEach((t, i) => !t.done && expect(Math.abs(t.t.along - seldom.trains[i].t.along)).toBeLessThan(40));
+});
+
+/** Two lines that share a road: one straight on north, one that comes on to it from the east at -4000 and goes with it. */
+const sharing = (first: Partial<Railway>, second: Partial<Railway>) => [
+  { ...parseRailway({ line: [0, 0, 0, -30000], stations: [{ name: "South", x: -5, z: -200 }, { name: "Mid", x: -5, z: -12000 }, { name: "North", x: -5, z: -29800 }] }), name: "Straight", ...first },
+  { ...parseRailway({ line: [3000, 0, 400, -3200, 60, -3800, 0, -4000, 0, -30000], stations: [{ name: "East", x: 2990, z: -10 }, { name: "Mid", x: -5, z: -12010 }, { name: "Top", x: -5, z: -29000 }] }), name: "Branch", ...second },
+];
+
+test("a station two lines call at is one station, with both lines' trains", () => {
+  const r = createRailways(() => {});
+  for (const l of sharing({}, {})) r.add(l, () => 5);
+  expect(r.stations.map((s) => s.name)).toEqual(["South", "Mid", "North", "East", "Top"]);
+  expect(r.at(0, -12100)!.lines.map((l) => l.name)).toEqual(["Straight", "Branch"]);
+  expect(r.at(2900, 0)!.lines.map((l) => l.name)).toEqual(["Branch"]);
+});
+
+test("trains of two lines on the same road keep apart, one behind the other, and both get on", () => {
+  const r = createRailways(() => {});
+  for (const l of sharing({ speed: 30 }, { speed: 22 })) r.add(l, () => 5);
+  const me = { x: 60, z: -5000 };
+  r.dispatch(1, 8 * 60, me);
+  const [a, b] = [0, 1].map((n) => r.trains.findIndex((t) => t.t.dir === 1 && t.service!.startsWith(n ? "Branch" : "Straight")));
+  // (put so they'd come to the junction side by side)
+  r.trains.forEach((t, k) => k !== a && k !== b && (t.done = true));
+  Object.assign(r.trains[a].t, { along: 2800, speed: 20, waiting: 0, at: undefined });
+  Object.assign(r.trains[b].t, { along: 3700, speed: 20, waiting: 0, at: undefined });
+  let least = Infinity, shared = 0;
+  for (let t = 0; t < 400; t += 0.1) {
+    r.step(0.1, false, () => false, me);
+    const [p, q] = [r.pose(a, 0), r.pose(b, 0)];
+    if (p.z < -4100 && q.z < -4100) (least = Math.min(least, Math.abs(p.z - q.z))), shared++;
+  }
+  expect(shared).toBeGreaterThan(50);
+  expect(least).toBeGreaterThan(46); // (a train's length)
+  expect(Math.min(r.trains[a].t.along, r.trains[b].t.along)).toBeGreaterThan(8000);
+});
+
+test("you board a coach, not its engine, and it's under the train you're hit", () => {
+  const r = createRailways(() => {});
+  r.add({ ...line(0, ["Harlech", "Tygwyn", "Pensarn"]), name: "Steam", stock: "steam" }, () => 5);
+  untilOne(r, { x: 0, z: 9000 });
+  const engine = r.pose(0, 0), first = r.pose(0, 1);
+  expect(r.beside(0, first.x + 2.5, first.z)).toBe(1);
+  expect(r.seats(0, 0)).toEqual([]);
+  expect(r.seats(0, 1).length).toBeGreaterThan(20);
+  expect(r.over(0, engine.x + 0.5, engine.z)).toBe(true);
+  expect(r.over(0, engine.x + 3, engine.z)).toBe(false);
+  expect(r.beside(0, first.x + 9, first.z)).toBe(-1);
 });

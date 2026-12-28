@@ -193,12 +193,11 @@ export function stopEncounter(stop: BusStop, day: number, minutes: number, walle
 }
 
 /** The timetable for the nearest station (or the bus stop you're at), as the web game shows it. */
-export function timetableText(rail: Railway, stops: BusStop[], x: number, z: number, minutes: number, day: number): string {
-  const st = [...rail.stations].sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
+export function timetableText(station: { name: string; lines: Railway[] }, stops: BusStop[], x: number, z: number, minutes: number, day: number): string {
   const stop = nearestStop(stops, x, z, 60);
-  const rows = boardFor(stop?.station ?? st.name, minutes, day, rail, 6);
+  const rows = boardFor(stop?.station ?? station.name, minutes, day, station.lines, 6);
   const lines = rows.map((r) => `${hhmm(r.due)}  to ${r.to.padEnd(18)} ${r.status}`);
-  const head = stop && !stop.station ? `${stop.name} bus stop. Local bus every hour at :15 and :45.\nTrains from ${st.name}:` : `${st.name} station: departures`;
+  const head = stop && !stop.station ? `${stop.name} bus stop. Local bus every hour at :15 and :45.\nTrains from ${station.name}:` : `${station.name} station: departures`;
   return `${head}\n\n${lines.join("\n") || "No more trains today."}`;
 }
 
@@ -215,7 +214,7 @@ export function boardSpots(rail: Railway): { name: string; x: number; z: number;
 }
 
 /** What a departure board says: its next three departures (due, to, status). */
-export function boardLines(name: string, minutes: number, day: number, rail: Railway): { due: string; to: string; status: string; onTime: boolean }[] {
+export function boardLines(name: string, minutes: number, day: number, rail: Railway | Railway[]): { due: string; to: string; status: string; onTime: boolean }[] {
   return boardFor(name, minutes, day, rail, 3).map((r) => ({ due: hhmm(r.due), to: r.to, status: r.status, onTime: r.status === "On time" }));
 }
 

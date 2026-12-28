@@ -11,14 +11,15 @@
  * Out of sight, nothing but the following gap is kept: what isn't seen can't be seen to go wrong.
  */
 import { type Railway, type Train, nearestAlong, trackAt } from "./railway";
-import { CAR_LENGTH } from "./trainService";
+import { trainLength } from "./rollingStock";
 
 /** Metres, centre to centre: the nearest a train comes behind another going its way. */
 export const FOLLOW_GAP = 600;
 /** Metres from the viewer: what's in sight. */
 export const SIGHT = 2000;
-/** Metres short of a loop's far junction that a train waiting in it stands. */
-export const LOOP_MARGIN = 30;
+/** Metres short of a loop's far junction that a train waiting in it stands: its front, and its middle. */
+const CLEAR = 7;
+export const loopMargin = (r: Railway) => trainLength(r) / 2 + CLEAR;
 /** Metres short of the edge of sight that a second train going the same way is stood (one each way in sight). */
 export const SIGHT_EDGE = 50;
 /** Metres beyond the edge of sight within which a train coming at one in sight on single track is held. */
@@ -67,7 +68,10 @@ export function meetingInSight(r: Railway, a: Train, b: Train, window: [number, 
  * Whether a loop lies between the up train at `lo` and the down train at `hi` that they can still meet in:
  * neither has gone past where it would wait in it.
  */
-const loopBetween = (r: Railway, lo: number, hi: number) => r.loops.some((l) => lo <= l.to - LOOP_MARGIN && hi >= l.from + LOOP_MARGIN);
+const loopBetween = (r: Railway, lo: number, hi: number) => {
+  const m = loopMargin(r);
+  return r.loops.some((l) => lo <= l.to - m && hi >= l.from + m);
+};
 
 /**
  * For each train, the `along` it may run to (its signal), or undefined for none. A train held where it
@@ -76,6 +80,7 @@ const loopBetween = (r: Railway, lo: number, hi: number) => r.loops.some((l) => 
 export function limits(r: Railway, trains: Running[], window: [number, number] | undefined): (number | undefined)[] {
   const out: (number | undefined)[] = trains.map(() => undefined);
   const loops = [...r.loops].sort((a, b) => a.from - b.from);
+  const margin = loopMargin(r), half = trainLength(r) / 2;
   // 1. follow: FOLLOW_GAP behind the nearest train ahead going this way (each way's in order along the line)
   for (const dir of [1, -1] as const) {
     const way: number[] = [];
@@ -96,12 +101,12 @@ export function limits(r: Railway, trains: Running[], window: [number, number] |
     const L = loops[k];
     if (!L) return;
     const far = t.dir === 1 ? L.to : L.from;
-    const wait = far - t.dir * LOOP_MARGIN;
+    const wait = far - t.dir * margin;
     if ((wait - t.along) * t.dir < 0) return; // (already past where it'd wait: out on the single line)
     // the single line beyond: up to the next loop, or the line's end; and the loop's own far end, where a
     // train coming in isn't yet wholly inside it
     const beyond = t.dir === 1 ? (loops[k + 1]?.from ?? r.length) : (loops[k - 1]?.to ?? 0);
-    const lo = Math.min(far - t.dir * CAR_LENGTH, beyond), hi = Math.max(far - t.dir * CAR_LENGTH, beyond);
+    const lo = Math.min(far - t.dir * half, beyond), hi = Math.max(far - t.dir * half, beyond);
     // (only one in sight: one out of sight is held by rule 3, and goes on past when it's stood a while)
     const meets = trains.some(({ t: o }) => o.dir !== t.dir && o.along >= lo && o.along <= hi && inside(o.along, window));
     if (meets) out[i] = tighter(t.dir, out[i], wait);
@@ -158,7 +163,7 @@ export function resolve(r: Railway, trains: Running[], window: [number, number] 
       const lo = Math.min(a.t.along, b.t.along), hi = Math.max(a.t.along, b.t.along);
       if (approaching(a.t, b.t)) {
         if (loopBetween(r, lo, hi)) continue;
-      } else if (hi - lo >= 2 * CAR_LENGTH || r.loops.some((l) => l.from <= lo && l.to >= hi)) continue; // (passed and clear, or each on its own road in a loop)
+      } else if (hi - lo >= trainLength(r) || r.loops.some((l) => l.from <= lo && l.to >= hi)) continue; // (passed and clear, or each on its own road in a loop)
       const k = a.order >= b.order ? i : j;
       const t = trains[k].t;
       const back = t.dir === 1 ? window[0] - OUT_OF_SIGHT : window[1] + OUT_OF_SIGHT;

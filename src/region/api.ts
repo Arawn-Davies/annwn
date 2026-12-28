@@ -87,6 +87,8 @@ export type Landmark = {
 export type Region = {
   gardens?: import("../world/gardens").GardenRow[];
   railProfile?: import("../world/railBed").RailProfile;
+  /** The lines its trains run on besides the one its map was built with (src/world/railLines.ts). */
+  railLines?: import("../world/railLines").RailLines;
   railCuttings?: {x:number; z:number; halfWidth:number; halfLength:number; height:number}[];
   /** Roads that go under others through a covered way (src/world/underpass.ts). */
   underpasses?: import("../world/underpass").Underpass[];
