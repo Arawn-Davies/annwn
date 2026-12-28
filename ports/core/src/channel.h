@@ -69,6 +69,9 @@ inline ChannelCover channelCover(float height, float slope) {
   return {float((1 - rock) * (1 - channel::smooth((height - 2.5) / 2.5))), float(rock)};
 }
 
+/** Metres of open sea the maps show all round, past the ground there is (MAP_MARGIN in minimap.ts). */
+constexpr float MAP_MARGIN = 4096;
+
 /** The large map's middle kept so that nothing past its edges (`a` to `b`) shows, `range` metres of it in view; or the
  * map's own middle, where it's all in view. */
 inline float keptOn(float at, float a, float b, float range) {

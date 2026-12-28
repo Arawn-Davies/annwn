@@ -39,9 +39,6 @@ constexpr float SECTOR_RADIUS = 3000;
 #else
 constexpr float SECTOR_RADIUS = 4000;
 #endif
-constexpr int UPLOADS_PER_FRAME = 2;  // maximum during ordinary traversal
-constexpr double UPLOAD_MS = 2;       // that time, a frame; and while what's round you is missing (a jump)
-constexpr double UPLOAD_NEAR_MS = 8;
 constexpr float NEAR_YOU = 600;       // metres: what's round you, timed as it's read in after a jump
 constexpr float BIG = 20000;          // metres across: the backdrop, pushed back in depth
 
@@ -651,10 +648,12 @@ void App::upload(LoadedUnit& l) {
   u.state = Unit::In;
 }
 
-void App::stream(float x, float z) {
+void App::stream(float x, float z, float dt) {
+  // what this frame may spend on it, after what the last one took without it
+  const Loading may = loading(dt, busy_ - float(sectorMs_ + uploadMs_) / 1000, eryriOn_, view_.flying, missingNear_ > 0);
   const auto tSectors = std::chrono::steady_clock::now();
   // a world in sectors: those round you held, looked at twice a second
-  if (sectored_ && (sinceSectors_ += 1.0f / 60) >= 0.5f) {
+  if (sectored_ && (sinceSectors_ += dt) >= 0.5f) {
     sinceSectors_ = 0;
     holdSectors(x, z, false);
   }
@@ -662,17 +661,16 @@ void App::stream(float x, float z) {
   if (sectored_) pumpSector();
 #endif
   // a few milliseconds a frame indexing the sectors read
-  if (sectored_) relayerIfReady(view_.flying || detailPressure_ > 0.25f ? 2.0 : SECTOR_WORK_MS);
+  if (sectored_) relayerIfReady(std::max(may.ms * 0.4, view_.flying || detailPressure_ > 0.25f ? 2.0 : SECTOR_WORK_MS));
   sectorMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tSectors).count();
   // what the loader has read since
   pack_->around(x, z);
   LoadedUnit l;
   const auto t0 = std::chrono::steady_clock::now();
-  const double budget = view_.flying ? 1.5 : missingNear_ > 0 ? UPLOAD_NEAR_MS : UPLOAD_MS;
+  const double budget = std::max(1.0, may.ms - sectorMs_);
   // Always advance the queue, but do not start another upload after an
   // expensive first unit. Preserve catch-up throughput after teleporting.
-  const int limit = view_.flying ? 1 : missingNear_ ? 32 : UPLOADS_PER_FRAME;
-  for (int n = 0; n < limit; ++n) {
+  for (int n = 0; n < may.pieces; ++n) {
     if (n && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() >= budget) break;
     if (!pack_->take(l)) break;
     upload(l);
@@ -742,6 +740,7 @@ void App::stream(float x, float z) {
     }
     if (u.state != Unit::Out || u.shown) activeUnits_.push_back(ki);
   }
+  missing_ = missing;
   missingNear_ = missingNear;
   // how long the world took to come in after a jump, to the log
   if (jumped_ == std::chrono::steady_clock::time_point{} && missing > 200) jumped_ = std::chrono::steady_clock::now(), nearIn_ = false;
@@ -1041,7 +1040,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   const float wanted = std::max(altitude, 0.65f * glm::smoothstep(0.12f, 1.f, detailPressure_));
   flightLod_ = glm::mix(flightLod_, wanted, 1.f - std::exp(-3.f * dt));
   if (std::abs(flightLod_ - wanted) < 0.001f) flightLod_ = wanted;
-  stream(view_.x, view_.z);
+  stream(view_.x, view_.z, dt);
 
   Frame f;
   glm::vec3 eye(view_.camX, view_.camY, view_.camZ);
@@ -1383,7 +1382,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
                   perf_.movers / n, perf_.hud / n);
     perfText_ = line;
     static int logged = 0;
-    if (++logged % 10 == 0) std::printf("perf: %s%s%s\n", line, inRoom ? "  indoors" : "", bigOpen_ ? "  map" : "");  // every five seconds, to the card's log
+    if (++logged % 10 == 0) std::printf("perf: %s%s%s%s\n", line, inRoom ? "  indoors" : "", bigOpen_ ? "  map" : "", missing_ ? ("  still to come " + std::to_string(missing_) + " (" + std::to_string(missingNear_) + " near)").c_str() : "");  // every five seconds, to the card's log
     perf_ = Perf{};
     perfAge_ = 0;
   }

@@ -117,7 +117,7 @@ class App {
     std::vector<Drawn> drawn;  // one per mesh, in the pack's order
   };
   void upload(LoadedUnit& u);
-  void stream(float x, float z);
+  void stream(float x, float z, float dt);
   std::vector<glm::vec3> railProfile_;
   float cutBed(float x, float z, float terrain) const;
   /** The tiles with ground under a bridge: their roads laid on it as they come in (underfoot.h layUnderBridges). */
@@ -298,6 +298,7 @@ class App {
   std::string perfText_;
   int uploads_ = 0;        // units uploaded this frame
   std::chrono::steady_clock::time_point jumped_{};  // when much of the world round you was last found missing (a jump)
+  int missing_ = 0;        // units in range not read in yet
   int missingNear_ = 0;    // units round you not read in yet
   bool nearIn_ = false;    // and whether what's nearest has come in since
   double uploadMs_ = 0;    // and what it cost

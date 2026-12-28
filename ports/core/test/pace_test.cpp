@@ -51,8 +51,23 @@ int main() {
   const auto stall = gaps(60, [](int i) { return i == 100 ? 0.5 : 0.005; });
   CHECK("after a stall, no rush to catch up", least(stall) > 0.033);
 
-  // detail: thinned when frames are missed, put back only with time to spare
   const float at30 = 1.f / 30;
+  // the world read in as you go: paced by the clock, whatever the frames a second, and more of it with time to spare
+  {
+    const auto a60 = loading(1.f / 60, 0.012f, false, true, false), a30 = loading(at30, 0.030f, false, true, false);
+    CHECK("the same a second at 30 as at 60", std::fabs(a30.ms * 30 - a60.ms * 60) < 0.01 && a30.pieces * 30 == a60.pieces * 60);
+    const auto spare = loading(at30, 0.010f, true, true, false);
+    CHECK("held at 30 with 20 ms idle: much more, flying too", spare.ms >= 6 && spare.pieces >= 16);
+    CHECK("but not all of what's idle", 10 + spare.ms < 28);
+    const auto tight = loading(at30, 0.027f, true, true, false);
+    CHECK("nothing to spare: no more than by the clock", tight.ms == a30.ms && tight.pieces == a30.pieces);
+    const auto missed = loading(0.05f, 0.010f, true, true, false);
+    CHECK("frames being missed: no more than by the clock", missed.ms <= 1.5 * 3 + 0.01);
+    CHECK("what's round you missing: more, in the air as on the ground", loading(1.f / 60, 0.012f, false, true, true).ms > a60.ms && loading(1.f / 60, 0.012f, false, false, true).ms >= 8);
+    CHECK("a long stall doesn't ask for a longer one", loading(0.5f, 0.5f, true, false, true).ms <= 24);
+  }
+
+  // detail: thinned when frames are missed, put back only with time to spare
   CHECK("missed: thinner", thinned(0.2f, 0.05f, 0.04f, at30) > 0.2f);
   CHECK("held, with time to spare: put back", thinned(0.2f, at30, 0.012f, at30) < 0.2f);
   CHECK("held, with none to spare: left as it is", thinned(0.2f, at30, 0.029f, at30) == 0.2f);

@@ -1,13 +1,13 @@
 // @ts-expect-error (the game has no node types; its tests run in node)
 import { execFileSync, spawnSync } from "node:child_process";
 // @ts-expect-error (as above)
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 // @ts-expect-error (as above)
 import { tmpdir } from "node:os";
 // @ts-expect-error (as above)
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { keptOn } from "../ui/minimap";
+import { MAP_MARGIN, keptOn } from "../ui/minimap";
 import { channelBed, channelFields } from "./channel";
 
 const compiler = ["c++", "clang++", "g++"].find((c) => spawnSync(c, ["--version"]).status === 0);
@@ -34,4 +34,8 @@ test.skipIf(!compiler)("the native games' sea between two worlds, and their larg
   const native = new Float32Array(run.stdout.buffer.slice(run.stdout.byteOffset, run.stdout.byteOffset + run.stdout.byteLength));
   expect(native.length).toBe(web.length);
   expect(Math.max(...web.map((v, i) => Math.abs(v - native[i])))).toBeLessThan(0.02);
+});
+
+test("the native games' maps have as much sea all round as the web game's", () => {
+  expect(Number(/MAP_MARGIN = (\d+)/.exec(readFileSync("ports/core/src/channel.h", "utf8"))?.[1])).toBe(MAP_MARGIN);
 });
