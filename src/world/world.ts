@@ -39,6 +39,7 @@ import { CellMarks } from "./cellMarks";
 import { type Sector, SectorSet, farStride, groundStride, sectorKey } from "./sectors";
 import { type WorldFiles, plainFiles } from "./joinedFiles";
 import { cutChannels } from "./channel";
+import { type Shore, shoreCells, shoreSurface, withShore } from "./shoreMesh";
 import { sinkUnder } from "./sinkBackdrop";
 import { splitTerracesJob } from "./terraces";
 import { type Job, batches, finish } from "../shared/slices";
@@ -503,7 +504,7 @@ export async function loadWorld(
   const b = manifest.backdrop;
   /** A world's distant ground as drawn and stood on: its grid, its corner in the world's metres, and whose it is
    * (its world's place among the far level's parts). */
-  type Backdrop = { heights: Float32Array; samples: number; spacing: number; x0: number; z0: number; half: number; part: number; mesh: THREE.Group };
+  type Backdrop = { heights: Float32Array; samples: number; spacing: number; x0: number; z0: number; half: number; part: number; mesh: THREE.Group; /** Where a channel's coast runs, finer. */ shore?: Shore };
   // Split into pieces so the renderer can skip the ones out of view.
   const piecesOf = (d: Backdrop) => {
     const cells = d.samples - 1;
@@ -512,10 +513,12 @@ export async function loadWorld(
   };
   const drawPiece = (d: Backdrop, pi: number, pj: number) => {
     const { perSide, size } = piecesOf(d);
+    const window = { i0: pi * size, j0: pj * size, ni: size, nj: size };
     const geometry = buildTerrainGeometry(d.heights, d.samples, d.spacing, BACKDROP_STRIDE, {
-      window: { i0: pi * size, j0: pj * size, ni: size, nj: size },
+      window,
       colour: (i, j, out) => backdropColour(d.heights[j * d.samples + i], out),
     });
+    if (d.shore) withShore(geometry, d.shore, d, window, backdropColour, BACKDROP_SAND, BACKDROP_ROCK);
     const had = d.mesh.children[pj * perSide + pi] as THREE.Mesh | undefined;
     if (had) {
       had.geometry.dispose();
@@ -529,7 +532,11 @@ export async function loadWorld(
   const fetchBackdrop = async ({ file, samples: n, spacing: step }: { file: string; samples: number; spacing: number }, x: number, z: number, part: number): Promise<Backdrop> => {
     const half = ((n - 1) / 2) * step;
     const d: Backdrop = { heights: decodeHeights(await files.buf(file), n, height), samples: n, spacing: step, x0: x - half, z0: z - half, half, part, mesh: new THREE.Group() };
-    cutChannels(d.heights, d, manifest.channels ?? []);
+    if (manifest.channels?.length) {
+      const before = d.heights.slice();
+      cutChannels(d.heights, d, manifest.channels);
+      d.shore = shoreCells(d, before, manifest.channels);
+    }
     d.mesh.name = "backdrop";
     d.mesh.position.set(d.x0, 0, d.z0);
     return d;
@@ -1104,7 +1111,8 @@ export async function loadWorld(
   const groundReady = (key: string) => () => !manifest.coarse || tileHeights.has(key) || tileFailedAt.has(key);
   const backdropSurface = (x: number, z: number): number => {
     for (const d of backdrops)
-      if (Math.abs(x - d.x0 - d.half) <= d.half && Math.abs(z - d.z0 - d.half) <= d.half) return sampleSurface(d.heights, d.samples, d.spacing, BACKDROP_STRIDE, x - d.x0, z - d.z0);
+      if (Math.abs(x - d.x0 - d.half) <= d.half && Math.abs(z - d.z0 - d.half) <= d.half)
+        return (d.shore && shoreSurface(d.shore, d.spacing, x - d.x0, z - d.z0)) ?? sampleSurface(d.heights, d.samples, d.spacing, BACKDROP_STRIDE, x - d.x0, z - d.z0);
     return 0;
   };
   const terrainHeight = (x: number, z: number) => tileSurface(x, z) ?? backdropSurface(x, z);

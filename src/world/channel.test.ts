@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { SHELF, channelBed, cutChannels } from "./channel";
+import { SHELF, channelBed, channelCover, channelSea, cutChannels } from "./channel";
 
 const box = { x0: 0, z0: 0, x1: 20000, z1: 20000 };
 
@@ -7,14 +7,48 @@ test("the land goes down to the sea inside a channel, and is as it was at its ed
   expect(channelBed(90, 5000, 0, box)).toBe(90);
   expect(channelBed(90, 5000, -100, box)).toBe(90);
   expect(channelBed(90, 5000, 100, box)).toBeGreaterThan(80); // (no cliff at the edge)
-  for (let x = 3000; x < 17000; x += 250) expect(channelBed(90, x, SHELF * 1.4, box)).toBeCloseTo(-14, 5);
+  for (let x = 5000; x < 15000; x += 250) expect(channelBed(90, x, SHELF, box)).toBe(-14);
 });
 
-test("its shore wanders, and it goes down all the way", () => {
-  const shore = (x: number) => { let z = 0; while (channelBed(90, x, z, box) > 0) z += 10; return z; };
-  const shores = Array.from({ length: 40 }, (_, k) => shore(3000 + k * 300));
-  expect(Math.max(...shores) - Math.min(...shores)).toBeGreaterThan(250);
-  for (let z = 0; z < 3000; z += 50) expect(channelBed(90, 5000, z + 50, box)).toBeLessThanOrEqual(channelBed(90, 5000, z, box));
+const coast = { x0: 0, z0: 0, x1: 80000, z1: 40000 };
+const shores = Array.from({ length: 1200 }, (_, k) => { let z = 0; while (channelBed(90, 6000 + k * 50, z, coast) > 0) z += 10; return z; });
+
+test("its shore's no straight line: bays and headlands kilometres across, ragged down to a hundred metres", () => {
+  expect(Math.max(...shores) - Math.min(...shores)).toBeGreaterThan(1300);
+  // however short a stretch of it's looked at, it bends
+  const bend = (n: number, from: number) => {
+    const s = shores.slice(from, from + n), a = s[0], b = s[n - 1];
+    return Math.max(...s.map((v, i) => Math.abs(v - (a + ((b - a) * i) / (n - 1)))));
+  };
+  for (let k = 0; k + 60 <= shores.length; k += 60) expect(bend(60, k), `3 km from ${6000 + k * 50}`).toBeGreaterThan(60);
+  const short = Array.from({ length: 200 }, (_, k) => bend(6, k * 6)).sort((a, b) => a - b);
+  expect(short[100]).toBeGreaterThan(5);
+});
+
+test("it reaches neither the ground that's built nor the open sea's far side", () => {
+  expect(Math.min(...shores)).toBeGreaterThan(400);
+  expect(Math.max(...shores)).toBeLessThan(3000);
+});
+
+test("some of it's cliffs and some beaches, with islets standing off it", () => {
+  const steep = shores.map((z, k) => channelBed(90, 6000 + k * 50, z - 40, coast));
+  expect(steep.filter((h) => h > 12).length).toBeGreaterThan(100);
+  expect(steep.filter((h) => h < 5).length).toBeGreaterThan(100);
+  let islets = 0;
+  shores.forEach((z0, k) => { for (let z = z0 + 60; z < SHELF; z += 20) if (channelBed(90, 6000 + k * 50, z, coast) > 5) { islets++; break; } });
+  expect(islets).toBeGreaterThan(10);
+});
+
+test("sand by the water, rock where it's steep, and its own grass above", () => {
+  expect(channelCover(1, 0.05)).toEqual({ sand: 1, rock: 0 });
+  expect(channelCover(20, 1.1)).toEqual({ sand: 0, rock: 1 });
+  expect(channelCover(30, 0.1)).toEqual({ sand: 0, rock: 0 });
+});
+
+test("the maps' sea is the ground's", () => {
+  const part = { x0: 6000, z0: 0, x1: 12000, z1: 5000 }, runs = channelSea(coast, part, 50);
+  for (let x = 6025; x < 12000; x += 350)
+    for (let z = 25; z < 5000; z += 150) expect(runs.some((r) => z >= r.z && z < r.z + 50 && x >= r.x && x < r.x + r.long), `${x} ${z}`).toBe(channelBed(10, x, z, coast) < 0);
 });
 
 test("a bed deeper already is left", () => expect(channelBed(-40, 5000, 5000, box)).toBe(-40));
@@ -25,5 +59,5 @@ test("a grid of distant ground: only the part in the channel", () => {
   const at = (x: number, z: number) => h[((z + 4000) / 1000) * 9 + (x + 4000) / 1000];
   expect(at(-1000, 3000)).toBe(50);
   expect(at(3000, 0)).toBe(50);
-  expect(at(3000, 3000)).toBeCloseTo(-14, 5);
+  expect(at(4000, 4000)).toBe(-14);
 });
