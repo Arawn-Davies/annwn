@@ -2,6 +2,8 @@ import { describe, expect, it, test } from "vitest";
 import { type Building, roofOf } from "./buildings";
 import { region } from "../region/active";
 import { splitTerraces } from "./terraces";
+import { facadeLayout } from "./facades";
+import { leicestershire } from "../../regions/leicestershire";
 
 const area = (p: number[]) => {
   let s = 0;
@@ -108,6 +110,25 @@ test("a long block deeper than a house is a row of them where its region says so
     expect(housesOf({ ...block, top: 22 }), "a warehouse").toEqual([]);
     look.terraceHouse = { width: 5.5, depth: [5, 12.5] };
     expect(housesOf(block)).toEqual([]);
+  } finally {
+    if (was) look.terraceHouse = was;
+    else delete look.terraceHouse;
+  }
+});
+
+test("a Leicestershire row's houses each have a window beside the front door, not a door and bare brick", () => {
+  const look = (region().look ??= {}), was = look.terraceHouse;
+  try {
+    look.terraceHouse = leicestershire.look!.terraceHouse;
+    for (const length of [26, 30, 32, 35]) {
+      const houses = splitTerraces([{ ...row, points: [0, 0, length, 0, length, 8, 0, 8], door: [15, 8] }]);
+      expect(houses.length).toBeGreaterThan(3);
+      for (const h of houses) {
+        const { windows, door } = facadeLayout(h, () => h.base);
+        const beside = windows.filter((w) => w.wall === door!.wall && w.y0 < door!.y1);
+        expect(beside.length, `a ${length} m row`).toBeGreaterThan(0);
+      }
+    }
   } finally {
     if (was) look.terraceHouse = was;
     else delete look.terraceHouse;

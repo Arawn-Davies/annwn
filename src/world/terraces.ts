@@ -140,8 +140,8 @@ function split(b: Building, inStreet: boolean): Building[] | undefined {
     const a0 = r.a0 + k * w, a1 = a0 + w;
     let points = [...corner(a0, b0), ...corner(a1, b0), ...corner(a1, b1), ...corner(a0, b1)];
     if (Math.sign(signedArea(points)) !== Math.sign(area)) points = reverse(points);
-    const side = k % 2 === 0 ? 0.3 : 0.7; // (doors in mirrored pairs: next to the party wall they share)
-    const [dx, dz] = corner(a0 + w * side, front);
+    const door = house.door ?? w * 0.3;
+    const [dx, dz] = corner(k % 2 === 0 ? a0 + door : a1 - door, front); // (doors in mirrored pairs: next to the party wall they share)
     const { name: _name, ...rest } = b;
     houses.push({ ...rest, id: b.id >= 0 ? b.id * 100 + k + 1 : b.id * 100 - k - 1, points, door: [dx, dz], ridge: [r.u[0], r.u[2]] });
   }

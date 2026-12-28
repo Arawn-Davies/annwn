@@ -34,7 +34,8 @@ export const leicestershire: Region = {
   // west past the map's edge (E 430000: x -30000), a kilometre on: Gogledd Cymru, on approach to Llanbedr, beside Harlech
   look: {
     // (its terraces and semis are mapped in blocks, yards and extensions and all)
-    terraceHouse: { width: 5.5, depth: [5, 12.5], blocks: true },
+    // (the door right by the party wall: any nearer the middle and there's no room for the front room's wide window)
+    terraceHouse: { width: 5.5, depth: [5, 12.5], blocks: true, door: 0.95 },
     // the city's Victorian brick, terraces round it, then the thirties' and post-war estates; brick villages beyond
     building: {
       mixes: {
