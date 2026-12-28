@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { type Building, buildBuildingGeometries, roofOf } from "./buildings";
 import { styleOf } from "./houseStyle";
 import { type Spans, SOLID_CHUNK, buildObstacleIndex, buildTopIndex, moveBody, topUnder } from "./obstacles";
-import { matchRoofs, roofHeight, setRoof } from "./roofs";
+import { heightOn, matchRoofs, roofHeight, setRoof } from "./roofs";
 import { HEALS, clearDevastation, devastate, devastated, healDevastation, rubbleTop, setWasteGround, stepDevastation } from "./devastation";
 import { WALKER_RADIUS, stepWalker } from "../player/walker";
 import { clearView, holdClear } from "../camera/clearView";
@@ -157,6 +157,34 @@ test("a building the edge of a bomb's stopped halfway along: up the slope of it 
     expect(Math.hypot(w.pos.x - to.x, w.pos.z - to.z)).toBeLessThan(0.16);
     expect(start).toBeLessThan(b.base + 2);
     expect(w.pos.y).toBeGreaterThan(b.top - 1);
+  } finally {
+    clearDevastation();
+    setWasteGround(() => -Infinity);
+  }
+});
+
+test("a slope too steep to walk up stops you: you're never let down through it, at a run or on a slow frame", () => {
+  // 20 m high and down over a couple of metres: a cliff of a roof
+  const b = made([0, 0, 24, 0, 24, 8, 0, 8], { id: 93, top: 30, kind: "apartments" }), p = b.points;
+  const cut = [p[0] + (p[2] - p[0]) * 0.5, p[1] + (p[3] - p[1]) * 0.5];
+  setRoof(p, b);
+  setWasteGround(() => b.base);
+  devastate(p[0], p[1], 12);
+  stepDevastation(10);
+  try {
+    const index = buildObstacleIndex([p], SOLID_CHUNK), tops = buildTopIndex([p], [b.top], SOLID_CHUNK), spans: Spans = new Map([[p, { bottom: -Infinity, top: b.top }]]);
+    for (const jump of [false, true]) for (const dt of [1 / 60, 1 / 30, 0.1]) for (let turn = 0; turn < 8; turn++) {
+      const x = cut[0] * 0.6 + (p[0] + p[4]) * 0.2, z = cut[1] * 0.6 + (p[1] + p[5]) * 0.2;
+      const w = { pos: new THREE.Vector3(x, heightOn(p, x, z, b.top), z), vy: 0, grounded: true };
+      for (let i = 0; i < 90; i++) {
+        const was = { x: w.pos.x, z: w.pos.z };
+        stepWalker(w, { forward: 1, right: 0, run: true, jump: jump && i % 20 === 5 }, (turn * Math.PI) / 4, dt, (px, pz) => Math.max(b.base, topUnder(px, pz, w.pos.y, tops)));
+        const q = moveBody(was, w.pos, WALKER_RADIUS, index, spans, w.pos.y);
+        w.pos.x = q.x;
+        w.pos.z = q.z;
+        if (inside(b, w.pos.x, w.pos.z)) expect(heightOn(p, w.pos.x, w.pos.z, b.top) - w.pos.y, `${turn} ${dt} ${jump} step ${i}`).toBeLessThan(1.2);
+      }
+    }
   } finally {
     clearDevastation();
     setWasteGround(() => -Infinity);

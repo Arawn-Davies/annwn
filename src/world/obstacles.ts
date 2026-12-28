@@ -1,5 +1,5 @@
 import type { Building } from "./buildings";
-import { blockOf, clearRoof, heightOn, leftOf, setRoof } from "./roofs";
+import { blockOf, clearRoof, hasRoof, heightOn, leftOf, setRoof } from "./roofs";
 
 /**
  * Solid footprints (flattened x, z corners, not closed), found by chunk: the large in chunks of `size`, the
@@ -284,8 +284,30 @@ export function lowerBlock(index: TopIndex | undefined, spans: Spans, b: Buildin
  */
 export function topUnder(x: number, z: number, feet: number, tops: TopIndex | undefined): number {
   if (!tops) return -Infinity;
-  const top = topNear(x, z, 0, tops);
-  return top <= feet + STEP_UP ? top : -Infinity;
+  let best = -Infinity;
+  const seen = new Set<number[]>();
+  for (const [map, s] of [[tops.cells, tops.size], [tops.fine, FINE]] as const)
+    for (const { f, top } of map.get(cellKey(Math.floor(x / s), Math.floor(z / s))) ?? []) {
+      if (top <= best || seen.has(f)) continue;
+      seen.add(f);
+      if (!insideOrNear(f, x, z, 0)) continue;
+      // (each by itself: one over your head doesn't take away the one you're on)
+      const h = heightOn(f, x, z, top);
+      if (h <= feet + STEP_UP) best = Math.max(best, h);
+      else if (onSlope(f, x, z, feet, top)) best = Math.max(best, Math.min(h, feet + STEEP));
+    }
+  return best;
+}
+const STEEP = 1; // metres over your feet at most that a slope too steep to step up is said to be: enough to stop you (walker.ts)
+/** Whether you're on the slope of `f` just beside (x, z), where it's too far up to step to: it's a steep bit ahead of
+ * you, not something over your head (that was no floor at all, and down through it you went). */
+function onSlope(f: number[], x: number, z: number, feet: number, top: number): boolean {
+  if (!hasRoof(f)) return false;
+  for (let k = 0; k < 8; k++) {
+    const px = x + 0.6 * Math.cos((k * Math.PI) / 4), pz = z + 0.6 * Math.sin((k * Math.PI) / 4);
+    if (insideOrNear(f, px, pz, 0) && Math.abs(heightOn(f, px, pz, top) - feet) <= STEP_UP) return true;
+  }
+  return false;
 }
 
 /** How tall you are: a lintel higher than this over your feet, you walk under. */

@@ -44,7 +44,7 @@ function slopeOn(f: number[], b: Building, x: number, z: number): number {
   const when = devastation().map((d) => `${d.x},${d.z},${Math.round(d.reach / 4)}`).join(" ");
   let s = slopes.get(f);
   if (s?.when !== when) {
-    const made = buildBuildingGeometries([b], 1), at = Float32Array.from(made.roofs.getAttribute("position").array);
+    const made = buildBuildingGeometries([b], 1, () => []), at = Float32Array.from(made.roofs.getAttribute("position").array);
     for (const g of Object.values(made)) g.dispose();
     for (let i = 0; i < at.length; i += 3) if (devastated(at[i], at[i + 2])) at[i + 1] = Math.min(at[i + 1], rubbleTop(at[i], at[i + 2]));
     slopes.set(f, (s = { when, at }));
