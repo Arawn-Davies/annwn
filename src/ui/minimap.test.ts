@@ -14,7 +14,7 @@ test("north is up and east is right", () => {
 
 // --- zooming the large map ---
 import { SHAPES_BELOW } from "./mapShapes";
-import { BIG_RANGE_MAX, BIG_RANGE_MIN, bigRangeMax, keptOn, scaleLength, zoomRange } from "./minimap";
+import { BIG_RANGE_MAX, BIG_RANGE_MIN, MAP_MARGIN, bigRangeMax, keptOn, outside, scaleLength, withMargin, zoomRange } from "./minimap";
 
 test("the scale bar keeps growing as the map zooms out, to 100 km", () => {
   expect(scaleLength(1800)).toBe(500);
@@ -115,4 +115,17 @@ test("keeps trigger zoom speed independent of frame rate", () => {
   };
   expect(zoom(30)).toBeCloseTo(zoom(60));
   expect(zoomRange(zoom(60), -8)).toBeCloseTo(6000);
+});
+
+test("there's a little open sea all round the map, and the large map goes out to its far edge", () => {
+  const ground = { x0: 0, z0: 0, x1: 200000, z1: 110000 }, all = withMargin(ground);
+  expect(all).toEqual({ x0: -MAP_MARGIN, z0: -MAP_MARGIN, x1: 200000 + MAP_MARGIN, z1: 110000 + MAP_MARGIN });
+  expect(bigRangeMax(all)).toBe(200000 + 2 * MAP_MARGIN);
+  expect(keptOn({ x: 0, z: 110000 }, all, 1000).z).toBe(110000); // (Avalon's south coast can be in the middle)
+  // the sea is everything on the picture the ground isn't, once over
+  const area = (a: [number, number], b: [number, number]) => outside({ px: a[0], py: a[1] }, { px: b[0], py: b[1] }, 100).reduce((n, [, , w, h]) => n + w * h, 0);
+  expect(area([10, 20], [90, 70])).toBe(100 * 100 - 80 * 50);
+  expect(area([-500, -500], [900, 900])).toBe(0);
+  expect(area([-500, -500], [40, 900])).toBe(60 * 100);
+  expect(area([200, 0], [300, 100])).toBe(100 * 100); // (all sea)
 });

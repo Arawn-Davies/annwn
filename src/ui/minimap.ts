@@ -262,6 +262,17 @@ export function scaleLength(range: number): number {
   return 100000;
 }
 const FRAME = "#16242c"; // past the large map's edges
+/** Metres of open sea shown all round the map, past the ground there is (the native ports' too: ports/core/src/map.cpp). */
+export const MAP_MARGIN = 4096;
+type Box = { x0: number; z0: number; x1: number; z1: number };
+/** The map's own edges: its ground's, and the sea round that. */
+export const withMargin = (e: Box): Box => ({ x0: e.x0 - MAP_MARGIN, z0: e.z0 - MAP_MARGIN, x1: e.x1 + MAP_MARGIN, z1: e.z1 + MAP_MARGIN });
+/** What of a picture `size` across lies outside the ground's box (`a` its north-west corner on it, `b` its south-east): as
+ * rectangles, x, y, width and height. */
+export function outside(a: { px: number; py: number }, b: { px: number; py: number }, size: number): [number, number, number, number][] {
+  const on = (v: number) => Math.min(size, Math.max(0, v)), x0 = on(a.px), x1 = on(b.px), y0 = on(a.py), y1 = on(b.py);
+  return ([[0, 0, size, y0], [0, y1, size, size - y1], [0, y0, x0, y1 - y0], [x1, y0, size - x1, y1 - y0]] as [number, number, number, number][]).filter(([, , w, h]) => w > 0 && h > 0);
+}
 export const BAKE_MAX = 1; // pixels per metre on the baked map, at most
 /** The most cells the map's own sea is worked out in, without a picture (seaMap.ts): about 100 m across the six counties. */
 const SEA_CELLS = 1_500_000;
@@ -373,7 +384,8 @@ export function createMinimap(base: {
   const pictures = base.pictures ?? [];
   BAKE = mapScale(base.extent, pictures.length);
   const baked = document.createElement("canvas");
-  const bigMax = bigRangeMax(base.extent); // (zoomed out: the whole world)
+  const edges = withMargin(base.extent);
+  const bigMax = bigRangeMax(edges); // (zoomed out: the whole world, and the sea round it)
   baked.width = Math.ceil((x1 - x0) * BAKE);
   baked.height = Math.ceil((z1 - z0) * BAKE);
   const b = baked.getContext("2d")!;
@@ -534,12 +546,14 @@ export function createMinimap(base: {
     g.save();
     if (framed) {
       // (the large map ends at its edges: no country made up past them)
-      const a = toMap(x0, z0, centre, range, size), b = toMap(x1, z1, centre, range, size);
+      const a = toMap(edges.x0, edges.z0, centre, range, size), b = toMap(edges.x1, edges.z1, centre, range, size);
       g.beginPath();
       g.rect(a.px, a.py, b.px - a.px, b.py - a.py);
       g.clip();
     }
     drawCarried(g, baked, (centre.x - range / 2 - x0) * BAKE, (centre.z - range / 2 - z0) * BAKE, range * BAKE, range * BAKE, size, size);
+    g.fillStyle = MAP_STYLE.water;
+    for (const r of outside(toMap(x0, z0, centre, range, size), toMap(x1, z1, centre, range, size), size)) g.fillRect(...r);
     g.restore();
   };
 
@@ -705,7 +719,7 @@ export function createMinimap(base: {
   // where the big map looks: following you, until you drag or pan it somewhere else (as GTA's does)
   let panned: { x: number; z: number } | undefined;
   let lastCentre = { x: 0, z: 0 };
-  const clampView = (v: { x: number; z: number }) => keptOn(v, base.extent, bigRange);
+  const clampView = (v: { x: number; z: number }) => keptOn(v, edges, bigRange);
   const recentre = document.createElement("button");
   recentre.textContent = t("⌖ Back to you");
   recentre.style.cssText =
