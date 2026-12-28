@@ -3,33 +3,33 @@
 [[source]]
 name = "island-dtm"
 kind = "dtm"
-url = "made:regions/afallon/osm/osm.json"
+url = "made:regions/avalon/osm/osm.json"
 window = [192576, 314880, 207424, 325120]
-sha256 = "7d77c8815db96d6fba1f270a629dee9c4a35cd5b8903e63594db807a7772f17e"
+sha256 = "d90531a58581925792a97bffa982bf39b8ccedf812bd083807731cd2b330be7f"
 licence = "Made for this game"
-attribution = "Ynys Afallon is made up."
+attribution = "Avalon Island is made up."
 
 [[source]]
 name = "island-dsm"
 kind = "dsm"
-url = "made:regions/afallon/osm/osm.json"
+url = "made:regions/avalon/osm/osm.json"
 window = [192576, 314880, 207424, 325120]
-sha256 = "578ffd56f8a5d29ff6d083faf9fe403b248e4a8646fdf579bfa1bae02393bf95"
+sha256 = "87f0a25aa82f27653aff828d82c67eff5d1dcc28c6fe0e1d36ec51118414ebf1"
 licence = "Made for this game"
-attribution = "Ynys Afallon is made up."
+attribution = "Avalon Island is made up."
 
 [[source]]
 name = "island-far"
 kind = "terrain50"
-url = "made:regions/afallon/osm/osm.json"
-sha256 = "1f2d10a30b03f57fe8ec64eb7d291ba514b32a2fd34c4adfc3389cb8fae6809f"
+url = "made:regions/avalon/osm/osm.json"
+sha256 = "ec31c1a47704181d628b13e3636d53cdfa6900f48f1fdef54af2d306079640f6"
 licence = "Made for this game"
-attribution = "Ynys Afallon is made up."
+attribution = "Avalon Island is made up."
 
 [[source]]
 name = "island-osm"
 kind = "osm"
-url = "regions/afallon/osm/osm.json"
-sha256 = "1be0844f0e1e76b1eb3cc3b571682a1eaa48f1c73753ed13fd77687f57858dce"
+url = "regions/avalon/osm/osm.json"
+sha256 = "aa23c88ead4e54d15be8b7cf304ae52e7d6b1840458fd546549e4cfabc2acbc2"
 licence = "Made for this game"
-attribution = "Ynys Afallon is made up."
+attribution = "Avalon Island is made up."
