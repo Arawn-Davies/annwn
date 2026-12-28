@@ -776,11 +776,22 @@ export async function loadWorld(
     const own = new Set<string>();
     for (let k = q.from; k < q.from + q.count; k++) own.add(tileKey(manifest.tiles[k].tx, manifest.tiles[k].tz));
     const others = backdrops.filter((d) => d.part >= 0).map((d) => ({ x0: d.x0, z0: d.z0, x1: d.x0 + 2 * d.half, z1: d.z0 + 2 * d.half, rim: d.rim! }));
-    // (just inside the tile whose edge it is; another world's are its own)
+    // (the lowest of its 64 m square of the tile whose edge it is, so it can't come up through the tiles; another
+    // world's edge is that world's own to fill)
+    const lows = new Map<string, number>();
     const edge = (x: number, z: number) => {
       for (const [a, b] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
         const { tx, tz } = tileOf(x + a, z + b, tileSize);
-        if (own.has(tileKey(tx, tz))) return tileSurface(x + a, z + b);
+        if (!own.has(tileKey(tx, tz))) continue;
+        const i = Math.floor((x + a) / 64), j = Math.floor((z + b) / 64), key = `${i}_${j}`;
+        let low = lows.get(key);
+        if (low === undefined) {
+          low = Infinity;
+          for (let v = 0; v <= 4; v++)
+            for (let u = 0; u <= 4; u++) low = Math.min(low, tileSurface(i * 64 + 0.5 + u * 15.75, j * 64 + 0.5 + v * 15.75) ?? Infinity);
+          lows.set(key, low);
+        }
+        if (low < Infinity) return low;
       }
       return undefined;
     };

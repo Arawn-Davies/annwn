@@ -8,7 +8,7 @@ import type { Grid } from "./shoreMesh";
 
 type Box = { x0: number; z0: number; x1: number; z1: number };
 const PIECES = 8; // the grid's cells a side go into this many pieces
-const BLEND = 600; // metres from another's distant ground over which this comes away from it
+const BLEND = 2048; // metres from another's distant ground over which this comes away from it
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 

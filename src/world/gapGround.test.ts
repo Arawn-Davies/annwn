@@ -31,7 +31,7 @@ test("only what no other distant ground covers is filled, and it meets the one b
   expect((g.samples - 1) % 8).toBe(0);
   expect(g.x0).toBe(2900);
   expect(at(3000, 6000)).toBe(30); // (the other's own height where they meet)
-  expect(at(4000, 6000)).toBeCloseTo(carriedOn(land, 4000, 6000, hill)!, 4);
+  expect(at(5100, 6000)).toBeCloseTo(carriedOn(land, 5100, 6000, hill)!, 4);
   expect(at(6000, 6000)).toBeGreaterThan(40); // (round the corner)
   expect(at(6000, -1000)).toBeGreaterThan(40);
   expect(at(4000, 2500)).toBeLessThan(-14); // (deep under the tiles)
