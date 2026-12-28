@@ -210,6 +210,21 @@ export function createLevels(list: () => readonly Underpass[]) {
       if (!below(who, x, z)) return undefined;
       return keptIn(list(), x, z, floorUnder(list(), x, z)!.floor, radius);
     },
+    /** `who` is down in one (or on top) from now on: for one put there, not come in by a mouth. */
+    put(who: object, is: boolean): void {
+      down.set(who, is);
+    },
+    /** The road that goes through one, end to end, whose carriageway (x, z, y) is down in: undefined if it's not in one. */
+    road(x: number, z: number, y: number): { from: { x: number; z: number }; to: { x: number; z: number } } | undefined {
+      if (underpassFloor(list(), x, z, y) === undefined) return undefined;
+      const u = coveredBy(list(), x, z);
+      let best: number[] | undefined, least = Infinity;
+      for (const { points: p } of u?.ways ?? []) {
+        const n = p.length, ex = p[n - 2] - p[0], ez = p[n - 1] - p[1], off = Math.abs((x - p[0]) * ez - (z - p[1]) * ex) / (Math.hypot(ex, ez) || 1);
+        if (off < least) (least = off), (best = p);
+      }
+      return best && { from: { x: best[0], z: best[1] }, to: { x: best[best.length - 2], z: best[best.length - 1] } };
+    },
     /** Where `who`, at (x, z), should make for to get to `to`, which is down in one or not (`toBelow`): there, or a mouth first. */
     way(who: object, x: number, z: number, to: { x: number; z: number }, toBelow: boolean): { x: number; z: number } {
       const all = list();

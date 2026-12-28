@@ -185,7 +185,15 @@ export function createCombat(opts: {
 
   const tracer = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, now: number) => bullets.fire({ x: x0, y: y0, z: z0 }, { x: x1, y: y1, z: z1 }, now);
 
-  const units = createPursuit({ scene, ground: groundHeight, roads: () => opts.roads?.(), canSee });
+  /** The same for a vehicle at height `y0` and you at `y1`. */
+  const canSeeAt = (x0: number, z0: number, x1: number, z1: number, y0?: number, y1?: number) => {
+    const u = opts.under;
+    if (!u || y0 === undefined || y1 === undefined || (!u.holds(x0, z0, y0) && !u.holds(x1, z1, y1))) return canSee(x0, z0, x1, z1);
+    const from = new THREE.Vector3(x0, y0 + 1.5, z0), way = new THREE.Vector3(x1, y1 + 1.2, z1).sub(from), far = way.length();
+    const inner = far > 0.1 ? u.inside(from, way.divideScalar(far), far) : undefined;
+    return !!inner && inner.distance >= far;
+  };
+  const units = createPursuit({ scene, ground: groundHeight, under: opts.under, roads: () => opts.roads?.(), canSee: canSeeAt });
 
   /** Whether a crime at (x, z) is seen or heard by anyone who would report it. */
   const witnessed = (x: number, z: number, loud: boolean) =>
@@ -776,8 +784,11 @@ export function createCombat(opts: {
             short--;
           };
           for (let out; short > 0 && actors.length < crowd.capacity && (out = units.letOut(sort)); ) {
-            const at = clear(out.x, out.z);
-            join({ from: 0, to: 0, t: 0, speed: 1.4, seed: policeSeed++, health: 100, police: true, mood: "chase", free: { ...at, heading: 0 } });
+            // (down in an underpass, what's built on top is in nobody's way)
+            const at = out.below ? { x: out.x, z: out.z } : clear(out.x, out.z);
+            const a: Actor = { from: 0, to: 0, t: 0, speed: 1.4, seed: policeSeed++, health: 100, police: true, mood: "chase", free: { ...at, heading: 0 } };
+            if (out.below) opts.under?.put(a, true);
+            join(a);
           }
           // (none of them here yet, and they come by road: given a while to)
           const wait = short > 0 && units.coming(sort, wanted.level) ? (waited.get(sort) ?? 0) + 1 : WAIT;

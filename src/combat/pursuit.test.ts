@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { buildDriveGraph } from "../npc/traffic";
+import { createLevels, floorOr } from "../world/underpass";
 import { type Force, createPursuit, sentFor } from "./pursuit";
 
 // a grid of streets, 100 m apart, a point every 20 m
@@ -205,4 +206,38 @@ test("one on the move isn't to be had", () => {
     expect(units.beside({ x: u.x + 1.5, z: u.z }, 1.6)).toBeUndefined();
   });
   expect(met).toBeGreaterThan(10);
+});
+
+test("down in an underpass they come in after you, on its floor, not over the top of it; and get out down there", () => {
+  // a road 150 m long under a street that crosses over its middle, and a way round joining its two ends
+  const under = [{ from: [0, 75, 0] as [number, number, number], to: [0, -75, 0] as [number, number, number], half: 5, headroom: 4.6, ways: [{ id: 1, points: [0, 75, 0, -75], width: 7 }] }];
+  const line = (n: number, at: (k: number) => [number, number]) => Array.from({ length: n }, (_, k) => at(k)).flat();
+  const g = buildDriveGraph([
+    { id: "1:0", kind: "primary", width: 7, points: [0, 75, 0, -75] },
+    { id: "2:0", kind: "primary", width: 7, points: line(21, (k) => [0, 75 + k * 20]) },
+    { id: "3:0", kind: "primary", width: 7, points: line(21, (k) => [0, -75 - k * 20]) },
+    { id: "4:0", kind: "residential", width: 7, points: line(41, (k) => [-400 + k * 20, 0]) },
+  ]);
+  const near = (x: number, z: number) => {
+    let best = 0;
+    for (let n = 1; n < g.count; n++) if (Math.hypot(g.x(n) - x, g.z(n) - z) < Math.hypot(g.x(best) - x, g.z(best) - z)) best = n;
+    return best;
+  };
+  const levels = createLevels(() => under);
+  const units = createPursuit({ scene: new THREE.Scene(), ground: (x, z, y) => floorOr(under, x, z, y, 0), under: levels, roads: () => ({ graph: g, nearest: near }), canSee: () => false, rand: seeded() });
+  const me = { x: 1, y: 0, z: 5 };
+  let highest = 0;
+  for (let i = 0, now = 0; i < 40 * 30; i++) {
+    units.update({ stars: 3, me, vx: 0, vz: 0, now: (now += 1 / 30), dt: 1 / 30, shoot: () => {} });
+    for (const u of units.list()) if (Math.abs(u.z) < 74) highest = Math.max(highest, u.y);
+  }
+  expect(units.list().length).toBeGreaterThan(0);
+  expect(highest).toBeLessThan(0.5);
+  const inside = units.list().filter((u) => Math.abs(u.z) < 74);
+  expect(inside.length).toBeGreaterThan(0);
+  for (const u of inside) expect(far(u, me)).toBeLessThan(35);
+  expect(units.letOut(undefined)?.below).toBe(true);
+  // (and one on the street over your head isn't in your way)
+  expect(units.solids(inside[0].x, inside[0].z, 0).length).toBeGreaterThan(0);
+  expect(units.solids(inside[0].x, inside[0].z, -6).length).toBe(0);
 });

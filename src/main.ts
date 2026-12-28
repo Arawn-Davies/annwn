@@ -535,7 +535,7 @@ async function start(): Promise<void> {
   const scenery = streetDamage(o => scene.add(o), (x,z) => Math.max(world.groundHeight(x,z), SEA_LEVEL), true, at => hearing.play("timber", at));
   let movingCar: ReturnType<typeof controls.car>;
   let parkedPlanes: (x: number, z: number, me?: Aircraft) => Body[] = () => []; // (the airfield's, once there is one)
-  let pursuing: (x: number, z: number) => Body[] = () => []; // (and what's after you by road)
+  let pursuing: (x: number, z: number, y?: number) => Body[] = () => []; // (and what's after you by road)
   const controls = attachControls(
     camera,
     canvas,
@@ -555,7 +555,7 @@ async function start(): Promise<void> {
       if ((from || probe === "end") && radius >= ON_FOOT && movingCar) knockDown(scenery, index, from, { x, z }, radius, movingCar); // (its nose and tail too)
       let clear = under ?? (index ? moveBody(from, { x, z }, radius, index, spans, feet ?? floorAt(x, z), probe === "hop" && feet !== undefined ? feet-floorAt(x,z) : 0) : { x, z });
       // and the parked aircraft, and to you on foot your parked car (only the free camera goes through things)
-      clear = clearOfBodies(clear, radius, feet ?? floorAt(x, z), [...parkedPlanes(clear.x, clear.z), ...(radius >= ON_FOOT && probe !== true ? [] : [...pursuing(clear.x, clear.z), ...(wrecks?.loose.solids(clear.x, clear.z) ?? [])]),
+      clear = clearOfBodies(clear, radius, feet ?? floorAt(x, z), [...parkedPlanes(clear.x, clear.z), ...(radius >= ON_FOOT && probe !== true ? [] : [...pursuing(clear.x, clear.z, feet ?? floorAt(x, z, radius >= ON_FOOT ? controls.car()?.y : undefined)), ...(wrecks?.loose.solids(clear.x, clear.z) ?? [])]),
         ...(movingCar && radius < ON_FOOT && !cycling && controls.mode() === "walk" ? [carSolid(movingCar, CAR_RADIUS)] : [])]);
       // only asking (a parking spot, a place to put you): walls and the traffic, nothing moved on, no boundary
       // (a jump is a move, not asking)

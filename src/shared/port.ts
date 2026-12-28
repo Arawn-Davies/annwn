@@ -1929,7 +1929,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (d < need && d > 1e-6) clear = { x: p.x + (dx / d) * need, z: p.z + (dz / d) * need };
     }
     // and the parked aircraft, and to you on foot your parked car (only the free camera goes through things)
-    clear = clearOfBodies(clear, radius, feet, [...(airport?.solids(clear.x, clear.z) ?? []), ...(driven ? [] : [...(combat?.pursuers.solids(clear.x, clear.z) ?? []), ...(wrecks?.loose.solids(clear.x, clear.z) ?? [])]), ...(radius < 0.5 && mode === "walk" && !indoors ? [carSolid(car, CAR_RADIUS)] : [])]);
+    clear = clearOfBodies(clear, radius, feet, [...(airport?.solids(clear.x, clear.z) ?? []), ...(driven ? [] : [...(combat?.pursuers.solids(clear.x, clear.z, feet) ?? []), ...(wrecks?.loose.solids(clear.x, clear.z) ?? [])]), ...(radius < 0.5 && mode === "walk" && !indoors ? [carSolid(car, CAR_RADIUS)] : [])]);
     if (asking) {
       // a parking spot: not in water, and on the same side of the reservoir's fence as whoever asks
       const me = walker.pos;
