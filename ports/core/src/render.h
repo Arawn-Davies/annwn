@@ -175,6 +175,8 @@ class Renderer {
   void setLooks(const Looks* looks);
   /** Where everybody's bones are (Poses::send), for the bodies drawn next. */
   void setPoses(unsigned texture);
+  /** So many of the crowd in one shape (throng.h): their strides in the texture `still`, and `from` in there and in the poses. */
+  void drawThrong(const Mesh& shape, unsigned vao, int count, unsigned still, const glm::ivec3& from);
   /** Draw with ERYRI's shaders (its scans: setLooks with ERYRI's looks) or Classic's. ERYRI's are compiled the first
    * time; if they won't, it's Classic still, `why` says why, and it returns false. */
   bool useEryri(bool on, std::string& why);
@@ -189,6 +191,7 @@ class Renderer {
     int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
     int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1, room = -1, flood = -1, lampsK = -1, beam = -1, forward = -1, paneHits = -1, trees = -1, treeCount = -1, fallen = -1, fallenCount = -1;
     int waste = -1, wasteCount = -1, wasteKind = -1, wasteGroundK = -1, farGroundK = -1;
+    int from = -1;  // (the crowd's: throng.h)
     int origin = -1, skins = -1, skinMean = -1, skinDepth = -1;  // the buildings' scans (looks.h Skins)
     int packed = -1, weather = -1, cliff = -1;  // ERYRI's (-1 in Classic's)
   };
@@ -196,7 +199,8 @@ class Renderer {
   glm::vec3 shake_{0};
   int fallen_ = 0;  // how many ruins what's drawn now is told of (setFallen)
   std::string fs_;  // the fragment shader's source (the fog's and the water's functions in front)
-  Program make(bool instanced, bool eryri, bool bent = false) const;
+  /** `bent`: 1, by its own bones (body.h); 2, one of the crowd (throng.h). */
+  Program make(bool instanced, bool eryri, int bent = 0) const;
   unsigned ground_ = 0;          // the ground window's texture (unit 4)
   unsigned wasteGround_ = 0;     // and the finer one's (unit 13)
   float wasteGroundK_[4] = {0, 0, 1, 1};
@@ -216,13 +220,14 @@ class Renderer {
   bool plainModelSet_ = false;
   int plainLook_ = -1;  // the look the plain program has set
   void look(const Program& p, int k);
-  Program plain_, instanced_, bent_;
-  Program plainE_, instancedE_, bentE_;  // ERYRI's (docs/eryri.md), once chosen
+  Program plain_, instanced_, bent_, throng_;
+  Program plainE_, instancedE_, bentE_, throngE_;  // ERYRI's (docs/eryri.md), once chosen
   unsigned skyProgram_ = 0, cloud_ = 0, skyVao_ = 0;
   void makeSky();
   bool eryriReady_ = false;
   const Program* plainP_ = &plain_;  // the programs drawing now: Classic's or ERYRI's
   const Program* instancedP_ = &instanced_;
+  const Program* throngP_ = &throng_;
   const Program* bentP_ = &bent_;  // the bodies': as instanced, each point moved by its bones
   void use(const Program& p);
   /** A model matrix with the camera's position taken out (in double precision): drawn with viewProjRel, every

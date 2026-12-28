@@ -243,13 +243,39 @@ layout(location = 4) in vec4 aM0;
 layout(location = 5) in vec4 aM1;
 layout(location = 6) in vec4 aM2;
 layout(location = 7) in vec4 aM3;
+#ifdef THRONG
+layout(location = 8) in vec4 aCloth;  // (skin, hair, top and trousers: aGlow says which of them a point takes)
+const vec3 aTint = vec3(1.0);
+#else
 layout(location = 8) in vec3 aTint;
+#endif
 #endif
 #ifdef BENT
 layout(location = 9) in uvec4 aBone;
 layout(location = 10) in vec4 aShare;
 layout(location = 11) in float aPose;
 uniform highp sampler2D uPoses;
+#ifdef THRONG
+uniform highp sampler2D uStill;
+uniform ivec3 uFrom;  // (the first bone of its strides, and of what isn't in one; and how many bones there are to a pose)
+void bonesAt(highp sampler2D poses, int from, float much, inout vec4 x, inout vec4 y, inout vec4 z) {
+  for (int k = 0; k < 4; ++k) {
+    float s = aShare[k] * much;
+    if (s <= 0.0) continue;
+    int bone = from + int(aBone[k]);
+    ivec2 at = ivec2((bone & 255) * 3, bone >> 8);
+    x += s * texelFetch(poses, at, 0);
+    y += s * texelFetch(poses, at + ivec2(1, 0), 0);
+    z += s * texelFetch(poses, at + ivec2(2, 0), 0);
+  }
+}
+vec3 clothOf(float takes) {
+  if (takes < 0.5) return vec3(1.0);
+  float h = aCloth[int(takes + 0.5) - 1];
+  vec3 c = vec3(floor(h / 65536.0), mod(floor(h / 256.0), 256.0), mod(h, 256.0)) / 255.0;
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+#endif
 #endif
 uniform mat4 uViewProj;
 uniform mat4 uModel;
@@ -273,8 +299,17 @@ void main() {
 #ifdef BENT
   {
     // a body's point, where its bones have it (body.h)
-    int from = int(aPose + 0.5);
     vec4 x = vec4(0.0), y = x, z = x;
+#ifdef THRONG
+    // (below 0, one of its look's strides, between two of them by the fraction: src/npc/throng.ts)
+    if (aPose < 0.0) {
+      float pose = -aPose - 1.0, on = pose - floor(pose);
+      int from = uFrom.x + int(pose) * uFrom.z;
+      bonesAt(uStill, from, 1.0 - on, x, y, z);
+      if (on > 0.0) bonesAt(uStill, from + uFrom.z, on, x, y, z);
+    } else bonesAt(uPoses, uFrom.y + int(aPose + 0.5) * uFrom.z, 1.0, x, y, z);
+#else
+    int from = int(aPose + 0.5);
     for (int k = 0; k < 4; ++k) {
       if (aShare[k] <= 0.0) continue;
       int bone = from + int(aBone[k]);
@@ -283,6 +318,7 @@ void main() {
       y += aShare[k] * texelFetch(uPoses, at + ivec2(1, 0), 0);
       z += aShare[k] * texelFetch(uPoses, at + ivec2(2, 0), 0);
     }
+#endif
     float all = dot(aShare, vec4(1.0));
     vec4 whole = vec4(aPos, 1.0);
     corner = vec3(dot(x, whole), dot(y, whole), dot(z, whole)) / all;
@@ -306,6 +342,9 @@ void main() {
   }
   vDetailPosition = aPos;
   vColour = aColour * aTint;
+#ifdef THRONG
+  vColour *= clothOf(aGlow);
+#endif
 #else
   mat4 m = uModel;
   vColour = aColour;
@@ -328,6 +367,9 @@ void main() {
   vWorld = w.xyz + uEye;
   vNormal = mat3(m) * facing;
   vGlow = aGlow;
+#ifdef THRONG
+  vGlow = 0.0;
+#endif
   vLeaf = vec3(0.0);
 #ifndef INSTANCED
   if (aGlow < -0.5) {
@@ -772,9 +814,9 @@ std::vector<uint8_t> cloudTile() {
   return pixels;
 }
 
-unsigned compile(unsigned kind, const char* src, bool instanced = false, bool eryri = false, bool bent = false) {
+unsigned compile(unsigned kind, const char* src, bool instanced = false, bool eryri = false, int bent = 0) {
   unsigned s = glCreateShader(kind);
-  const char* parts[4] = {shaderHeader(instanced), eryri ? "#define ERYRI 1\n" : "", bent ? "#define BENT 1\n" : "", src};
+  const char* parts[4] = {shaderHeader(instanced), eryri ? "#define ERYRI 1\n" : "", bent == 2 ? "#define BENT 1\n#define THRONG 1\n" : bent ? "#define BENT 1\n" : "", src};
   glShaderSource(s, 4, parts, nullptr);
   glCompileShader(s);
   int ok = 0;
@@ -790,7 +832,7 @@ unsigned compile(unsigned kind, const char* src, bool instanced = false, bool er
 }  // namespace
 
 Renderer::~Renderer() {
-  for (const Program* p : {&plain_, &instanced_, &bent_, &plainE_, &instancedE_, &bentE_})
+  for (const Program* p : {&plain_, &instanced_, &bent_, &throng_, &plainE_, &instancedE_, &bentE_, &throngE_})
     if (p->id) glDeleteProgram(p->id);
   if (skyProgram_) glDeleteProgram(skyProgram_);
   if (skyVao_) glDeleteVertexArrays(1, &skyVao_);
@@ -803,13 +845,15 @@ Renderer::~Renderer() {
 Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl, const std::string& fallenGlsl) : vs_(fallenGlsl + VS), fs_(fogGlsl + waterGlsl + FS) {
   plain_ = make(false, false);
   instanced_ = make(true, false);
-  bent_ = make(true, false, true);
+  bent_ = make(true, false, 1);
+  throng_ = make(true, false, 2);
   plainP_ = &plain_;
   instancedP_ = &instanced_;
   bentP_ = &bent_;
+  throngP_ = &throng_;
 }
 
-Renderer::Program Renderer::make(bool instanced, bool eryri, bool bent) const {
+Renderer::Program Renderer::make(bool instanced, bool eryri, int bent) const {
   {
     Program p;
     p.id = glCreateProgram();
@@ -865,6 +909,8 @@ Renderer::Program Renderer::make(bool instanced, bool eryri, bool bent) const {
     glUniform1i(glGetUniformLocation(p.id, "uLamps"), 11);
     glUniform1i(glGetUniformLocation(p.id, "uLeaves"), 12);
     if (bent) glUniform1i(glGetUniformLocation(p.id, "uPoses"), 14);
+    if (bent == 2) glUniform1i(glGetUniformLocation(p.id, "uStill"), 15);
+    p.from = glGetUniformLocation(p.id, "uFrom");
     glUniform1i(p.water, 0);
     // the skins (looks.h): their arrays on units 9 and 10, whether or not there are any
     p.origin = glGetUniformLocation(p.id, "uOrigin");
@@ -942,7 +988,8 @@ bool Renderer::useEryri(bool on, std::string& why) {
     try {
       plainE_ = make(false, true);
       instancedE_ = make(true, true);
-      bentE_ = make(true, true, true);
+      bentE_ = make(true, true, 1);
+      throngE_ = make(true, true, 2);
       makeSky();
       eryriReady_ = true;
     } catch (const std::exception& e) {
@@ -953,6 +1000,7 @@ bool Renderer::useEryri(bool on, std::string& why) {
   plainP_ = on ? &plainE_ : &plain_;
   instancedP_ = on ? &instancedE_ : &instanced_;
   bentP_ = on ? &bentE_ : &bent_;
+  throngP_ = on ? &throngE_ : &throng_;
   plainModelSet_ = false;
   plainLook_ = -2;  // (the look's set again on the next draw, in the program now drawing)
   cutting_ = -1;    // (and the room's cut told to it)
@@ -1158,6 +1206,7 @@ void Renderer::begin(const Frame& f, int width, int height) {
   instanceLook_ = -2;
   surface_[0] = surface_[1] = glm::vec3(1, 0, 0);
   use(*bentP_);
+  use(*throngP_);
   use(*instancedP_);
   use(*plainP_);
   look(*plainP_, -1);
@@ -1400,6 +1449,24 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
     glDisable(GL_BLEND);
   }
   if (see || unlit) glUniform2f(p.mat, 1.0f, 0.0f);
+}
+
+void Renderer::drawThrong(const Mesh& shape, unsigned vao, int count, unsigned still, const glm::ivec3& from) {
+  const Program& p = *throngP_;
+  bind(p);
+  glActiveTexture(GL_TEXTURE15);
+  glBindTexture(GL_TEXTURE_2D, still);
+  glActiveTexture(GL_TEXTURE0);
+  glUniform1i(p.treeCount, 0);
+  if (p.surface >= 0) glUniform3fv(p.surface, 1, glm::value_ptr(shape.surface));
+  if (p.from >= 0) glUniform3iv(p.from, 1, glm::value_ptr(from));
+  glUniformMatrix4fv(p.model, 1, GL_FALSE, glm::value_ptr(relative(glm::mat4(1))));
+  glUniform3fv(p.origin, 1, glm::value_ptr(shape.lo));
+  glBindVertexArray(vao);
+  glDrawElementsInstanced(GL_TRIANGLES, shape.count, GL_UNSIGNED_INT, nullptr, count);
+  glBindVertexArray(0);
+  draws++;
+  triangles += long(shape.count / 3) * count;
 }
 
 bool Renderer::visible(const glm::vec3& lo, const glm::vec3& hi, float range) const {

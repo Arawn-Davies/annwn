@@ -800,6 +800,7 @@ async function start(): Promise<void> {
   });
   const dealerBooks = new Map<number, { freeAt?: number }>();
   scene.add(figures.group);
+  if (figures.throng) scene.add(figures.throng.group);
   figures.group.traverse((o) => (o.castShadow = true));
   crowd = { pedestrians, graph: walkGraph };
   // anything that puts you somewhere new (waking up after dying, a blackout, a teleport) first takes you

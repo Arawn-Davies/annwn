@@ -2,7 +2,10 @@ import { expect, test } from "vitest";
 import * as THREE from "three";
 import { dressFigures, putOn } from "./avatar";
 import { buildHumanFigure, createCrowd, pedestrianLook } from "./human";
-import { madeFrom, tailorFor, type Sent } from "./tailor";
+import { likenessJob } from "./likeness";
+import { CROWD, crowdLook } from "./looks";
+import { likenessFrom, madeFrom, tailorFor, type Sent } from "./tailor";
+import { finish } from "../shared/slices";
 import { buildWalkGraph } from "./pedestrians";
 
 /** As it arrives from another engine: nothing but the plan's text and the bytes. */
@@ -43,12 +46,27 @@ test("what's sent is as the native renderer takes it, so nothing's converted a n
   }
 }, 60000);
 
-test("with a tailor the crowd waits for each person's clothes, making none itself", () => {
+test("somebody in the crowd arrives as they were made", () => {
+  const { who, service } = crowdLook(CROWD + 12), here = finish(likenessJob(who, service)), there = likenessFrom(across(tailorFor(CROWD + 12)));
+  expect(there.at).toEqual(here.at);
+  expect(there.gun!.id).toBe(here.gun!.id);
+  expect(same(there.poses, here.poses)).toBe(true);
+  expect(there.levels.map((l) => l.length)).toEqual(here.levels.map((l) => l.length));
+  [...there.levels.flat(), there.gun!.shape].forEach((g, k) => {
+    const h = [...here.levels.flat(), here.gun!.shape][k];
+    expect(g.index!.array).toBeInstanceOf(Uint32Array);
+    expect(g.attributes.bone.array).toBeInstanceOf(Uint8Array);
+    for (const key of ["position", "normal", "color", "bone", "share", "takes"]) expect(same(g.attributes[key].array, h.attributes[key].array), `${k} ${key}`).toBe(true);
+    expect(same(g.index!.array, h.index!.array)).toBe(true);
+  });
+}, 60000);
+
+test("with a tailor the crowd waits for each person, making none itself", () => {
   const graph = buildWalkGraph([{ id: "1:0", kind: "footway", width: 1, points: [0, 0, 0, -100] }]);
   const walker = (t: number) => ({ from: graph.find(0, 0)!, to: graph.find(0, -100)!, t, speed: 1.2, seed: 1 });
-  const close: THREE.Group[] = [], asked: number[] = [], sent = new Map<number, Sent>();
+  const asked: number[] = [], sent = new Map<number, Sent>();
   let ready = false;
-  const crowd = createCrowd(2, true, (o) => close.push(o), (id) => {
+  const crowd = createCrowd(2, true, () => {}, (id) => {
     asked.push(id);
     if (!ready) return null;
     if (!sent.has(id)) sent.set(id, across(tailorFor(id)));
@@ -58,14 +76,11 @@ test("with a tailor the crowd waits for each person's clothes, making none itsel
   const step = () => crowd.update(peds, graph, () => 0, 0, -10, 50, 1 / 60);
   for (let i = 0; i < 40; i++) step();
   expect(asked.length).toBeGreaterThan(0);
-  expect(close).toHaveLength(0);
+  expect(crowd.throng!.pieces).toHaveLength(0);
   expect((crowd.group.children[0] as THREE.InstancedMesh).count).toBe(2);
   ready = true;
-  // one a frame: the first is put on, then the other, and both are drawn whole
-  step();
-  expect(close).toHaveLength(1);
-  step();
-  step();
-  expect(close.filter((o) => o.visible)).toHaveLength(2);
+  // one a frame: the first, then the other, and both are drawn whole
+  for (let i = 0; i < 3; i++) step();
+  expect(new Set(crowd.throng!.pieces.filter((m) => m.count).map((m) => m.userData.look)).size).toBe(2);
   expect((crowd.group.children[0] as THREE.InstancedMesh).count).toBe(0);
 }, 60000);

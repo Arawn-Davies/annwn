@@ -1307,12 +1307,16 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         if (body.pose < 0) body.pose = poses_.take(it->second = int(s.matrices.size() / 16));
         if (int(s.matrices.size() / 16) == it->second) poses_.set(body.pose, s.matrices);
       }
+    auto crowd = script_->throngFrame();
+    throng_.poses = &poses_;
+    throng_.take(crowd);
     renderer_->setPoses(poses_.send());
     moversFormMs_ = std::chrono::duration<double, std::milli>(formed - f4).count() - moversScriptMs_;
     moversBendMs_ = std::chrono::duration<double, std::milli>(Clock::now() - formed).count();
     moversBent_ = int(skins.size());
     moversListed_ = int(draws.size());
     moversDrawn_ = moversSent_ = 0;
+    moversDrawn_ += throng_.draw(*renderer_);
     // the solid ones first, then the see-through (flames, smoke) over them
     for (int pass = 0; pass < 2; pass++)
       for (auto& d : draws) {

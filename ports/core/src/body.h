@@ -16,6 +16,8 @@ class Poses {
   void give(int at, int bones);
   /** The bones from `at` on: 16 numbers each, by columns. */
   void set(int at, const std::vector<float>& matrices);
+  /** The same, as they're kept: 12 numbers each, by rows. */
+  void setRows(int at, const std::vector<float>& rows);
   /** What's changed, to the card: before anybody's drawn. The texture to read. */
   unsigned send();
 

@@ -7,6 +7,8 @@ import { LIMBS, type Ragdoll } from "./ragdoll";
 
 /** Which is which (in the order of human.ts PARTS). */
 export const LEGS = [0, 1], TORSO = 2, ARMS = [3, 4], HEAD = 5;
+/** All that can come off, and what they hang from last. */
+export const COMES_OFF = [...LEGS, ...ARMS, HEAD];
 /** Where each hangs from (as human.ts has them, from the feet), how far below that its middle is, and how thick it lies. */
 export const HANGS: readonly { at: readonly [number, number, number]; middle: number; thick: number }[] = [
   { at: [-0.1, 0.9, 0], middle: -0.45, thick: 0.08 },

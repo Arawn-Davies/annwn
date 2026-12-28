@@ -2,7 +2,8 @@ import * as T from "three";
 import { type Made, makeJob } from "./avatar";
 import { withApron } from "./apron";
 import { lighterMade } from "./lighter";
-import { LIGHT, SHAGGY, lookOf } from "./looks";
+import { type Likeness, likenessJob } from "./likeness";
+import { CROWD, LIGHT, SHAGGY, STREET, crowdLook, lookOf } from "./looks";
 import { type Shaggy, shaggyParts } from "./shaggy";
 import { type Job, finish } from "../shared/slices";
 
@@ -20,7 +21,7 @@ type Kind = keyof typeof KINDS;
 type Part = { index: number; attributes: [name: string, size: number, kind: Kind, array: number][] };
 type Plan = { at: NonNullable<Made["worn"]>["form"]["at"]; parts: Record<string, Part> };
 
-/** The street's ten, lighter, kept from when each was made whole till it's asked for (looks.ts). */
+/** The street's ten, lighter, kept from when each was made for the street till it's asked for indoors (looks.ts). */
 const spare = new Map<number, Made>();
 /** Person `id` (looks.ts), dressed for a clear day, a piece at a time: with fewer triangles from LIGHT on. */
 export function* clothesJob(id: number): Job<Made> {
@@ -62,11 +63,37 @@ export function shaggyFrom({ plan, arrays }: Sent): Shaggy {
   }));
 }
 
+/** Somebody in the crowd, a piece at a time. The street's ten are met indoors as well: they're kept for that. */
+export function crowdJob(id: number): Job<Likeness> {
+  const { who, service } = crowdLook(id);
+  return likenessJob(who, service, id < CROWD + STREET ? (light) => spare.set(id - CROWD + LIGHT, light) : undefined);
+}
+type Told = { at: Likeness["at"]; poses: number; levels: Part[][]; gun?: { id: NonNullable<Likeness["gun"]>["id"]; shape: Part } };
+/** Somebody in the crowd, to send. */
+function tailorCrowd(id: number): Sent {
+  const { at, levels, gun, poses } = finish(crowdJob(id)), arrays: ArrayBuffer[] = [poses.buffer as ArrayBuffer];
+  const keep = (a: ArrayLike<number> & { buffer: ArrayBufferLike }) => arrays.push(a.buffer as ArrayBuffer) - 1;
+  const part = (g: T.BufferGeometry): Part => ({
+    index: keep(Uint32Array.from(g.index!.array)),
+    attributes: Object.entries(g.attributes).map(([key, { array, itemSize }]) => key === "bone" ? [key, itemSize, "b", keep(Uint8Array.from(array))] : [key, itemSize, "f", keep(Float32Array.from(array))]),
+  });
+  return { plan: JSON.stringify({ at, poses: 0, levels: levels.map((l) => l.map(part)), gun: gun && { id: gun.id, shape: part(gun.shape) } } satisfies Told), arrays };
+}
+export function likenessFrom({ plan, arrays }: Sent): Likeness {
+  const { at, poses, levels, gun } = JSON.parse(plan) as Told;
+  const shape = ({ index, attributes }: Part) => {
+    const g = new T.BufferGeometry();
+    for (const [key, size, kind, array] of attributes) g.setAttribute(key, new T.BufferAttribute(new KINDS[kind](arrays[array]), size));
+    return g.setIndex(new T.BufferAttribute(new Uint32Array(arrays[index]), 1));
+  };
+  return { at, levels: levels.map((l) => l.map(shape)), gun: gun && { id: gun.id, shape: shape(gun.shape) }, poses: new Float32Array(arrays[poses]) };
+}
+
 /** What the second engine's asked for. */
 export function tailorFor(id: number): Sent {
   if (id === SHAGGY) return tailorShaggy();
+  if (id >= CROWD) return tailorCrowd(id);
   const whole = finish(clothesJob(id));
-  if (id < LIGHT) spare.set(id + LIGHT, lighterMade(whole));
   const { worn, head, lengths, short } = whole;
   // (a skirt's shape is worked out as it hangs, by functions, and those can't be sent: none of the crowd has one)
   if (worn!.hanging.length) throw new Error(`person ${id} wears something that hangs`);

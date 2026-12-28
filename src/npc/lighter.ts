@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Made } from "./avatar";
+import { type Job, finish } from "../shared/slices";
 
 /**
  * Someone made with fewer triangles, for a room with a dozen people in it. Points along the surface from one that's kept,
@@ -83,18 +84,23 @@ export function lighter(g: T.BufferGeometry, cell: (x: number, y: number, z: num
   return out.setIndex(new T.BufferAttribute(Uint32Array.from(index), 1));
 }
 
-/** Everything someone's wearing, and they themselves, lighter: the face finest, then the back of the head and the hands. */
-export function lighterMade({ worn, head, lengths, short }: Made): Made {
-  const all = (size: number) => (g: T.BufferGeometry | undefined) => g && lighter(g, () => size);
-  const cloth = all(0.017), shoe = all(0.015), hair = all(0.01);
+/** Everything someone's wearing, and they themselves, lighter: the face finest, then the back of the head and the hands. `coarse` below 1 keeps more. */
+export function* lighterJob({ worn, head, lengths, short }: Made, coarse = 1): Job<Made> {
+  const one = (g: T.BufferGeometry | undefined, size: (x: number, y: number, z: number) => number) => g && lighter(g, (x, y, z) => size(x, y, z) * coarse);
+  const sheets: Record<string, T.BufferGeometry | undefined> = {};
+  for (const [k, g] of Object.entries(worn?.sheets ?? {})) {
+    sheets[k] = one(g, k === "skin" ? (x) => (Math.abs(x) > 0.24 ? 0.0055 : 0.016) : () => 0.017);
+    yield;
+  }
+  const leftShoe = one(worn?.leftShoe, () => 0.015), rightShoe = one(worn?.rightShoe, () => 0.015);
+  yield;
+  // (its own middle is at the neck: the face is what's ahead, and below the brow)
+  const face = one(head, (_x, y, z) => (z < -0.03 && y < 0.17 ? 0.0032 : 0.0095));
+  yield;
   return {
-    worn: worn && {
-      ...worn,
-      sheets: Object.fromEntries(Object.entries(worn.sheets).map(([k, g]) => [k, k === "skin" ? g && lighter(g, (x) => (Math.abs(x) > 0.24 ? 0.0055 : 0.016)) : cloth(g)])) as typeof worn.sheets,
-      leftShoe: shoe(worn.leftShoe)!, rightShoe: shoe(worn.rightShoe)!,
-    },
-    // (its own middle is at the neck: the face is what's ahead, and below the brow)
-    head: head && lighter(head, (_x, y, z) => (z < -0.03 && y < 0.17 ? 0.0032 : 0.0095)),
-    lengths: hair(lengths), short: hair(short),
+    worn: worn && { ...worn, sheets: sheets as typeof worn.sheets, leftShoe: leftShoe!, rightShoe: rightShoe! },
+    head: face,
+    lengths: one(lengths, () => 0.01), short: one(short, () => 0.01),
   };
 }
+export const lighterMade = (made: Made, coarse = 1): Made => finish(lighterJob(made, coarse));

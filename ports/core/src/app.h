@@ -28,6 +28,7 @@
 #include "script.h"
 #include "underfoot.h"
 #include "text.h"
+#include "throng.h"
 
 struct AppConfig {
   std::string worldDir;     // the baked world (pack.json, pack.bin, floor.bin) and places.json, ending in '/'
@@ -247,6 +248,7 @@ class App {
   std::unordered_map<int, Mesh> moverShapes_;     // your figure's and your car's pieces, by id
   std::unordered_map<int, Instanced> movers_;     // and where each is this frame
   std::unordered_map<int, int> bodies_;           // how many bones each of the bodies among them has
+  Throng throng_;                                 // the crowd
   Poses poses_;                                   // and where they are
   std::vector<Mesh> townShapes_;  // the people's body parts and the cars' pieces
   std::vector<Instanced> town_;   // and everyone and everything near, a shape at a time

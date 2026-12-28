@@ -584,6 +584,32 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
   JS_FreeValue(ctx, r);
 }
 
+Script::ThrongFrame Script::throngFrame() {
+  JSContext* ctx = impl_->ctx;
+  ThrongFrame f;
+  JSValue r = callMethod(ctx, impl_->game, "throngFrame", 0, nullptr);
+  const auto each = [&](const char* name, auto&& take) {
+    JSValue list = JS_GetPropertyStr(ctx, r, name);
+    for (int k = 0, n = int(num(ctx, list, "length")); k < n; k++) {
+      JSValue m = JS_GetPropertyUint32(ctx, list, uint32_t(k));
+      take(m);
+      JS_FreeValue(ctx, m);
+    }
+    JS_FreeValue(ctx, list);
+  };
+  if (JS_IsObject(r)) {
+    f.bones = int(num(ctx, r, "bones"));
+    f.moving = typedArray<float>(ctx, r, "moving");
+    each("added", [&](JSValueConst m) {
+      f.added.push_back({int(num(ctx, m, "of")), {int(num(ctx, m, "id")), {readArrays(ctx, m), 0xffffff, 0, surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m)}, "", "", typedArray<uint8_t>(ctx, m, "bone"), typedArray<float>(ctx, m, "share")}});
+    });
+    each("strides", [&](JSValueConst m) { f.strides.push_back({int(num(ctx, m, "of")), typedArray<float>(ctx, m, "rows")}); });
+    each("draws", [&](JSValueConst m) { f.draws.push_back({int(num(ctx, m, "id")), typedArray<float>(ctx, m, "matrices"), typedArray<float>(ctx, m, "poses"), typedArray<float>(ctx, m, "cloth")}); });
+  }
+  JS_FreeValue(ctx, r);
+  return f;
+}
+
 int Script::setSolids(const std::vector<uint8_t>& bytes, float tileSize) {
   JSContext* ctx = impl_->ctx;
   JSValue args[2] = {JS_NewArrayBufferCopy(ctx, bytes.data(), bytes.size()), JS_NewFloat64(ctx, tileSize)};

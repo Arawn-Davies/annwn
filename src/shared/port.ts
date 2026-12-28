@@ -61,6 +61,8 @@ import * as THREE from "three";
 import type { Road } from "../world/roads";
 import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeJob, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
+import { CROWD_BONES } from "../npc/likeness";
+import type { Piece as ThrongPiece, Throng } from "../npc/throng";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, raiseCharacters, steerCharacter } from "../region/characters";
 import { type Join, joinedSave } from "../region/joins";
@@ -1067,6 +1069,40 @@ export function moversFrame(camX = NaN, camZ = NaN) {
   const draws = [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list), colours: new Float32Array(tints.get(id) ?? []), ...looks.get(id) }));
   for (const [id, h] of still) draws.push({ id, matrices: h.matrices, colours: h.colours, ...looks.get(id) });
   return { added, removed, draws, skins };
+}
+
+let throng: Throng | undefined;
+const throngSent = new WeakMap<ThrongPiece, number>(), stridesSent = new WeakSet<Float32Array>();
+let throngMoved = 0, throngFresh: ThrongPiece[] = [];
+/**
+ * The crowd this frame (src/npc/throng.ts), for the port to draw as the web game's cards do: new shapes, and each look's
+ * strides, sent once; where the bones are of whoever's been thrown, when that's changed; and who's where.
+ */
+export function throngFrame() {
+  if (!throng) return undefined;
+  // (what's gone is the port's now: kept here as well, it's 4 MB for each of twenty looks)
+  for (const m of throngFresh) for (const key of ["position", "normal", "color", "bone", "share", "takes"]) m.geometry.deleteAttribute(key);
+  for (const m of throngFresh) m.geometry.setIndex(null);
+  throngFresh = throng.pieces.filter((m) => !throngSent.has(m));
+  const added = throngFresh.map((m) => {
+    const g = m.geometry, id = moverNext++, array = (key: string) => g.getAttribute(key).array;
+    throngSent.set(m, id);
+    return {
+      id, of: m.userData.look, roughness: m.material.roughness, metalness: m.material.metalness, detailKind: (m.material.userData.detailKind as number) ?? 0,
+      position: array("position"), normal: array("normal"), colour: array("color"), code: array("takes"), index: g.index!.array, bone: array("bone"), share: array("share"),
+    };
+  });
+  const strides = [...throng.strides].filter(([, rows]) => !stridesSent.has(rows)).map(([of, rows]) => (stridesSent.add(rows), { of, rows }));
+  throng.strides.clear();
+  const moving = throng.moving.version === throngMoved ? undefined : throng.moving.data;
+  throngMoved = throng.moving.version;
+  const draws = mannequin?.visible ? [] : throng.pieces.filter((m) => m.count).map((m) => ({
+    id: throngSent.get(m)!,
+    matrices: (m.instanceMatrix.array as Float32Array).subarray(0, 16 * m.count),
+    poses: (m.userData.poses.array as Float32Array).subarray(0, m.count),
+    cloth: (m.userData.cloth.array as Float32Array).subarray(0, 4 * m.count),
+  }));
+  return { bones: CROWD_BONES, added, strides, moving, draws };
 }
 
 /** Everything solid (the bake's solids.bin), once it's read: the walls you and everyone walk round. */
@@ -4316,6 +4352,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
   });
   const crowd = createCrowd(PEOPLE_SLOTS, video.engine === "eryri", group => movers.add(group), (globalThis as { tailored?: Tailored }).tailored);
   crowd.group.updateMatrixWorld(true);
+  throng = crowd.throng;
   const parts = crowd.group.children as THREE.InstancedMesh[];
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
   const drawn = (x: number, z: number) => { const y = ground(x, z); return y + underfoot(x, z, y); }; // (what's to be seen of it: they stand and lie on that)

@@ -51,6 +51,11 @@ void Poses::set(int at, const std::vector<float>& m) {
   changed_ = true;
 }
 
+void Poses::setRows(int at, const std::vector<float>& rows) {
+  std::copy(rows.begin(), rows.end(), texels_.begin() + long(at) * 12);
+  changed_ = true;
+}
+
 unsigned Poses::send() {
   if (!changed_) return textures_[now_];
   changed_ = false;

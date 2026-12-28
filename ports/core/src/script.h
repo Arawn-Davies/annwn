@@ -282,6 +282,25 @@ class Script {
   /** `removed`: shapes no longer in the scene, to free. */
   void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX = 0, float camZ = 0, std::vector<int>* removed = nullptr, std::vector<MoverSkin>* skins = nullptr);
 
+  /** The crowd (throng.h): new shapes, each with its look (and what each point takes the colour of, as its code); each look's strides
+   * as they're made, as rows of a texture; where anybody thrown has their bones, when that's changed; and who's where. */
+  struct ThrongDraw {
+    int id;
+    std::vector<float> matrices, poses, cloth;
+  };
+  struct ThrongFrame {
+    int bones = 0;
+    std::vector<std::pair<int, MoverShape>> added;
+    struct Strides {
+      int look;
+      std::vector<float> rows;
+    };
+    std::vector<Strides> strides;
+    std::vector<float> moving;
+    std::vector<ThrongDraw> draws;
+  };
+  ThrongFrame throngFrame();
+
   HudView hud();
   /** The maps' markers (the web game's, ui/mapMarkers.ts). */
   struct Mark {
