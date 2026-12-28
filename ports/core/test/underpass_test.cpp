@@ -190,6 +190,28 @@ int main() {
   int under = 0, over = 0;
   for (const Spot& s : spots(side)) if (std::abs(s.across) < 8.2f) under += s.y < s.floor + 5.2f, over += s.y > s.floor + 5.2f + 3;
   check(under == 0, "and on the lid, none of it in the way through");
+  // (a path up the bank beside it, slanting on to the lid: it ends at the wall, or it'd hang through it)
+  auto slants = [&](const Geometry& g) {
+    int n = 0;
+    for (size_t k = 0; k + 2 < g.i.size(); k += 3) for (int a = 0; a <= 8; a++) for (int b = 0; a + b <= 8; b++) {
+      const Vertex &x = g.v[g.i[k]], &y = g.v[g.i[k + 1]], &z = g.v[g.i[k + 2]];
+      const float s = a / 8.f, t = b / 8.f, r = 1 - s - t;
+      const glm::vec2 d = glm::vec2(x.x, x.z) * r + glm::vec2(y.x, y.z) * s + glm::vec2(z.x, z.z) * t - from;
+      const float along = glm::dot(d, u), h = x.y * r + y.y * s + z.y * t;
+      n += std::abs(glm::dot(d, v)) < 8.1f && along > 0 && along < 100 && h < 56 + 2 * along / 100 + 4.6f;
+    }
+    return n;
+  };
+  check(slants(side) == 0, "none of the side road hangs between its corners either");
+  Geometry path;
+  const std::function<glm::vec2(float, float)> slant = [&](float s, float o) { return world(8 + s * 0.4f + o, 6.5f + s * 0.9f); };
+  strip(path, slant, 12, -1, 1);
+  for (Vertex& w : path.v) {
+    const float across = glm::dot(glm::vec2(w.x, w.z) - from, v);
+    w.y = across < 8.2f ? 60 : 60 - (across - 8.2f) * 0.8f;
+  }
+  layOver(path, at, p, false);
+  check(slants(path) == 0, "nor of a path that comes up the bank beside it");
   layOver(in, at, p, false);
   int bumps = 0;
   for (const Spot& s : spots(in)) bumps += s.along > -7.9f && s.y > s.floor + 0.3f;

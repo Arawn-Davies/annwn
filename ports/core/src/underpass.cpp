@@ -121,8 +121,16 @@ void layOver(Geometry& g, const glm::vec3& at, const Underpass& p, bool street) 
       low |= c[e].y < (way.out(q[e]) > 0 ? way.floor(q[e].x) + way.headroom : way.lid(q[e].x) + lift);
     }
     if (!low) return true;
+    // (down the bank beside it from there: it'd slant through the wall, so it ends in it as the bank does)
+    bool bank = false;
+    for (int e = 0; e < 3; e++) bank |= !in && !way.between(q[e]) && way.out(q[e]) <= 0 && c[e].y < way.lid(q[e].x) - 0.3f;
     for (int e = 0; e < 3; e++) {
       if (!way.between(q[e]) || way.out(q[e]) >= APPROACH) continue;
+      if (bank) {
+        const float side = q[0].y + q[1].y + q[2].y, by = std::copysign(way.half + INTO_WALL, side) - q[e].y;
+        c[e].x += way.line.u.y * by, c[e].z -= way.line.u.x * by;
+        continue;
+      }
       c[e].y = in ? std::min(c[e].y, way.most(q[e]) + lift) : std::max(c[e].y, way.lid(q[e].x) + lift);
     }
     return true;
