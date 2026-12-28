@@ -67,6 +67,7 @@ import type { Piece as ThrongPiece, Throng } from "../npc/throng";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, raiseCharacters, steerCharacter } from "../region/characters";
 import { type Join, joinedSave } from "../region/joins";
+import { joinedPack } from "../region/joinedPack";
 import { type Sector, SectorSet, sectorKey } from "../world/sectors";
 import { type Land, landOf } from "../world/channel";
 import { type Squares, squaresOf, type At, joinedWorld, moveAll, moveFootprints, moveSector } from "../world/joined";
@@ -186,9 +187,9 @@ export { look };
 export const RAIL_PROFILE = JSON.stringify(region().railProfile ?? []);
 export const RAIL_CUTTINGS = JSON.stringify(region().railCuttings ?? []);
 /** The underpasses (world/underpass.ts Underpass), for the ground that closes their mouths and the roads baked over them to be left out. */
-export const UNDERPASSES = JSON.stringify(region().underpasses ?? []);
+export let UNDERPASSES = JSON.stringify(region().underpasses ?? []);
 /** The structures baked by mistake (world/notStructures.ts Patch), for the host to leave undrawn. */
-export const NOT_STRUCTURES = JSON.stringify(region().notStructures ?? []);
+export let NOT_STRUCTURES = JSON.stringify(region().notStructures ?? []);
 export { GRASS_LIGHT_GLSL } from "../render/grassLight";
 import { SKIN_GLSL, skinTable, vertexCodes } from "../world/skins";
 import { MATTER_GLSL } from "../world/matter";
@@ -375,8 +376,14 @@ let travelOut = "";
 let installedRegions: Set<string> | undefined;
 /** The counties joined on to this map (the world's joined.json): flown and driven into, never crossed to. */
 let joins: Join[] = [];
+let joinedMap = region();
+/** The map being played, with what those joined on to it say of theirs, where they stand (region() is the first's alone). */
+const pack = () => joinedMap;
 export function setJoins(json: string): number {
   joins = JSON.parse(json) as Join[];
+  joinedMap = joinedPack(region(), joins, PACKS);
+  UNDERPASSES = JSON.stringify(pack().underpasses ?? []);
+  NOT_STRUCTURES = JSON.stringify(pack().notStructures ?? []);
   return joins.length;
 }
 /** The landmarks on this map: the region's own, and those of the regions joined on to it, where they stand. (The pack
@@ -827,7 +834,7 @@ let wayYou = { x: 0, z: 0 };
 /** The large map's right-click, or its Enter / G / pad X at its middle: a waypoint there, or cleared if it's there. */
 /** A castle's walls, first drawn: within that box of the map (they're in the world's pack, which the host reads). */
 export function castleAt(x0: number, z0: number, x1: number, z1: number) {
-  if (notStructure(region().notStructures, { x0, z0, x1, z1 })) return;
+  if (notStructure(pack().notStructures, { x0, z0, x1, z1 })) return;
   castles.push({ x0, z0, x1, z1 });
   floodlights?.round({ x0, z0, x1, z1 });
 }
@@ -1132,7 +1139,7 @@ const clearOf = (x: number, z: number, radius: number) => (obstacles ? resolve(x
 
 /** Read the bake's solids.bin: a u32 count, then each footprint as a u32 length and that many f32s. */
 export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
-  const d = withoutThem(decodeSolids(buffer), region().notStructures);
+  const d = withoutThem(decodeSolids(buffer), pack().notStructures);
   applySolids(d, tileSize);
   return d.footprints.length;
 }
@@ -1358,7 +1365,7 @@ function regionOfSector(key: string): string | undefined {
 }
 setRegionAt((x, z) => joinedSquares && regionOfSector(`${Math.floor(x / joinedSquares.size)}_${Math.floor(z / joinedSquares.size)}`));
 function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string, at?: At, from?: string): Generator<void, HeldSector> {
-  const geometry = withoutThem(yield* solidSlices(solids), region().notStructures, at);
+  const geometry = withoutThem(yield* solidSlices(solids), pack().notStructures, at);
   yield;
   const decks = JSON.parse(decksJson || "{}");
   yield;
