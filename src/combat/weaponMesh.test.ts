@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
 import { WEAPONS } from "./weapons";
-import { buildWeaponMesh, weaponGeometry } from "./weaponMesh";
+import { buildWeaponMesh, muzzleOf, weaponGeometry } from "./weaponMesh";
 
 const guns = WEAPONS.filter((w) => w.slot !== "melee" && !["grenade", "petrol_bomb", "mine"].includes(w.id));
 const boxOf = (id: string) => new THREE.Box3().setFromObject(buildWeaponMesh(id)!);
@@ -64,4 +64,20 @@ test("what's held in both hands says so, and where the other hand goes: along th
     if (slot === "pistol" || id === "machine_pistol" || id === "sawn_off") expect(fore, id).toBeUndefined();
     else expect(fore, id).toBeGreaterThan(0.1);
   }
+});
+
+test("a gun knows where its barrel ends, wherever it's held", () => {
+  for (const w of guns) {
+    const gun = buildWeaponMesh(w.id)!, box = boxOf(w.id), hand = new THREE.Group(), you = new THREE.Group();
+    const here = muzzleOf(gun)!;
+    expect(here.z, w.id).toBeCloseTo(box.min.z, 1);
+    expect(here.x, w.id).toBeGreaterThanOrEqual(box.min.x);
+    expect(here.x, w.id).toBeLessThanOrEqual(box.max.x);
+    you.add(hand.add(gun));
+    you.position.set(100, 5, 200);
+    hand.rotation.y = Math.PI / 2; // (pointing west)
+    expect(muzzleOf(you)!.distanceTo(new THREE.Vector3(100 + here.z, 5 + here.y, 200 - here.x)), w.id).toBeLessThan(1e-3);
+  }
+  expect(muzzleOf(new THREE.Group())).toBeUndefined();
+  expect(muzzleOf(buildWeaponMesh("cricket_bat")!)).toBeUndefined();
 });

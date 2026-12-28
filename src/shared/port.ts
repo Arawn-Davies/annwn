@@ -18,7 +18,7 @@ import { type HearState, createHearing, packVoices } from "../audio/hear";
 import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
-import { floorOr, floorUnder as underpassAt, groundOver, keptIn, underCeiling, underpassGroup, viewIn } from "../world/underpass";
+import { floorOr, floorUnder as underpassAt, groundOver, keptIn, underCeiling, underpassFloor, underpassGroup, viewIn } from "../world/underpass";
 import { underNumbers } from "../world/underLight";
 import { notStructure, withoutThem } from "../world/notStructures";
 import { type RoomLight, roomNumbers } from "../world/roomLight";
@@ -161,7 +161,7 @@ import { buildJetpack, showJetpack } from "../items/jetpack";
 import { dropCash } from "../items/cash";
 import { type Effects, SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, blackOut, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
 import { type ColourFilter, cssFilter } from "./cssFilter";
-import { buildWeaponMesh } from "../combat/weaponMesh";
+import { buildWeaponMesh, muzzleOf } from "../combat/weaponMesh";
 import { hasRailway, parseRailway, type Railway } from "../world/railway";
 import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
@@ -463,6 +463,7 @@ let you:
       mount: () => Mount | undefined;
       /** Put a weapon in your hand (its id; raised to aim if a gun). */
       hold: (id: string, aim: boolean) => void;
+      muzzle: () => THREE.Vector3 | undefined;
       /** Your car, when you're not in it, for a shell to land on. */
       wreckable: () => Target[];
       /** Your car, when you're not in it, for a bullet to hit. */
@@ -1713,6 +1714,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       heldId = id;
       figure.hold(buildWeaponMesh(id), aim);
     },
+    muzzle: () => muzzleOf(figure.group),
     refuel: () => refuel(boating>=0 ? theBoats().list[boating].boat : mode==="drive" ? car : mode==="pilot" ? ownPlane : mode === "walk" && onFoot.pack.worn ? onFoot.pack : undefined,wallet,god),
     flying: () => (mode === "pilot" ? ownPlane : undefined),
     car: () => (mode === "drive" || cycling ? undefined : car),
@@ -3809,6 +3811,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   townPeople = people;
   const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y), (x, z) => !!underpassAt(unders, x, z));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
+  // (to a shot: an underpass's floor for one that's down in it)
+  const shotGround = (x: number, z: number, y?: number) => (y === undefined ? undefined : underpassFloor(unders, x, z, y)) ?? ground(x, z);
   // (what's by a road that isn't a bridge's, and the grass, is on the ground, under any there is over it)
   const laid = (x: number, z: number) => Math.max(groundOver(unders, x, z, hostFloor(x, z)), look.SEA_LEVEL);
   /** Whether it's an underpass's lid there, or within a tuft's width of it, not ground: nothing grows on it. */
@@ -3881,13 +3885,14 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     wakePoint = () => nearestOf(hospitals.list(), me.controls.player()) ?? nearbyStreet(people.graph, me.controls.player(), (x, z) => t(districtAt(me.places, x, z, ground(x, z))));
     combat = createCombat({
       scene: movers as unknown as THREE.Scene, // the shot tracers go in with the movers
+      muzzle: me.muzzle,
       camera: me.camera,
       actors: people.peds,
       bases: () => me.places.places,
       aircraft: me.flying,
       graph: people.graph,
       crowd: people.crowdHook,
-      groundHeight: ground,
+      groundHeight: shotGround,
       obstacles: () => obstacles,
       tops: () => spans,
       wounds: blood.wounds,
@@ -3900,7 +3905,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       hole: (at, facing, now, scale, vehicle) => {
         if (facing) return holes.mark(at, facing, now, scale, vehicle);
         if (wetAt(floorAt, at.x, at.z)) return;
-        const y = ground(at.x, at.z);
+        const y = shotGround(at.x, at.z, at.y + 0.1);
+        if (y > at.y + 1) return; // (an underpass's walls or ceiling, not the road on top)
         holes.mark({ x: at.x, y: y + underfoot(at.x, at.z, y), z: at.z }, groundFacing(ground, at.x, at.z), now, scale);
       },
       controls: me.controls as never,
@@ -4032,7 +4038,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     });
     mounted = createMounted({
       add: (m) => movers.add(m),
-      ground,
+      ground: shotGround,
       solids: () => (obstacles ? { index: obstacles, spans } : undefined),
       cars: carsNow,
       wreckCar,

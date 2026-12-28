@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { buildObstacleIndex } from "../world/obstacles";
-import { firstHit, lineOfSight } from "./rays";
+import { firstHit, lineOfSight, solidAhead } from "./rays";
 
 const flat = () => 0;
 const nobody: { x: number; z: number; y: number }[] = [];
@@ -120,4 +120,20 @@ test("a vehicle stops a bullet, who's behind it safe: by its box, or its own sha
   expect(shoot(1)).toMatchObject({ kind: "vehicle", index: 0, distance: expect.closeTo(7), facing: { z: expect.closeTo(1) } });
   expect(shoot(1.7).kind).toBe("person");
   expect(shoot(1, [{ ...box, z: -20 }]).kind).toBe("person");
+});
+
+test("in an underpass a shot goes by its floor, not what's on top; under the fences and buildings there; and stops at its ceiling", () => {
+  // the ground at 6 m, but for whoever's under 4.7 m between z 0 and -100 it's 0
+  const ground = (_x: number, z: number, y?: number) => (y !== undefined && y < 4.7 && z <= 0 && z >= -100 ? 0 : 6);
+  const house = [-5, -20, 5, -20, 5, -30, -5, -30], fence = [-5, -40, 5, -40], both = buildObstacleIndex([house, fence], 32), tops = new Map([[house, { bottom: 6, top: 14 }]]);
+  const level = { x: 0, y: 0, z: -1 }, eye = { x: 0, y: 1.5, z: -1 };
+  expect(firstHit(eye, level, 60, [], ground, both, tops)).toEqual({ kind: "nothing", distance: 60 });
+  expect(firstHit(eye, level, 60, [{ x: 0, z: -50, y: 0 }], ground, both, tops).kind).toBe("person");
+  expect(solidAhead(eye, level, 60, { index: both, spans: tops }, ground)).toBeUndefined();
+  const up = { x: 0, y: Math.SQRT1_2, z: -Math.SQRT1_2 }, met = firstHit(eye, up, 60, [], ground, both, tops);
+  expect(met.kind).toBe("ground");
+  expect(eye.y + up.y * met.distance).toBeCloseTo(4.7, 1);
+  expect(eye.y + up.y * solidAhead(eye, up, 60, undefined, ground)!).toBeCloseTo(4.7, 1);
+  // and up on top, the fence still stops one
+  expect(firstHit({ x: 0, y: 7.5, z: -33 }, level, 60, [], ground, both, tops)).toMatchObject({ kind: "wall", distance: 7 });
 });

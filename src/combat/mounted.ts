@@ -5,7 +5,7 @@ import { type Aircraft, attitude } from "../air/flight";
 import { AIRCRAFT, type AircraftKind } from "../air/types";
 import type { ObstacleIndex, Spans } from "../world/obstacles";
 import type { Sight } from "../ui/sights";
-import { solidAhead } from "./rays";
+import { type ShotGround, solidAhead } from "./rays";
 import { buildWeaponMesh } from "./weaponMesh";
 import type { HandRound } from "./weapons";
 
@@ -71,7 +71,7 @@ export type Mount = {
 
 export function createMounted(o: {
   add: (m: THREE.Object3D) => void;
-  ground: (x: number, z: number) => number;
+  ground: ShotGround;
   solids: () => { index: ObstacleIndex; spans: Spans } | undefined;
   /** The traffic, and one of it wrecked (gone, its fire left burning). */
   cars: () => readonly V3[];
@@ -164,7 +164,7 @@ export function createMounted(o: {
   const lick = (at: THREE.Vector3, r: Round, met: "vehicle" | "person" | undefined, now: number) => {
     if (met === "vehicle") return riddle(at, r, met, now);
     if (met || licked++ % 5 === 0) o.combat.blast({ x: at.x, y: at.y, z: at.z }, r.burst.radius, r.burst.harm, now);
-    if (!met && licked % 5 === 1) o.burn?.({ x: at.x, y: Math.max(at.y - 0.4, o.ground(at.x, at.z)), z: at.z }, 5);
+    if (!met && licked % 5 === 1) o.burn?.({ x: at.x, y: Math.max(at.y - 0.4, o.ground(at.x, at.z, at.y)), z: at.z }, 5);
   };
   const worn: { x: number; y: number; z: number; n: number; at: number }[] = [];
   let strays = 0;
@@ -193,7 +193,7 @@ export function createMounted(o: {
       o.sound("smash", at);
       for (let k = 0; k < 5; k++) {
         const a = k * 1.26 + at.x, d = k ? radius * 0.4 : 0, x = at.x + Math.sin(a) * d, z = at.z + Math.cos(a) * d;
-        o.burn?.({ x, y: o.ground(x, z), z }, r.hand.burns);
+        o.burn?.({ x, y: o.ground(x, z, at.y), z }, r.hand.burns);
         puff({ x, y: at.y + 0.5, z }, 1.6, 0.5, 0xff9a2e);
       }
     } else o.explode(at.x, at.y, at.z);
@@ -226,7 +226,7 @@ export function createMounted(o: {
     // (who and what's about: listed once for them all, and only what's near the way one goes this frame looked at; nobody
     // in the street while they're all high over it)
     if (rounds.length && rounds.every((r) => r.lain) && still++ % 6) return stepPuffs(dt); // (only mines, lying there: looked at now and then)
-    const low = rounds.some((r) => r.at.y - o.ground(r.at.x, r.at.z) < LOW);
+    const low = rounds.some((r) => r.at.y - o.ground(r.at.x, r.at.z, r.at.y) < LOW);
     const about = rounds.length ? { people: low ? o.combat.standing() : [], cars: low ? [...o.cars()] : [], parked: o.parked(), hostiles: o.combat.hostiles() } : undefined;
     for (let i = rounds.length - 1; i >= 0; i--) {
       const r = rounds[i];
@@ -280,7 +280,7 @@ export function createMounted(o: {
       }
       if (hit <= len && r.hand?.bounce && now < r.until) {
         // off the ground, or back off a wall (or whatever else it met): slower each time, till it lies still
-        const down = r.at.y - o.ground(r.at.x, r.at.z) < 0.25, keep = r.hand.bounce;
+        const down = r.at.y - o.ground(r.at.x, r.at.z, r.at.y) < 0.25, keep = r.hand.bounce;
         r.at.addScaledVector(r.dir, -0.05);
         r.dir.multiplyScalar(r.speed);
         if (down) r.dir.set(r.dir.x * 0.6, Math.abs(r.dir.y) * keep, r.dir.z * 0.6);
@@ -289,7 +289,7 @@ export function createMounted(o: {
         if (r.speed < 0.9 && down) {
           r.speed = 0;
           r.dir.set(0, 0, -1);
-          r.at.y = o.ground(r.at.x, r.at.z) + 0.04;
+          r.at.y = o.ground(r.at.x, r.at.z, r.at.y) + 0.04;
         } else r.dir.divideScalar(r.speed || 1);
       } else if (hit <= len || now >= r.until) {
         if (r.is === "flame") hit <= len && lick(r.at, r, met, now);

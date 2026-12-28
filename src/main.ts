@@ -108,7 +108,7 @@ import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, addTops, buildTopIndex, insideAny, moveBody, resolve, topUnder, lowerBlock } from "./world/obstacles";
-import { floorUnder as underpassAt, keptIn, viewIn } from "./world/underpass";
+import { floorUnder as underpassAt, keptIn, underpassFloor, viewIn } from "./world/underpass";
 import { createRobberies } from "./game/robbery";
 import { useOf } from "./world/usage";
 import { buildInterior, doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "./world/interiors";
@@ -179,7 +179,7 @@ const SHEEP_RANGE = 260; // metres: sheep further off aren't walked or drawn
 const CLUTTER_RANGE = 600; // metres (times the distance setting): the bins, bikes and gnomes by the houses drawn within this of you
 const SHEEP_DRAWN = 600;
 import { STEAL_REACH, TRAFFIC_NEAR, TRAFFIC_RADIUS, createTraffic } from "./npc/trafficSystem";
-import { buildWeaponMesh } from "./combat/weaponMesh";
+import { buildWeaponMesh, muzzleOf } from "./combat/weaponMesh";
 import { loadManifest } from "./world/manifest";
 import { inPoly, publicLand, publicLandJob } from "./world/publicLand";
 import { type WaterIndex, indexWater, waterSurface } from "./world/water";
@@ -848,15 +848,18 @@ async function start(): Promise<void> {
     level: () => settings.gore,
   });
   const burntIn = bodyShadows({ add: (o) => scene.add(o), streets: walkNetwork, surface: drawnFloor, bare: wet });
+  /** The ground to a shot: an underpass's floor for one that's down in it. */
+  const shotGround = (x: number, z: number, y?: number) => (y === undefined ? undefined : underpassFloor(unders, x, z, y)) ?? Math.max(world.groundHeight(x, z), SEA_LEVEL);
   const combat = createCombat({
     scene,
+    muzzle: () => muzzleOf(figure),
     camera,
     actors: pedestrians,
     bases: () => places.places,
     aircraft: () => controls.mode() === "pilot" ? ownPlane : undefined,
     graph: walkGraph,
     crowd: figures,
-    groundHeight: (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL),
+    groundHeight: shotGround,
     obstacles: () => obstacles,
     tops: () => spans,
     wounds: blood.wounds,
@@ -869,7 +872,8 @@ async function start(): Promise<void> {
     hole: (at, facing, now, scale, vehicle) => {
       if (facing) return holes.mark(at, facing, now, scale, vehicle);
       if (wet(at.x, at.z)) return;
-      const y = world.groundHeight(at.x, at.z);
+      const y = shotGround(at.x, at.z, at.y + 0.1);
+      if (y > at.y + 1) return; // (an underpass's walls or ceiling, not the road on top)
       holes.mark({ x: at.x, y: y + underfoot(at.x, at.z, y), z: at.z }, groundFacing(world.groundHeight, at.x, at.z), now, scale);
     },
     controls: { ...controls, respawn: (x: number, z: number) => (leaveEverything(), controls.respawn(x, z)) },
@@ -1820,7 +1824,7 @@ async function start(): Promise<void> {
   };
   const mounted = createMounted({
     add: (m) => scene.add(m),
-    ground: airGround,
+    ground: shotGround,
     solids: () => (obstacles ? { index: obstacles, spans } : undefined),
     cars: carsNow,
     wreckCar,

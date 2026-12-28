@@ -11,7 +11,8 @@ import { CRIME } from "./wanted";
 const graph = buildWalkGraph([{ id: "1:0", kind: "footway", width: 1, points: [0, 0, 0, -100] }]);
 
 /** A session with you at the origin, looking straight up, and one bystander 10 m off. */
-const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex) => {
+const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex, muzzle?: () => THREE.Vector3 | undefined) => {
+  const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
   camera.position.set(0, 1.6, 0);
   camera.lookAt(0, 100, -0.001);
@@ -25,7 +26,8 @@ const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex) => {
   const combat = createCombat({
     shotDown: (at) => wrecks.push({ ...at }),
     launch: (kind) => launched.push(kind),
-    scene: new THREE.Scene(),
+    scene,
+    muzzle,
     camera,
     actors,
     graph,
@@ -38,7 +40,7 @@ const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex) => {
     sound: (name) => sounds.push(name),
     wasted: (_cause, comeRound) => (wasted = comeRound),
   });
-  return { combat, camera, actors, wrecks, messages, sounds, launched, comeRound: () => wasted?.() };
+  return { combat, scene, camera, actors, wrecks, messages, sounds, launched, comeRound: () => wasted?.() };
 };
 
 test("one shotgun blast is one crime, not one a pellet", () => {
@@ -647,4 +649,25 @@ test("a bullet in a vehicle marks it, harms it and is heard, and goes no further
   expect(holes).toEqual([[true, 1, true]]);
   expect(sounds).toEqual(["pistol", "bump"]);
   expect(victim.health).toBe(100);
+});
+
+test("a shot's seen leaving the end of the barrel, not your middle; and with no gun to be seen, from about where it'd be", () => {
+  const start = (muzzle?: () => THREE.Vector3 | undefined) => {
+    const { combat, scene, camera } = setup("walk", undefined, muzzle);
+    camera.lookAt(0, 1.6, -100);
+    camera.updateMatrixWorld();
+    combat.give("pistol");
+    combat.equip("pistol");
+    combat.attack(10);
+    combat.update(0.001, 10.001);
+    const bullets = scene.getObjectByName("bullets") as THREE.InstancedMesh, m = new THREE.Matrix4();
+    expect(bullets.count).toBe(1);
+    bullets.getMatrixAt(0, m);
+    return new THREE.Vector3().setFromMatrixPosition(m);
+  };
+  const barrel = new THREE.Vector3(0.21, 1.52, -0.83);
+  expect(start(() => barrel).distanceTo(barrel)).toBeLessThan(0.4);
+  expect(Math.abs(start(() => barrel).y - 1.52)).toBeLessThan(0.03);
+  expect(start(() => new THREE.Vector3(50, 0, 0)).length()).toBeLessThan(3); // (a gun left somewhere else isn't yours)
+  expect(start().length()).toBeLessThan(3);
 });

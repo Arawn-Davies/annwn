@@ -87,7 +87,8 @@ export function createCombat(opts: {
   crowd: { capacity: number; dress(i: number, police: boolean, dealer?:boolean, seed?:number, hairy?:boolean, service?:Actor["service"]): void };
   bases?: () => {x:number; z:number; name:string; kind:string}[];
   aircraft?: () => {x:number;y:number;z:number;grounded:boolean} | undefined;
-  groundHeight: (x: number, z: number) => number;
+  /** (With a height: the ground to a shot that's there, an underpass's floor and not what's on top.) */
+  groundHeight: (x: number, z: number, y?: number) => number;
   obstacles: () => ObstacleIndex | undefined;
   /** How high the buildings are: what an aircraft sees you over. */
   tops?: () => Spans | undefined;
@@ -100,6 +101,8 @@ export function createCombat(opts: {
   /** The vehicles about, that stop a bullet. */
   vehicles?: () => HitBox[];
   controls: Controls;
+  /** Where the barrel ends of the gun in your hand, if it's to be seen: a shot's drawn from there (weaponMesh.ts muzzleOf). */
+  muzzle?: () => THREE.Vector3 | undefined;
   /** Where you come round after being knocked out, and what that place is called. */
   respawnAt: () => { x: number; z: number; name: string };
   message: (text: string) => void;
@@ -244,9 +247,11 @@ export function createCombat(opts: {
       opts.sound?.("bump", end);
       if (about![hit.index!].shot?.(end, dir, w.damage) !== "glass" && bore) opts.hole?.(end, hit.facing, now, bore, hit.vehicle);
     } else if (hit.kind === "ground" && bore) opts.hole?.(end, undefined, now, bore);
-    // (seen leaving from the gun: an arm's length out and a little to your right, not from the middle of you)
+    // (seen leaving the end of the barrel; with none to be seen, an arm's length out and a little to your right)
     const reach = Math.min(0.7, hit.distance / 2), flat = Math.hypot(dir.x, dir.z) || 1;
-    tracer(me.x + dir.x * reach - (dir.z / flat) * 0.18, me.y + 1.35 + dir.y * reach, me.z + dir.z * reach + (dir.x / flat) * 0.18, end.x, end.y, end.z, now);
+    const out = opts.muzzle?.(), mine = out && Math.hypot(out.x - me.x, out.y - me.y - 1.2, out.z - me.z) < 2.5;
+    if (mine) tracer(out.x, out.y, out.z, end.x, end.y, end.z, now);
+    else tracer(me.x + dir.x * reach - (dir.z / flat) * 0.18, me.y + 1.35 + dir.y * reach, me.z + dir.z * reach + (dir.x / flat) * 0.18, end.x, end.y, end.z, now);
     if (hit.kind === "person" && hit.index !== undefined) {
       hurt(actors[standing[hit.index]], w.damage, now, { w, at: end, way: dir, d: Math.hypot(end.x - me.x, end.z - me.z) });
     } else if (w.loud && !(up && hit.kind === "nothing")) {
