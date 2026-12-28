@@ -214,7 +214,7 @@ export function createLevels(list: () => readonly Underpass[]) {
     way(who: object, x: number, z: number, to: { x: number; z: number }, toBelow: boolean): { x: number; z: number } {
       const all = list();
       if (!all.length) return to;
-      const here = below(who, x, z), u = here ? coveredBy(all, x, z) : coveredBy(all, to.x, to.z);
+      const here = below(who, x, z), u = here ? coveredBy(all, x, z) : coveredBy(all, to.x, to.z) ?? all.find((o) => { const q = within(o, x, z); return Math.abs(q.along - q.length / 2) < q.length / 2 + 9 && Math.abs(q.across) < o.half + 1; });
       if (!u) return to;
       const me = within(u, x, z), you = within(u, to.x, to.z), { length } = me, ux = (u.to[0] - u.from[0]) / length, uz = (u.to[1] - u.from[1]) / length;
       const at = (d: number, c: number) => ({ x: u.from[0] + ux * d - uz * c, z: u.from[1] + uz * d + ux * c });
@@ -224,9 +224,11 @@ export function createLevels(list: () => readonly Underpass[]) {
       const outside = (d: number) => (first ? -d : length + d), out = first ? -me.along : me.along - length;
       if (here) return toBelow && (!u.divided || me.across < 0 === you.across < 0) ? to : at(outside(5), lane(me.across));
       if (toBelow) return out > 0 && out < 9 && Math.abs(me.across - lane(you.across)) < 1.5 ? at(outside(-3), lane(you.across)) : at(outside(5), lane(you.across));
-      // (up on top, from in front of a mouth: round the end of its wall, not in)
-      const front = Math.min(Math.abs(me.along), Math.abs(me.along - length)) < 9 && (me.along < 0 || me.along > length) && Math.abs(me.across) < u.half + 1;
-      return front ? at(me.along, (me.across < 0 ? -1 : 1) * (u.half + 3)) : to;
+      // (up on top or out past the bank, from in front of a mouth: round the end of its wall, where going straight there is in)
+      const mouth = me.along < 0 ? 0 : length, beyond = me.along < 0 ? you.along > 0 : me.along > length && you.along < length;
+      if (!beyond) return to;
+      const across = me.across + ((mouth - me.along) / (you.along - me.along)) * (you.across - me.across);
+      return Math.abs(across) < u.half + 1 ? at(me.along, (me.across < 0 ? -1 : 1) * (u.half + 3)) : to;
     },
   };
 }

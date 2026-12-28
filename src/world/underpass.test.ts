@@ -273,6 +273,8 @@ test("whoever's after you comes round by a mouth: down to you, out after you, an
   expect(go([60, 16], true, you, true)).toBeLessThan(80); // from the other side of the wall
   expect(go([60, 24], true, { x: 60, z: 45 }, false)).toBeLessThan(80); // out after you
   expect(go([60, 24], true, { x: 50, z: 22 }, false)).toBeLessThan(80); // and up on top
+  expect(go([9, 24], false, { x: 60, z: 45 }, false)).toBeLessThan(15); // from just outside: not back in
+  expect(go([6, 24], false, { x: -20, z: 30 }, false)).toBeLessThan(6); // and straight to you, out on the road
   expect(go([-20, 21], false, you, true)).toBeLessThan(60);
 });
 
