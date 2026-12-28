@@ -1161,7 +1161,7 @@ async function start(): Promise<void> {
   const fleet = airport.fleet;
   const wheelOut = airport.wheelOut;
   // Your own aircraft, parked on the apron at Llanbedr: E to climb in, fly it, land it, E to climb out
-  let ownPlane: Aircraft = fleet[0].craft; // the one you're in, or last climbed into
+  let ownPlane: Aircraft = fleet[0]?.craft ?? newAircraft(0, 0, 0, airGround); // the one you're in, or last climbed into (with no airfield, one that's never seen)
   // the airfield's tug (V in an aircraft stopped on the ground): towing you out to the end of the runway
   let tow: Tow | undefined;
   const tug = buildTugMesh();
