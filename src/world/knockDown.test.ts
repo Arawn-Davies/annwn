@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { newCar } from "../player/car";
-import { CAR_KINDS, type CarKind, fitCar } from "../player/carKinds";
+import { CAR_KINDS, type CarKind, MASS, fitCar } from "../player/carKinds";
 import { driveStep } from "../player/drive";
 import { streetDamage } from "./breakables";
 import { knockDown } from "./knockDown";
@@ -46,4 +46,24 @@ test("one nudged at a walking pace stands", () => {
   car.speed = 3;
   knockDown(street, index, undefined, { x: 0, z: -2.2 }, 1, car);
   expect(street.brokenLamp(lamp)).toBe(false);
+});
+
+test("the heavy ones flatten a lamppost and a tree at any speed, from standing against it; a car doesn't", () => {
+  const heavy = (Object.keys(CAR_KINDS) as CarKind[]).filter((k) => MASS[k] >= 10000);
+  expect(heavy.sort()).toEqual(["apc", "bus", "coach", "fireengine", "tank"]);
+  for (const kind of [...heavy, "police"] as CarKind[]) for (const what of ["lamp", "tree"]) {
+    const car = newCar(0, 0, 0);
+    fitCar(car, kind);
+    const radius = car.radius ?? 1.2, half = what === "lamp" ? 0.12 : 0.22, z = -(radius + (car.ends ?? 0) + half + 0.01);
+    const post = postSolid(0, z, half), index = buildObstacleIndex([post], 64), street = streetDamage(() => {}, flat);
+    if (what === "lamp") street.setLamps([{ x: 0, z }]);
+    street.update(0, 0, 0.01, index);
+    for (let t = 0; t < 1; t += 1 / 30)
+      driveStep(car, { throttle: 0.3, steer: 0, handbrake: false }, 1 / 30, flat, (x, pz, r, probe) => {
+        if (probe !== true) knockDown(street, index, undefined, { x, z: pz }, r, car);
+        return resolve(x, pz, r, index);
+      }, radius);
+    const down = what === "lamp" ? street.brokenLamp({ x: 0, z }) : !!index.felled?.has(post);
+    expect(down, `${kind}, ${what}`).toBe(kind !== "police");
+  }
 });

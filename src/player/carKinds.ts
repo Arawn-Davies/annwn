@@ -98,6 +98,9 @@ export const MASS: Record<CarKind, number> = {
   tug: 6000, tank: 55000, swat: 6500, jeep: 1900, apc: 14000,
 };
 
+/** Kilograms: from here up, nothing on the street stops it. */
+const HEAVY = 10000;
+
 /** `car` handling as its kind does (undefined: a bicycle or a motorbike, which set their own top speed). */
 export function fitCar(car: Car, kind: CarKind | undefined): void {
   const d = kind && CAR_KINDS[kind].drive;
@@ -108,6 +111,7 @@ export function fitCar(car: Car, kind: CarKind | undefined): void {
   car.radius = size ? size.width / 2 + 0.1 : d?.radius;
   car.ends = size ? size.length / 2 - size.width / 2 - 0.1 : d?.ends;
   car.tracked = d?.tracked;
+  car.heavy = !!kind && MASS[kind] >= HEAVY;
   car.armour = d?.armour;
   car.back = d?.back;
   if (kind) car.topSpeed = d?.topSpeed;

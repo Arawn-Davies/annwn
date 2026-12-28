@@ -86,18 +86,19 @@ export function treeDamage(ground: Ground, sound: Sound) {
       return hits.some(tree => Math.abs(p.y+4.5-ground(tree.x,tree.z)-crown(tree)) < 1.5);
     },
     car(index: ObstacleIndex, from: Point, to: Point, radius: number, car: Car) {
-      if (Math.abs(car.speed) < 0.4 || (car.airborne && Math.abs(car.y-ground(to.x,to.z)) > 11)) return;
+      if (Math.abs(car.speed) < (car.heavy ? 0.01 : 0.4) || (car.airborne && Math.abs(car.y-ground(to.x,to.z)) > 11)) return;
       sweep(index, from, to, radius+0.31);
       for (const tree of hits) {
         const dx = Math.max(0,Math.abs(tree.x-to.x)-0.22), dz = Math.max(0,Math.abs(tree.z-to.z)-0.22);
         if (dx*dx+dz*dz > radius*radius) continue;
         const speed = Math.abs(car.speed);
-        const broken = speed >= 23;
+        const broken = car.heavy || speed >= 23;
         woodContact = tree;
         knock(index,tree,car.heading + (car.speed > 0 ? Math.PI : 0),broken);
         if (!broken) break;
-        car.speed *= 0.52;
-        car.damage = Math.min(100,car.damage + crashDamage(speed*0.48));
+        // (a heavy one hardly feels it)
+        car.speed *= car.heavy ? 0.92 : 0.52;
+        car.damage = Math.min(100,car.damage + crashDamage(speed*(car.heavy ? 0.08 : 0.48)));
       }
     },
     /** An earthquake brings down up to `count` of the trees within `reach` of `at`. */

@@ -64,6 +64,8 @@ export type Car = {
   track?: number;
   radius?: number;
   ends?: number;
+  /** So heavy (a bus, a tank) that a lamppost or a tree goes down in front of it at any speed (world/knockDown.ts). */
+  heavy?: boolean;
   tracked?: boolean;
   armour?: number;
   back?: number;

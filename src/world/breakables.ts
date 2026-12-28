@@ -78,9 +78,9 @@ export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: numbe
     add(mesh);
   }
 
-  function smash(p: Placed, speed: number, direction: number, index = held) {
+  function smash(p: Placed, speed: number, direction: number, index = held, heavy = false) {
     const pole = p.id === "lamp";
-    if (speed < (pole ? 7 : 2) || fallen.has(id(p)) || (!pole && !bases.has(p))) return;
+    if ((!heavy && speed < (pole ? 7 : 2)) || fallen.has(id(p)) || (!pole && !bases.has(p))) return;
     const pottery = p.id === "plant_pots" || p.id === "gnome";
     const shattered = pottery || (p.id === "bench" && speed >= 8);
     if (shattered) effects.burst(pottery ? "clay" : "wood", p.x, ground(p.x, p.z) + 0.45, p.z);
@@ -128,15 +128,15 @@ export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: numbe
     get revision() {
       return revision + swept;
     },
-    strike(x: number, z: number, radius: number, car: { speed: number; y: number; heading: number }, index?: ObstacleIndex) {
+    strike(x: number, z: number, radius: number, car: { speed: number; y: number; heading: number; heavy?: boolean }, index?: ObstacleIndex) {
       const speed = Math.abs(car.speed);
-      if (speed < 2) return;
+      if (speed < (car.heavy ? 0.01 : 2)) return; // (a heavy one just setting off from against it, too)
       for (const p of collisions) {
         const pole = p.id === "lamp";
         const reach = radius + (pole ? 0.18 : 0.35);
         if ((p.x - x) ** 2 + (p.z - z) ** 2 > reach * reach) continue;
         if (Math.abs(car.y - ground(p.x, p.z)) <= 1.6)
-          smash(p, speed, car.heading + (car.speed > 0 ? Math.PI : 0), index);
+          smash(p, speed, car.heading + (car.speed > 0 ? Math.PI : 0), index, car.heavy);
       }
     },
     update(x: number, z: number, dt: number, index?: ObstacleIndex) {
