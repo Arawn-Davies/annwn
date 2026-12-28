@@ -1,5 +1,6 @@
-import { type Building, roofHeight } from "./buildings";
-import { isRuined, rehouse } from "./ruins";
+import { type Building, buildBuildingGeometries, roofHeight } from "./buildings";
+import { devastated, devastation, rubbleTop } from "./devastation";
+import { rehouse } from "./ruins";
 
 /**
  * The roofs you stand on. A solid is a footprint with one height, its top: for a building with a pitched roof that's
@@ -10,8 +11,9 @@ const over = new WeakMap<number[], Building>(), beneath = new WeakMap<Building, 
 /** Footprint `f` is under `b`'s roof. */
 export const setRoof = (f: number[], b: Building): void => {
   beneath.set(b, f);
-  if (isRuined(b)) rehouse(b); // (come down: a heap, not a roof)
-  else over.set(f, b);
+  // (come down by itself: a heap, not a roof, till it's stood up again, obstacles.ts lowerBlock. One a bomb's been over has
+  // its roof all the same: it's all put back at once, and what was read meanwhile was left flat at the height of its ridge)
+  if (!rehouse(b)) over.set(f, b);
 };
 /** The footprint that's under `b`'s roof, or its own corners. */
 export const blockOf = (b: Building): number[] => beneath.get(b) ?? b.points;
@@ -19,10 +21,45 @@ export const blockOf = (b: Building): number[] => beneath.get(b) ?? b.points;
 export const clearRoof = (f: number[]): void => void over.delete(f);
 /** Whether footprint `f` has a roof of its own shape (else it's flat, at its top). */
 export const hasRoof = (f: number[]): boolean => over.has(f);
-/** How high the solid on `f` is at (x, z): its roof there, or its `top`. */
+/** How high the solid on `f` is at (x, z): its roof there, or its `top`; or what a bomb's left of it. */
 export function heightOn(f: number[], x: number, z: number, top: number): number {
-  const b = over.get(f);
+  const b = over.get(f), left = leftOf(f);
+  if (left === "none") return rubbleTop(x, z);
+  if (left === "part") return b ? slopeOn(f, b, x, z) : devastated(x, z) ? rubbleTop(x, z) : top;
   return b ? roofHeight(b, x, z) : top;
+}
+
+/** What's left standing of the solid on `f` where bombs have been: a small one's edge can stop halfway along a building. */
+export function leftOf(f: number[]): "all" | "part" | "none" {
+  if (!devastation().length) return "all";
+  let gone = 0;
+  for (let i = 0; i < f.length; i += 2) if (devastated(f[i], f[i + 1])) gone++;
+  return !gone ? "all" : gone * 2 === f.length ? "none" : "part";
+}
+
+/** A half-fallen building's roof as it's drawn: each corner of it down on the rubble or up where it was, as the shaders
+ * have it (devastation.ts wastePlace), so a slope from one to the other. Nine numbers a triangle. */
+const slopes = new WeakMap<number[], { when: string; at: Float32Array }>();
+function slopeOn(f: number[], b: Building, x: number, z: number): number {
+  const when = devastation().map((d) => `${d.x},${d.z},${Math.round(d.reach / 4)}`).join(" ");
+  let s = slopes.get(f);
+  if (s?.when !== when) {
+    const made = buildBuildingGeometries([b], 1), at = Float32Array.from(made.roofs.getAttribute("position").array);
+    for (const g of Object.values(made)) g.dispose();
+    for (let i = 0; i < at.length; i += 3) if (devastated(at[i], at[i + 2])) at[i + 1] = Math.min(at[i + 1], rubbleTop(at[i], at[i + 2]));
+    slopes.set(f, (s = { when, at }));
+  }
+  let best = -Infinity;
+  const t = s.at;
+  for (let i = 0; i < t.length; i += 9) {
+    const ux = t[i + 3] - t[i], uz = t[i + 5] - t[i + 2], vx = t[i + 6] - t[i], vz = t[i + 8] - t[i + 2], den = ux * vz - uz * vx;
+    if (Math.abs(den) < 1e-9) continue;
+    const px = x - t[i], pz = z - t[i + 2], p = (px * vz - pz * vx) / den, q = (ux * pz - uz * px) / den;
+    if (p < -1e-4 || q < -1e-4 || p + q > 1.0001) continue;
+    best = Math.max(best, t[i + 1] + (t[i + 4] - t[i + 1]) * p + (t[i + 7] - t[i + 1]) * q);
+  }
+  // (between its corners, off the edge of what's drawn)
+  return best > -Infinity ? best : devastated(x, z) ? rubbleTop(x, z) : roofHeight(b, x, z);
 }
 
 /** Which of `footprints` (as the baked map has them, in 32 bits) each building's `corners` are, or -1. */

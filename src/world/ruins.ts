@@ -37,10 +37,11 @@ export function ruin(b: Building): Building | undefined {
   return gone;
 }
 
-/** A ruined building read again, as its square of the map comes back: the same ruin. */
-export function rehouse(b: Building): void {
+/** A ruined building read again, as its square of the map comes back: the same ruin. Whether it's one. */
+export function rehouse(b: Building): boolean {
   const r = ruins.find((r) => r.b.id === b.id);
   if (r) r.b = b;
+  return !!r;
 }
 /** What's down. */
 export const fallen = (): Building[] => ruins.map((r) => r.b);

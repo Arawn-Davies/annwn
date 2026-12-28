@@ -1,6 +1,5 @@
-import { devastated, rubbleTop } from "./devastation";
 import type { Building } from "./buildings";
-import { blockOf, clearRoof, heightOn, setRoof } from "./roofs";
+import { blockOf, clearRoof, heightOn, leftOf, setRoof } from "./roofs";
 
 /**
  * Solid footprints (flattened x, z corners, not closed), found by chunk: the large in chunks of `size`, the
@@ -89,7 +88,7 @@ export function eachNear(index: ObstacleIndex, x0: number, z0: number, x1: numbe
     for (let cx = Math.floor(x0 / s); cx <= Math.floor(x1 / s); cx++)
       for (let cz = Math.floor(z0 / s); cz <= Math.floor(z1 / s); cz++)
         for (const f of map.get(cellKey(cx, cz)) ?? []) {
-          if (seen.has(f) || index.except?.has(f) || index.felled?.has(f) || devastated(f[0], f[1])) continue;
+          if (seen.has(f) || index.except?.has(f) || index.felled?.has(f) || leftOf(f) === "none") continue;
           seen.add(f);
           each(f);
         }
@@ -111,7 +110,7 @@ export function eachAlong(index: ObstacleIndex, x0: number, z0: number, x1: numb
       const list = map.get(cellKey(cx, cz));
       if (list)
         for (const f of list) {
-          if (seen.has(f) || index.except?.has(f) || index.felled?.has(f) || devastated(f[0], f[1])) continue;
+          if (seen.has(f) || index.except?.has(f) || index.felled?.has(f) || leftOf(f) === "none") continue;
           seen.add(f);
           if (each(f)) return;
         }
@@ -203,7 +202,7 @@ export function insideAny(x: number, z: number, index: ObstacleIndex, only?: (f:
         const list = map.get(cellKey(cx, cz));
         if (!list) continue;
         for (const f of list) {
-          if (clearOf(x, z, r, f) || index.except?.has(f) || index.felled?.has(f) || devastated(f[0], f[1]) || (only && !only(f))) continue;
+          if (clearOf(x, z, r, f) || index.except?.has(f) || index.felled?.has(f) || leftOf(f) === "none" || (only && !only(f))) continue;
           const p = pushOut(x, z, r, f);
           if (p && Math.abs(p.x - x) + Math.abs(p.z - z) > 1e-6) return true;
         }
@@ -346,7 +345,7 @@ export function topNear(x: number, z: number, radius: number, index: TopIndex): 
         for (const { f, top } of map.get(cellKey(cx, cz)) ?? []) {
           if (top <= best || seen.has(f)) continue;
           seen.add(f);
-          if (insideOrNear(f, x, z, radius)) best = Math.max(best, devastated(f[0], f[1]) ? rubbleTop(x, z) : heightOn(f, x, z, top));
+          if (insideOrNear(f, x, z, radius)) best = Math.max(best, heightOn(f, x, z, top));
         }
   return best;
 }
