@@ -6,7 +6,6 @@ import { buildWeaponMesh, weaponGeometry } from "../combat/weaponMesh";
 import { buildHumanFigure } from "./human";
 import { lighterJob } from "./lighter";
 import { createLocomotion, strideOf } from "./locomotion";
-import type { Made } from "./avatar";
 import type { Ragdoll } from "./ragdoll";
 import { type Service, uniformJob } from "./uniforms";
 import type { Job } from "../shared/slices";
@@ -75,6 +74,10 @@ function bodyOf(group: T.Group, who: Appearance, own: boolean, headed = Infinity
     let rigid = 0;
     if (!body) { let j: T.Object3D | null = m; while (j && joints.indexOf(j) < 0) j = j.parent; rigid = j ? joints.indexOf(j) : 0; }
     one.copy(group.matrixWorld).invert().multiply(m.matrixWorld);
+    // (where the eyes are, in the head's own space: the black of them. What's round them's eyelid, never hair)
+    let eyeX = 0, eyeY = 0, black = 0;
+    if (isHead) for (let i = 0; i < Math.min(headed, p.count); i++) if (Math.max(c.getX(i), c.getY(i), c.getZ(i)) < 0.04 && p.getZ(i) < -0.06) { eyeX += Math.abs(p.getX(i)); eyeY += p.getY(i); black++; }
+    const lid = (i: number) => black > 0 && p.getZ(i) < -0.05 && Math.abs(Math.abs(p.getX(i)) - eyeX / black) < 0.026 && Math.abs(p.getY(i) - eyeY / black) < 0.013;
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i);
       n.fromBufferAttribute(nm, i);
@@ -118,8 +121,9 @@ function bodyOf(group: T.Group, who: Appearance, own: boolean, headed = Infinity
         if (to === skin) {
           if (!isHead || i < headed) {
           const s = offShade(rgb, colours.skin), h = offShade(rgb, colours.hair);
-          if (isHair || (isHead && h < 0.35 && h < s)) { takes = TAKES.hair; base = colours.hair; }
-          else if (s < 0.95) { takes = TAKES.skin; base = colours.skin; }
+          if (isHair || (isHead && h < 0.35 && h < s && !lid(i))) { takes = TAKES.hair; base = colours.hair; }
+          // (the red of lips and eyelids goes with the skin round it; an eye and what's in it are nobody's colour but their own)
+          else if (s < 0.95 || (isHead && rgb[0] > (lid(i) ? 0.15 : 0.4) && rgb[2] < 0.45)) { takes = TAKES.skin; base = colours.skin; }
           }
         } else if (LIMB[rigid] < 4) {
           const t = offShade(rgb, colours.top), l = offShade(rgb, colours.legs), low = limb >= 4 || (limb === 0 && v.y < 0.97);
@@ -288,14 +292,13 @@ export function partInto(rig: Figure, k: number, into: Float32Array, pose: numbe
 /** Metres from you that each level's drawn to (the last, as far as anyone is). */
 export const REACHES = [6, 14, 34, 80, Infinity];
 
-/** `who`, dressed (and in uniform), to be drawn over and over. `spare` is given them made lighter, if somebody else wants that. */
-export function* likenessJob(who: Appearance, service?: Service, spare?: (light: Made) => void): Job<Likeness> {
+/** `who`, dressed (and in uniform), to be drawn over and over. */
+export function* likenessJob(who: Appearance, service?: Service): Job<Likeness> {
   const made = yield* makeJob(who, "clear"), rig = buildHumanFigure(0, true, true), levels: T.BufferGeometry[][] = [];
   const id = service && CARRIED[service], gun = id && buildWeaponMesh(id);
   for (const fine of [0.62, 1]) {
     yield;
     let one = yield* lighterJob(made, fine);
-    if (fine === 1) spare?.(one);
     yield;
     const headed = one.head!.attributes.position.count;
     if (service) one = yield* uniformJob(one, who, service);

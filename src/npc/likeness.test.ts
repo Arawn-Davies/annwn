@@ -66,6 +66,20 @@ test("someone in the street takes their skin, hair, top and trousers from who th
   expect(sum / n).toBeLessThan(1.4);
 });
 
+test("nobody has specks of their hair's colour on their face, nor of their skin's in their hair", () => {
+  for (const id of [...Array(10).keys(), 10, 13, 18, 19]) {
+    const { who, service } = crowdLook(CROWD + id), [skin] = finish(likenessJob(who, service)).levels[1], t = skin.attributes.takes, b = skin.attributes.bone, p = skin.attributes.position;
+    // (the front of the face, from the chin to the cheekbones)
+    let face = 0, hair = 0, raw = 0, chin = Infinity;
+    for (let i = 0; i < p.count; i++) if (b.getX(i) === 1 && t.getX(i) === TAKES.skin && p.getZ(i) < -0.09) chin = Math.min(chin, p.getY(i));
+    for (let i = 0; i < p.count; i++) if (b.getX(i) === 1 && p.getZ(i) < -0.09 && p.getY(i) < chin + 0.085 && Math.abs(p.getX(i)) < 0.045) { face++; if (t.getX(i) === TAKES.hair) hair++; if (!t.getX(i)) raw++; }
+    expect(face, `${id}`).toBeGreaterThan(200);
+    expect(hair / face, `${id} ${who.hair}`).toBeLessThan(0.01);
+    // (nor lips left the colour they were made in: they glowed on a dark face)
+    if (!service) expect(raw / face, `${id}`).toBeLessThan(0.05);
+  }
+}, 60_000);
+
 test("a stride goes round to where it began, each leg forward in turn", () => {
   const cloth = her.levels[2][0], foot = (pose: number, bone: number) => { const o = (pose * CROWD_BONES + bone) * 12; return her.poses[o + 11]; };
   const from = Math.floor(poseAt(1.35, 0)), a: number[] = [], b: number[] = [];

@@ -3,7 +3,7 @@ import { type Made, makeJob } from "./avatar";
 import { withApron } from "./apron";
 import { lighterMade } from "./lighter";
 import { type Likeness, likenessJob } from "./likeness";
-import { CROWD, LIGHT, SHAGGY, STREET, crowdLook, lookOf } from "./looks";
+import { CROWD, LIGHT, SHAGGY, crowdLook, lookOf } from "./looks";
 import { type Shaggy, shaggyParts } from "./shaggy";
 import { type Job, finish } from "../shared/slices";
 
@@ -21,12 +21,8 @@ type Kind = keyof typeof KINDS;
 type Part = { index: number; attributes: [name: string, size: number, kind: Kind, array: number][] };
 type Plan = { at: NonNullable<Made["worn"]>["form"]["at"]; parts: Record<string, Part> };
 
-/** The street's ten, lighter, kept from when each was made for the street till it's asked for indoors (looks.ts). */
-const spare = new Map<number, Made>();
 /** Person `id` (looks.ts), dressed for a clear day, a piece at a time: with fewer triangles from LIGHT on. */
 export function* clothesJob(id: number): Job<Made> {
-  const kept = spare.get(id);
-  if (kept) { spare.delete(id); return kept; }
   const { who, apron } = lookOf(id), made = yield* makeJob(who, "clear");
   yield;
   if (id < LIGHT) return made;
@@ -63,10 +59,10 @@ export function shaggyFrom({ plan, arrays }: Sent): Shaggy {
   }));
 }
 
-/** Somebody in the crowd, a piece at a time. The street's ten are met indoors as well: they're kept for that. */
+/** Somebody in the crowd, a piece at a time. */
 export function crowdJob(id: number): Job<Likeness> {
   const { who, service } = crowdLook(id);
-  return likenessJob(who, service, id < CROWD + STREET ? (light) => spare.set(id - CROWD + LIGHT, light) : undefined);
+  return likenessJob(who, service);
 }
 type Told = { at: Likeness["at"]; poses: number; levels: Part[][]; gun?: { id: NonNullable<Likeness["gun"]>["id"]; shape: Part } };
 /** Somebody in the crowd, to send. */

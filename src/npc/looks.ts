@@ -59,12 +59,14 @@ const SERVICES: Service[] = ["police", "swat", "army", "raf"], DEALERS = CROWD +
 export const streetLook = (seed: number) => CROWD + (Math.abs(seed) % STREET);
 export const serviceLook = (service: Service, seed: number) => CROWD + STREET + 2 * SERVICES.indexOf(service) + (seed & 1);
 export const dealerLook = (seed: number) => DEALERS + (seed & 1);
+/** What each is made in: whoever wears it has skin and hair of their own, and these two are never taken for each other, nor for lips or eyes. */
+const MADE = { skin: "Peach", dye: "Copper" } as const;
 export function crowdLook(id: number): { who: Appearance; service?: Service } {
-  if (id < CROWD + STREET) return { who: pedestrianLook(id - CROWD) };
-  if (id >= DEALERS) return { who: { ...pedestrianLook(id === DEALERS ? 0 : 3), top: "Hoodie", topColour: "Black", legs: "Joggers", legColour: "Slate", shoes: "Trainers", shoeColour: "Black" } };
+  if (id < CROWD + STREET) return { who: { ...pedestrianLook(id - CROWD), ...MADE } };
+  if (id >= DEALERS) return { who: { ...pedestrianLook(id === DEALERS ? 0 : 3), ...MADE, top: "Hoodie", topColour: "Black", legs: "Joggers", legColour: "Slate", shoes: "Trainers", shoeColour: "Black" } };
   const k = id - CROWD - STREET, service = SERVICES[k >> 1], her = k & 1;
   // (hair that goes under a hat)
-  return { who: { ...pedestrianLook(4 + her), hair: her ? "Bun" : "Crop", ...UNIFORMS[service] }, service };
+  return { who: { ...pedestrianLook(4 + her), hair: her ? "Bun" : "Crop", ...UNIFORMS[service], ...MADE }, service };
 }
 
 const WARM: (keyof typeof hairDyes)[] = ["Brown", "Chestnut", "Blonde", "Espresso", "Auburn", "Black", "Honey", "Copper", "Silver", "Brown"];
