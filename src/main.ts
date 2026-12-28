@@ -701,6 +701,7 @@ async function start(): Promise<void> {
       o.position.set(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL), l.z);
       o.rotation.y = l.heading ?? 0;
       o.name = `landmark:${l.model}`;
+      o.traverse((m) => (m as THREE.Mesh).isMesh && wasteMesh(m as THREE.Mesh, o.name)); // (a bomb brings it down)
       return o;
     });
   }
@@ -1822,6 +1823,7 @@ async function start(): Promise<void> {
     add: (m) => scene.add(m),
     remove: (m) => scene.remove(m),
     ground: airGround,
+    miles: () => god.nukeMiles,
     you: () => controls.player(),
     raze: () => {
       const { people, vehicles } = combat.raze(combatClock), secs = performance.now() / 1000;

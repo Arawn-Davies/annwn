@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { GOD_DEFAULTS, LIMITS, keepIntact, keepNitrous, parseGod } from "./god";
+import { GOD_DEFAULTS, LIMITS, NUKE_MILES, keepIntact, keepNitrous, parseGod } from "./god";
 
 test("god mode starts off, with everything at its ordinary value", () => {
   expect(GOD_DEFAULTS.on).toBe(false);
@@ -62,4 +62,11 @@ test("God Mode's fly speed: once by default, kept within its limits", () => {
   expect(parseGod(JSON.stringify({ flySpeed: 999 })).flySpeed).toBe(LIMITS.flySpeed[1]);
   expect(parseGod(JSON.stringify({ flySpeed: 4 })).flySpeed).toBe(4);
   expect(LIMITS.flySpeed[1]).toBeGreaterThanOrEqual(10);
+});
+
+test("a nuclear bomb's radius: twenty-five miles unless it's changed, and kept with the rest", () => {
+  expect(parseGod(null).nukeMiles).toBe(25);
+  expect(parseGod(JSON.stringify({ nukeMiles: 0.5 })).nukeMiles).toBe(0.5);
+  expect(parseGod(JSON.stringify({ nukeMiles: 9999 })).nukeMiles).toBe(100);
+  expect(NUKE_MILES).toContain(GOD_DEFAULTS.nukeMiles);
 });

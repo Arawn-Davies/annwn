@@ -526,7 +526,9 @@ float App::floorAt(float x, float z) const {
 static int wasteKind(const std::string& name) {
   const auto is = [&](const char* start) { return name.rfind(start, 0) == 0; };
   if (is("vegetation:trees") || is("grove")) return 2;
-  if (is("buildings") || is("structure") || is("barriers") || is("walls") || is("vegetation")) return 1;
+  if (is("buildings") || is("structure") || is("barriers") || is("walls") || is("vegetation") ||
+      is("landmark") || is("clockTower") || is("maidOfHarlech"))
+    return 1;
   return is("tile") || is("backdrop") || is("roads") ? 3 : 0;
 }
 

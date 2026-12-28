@@ -1,6 +1,6 @@
 import type * as THREE from "three";
 import type { SoundName } from "../audio/catalogue";
-import { devastate, devastated, devastation, healDevastation, stepDevastation } from "../world/devastation";
+import { MILE, NUKE_RADIUS, devastate, devastated, devastation, healDevastation, stepDevastation } from "../world/devastation";
 import { createExplosions } from "../world/explosions";
 
 /**
@@ -63,6 +63,8 @@ export function createNuke(o: {
   remove: (m: THREE.Object3D) => void;
   ground: (x: number, z: number) => number;
   you: () => { x: number; z: number };
+  /** How far the next one reaches, in miles (the Debug menu's): twenty-five if it isn't said. */
+  miles?: () => number;
   /** Whatever's where a front has been, killed and wrecked: how many it was this time. */
   raze: () => Toll;
   /** Its front has reached you. */
@@ -75,9 +77,9 @@ export function createNuke(o: {
   say: (text: string) => void;
 }) {
   let smoke: ReturnType<typeof createExplosions> | undefined;
-  const clouds: { at: V3; age: number; next: number; turn: number }[] = [];
+  const clouds: { at: V3; age: number; next: number; turn: number; big: number }[] = [];
   const later: { at: number; name: SoundName; from: V3 }[] = [];
-  let clock = 0, white = Infinity, shook = Infinity, look = 0, toll: Toll = { people: 0, vehicles: 0 };
+  let clock = 0, white = Infinity, shook = Infinity, look = 0, wide = 25, toll: Toll = { people: 0, vehicles: 0 };
   let going = false, looked = false, healing = false;
   const safe = new Set<object>(); // (those that have been over you, or were done before you came)
 
@@ -87,7 +89,7 @@ export function createNuke(o: {
     const top = 220 + 2700 * (1 - Math.exp(-t / 11)), climbs = 245 * Math.exp(-t / 11), wide = 230 + 1050 * (1 - Math.exp(-t / 13));
     const hot = 2.2 * Math.max(0, 1 - t / 9), light = 0.05 + 0.13 * Math.min(1, t / 25);
     const put = (out: number, up: number, size: number, life: number, rise: number, lit = light, heat = hot) =>
-      smoke!.puff({ x: c.at.x + Math.cos(a) * out, y: c.at.y + up, z: c.at.z + Math.sin(a) * out, age: 0, life: life + (n % 5), size, grow: size * 0.6, rise, light: lit, thick: 2.2, hot: heat, turn: a });
+      smoke!.puff({ x: c.at.x + Math.cos(a) * out * c.big, y: c.at.y + up * c.big, z: c.at.z + Math.sin(a) * out * c.big, age: 0, life: life + (n % 5), size: size * c.big, grow: size * c.big * 0.6, rise: rise * c.big, light: lit, thick: 2.2, hot: heat, turn: a });
     if (t < 14 && n % 6 === 1) put(260 + 130 * t, 30, 110 + 9 * t, 11, 3, 0.2, 0); // (the dust its front throws up, running out along the ground)
     else if (n % 5 < 2) put(20 + wide * 0.05 * k, top * k * 0.94, 90 + wide * 0.08 + 70 * Math.abs(k - 0.4), 17, climbs * k, light, hot * k);
     else {
@@ -99,12 +101,15 @@ export function createNuke(o: {
   return {
     detonate(at: V3) {
       const y = Math.max(at.y, o.ground(at.x, at.z));
-      devastate(at.x, at.z);
+      const miles = o.miles?.() ?? 25;
+      wide = miles;
+      devastate(at.x, at.z, miles === 25 ? NUKE_RADIUS : miles * MILE);
       if (!going) toll = { people: 0, vehicles: 0 };
       going = true;
       white = 0;
       smoke ??= createExplosions(o.add, o.remove, PUFFS, 1);
-      clouds.push({ at: { x: at.x, y, z: at.z }, age: 0, next: 0, turn: 0 });
+      // (its cloud the smaller for a smaller one, as real ones go: by the cube root)
+      clouds.push({ at: { x: at.x, y, z: at.z }, age: 0, next: 0, turn: 0, big: Math.min(1.5, Math.cbrt(miles / 25)) });
       smoke.explode(at.x, y, at.z, clock);
       for (let k = 0; k < FIREBALL; k++) feed(clouds[clouds.length - 1]);
       const here = o.you(), from = { x: here.x, y: o.ground(here.x, here.z), z: here.z };
@@ -157,7 +162,7 @@ export function createNuke(o: {
       }
       if (going && !travelling) {
         going = false;
-        o.say(`25 miles laid waste · ${toll.people} dead · ${toll.vehicles} vehicles destroyed`);
+        o.say(`${wide} mile${wide === 1 ? "" : "s"} laid waste · ${toll.people} dead · ${toll.vehicles} vehicles destroyed`);
         o.after?.(toll);
       }
       for (let i = later.length - 1; i >= 0; i--) if (clock >= later[i].at) o.sound(later[i].name, later[i].from), later.splice(i, 1);

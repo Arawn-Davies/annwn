@@ -31,5 +31,5 @@ export function debugCommand(args: string[], controls: DebugControls): string[] 
       set(key)(value === "on");
     }
   }
-  return [status(key) + (!god().on && key !== "on" ? " (inactive until /debug enabled on)" : "")];
+  return [status(key) + (!god().on && key !== "on" && key !== "nukeMiles" ? " (inactive until /debug enabled on)" : "")];
 }

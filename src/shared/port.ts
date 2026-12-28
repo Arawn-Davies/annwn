@@ -3898,6 +3898,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       add: (m) => movers.add(m),
       remove: (m) => movers.remove(m),
       ground,
+      miles: () => god.nukeMiles,
       you: () => me.controls.player(),
       raze: () => {
         const { people: dead, vehicles } = fight.raze(clockNow);

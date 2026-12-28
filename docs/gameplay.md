@@ -363,7 +363,8 @@ Weapons come in six slots: melee, pistols, shotguns, submachine guns, rifles and
   health is on. People leave their shadows, burnt into the ground where they stood and thrown away from where it went
   off: whoever died near you, and along the pavements of every town it reached. The maps show it: the land burnt black
   out to where it's got to, with a glowing line round the edge.
-  A line at the end says how many it was. God Mode's **Undo the nuke** (or `/rebuild`) puts it all back in six seconds: the
+  A line at the end says how many it was. How far it reaches is **Nuke radius** in the Debug menu (or
+  `/debug nukemiles 5`), from a tenth of a mile to a hundred, for the next one you fire, God Mode or not. **Undo the nuke** (or `/rebuild`) puts it all back in six seconds: the
   land, the houses and trees, the street furniture, then the people and the traffic, with the wrecks and fires cleared. Otherwise it stays like that in your
   saved game, until you start a new one.
 - **Ammunition.** Guns carry a magazine and spare rounds, shown as "Pistol 9/36".

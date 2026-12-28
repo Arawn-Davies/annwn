@@ -36,6 +36,8 @@ export type GodState = {
   carPower: number;
   /** Traffic on the roads, times the usual for the hour. */
   traffic: number;
+  /** How far a nuclear bomb reaches, in miles (whether God Mode's on or not). */
+  nukeMiles: number;
   /** Weather held fixed, or "any" to let it change. */
   weather: GodWeather;
 };
@@ -58,6 +60,7 @@ export const GOD_DEFAULTS: GodState = {
   flySpeed: 1,
   carPower: 1,
   traffic: 1,
+  nukeMiles: 25,
   weather: "any",
 };
 
@@ -68,7 +71,11 @@ export const LIMITS = {
   carPower: [0.25, 8],
   traffic: [0, 3],
   wantedLock: [-1, 5],
+  nukeMiles: [0.1, 100],
 } as const;
+
+/** The radii the menu offers. */
+export const NUKE_MILES = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 50, 100];
 
 export const WEATHERS: GodWeather[] = ["any", "clear", "cloudy", "rain", "fog", "snow", "thunderstorm"];
 
@@ -107,6 +114,7 @@ export function parseGod(text: string | null): GodState {
     flySpeed: num("flySpeed"),
     carPower: num("carPower"),
     traffic: num("traffic"),
+    nukeMiles: num("nukeMiles"),
     weather: WEATHERS.includes(o.weather as GodWeather) ? (o.weather as GodWeather) : "any",
   };
 }

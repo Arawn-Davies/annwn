@@ -5,7 +5,7 @@ import { clearWrecks, createNuke, razeVehicles } from "./nuke";
 
 afterEach(clearDevastation);
 
-const bomb = (you = { x: 5000, z: 0 }) => {
+const bomb = (you = { x: 5000, z: 0 }, miles?: () => number) => {
   const said: string[] = [], heard: { name: string; at: number }[] = [], shown: THREE.Object3D[] = [];
   let now = 0, caught = 0, over: unknown, razed = 0, healed = 0;
   const alive = [{ x: 500, z: 0 }, { x: 0, z: 9000 }, { x: 90000, z: 0 }];
@@ -13,6 +13,7 @@ const bomb = (you = { x: 5000, z: 0 }) => {
     add: (m) => void shown.push(m),
     remove: (m) => void shown.splice(shown.indexOf(m), 1),
     ground: () => 10,
+    miles,
     you: () => you,
     raze: () => {
       razed++;
@@ -48,6 +49,22 @@ test("it kills what's in its way as the front gets there, and says how many when
   expect(b.over()).toEqual({ people: 2, vehicles: 0 });
   b.run(20);
   expect(b.said).toHaveLength(1);
+});
+
+test("as far as the Debug menu says, from the next one on", () => {
+  let miles = 1;
+  const b = bomb(undefined, () => miles);
+  b.nuke.detonate({ x: 0, y: 0, z: 0 });
+  b.run(5);
+  expect(devastation()[0].r).toBeCloseTo(1609.344);
+  expect(b.alive).toHaveLength(2);
+  expect(b.caught()).toBe(0);
+  expect(b.said).toEqual(["1 mile laid waste · 1 dead · 0 vehicles destroyed"]);
+  miles = 10;
+  b.nuke.detonate({ x: 0, y: 0, z: 0 });
+  b.run(20);
+  expect(b.alive).toHaveLength(1);
+  expect(b.said.at(-1)).toBe("10 miles laid waste · 1 dead · 0 vehicles destroyed");
 });
 
 test("it reaches you when its front does, once, and the ground shakes then", () => {
