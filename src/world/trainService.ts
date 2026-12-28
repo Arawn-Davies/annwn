@@ -227,6 +227,22 @@ export const JUMP_AFTER = 120;
 /** Metres past the edge of sight a train that's gone on is put. */
 const JUMP_CLEAR = 100;
 
+/** Metres from you a train's drawn at all (as railways.ts RUN_NEAR has a line run at all). */
+const SEEN = 4000;
+
+/** Whether each of the moulds is lit: every car shares its mould's paint, so it's painted when the lamps change, once. */
+const lit: (boolean | undefined)[] = [];
+/** The windows and the lights inside, on with the street lamps. */
+function light(car: THREE.Group, on: boolean): void {
+  const w = (car.getObjectByName("trainWindows") as THREE.Mesh).material as THREE.MeshStandardMaterial;
+  w.emissive.setHex(on ? 0xffe0a0 : 0x000000);
+  w.emissiveIntensity = on ? 0.6 : 0;
+  // (the lights inside: their colour too, which the native renderer draws)
+  const l = (car.getObjectByName("ceilingLights") as THREE.Mesh | undefined)?.material as THREE.MeshStandardMaterial | undefined;
+  l?.emissive.setHex(on ? 0xfff2d0 : 0x000000);
+  l?.color.setHex(on ? 0xfffaf0 : 0xd8d4c8);
+}
+
 export function createTrainService(rail: Railway, railHeight: (x: number, z: number) => number, add: (car: THREE.Group) => void) {
   const trains: RunningTrain[] = [];
   let timetableDay: number | undefined;
@@ -378,15 +394,14 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
         }
         cars.forEach((g, c) => {
           const p = pose(k, c);
-          g.position.set(p.x, Math.max(railHeight(p.x, p.z), SEA_LEVEL) + 0.3, p.z);
+          g.position.x = p.x;
+          g.position.z = p.z;
+          // (too far off to be seen, on a line forty kilometres long: run on, but not stood on its rails nor drawn)
+          g.visible = !viewer || keep(k) || Math.hypot(p.x - viewer.x, p.z - viewer.z) < SEEN;
+          if (!g.visible) return;
+          g.position.y = Math.max(railHeight(p.x, p.z), SEA_LEVEL) + 0.3;
           g.rotation.y = p.heading;
-          const w = g.getObjectByName("trainWindows") as THREE.Mesh;
-          (w.material as THREE.MeshStandardMaterial).emissive.setHex(lampsOn ? 0xffe0a0 : 0x000000);
-          (w.material as THREE.MeshStandardMaterial).emissiveIntensity = lampsOn ? 0.6 : 0;
-          // (the lights inside: on with the street lamps; their colour too, which the native renderer draws)
-          const l = (g.getObjectByName("ceilingLights") as THREE.Mesh | undefined)?.material as THREE.MeshStandardMaterial | undefined;
-          l?.emissive.setHex(lampsOn ? 0xfff2d0 : 0x000000);
-          l?.color.setHex(lampsOn ? 0xfffaf0 : 0xd8d4c8);
+          if (lit[c] !== lampsOn) light(g, (lit[c] = lampsOn));
         });
         return ev;
       });

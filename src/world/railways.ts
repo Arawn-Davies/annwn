@@ -6,7 +6,11 @@ import { type RunningTrain, createTrainService } from "./trainService";
 const RUN_NEAR = 4000;
 
 type Service = ReturnType<typeof createTrainService>;
-type Line = { rail: Railway; service: Service; box: [number, number, number, number]; near: boolean; known: number };
+type Line = { rail: Railway; service: Service; box: [number, number, number, number]; near: boolean; known: number; /** Its trains' numbers on the map. */ mine: number[]; /** When its timetable was last looked at. */ asked?: { day: number; minutes: number } };
+
+/** Game minutes between looks at a line's timetable (a fifth of a second): looked at every frame, a train that must wait
+ * for the way to clear was placed afresh, stretch by stretch, in each. */
+const LOOK_EVERY = 0.1;
 
 /**
  * The railways of a map made of several regions, their trains numbered as one list: each line runs its own timetable,
@@ -19,6 +23,7 @@ export function createRailways(add: (car: THREE.Group) => void) {
   /** The trains a line's sent out since last asked, given their numbers. */
   const number = (line: Line) => {
     for (; line.known < line.service.trains.length; line.known++) {
+      line.mine.push(of.length);
       of.push({ line, k: line.known });
       trains.push(line.service.trains[line.known]);
     }
@@ -29,6 +34,7 @@ export function createRailways(add: (car: THREE.Group) => void) {
       const [x0, z0, x1, z1] = l.box;
       const near = !viewer || Math.hypot(Math.max(x0 - viewer.x, 0, viewer.x - x1), Math.max(z0 - viewer.z, 0, viewer.z - z1)) < RUN_NEAR;
       if (l.near && !near) l.service.clear();
+      if (!l.near && near) l.asked = undefined;
       return (l.near = near);
     });
   return {
@@ -46,7 +52,7 @@ export function createRailways(add: (car: THREE.Group) => void) {
         box[2] = Math.max(box[2], rail.points[i]);
         box[3] = Math.max(box[3], rail.points[i + 1]);
       }
-      lines.push({ rail, service: createTrainService(rail, railHeight, add), box, near: false, known: 0 });
+      lines.push({ rail, service: createTrainService(rail, railHeight, add), box, near: false, known: 0, mine: [] });
     },
     pose: (k: number, car: number) => of[k].line.service.pose(of[k].k, car),
     /** The next station train `k` calls at, the way it's going (none past the end of the line). */
@@ -66,6 +72,9 @@ export function createRailways(add: (car: THREE.Group) => void) {
     /** Each line's dispatch (trainService.ts), its replaced services with the stations their coach calls at. */
     dispatch(day: number, minutes: number, viewer?: { x: number; z: number }) {
       return running(viewer).flatMap((l) => {
+        const since = l.asked?.day === day ? minutes - l.asked.minutes : -1;
+        if (since >= 0 && since < LOOK_EVERY) return [];
+        l.asked = { day, minutes };
         const replaced = l.service.dispatch(day, minutes, viewer).map((r) => ({ ...r, stations: l.rail.stations }));
         number(l);
         return replaced;
@@ -76,7 +85,7 @@ export function createRailways(add: (car: THREE.Group) => void) {
       const events: ReturnType<Service["step"]> = new Array(trains.length).fill(undefined);
       for (const l of lines) {
         if (!l.near) continue;
-        const mine = of.flatMap((o, k) => (o.line === l ? [k] : []));
+        const { mine } = l;
         l.service.step(dt, lampsOn, (k) => keep(mine[k]), viewer).forEach((ev, k) => (events[mine[k]] = ev));
       }
       return events;
