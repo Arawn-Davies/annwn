@@ -166,7 +166,7 @@ import { shopFronts, tradeMarks } from "./world/shopFronts";
 import { createForecourts } from "./world/forecourts";
 import { createShopSigns } from "./world/shopSigns";
 import { signBoard } from "./world/signBoard";
-import { CHARACTERS, makeCharacter, steerCharacter } from "./region/characters";
+import { CHARACTERS, makeCharacter, raiseCharacters, steerCharacter } from "./region/characters";
 import type { Character } from "./region/api";
 import { type Sheep, createFlockMesh, createFlocks, stepSheep } from "./world/sheep";
 
@@ -1850,6 +1850,8 @@ async function start(): Promise<void> {
     sound: (name, at) => hearing.play(name, at),
     say: (text) => overlay.say(text),
   });
+  /** /rebuild: the land put back, and anyone with a name who's been killed, bomb or no bomb. */
+  const rebuild = () => [nuke.undo(), raiseCharacters(NAMED.keys(), pedestrians, walkGraph) > 0].some(Boolean);
   const whiteout = document.createElement("div");
   whiteout.style.cssText = "position:fixed;inset:0;background:#fff;pointer-events:none;z-index:5;display:none";
   document.body.append(whiteout);
@@ -2490,7 +2492,7 @@ async function start(): Promise<void> {
       clock,
       weather,
       disaster: (kind, magnitude) => startDisaster({ kind, magnitude, start: gameMinute(), length: 0 }),
-      rebuild: () => nuke.undo(),
+      rebuild,
       debug: { god: () => god, set, drunk, repairCar },
       god: {
         on: () => god.on,
@@ -2827,7 +2829,7 @@ async function start(): Promise<void> {
           startDisaster({ kind: kinds[Math.floor(Math.random() * 3)], start: gameMinute(), length: 0 });
         },
         repairCar: () => overlay.say(repairCar() ? "Repaired" : "No car"),
-        rebuild: () => nuke.undo(),
+        rebuild,
         teleport: {
           targets: teleportTargets,
           go: (to) =>

@@ -80,7 +80,7 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
   if (repair) ui.action("Repair the car", repair);
   ui.cycle("Nuke radius", NUKE_MILES, (v) => (v === 1 ? "1 mile" : `${v} miles`), () => god().nukeMiles, d.set("nukeMiles"));
   const rebuild = d.rebuild;
-  if (rebuild) ui.action("Undo the nuke: put everything back", () => (d.say(rebuild() ? REBUILT : "Nothing here's been laid waste."), d.close()));
+  if (rebuild) ui.action("Undo the nuke: put everything back", () => (d.say(rebuild() ? REBUILT : "There's nothing to put back."), d.close()));
   if (disaster) ui.action("Start a natural disaster", () => (disaster(), d.close()));
   // then the switches and sliders
   ui.note("Nothing below applies until God mode is on. Kept between visits.");

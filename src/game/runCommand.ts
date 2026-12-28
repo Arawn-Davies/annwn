@@ -67,7 +67,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
     case "repair":
       return !d.debug || d.debug.repairCar() === false ? ["! No car."] : ["Repaired"];
     case "rebuild":
-      return d.rebuild?.() ? [REBUILT] : ["! Nothing here's been laid waste."];
+      return d.rebuild?.() ? [REBUILT] : ["! There's nothing to put back."];
     case "bonus":
       d.wallet.cash += 1000;
       return ["+£1,000"];

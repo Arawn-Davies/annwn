@@ -62,7 +62,7 @@ import type { Road } from "../world/roads";
 import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeJob, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
 import { chooseDealers, dealerCorners } from "../items/dealers";
-import { CHARACTERS, makeCharacter, steerCharacter } from "../region/characters";
+import { CHARACTERS, makeCharacter, raiseCharacters, steerCharacter } from "../region/characters";
 import { type Join, joinedSave } from "../region/joins";
 import { type Sector, SectorSet, sectorKey } from "../world/sectors";
 import { type Squares, squaresOf, type At, joinedWorld, moveAll, moveFootprints, moveSector } from "../world/joined";
@@ -664,6 +664,8 @@ const groundMoving = (quake: number): { quake: number; groundQuake: number } => 
 /** What an earthquake breaks (world/upheaval.ts, the web game's), and how hard the ground's kicking from it. */
 let upheaval: ReturnType<typeof createUpheaval> | undefined;
 let kick = 0;
+/** /rebuild: the land put back, and anyone with a name who's been killed, bomb or no bomb. */
+const rebuild = (): boolean => [nuke?.undo() ?? false, !!townPeople && raiseCharacters(townPeople.named.keys(), townPeople.peds, townPeople.graph) > 0].some(Boolean);
 /** A nuclear bomb going off (combat/nuke.ts, the web game's). */
 let nuke: ReturnType<typeof createNuke> | undefined;
 /** The shops held up (game/robbery.ts, the web game's). */
@@ -3499,7 +3501,7 @@ export function command(line: string): string {
     },
     weather: skyWeather,
     disaster: startDisaster,
-    rebuild: () => nuke?.undo() ?? false,
+    rebuild,
     debug: { god: () => god, set: setGod, drunk, repairCar: me.repairCar },
     god: { on: () => god.on, set: (on) => (on && setGod("infiniteHealth")(true), setGod("on")(on)) }, // (as the web's: nothing hurts you)
     refuel: me.refuel,
@@ -3572,7 +3574,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
       close: () => model.close(),
       spawn: (kind) => you?.spawn(kind) ?? "",
       repairCar: () => you?.repairCar(),
-      rebuild: () => nuke?.undo() ?? false,
+      rebuild,
       disaster: () => {
         const kinds = ["surge", "earthquake", "gale"] as const;
         startDisaster(kinds[Math.floor(Math.random() * 3)]);

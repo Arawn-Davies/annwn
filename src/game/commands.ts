@@ -29,7 +29,7 @@ export const COMMANDS: Command[] = [
   { name: "superjump", usage: "superjump on|off", help: "triple jump speed" },
   { name: "moongravity", usage: "moongravity on|off", help: "one-sixth gravity on foot" },
   { name: "repair", usage: "repair", help: "repair your car" },
-  { name: "rebuild", usage: "rebuild", help: "undo a nuclear bomb: put everything back" },
+  { name: "rebuild", usage: "rebuild", help: "undo a nuclear bomb, and bring back anyone with a name who's died" },
   { name: "drink", usage: "drink <0-30>", help: "set alcohol units" },
   { name: "sober", usage: "sober", help: "clear alcohol and substance effects" },
   { name: "bonus", usage: "bonus", help: "add £1,000" },
