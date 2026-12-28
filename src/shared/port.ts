@@ -18,7 +18,7 @@ import { type HearState, createHearing, packVoices } from "../audio/hear";
 import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
-import { floorOr, floorUnder as underpassAt, groundOver, keptIn, underpassGroup, viewIn } from "../world/underpass";
+import { floorOr, floorUnder as underpassAt, groundOver, keptIn, underCeiling, underpassGroup, viewIn } from "../world/underpass";
 import { notStructure, withoutThem } from "../world/notStructures";
 import { type RoomLight, roomNumbers } from "../world/roomLight";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
@@ -3053,8 +3053,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           onFoot.fastLanding = god.on;
           onFoot.limp = !!downed && !combat?.isArrested();
           onFoot.vehicleRules(god);
+          const stood = { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z };
           onFoot.step(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, climbs: atBridge, superJump: god.on && god.superJump, moonGravity: god.on && god.moonGravity, indoors: !!indoors, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere,
             (x, z, over) => (indoors ? keepInRoom(x, z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls) : solidAt(x, z, WALKER_RADIUS, over ? "hop" : false)));
+          underCeiling(unders, stood, walker); // (a jump in an underpass: your head stops at its ceiling)
           // coming down too hard on your feet hurts, and from high enough it kills
           const hit = onFoot.harm();
           if (hit > 0) combat?.hurt(hit, clockNow, "Fell");

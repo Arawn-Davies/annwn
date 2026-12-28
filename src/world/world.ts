@@ -2005,7 +2005,7 @@ export async function loadWorld(
   };
 
   // the underpasses: their floor, their concrete and the lights along them (the native game's: port.ts, its maps being baked already)
-  if (typeof document !== "undefined") for (const u of unders) group.add(underpassGroup(u));
+  if (typeof document !== "undefined") for (const u of unders) group.add(underpassGroup(u, (m) => { if (skinSize) addSkins(m, skinSize); }));
 
   // the lamps' glows follow the floodlights
   const flood = { get value() { return floodlit.value; }, set value(v: number) { floodlit.value = v; for (const g of floodGlows) g.opacity = Math.min(1, v * 1.2); } };

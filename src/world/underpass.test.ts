@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import * as THREE from "three";
 import { clearView } from "../camera/clearView";
 import { buildTerrainGeometry } from "./terrainMesh";
-import { closesMouth, floorOr, floorUnder, goesUnder, groundOver, keptIn, openMouths, viewIn, underpassFloor, underpassParts, within, type Underpass } from "./underpass";
+import { closesMouth, floorOr, floorUnder, goesUnder, groundOver, keptIn, openMouths, viewIn, underCeiling, underpassFloor, underpassGroup, underpassLamps, underpassParts, within, type Underpass } from "./underpass";
 
 // 100 m along +x, climbing a metre, the ground 5.6 m over its floor
 const U: Underpass = { from: [10, 20, 50], to: [110, 20, 51], half: 8, headroom: 5, divided: true, ways: [7, 8].map((id) => ({ id, points: [10, 20, 110, 20], width: 6.5 })) };
@@ -51,11 +51,12 @@ test("the ground on the way in comes down to its floor: no hump at the mouth, wh
 
 test("down in it, its walls and the one between are what's in your way", () => {
   expect(keptIn(all, 60, 24, 50.5, 0.4)).toEqual({ x: 60, z: 24 });
-  expect(keptIn(all, 60, 27.9, 50.5, 0.4)!.z).toBeCloseTo(27.6);
-  expect(keptIn(all, 60, 28.5, 50.5, 0.4)!.z).toBeCloseTo(27.6);
-  expect(keptIn(all, 60, 12.1, 50.5, 0.4)!.z).toBeCloseTo(12.4);
-  expect(keptIn(all, 60, 20.1, 50.5, 0.4)!.z).toBeCloseTo(20.6); // the wall between
-  expect(keptIn(all, 60, 19.9, 50.5, 0.4)!.z).toBeCloseTo(19.4);
+  expect(keptIn(all, 60, 27.9, 50.5, 0.4)!.z).toBeCloseTo(27.15); // (its kerb, 0.45 m, and you)
+  expect(keptIn(all, 60, 28.5, 50.5, 0.4)!.z).toBeCloseTo(27.15);
+  expect(keptIn(all, 10, 27.6, 50, 0.4)!.z).toBeCloseTo(27.6); // (no shove aside as you come in)
+  expect(keptIn(all, 60, 12.1, 50.5, 0.4)!.z).toBeCloseTo(12.85);
+  expect(keptIn(all, 60, 20.1, 50.5, 0.4)!.z).toBeCloseTo(21.05); // the wall between
+  expect(keptIn(all, 60, 19.9, 50.5, 0.4)!.z).toBeCloseTo(18.95);
   expect(keptIn(all, 60, 24, 57, 0.4)).toBeUndefined(); // on top
   expect(keptIn(all, 0, 24, 50, 0.4)).toBeUndefined();
   const slant = { ...U, from: [-1645.5, 5655.4, 56.6], to: [-1709.3, 5520.6, 58] } as Underpass, w = within(slant, -1690, 5580);
@@ -118,9 +119,11 @@ test("the map's own roads through it are known by their ids", () => {
 test("the way through is clear from end to end, both sides of the wall between, whichever way it runs", () => {
   for (const u of [U, { ...U, from: [-1645.5, 5655.4, 56.6], to: [-1709.3, 5520.6, 58] } as Underpass]) {
     const { road, concrete, lights } = underpassParts(u), mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-    const solid = new THREE.Mesh(concrete, mat), floor = new THREE.Mesh(road, mat), length = Math.hypot(u.to[0] - u.from[0], u.to[1] - u.from[1]);
+    const solid = new THREE.Mesh(concrete, mat), floor = new THREE.Mesh(road, mat);
+    for (const m of [solid, floor]) m.position.set(u.from[0], u.from[2], u.from[1]), m.updateMatrixWorld();
+    const length = Math.hypot(u.to[0] - u.from[0], u.to[1] - u.from[1]);
     const a = new THREE.Vector3(u.from[0], u.from[2], u.from[1]), way = new THREE.Vector3(u.to[0], u.to[2], u.to[1]).sub(a), across = new THREE.Vector3(-way.z, 0, way.x).normalize();
-    for (const side of [-4, 4]) for (const up of [0.5, 2, 4.5]) {
+    for (const side of [-3, 3]) for (const up of [0.5, 2, 4.5]) {
       const eye = a.clone().addScaledVector(across, side).addScaledVector(way.clone().normalize(), -3);
       eye.y += up;
       expect(new THREE.Raycaster(eye, way.clone().normalize(), 0, length + 6).intersectObject(solid).length).toBe(0);
@@ -130,9 +133,67 @@ test("the way through is clear from end to end, both sides of the wall between, 
       const down = new THREE.Raycaster(mid.clone().setY(mid.y + up), new THREE.Vector3(0, -1, 0)).intersectObject(floor)[0];
       expect(down.point.y).toBeCloseTo(floorUnder([u], mid.x, mid.z)!.floor + 0.02, 2);
       const over = new THREE.Raycaster(mid.clone().setY(mid.y + up), new THREE.Vector3(0, 1, 0)).intersectObject(solid)[0];
-      expect(over.distance).toBeCloseTo(u.headroom - up, 2);
+      expect(over.distance).toBeLessThanOrEqual(u.headroom - up + 0.01);
+      expect(over.distance).toBeGreaterThan(u.headroom - up - 0.31); // (a beam)
       for (const s of [-1, 1]) expect(new THREE.Raycaster(mid.clone().setY(mid.y + up), across.clone().multiplyScalar(s)).intersectObject(solid)[0].distance).toBeLessThan(8);
     }
     for (const g of [road, concrete, lights]) expect([...g.getAttribute("position").array].every(Number.isFinite)).toBe(true);
+  }
+});
+
+test("a jump down there stops at its ceiling, however high you can jump", () => {
+  const w = { pos: { x: 60, y: 50.5, z: 24 }, vy: 25 };
+  let most = 0;
+  for (let n = 0; n < 300; n++) {
+    const was = { ...w.pos };
+    w.vy -= 9.8 / 30;
+    w.pos.y = Math.max(w.pos.y + w.vy / 30, floorOr(all, w.pos.x, w.pos.z, w.pos.y, 57));
+    underCeiling(all, was, w);
+    most = Math.max(most, w.pos.y);
+  }
+  expect(most).toBeGreaterThan(51.5);
+  expect(most + 1.8).toBeLessThan(55.5);
+  expect(w.pos.y).toBeCloseTo(50.5); // and you're back on its floor
+  // on top of it, or nowhere near, you jump as ever
+  for (const at of [{ x: 60, y: 57, z: 24 }, { x: 0, y: 50, z: 24 }]) {
+    const free = { pos: { ...at, y: at.y + 9 }, vy: 5 };
+    underCeiling(all, at, free);
+    expect(free).toEqual({ pos: { ...at, y: at.y + 9 }, vy: 5 });
+  }
+});
+
+test("it's faced, lined and lit, not bare: its scans, its lines, and lighter under each lamp than between", () => {
+  const { road, concrete, lights } = underpassParts(U), dressed = [road, concrete];
+  for (const g of dressed) {
+    const n = g.getAttribute("position").count;
+    expect(g.getAttribute("skin").count).toBe(n);
+    expect(g.getAttribute("color").count).toBe(n);
+    expect([...g.getAttribute("skin").array].filter((_, i) => i % 2 === 0).every((k) => k > 0)).toBe(true);
+  }
+  const p = road.getAttribute("position"), c = road.getAttribute("color");
+  const lightAt = (x: number) => Math.max(...Array.from({ length: p.count }, (_, i) => (Math.abs(p.getX(i) - x) < 0.01 ? c.getX(i) : 0)));
+  expect(lightAt(44)).toBeGreaterThan(lightAt(48) * 1.4);
+  expect(lightAt(0)).toBeGreaterThan(lightAt(48) * 1.4); // (daylight at a mouth)
+  expect(lights.getAttribute("position").count).toBe(2 * 12 * 60);
+  // no hole in the road, from one side to the other, in front of a mouth or inside
+  const under = new THREE.Mesh(road, new THREE.MeshBasicMaterial());
+  for (const x of [-1, 30, 101]) for (let z = -7.9; z < 8; z += 0.13)
+    if (x < 0 || x > 100 || Math.abs(z) > 0.2) expect(new THREE.Raycaster(new THREE.Vector3(x, 3, z), new THREE.Vector3(0, -1, 0)).intersectObject(under).length, `${x}, ${z}`).toBeGreaterThan(0);
+  // (and the places the renderer lights it from are those)
+  const box = new THREE.Box3().setFromBufferAttribute(lights.getAttribute("position") as THREE.BufferAttribute).translate(new THREE.Vector3(U.from[0], U.from[2], U.from[1])), at = underpassLamps(U);
+  expect(at.length).toBe(24);
+  for (const [x, z, y] of at) expect(box.containsPoint(new THREE.Vector3(x, y + 0.02, z))).toBe(true);
+  // every face is turned to who's in it: from the middle of a carriageway, nothing seen from behind
+  const group = underpassGroup(U);
+  group.updateMatrixWorld(true);
+  const eye = new THREE.Vector3(60, 52, 23), ray = new THREE.Raycaster();
+  for (let k = 0; k < 200; k++) {
+    const y = 1 - (2 * (k + 0.5)) / 200, r = Math.sqrt(1 - y * y), a = k * 2.399963;
+    ray.set(eye, new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+    const front = ray.intersectObject(group, true)[0];
+    for (const part of group.children) ((part as THREE.Mesh).material as THREE.Material).side = THREE.DoubleSide;
+    const any = ray.intersectObject(group, true)[0];
+    for (const part of group.children) ((part as THREE.Mesh).material as THREE.Material).side = THREE.FrontSide;
+    expect(front?.distance, `ray ${k}`).toBeCloseTo(any?.distance ?? NaN, 4);
   }
 });

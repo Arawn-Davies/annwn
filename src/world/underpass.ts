@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { skinIndex } from "./skins";
 
 /**
  * Underpasses: a road that goes down a cutting, on under a junction, and comes up out of another. The ground's one height
@@ -34,6 +34,8 @@ const OUT = 2; // metres its walls and floor run on out of each mouth: the groun
 const UNDER_ROAD = 0.1;
 /** How far under the ceiling somebody can be up to and still be on the floor, not on top. */
 const UNDER = 0.3;
+/** The kerb along the foot of each wall, metres wide and high: nobody's feet go on it, nor wheels. */
+const KERB = 0.45, KERB_HIGH = 0.12;
 
 const lengthOf = (u: Underpass) => Math.hypot(u.to[0] - u.from[0], u.to[1] - u.from[1]);
 
@@ -94,7 +96,8 @@ export function keptIn(list: readonly Underpass[], x: number, z: number, y: numb
     const { along, across, length } = within(u, x, z);
     // (a body's middle past a wall's face, a step too far at speed, is still brought back in)
     if (along < 0 || along > length || Math.abs(across) > u.half + 1 || y >= floorAlong(u, along, length) + u.headroom - UNDER) continue;
-    const least = u.divided ? WALL / 2 + radius : -Infinity, most = u.half - radius, side = across < 0 ? -1 : 1;
+    const kerb = KERB * Math.min(1, along / 1.5, (length - along) / 1.5); // (eased in from the mouth: nobody's shoved aside there)
+    const least = u.divided ? WALL / 2 + kerb + radius : -Infinity, most = u.half - kerb - radius, side = across < 0 ? -1 : 1;
     const to = u.divided ? side * Math.min(most, Math.max(least, Math.abs(across))) : Math.min(most, Math.max(-most, across));
     const by = to - across, ux = (u.to[0] - u.from[0]) / length, uz = (u.to[1] - u.from[1]) / length;
     return { x: x - uz * by, z: z + ux * by };
@@ -117,17 +120,30 @@ export function viewIn(list: readonly Underpass[], x: number, z: number, y: numb
   return undefined;
 }
 
-/** It ready to draw, where it stands (its points from its own mouth: a county away from the map's middle they'd shake). */
-export function underpassGroup(u: Underpass): THREE.Group {
+/** How tall somebody on foot is, and how far the beams hang under the ceiling. */
+const TALL = 1.85, BEAM = 0.3;
+
+/** Somebody on foot who was at `was` and has now moved (`w`), down in an underpass: their head stops at its ceiling, and
+ * they come down again. (Nothing to who's on top of it.) */
+export function underCeiling(list: readonly Underpass[], was: { x: number; y: number; z: number }, w: { pos: { x: number; y: number; z: number }; vy: number }): void {
+  if (!list.length) return;
+  const here = floorUnder(list, w.pos.x, w.pos.z);
+  if (!here || was.y >= here.ceiling - UNDER) return;
+  const most = here.ceiling - BEAM - TALL;
+  if (w.pos.y <= most) return;
+  w.pos.y = most;
+  w.vy = Math.min(w.vy, 0);
+}
+
+/** It ready to draw, where it stands. `dress` lays the scans its points name on its material (skins.ts), where there are any. */
+export function underpassGroup(u: Underpass, dress?: (m: THREE.MeshStandardMaterial) => void): THREE.Group {
   const { road, concrete, lights } = underpassParts(u), out = new THREE.Group();
   out.name = "underpass";
-  const parts: [string, THREE.BufferGeometry, THREE.Material][] = [
-    ["road", road, new THREE.MeshStandardMaterial({ color: 0x4b4a48, roughness: 0.95 })],
-    ["concrete", concrete, new THREE.MeshStandardMaterial({ color: 0x8c8a84, roughness: 0.95 })],
-    ["lights", lights, new THREE.MeshStandardMaterial({ color: 0xfff2d6, emissive: 0xffe2ae, emissiveIntensity: 2 })],
-  ];
-  for (const [name, geometry, material] of parts) {
-    const mesh = new THREE.Mesh(geometry.translate(-u.from[0], -u.from[2], -u.from[1]), material);
+  const faced = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+  dress?.(faced);
+  // (the lights are on day and night: it's dark down there)
+  for (const [name, geometry, material] of [["road", road, faced], ["concrete", concrete, faced], ["lights", lights, new THREE.MeshBasicMaterial({ color: 0xfff3da })]] as [string, THREE.BufferGeometry, THREE.Material][]) {
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.name = `underpass:${name}`;
     mesh.castShadow = mesh.receiveShadow = name !== "lights";
     mesh.userData.still = true; // (the ports: sent again only when it's moved)
@@ -182,26 +198,133 @@ export const goesUnder = (list: readonly Underpass[], id: string): boolean => {
   return list.some((u) => u.ways.some((w) => w.id === way));
 };
 
-/** What's drawn of it: the road, the concrete (walls, ceiling, the lids at each end) and the lights along the ceiling. */
+const paint = (hex: number) => new THREE.Color(hex);
+const TARMAC = paint(0x7d7b78), WHITE = paint(0xdedcd3), KERBSTONE = paint(0xa3a099), DADO = paint(0x666c6d), PANEL = paint(0xb4b0a3), RIB = paint(0x9a978c), SOFFIT = paint(0x918e85), STEEL = paint(0x767c80), IRON = paint(0x2c2c2b);
+/** Metres: between one light and the next, and from a mouth to where the daylight's gone. */
+const LIGHTS = 8, DAYLIGHT = 22;
+
+/** Its lamps, along the ceiling over the middle of each carriageway: x, z, y each. */
+export function underpassLamps(u: Underpass): [number, number, number][] {
+  const length = lengthOf(u), ux = (u.to[0] - u.from[0]) / length, uz = (u.to[1] - u.from[1]) / length, out: [number, number, number][] = [];
+  const mid = (u.half + WALL / 2) / 2;
+  for (const c of u.divided ? [-mid, mid] : [0])
+    for (let d = LIGHTS / 2; d < length - 1; d += LIGHTS) out.push([u.from[0] + ux * d - uz * c, u.from[1] + uz * d + ux * c, floorAlong(u, d, length) + u.headroom - 0.17]);
+  return out;
+}
+
+/**
+ * What's drawn of it, its points from its own first mouth (a county away from the map's middle they'd shake): the road with
+ * its lines, kerbs and gullies; the concrete, panelled between piers, with beams over, a painted foot and a cable tray; and
+ * the lights along the ceiling. Coloured by vertex, with skins (skins.ts), and each point as light as the lamps leave it.
+ */
 export function underpassParts(u: Underpass): { road: THREE.BufferGeometry; concrete: THREE.BufferGeometry; lights: THREE.BufferGeometry } {
-  const length = lengthOf(u), rise = u.to[2] - u.from[2], angle = Math.atan2(-(u.to[1] - u.from[1]), u.to[0] - u.from[0]);
-  /** A box from `a` to `b` metres along, `low` to `high` over the floor, `left` to `right` across: sloping as the floor does. */
-  const box = (a: number, b: number, low: number, high: number, left: number, right: number) => {
-    const g = new THREE.BoxGeometry(b - a, high - low, right - left).toNonIndexed(), p = g.getAttribute("position");
-    g.translate((a + b) / 2, (low + high) / 2, (left + right) / 2);
-    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + (rise * p.getX(i)) / length);
-    g.computeVertexNormals();
-    return g.rotateY(angle).translate(u.from[0], u.from[2], u.from[1]);
-  };
+  type P = [number, number, number]; // metres along, over the floor, across
+  const length = lengthOf(u), rise = (u.to[2] - u.from[2]) / length, ux = (u.to[0] - u.from[0]) / length, uz = (u.to[1] - u.from[1]) / length;
   const { half, headroom } = u, top = headroom + SLAB, thick = 0.5;
-  const concrete = [
-    box(-OUT, length + OUT, -0.3, top, -half - thick, -half),
-    box(-OUT, length + OUT, -0.3, top, half, half + thick),
-    box(0, length, headroom, top, -half, half),
-    ...(u.divided ? [box(0, length, 0, headroom, -WALL / 2, WALL / 2)] : []),
-  ];
-  const lights: THREE.BufferGeometry[] = [], lanes = u.divided ? [-half / 2, half / 2] : [0];
-  for (let d = 4; d < length - 2; d += 8) for (const at of lanes) lights.push(box(d, d + 1.6, headroom - 0.08, headroom, at - 0.12, at + 0.12));
-  const merged = (parts: THREE.BufferGeometry[]) => { const out = mergeGeometries(parts); parts.forEach((p) => p.dispose()); return out; };
-  return { road: box(-OUT, length + OUT, -0.3, 0.02, -half, half), concrete: merged(concrete), lights: merged(lights) };
+  const stone = skinIndex("concrete"), kerb = skinIndex("kerb"), asphalt = skinIndex("asphalt");
+  /** How light it is `d` metres along: daylight at the mouths, further in a pool under each lamp. */
+  const light = (d: number) => {
+    const deep = Math.min(1, Math.max(0, Math.min(d, length - d) / DAYLIGHT)), off = Math.abs((((d - LIGHTS / 2) % LIGHTS) + LIGHTS) % LIGHTS - LIGHTS / 2) / (LIGHTS / 2);
+    // (off: 1 under a lamp, 0 half way to the next)
+    return 1 - deep * (0.5 - 0.42 * off);
+  };
+  const made = () => ({ pos: [] as number[], nor: [] as number[], col: [] as number[], skin: [] as number[] });
+  type Made = ReturnType<typeof made>;
+  /** A flat face, its corners in order round it, seen from the side `toward` points to. */
+  const face = (m: Made, corners: [P, P, P, P], toward: P, colour: THREE.Color, k: number, shade = 1) => {
+    const at = corners.map(([d, h, c]) => new THREE.Vector3(ux * d - uz * c, h + rise * d, uz * d + ux * c));
+    const n = at[2].clone().sub(at[0]).cross(at[3].clone().sub(at[1])).normalize();
+    const way = n.dot(new THREE.Vector3(ux * toward[0] - uz * toward[2], toward[1], uz * toward[0] + ux * toward[2]));
+    if (way < 0) n.negate();
+    for (const i of way < 0 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]) {
+      const l = light(corners[i][0]) * shade;
+      m.pos.push(at[i].x, at[i].y, at[i].z);
+      m.nor.push(n.x, n.y, n.z);
+      m.col.push(colour.r * l, colour.g * l, colour.b * l);
+      m.skin.push(k, k === asphalt ? 0 : Math.max(0, corners[i][1]));
+    }
+  };
+  /** A strip from `a` to `b` along, between two lines (height, across), in steps the light can change over. */
+  const strip = (m: Made, a: number, b: number, [h0, c0]: [number, number], [h1, c1]: [number, number], toward: P, colour: THREE.Color | ((d: number) => THREE.Color), k: number, shade = 1, step = 2) => {
+    for (let n = Math.floor(a / step); n * step < b - 1e-6; n++) {
+      const d0 = Math.max(a, n * step), d1 = Math.min(b, (n + 1) * step);
+      if (d1 - d0 > 1e-6) face(m, [[d0, h0, c0], [d1, h0, c0], [d1, h1, c1], [d0, h1, c1]], toward, typeof colour === "function" ? colour((d0 + d1) / 2) : colour, k, shade);
+    }
+  };
+  /** A box, all six faces. */
+  const box = (m: Made, a: number, b: number, low: number, high: number, left: number, right: number, colour: THREE.Color, k: number, shade = 1) => {
+    strip(m, a, b, [low, left], [low, right], [0, -1, 0], colour, k, shade);
+    strip(m, a, b, [high, left], [high, right], [0, 1, 0], colour, k, shade);
+    strip(m, a, b, [low, left], [high, left], [0, 0, -1], colour, k, shade);
+    strip(m, a, b, [low, right], [high, right], [0, 0, 1], colour, k, shade);
+    for (const [d, s] of [[a, -1], [b, 1]]) face(m, [[d, low, left], [d, high, left], [d, high, right], [d, low, right]], [s, 0, 0], colour, k, shade);
+  };
+  const road = made(), solid = made(), lamps = made();
+  const from = -OUT, to = length + OUT, FOOT = 1.25, BAND = 0.1, LINE = 0.12;
+
+  // the side walls' tops, backs and ends, the lid's top and the two edges of it you see coming
+  for (const s of [-1, 1]) {
+    strip(solid, from, to, [-0.3, s * (half + thick)], [top, s * (half + thick)], [0, 0, s], PANEL, stone);
+    strip(solid, from, to, [top, s * half], [top, s * (half + thick)], [0, 1, 0], RIB, stone);
+    for (const [d, way] of [[from, -1], [to, 1]]) face(solid, [[d, -0.3, s * half], [d, top, s * half], [d, top, s * (half + thick)], [d, -0.3, s * (half + thick)]], [way, 0, 0], PANEL, stone);
+  }
+  strip(solid, 0, length, [top, -half], [top, half], [0, 1, 0], RIB, stone);
+  for (const [d, way] of [[0, -1], [length, 1]]) {
+    face(solid, [[d, headroom, -half], [d, top, -half], [d, top, half], [d, headroom, half]], [way, 0, 0], PANEL, stone);
+    // (its coping, a hand's breadth proud, with the dark of the drip under it)
+    box(solid, Math.min(d, d + way * 0.1), Math.max(d, d + way * 0.1), top - 0.2, top + 0.02, -half, half, KERBSTONE, stone);
+    if (u.divided) face(solid, [[d, 0, -WALL / 2], [d, headroom, -WALL / 2], [d, headroom, WALL / 2], [d, 0, WALL / 2]], [way, 0, 0], RIB, stone);
+  }
+
+  // (the bit of road in front of the wall between, where the two carriageways meet)
+  if (u.divided) for (const [a, b] of [[from, 0], [length, to]]) strip(road, a, b, [0.02, -WALL / 2], [0.02, WALL / 2], [0, 1, 0], TARMAC, asphalt);
+  const bays: [number, number][] = u.divided ? [[-half, -WALL / 2], [WALL / 2, half]] : [[-half, half]];
+  for (const [left, right] of bays) {
+    const l = left + KERB, r = right - KERB, mid = (l + r) / 2;
+    // the road between its kerbs: its lines are part of it, not laid over it, so they never flicker
+    const across: [number, number, THREE.Color | ((d: number) => THREE.Color), number][] = [
+      [l, l + 0.25, TARMAC, 2], [l + 0.25, l + 0.25 + LINE, WHITE, 2], [l + 0.25 + LINE, mid - LINE / 2, TARMAC, 2],
+      [mid - LINE / 2, mid + LINE / 2, (d) => (((d % 9) + 9) % 9 < 2 ? WHITE : TARMAC), 1],
+      [mid + LINE / 2, r - 0.25 - LINE, TARMAC, 2], [r - 0.25 - LINE, r - 0.25, WHITE, 2], [r - 0.25, r, TARMAC, 2],
+    ];
+    for (const [a, b, colour, step] of across) strip(road, from, to, [0.02, a], [0.02, b], [0, 1, 0], colour, asphalt, 1, step);
+    for (const [wall, edge, s] of [[left, l, 1], [right, r, -1]]) {
+      // outside a mouth there's no kerb: the road goes to the wall
+      strip(road, from, 0, [0.02, wall], [0.02, edge], [0, 1, 0], TARMAC, asphalt);
+      strip(road, length, to, [0.02, wall], [0.02, edge], [0, 1, 0], TARMAC, asphalt);
+      strip(road, 0, length, [KERB_HIGH, wall], [KERB_HIGH, edge], [0, 1, 0], KERBSTONE, kerb);
+      strip(road, 0, length, [0, edge], [KERB_HIGH, edge], [0, 0, s], KERBSTONE, kerb, 0.8);
+      for (const [d, way] of [[0, -1], [length, 1]]) face(road, [[d, 0, wall], [d, KERB_HIGH, wall], [d, KERB_HIGH, edge], [d, 0, edge]], [way, 0, 0], KERBSTONE, kerb);
+      for (let d = 10; d < length - 2; d += 16) box(road, d, d + 0.45, 0, 0.032, Math.min(edge, edge + s * 0.24), Math.max(edge, edge + s * 0.24), IRON, stone); // a gully
+
+      // the wall: a painted foot, a pale band, then concrete, dirtier up where the fumes hang
+      const own = Math.abs(wall) === half, a = own ? from : 0, b = own ? to : length;
+      strip(solid, a, b, [0, wall], [FOOT, wall], [0, 0, s], DADO, stone);
+      strip(solid, a, b, [FOOT, wall], [FOOT + BAND, wall], [0, 0, s], WHITE, stone, 0.9);
+      strip(solid, a, b, [FOOT + BAND, wall], [headroom - 1, wall], [0, 0, s], PANEL, stone);
+      strip(solid, a, b, [headroom - 1, wall], [headroom, wall], [0, 0, s], PANEL, stone, 0.78);
+      if (own) for (const [p, q] of [[from, 0], [length, to]]) strip(solid, p, q, [headroom, wall], [top, wall], [0, 0, s], PANEL, stone);
+      const proud = (out: number): [number, number] => [Math.min(wall, wall + s * out), Math.max(wall, wall + s * out)];
+      for (let d = LIGHTS; d < length - 1; d += LIGHTS) box(solid, d - 0.25, d + 0.25, KERB_HIGH, headroom, ...proud(0.12), RIB, stone); // a pier under each beam
+      for (let d = LIGHTS / 2; d < length - 1; d += LIGHTS) box(solid, d - 0.03, d + 0.03, FOOT + BAND, headroom, ...proud(0.015), IRON, stone); // the joint between two panels
+      if (own) box(solid, 0.5, length - 0.5, headroom - 0.62, headroom - 0.54, ...proud(0.26), STEEL, stone, 0.8); // the cable tray
+    }
+    strip(solid, 0, length, [headroom, left], [headroom, right], [0, -1, 0], SOFFIT, stone, 0.72);
+    for (let d = LIGHTS; d < length - 1; d += LIGHTS) box(solid, d - 0.25, d + 0.25, headroom - BEAM, headroom, left, right, RIB, stone, 0.85);
+    for (let d = LIGHTS / 2; d < length - 1; d += LIGHTS) {
+      box(solid, d - 0.85, d + 0.85, headroom - 0.12, headroom, mid - 0.2, mid + 0.2, STEEL, stone);
+      box(lamps, d - 0.78, d + 0.78, headroom - 0.17, headroom - 0.12, mid - 0.14, mid + 0.14, WHITE, 0);
+    }
+  }
+  const geometry = (m: Made, dressed: boolean) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(m.pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(m.nor, 3));
+    if (dressed) {
+      g.setAttribute("color", new THREE.Float32BufferAttribute(m.col, 3));
+      g.setAttribute("skin", new THREE.Float32BufferAttribute(m.skin, 2));
+    }
+    return g;
+  };
+  return { road: geometry(road, true), concrete: geometry(solid, true), lights: geometry(lamps, false) };
 }

@@ -1,4 +1,6 @@
 import { KEY_ORBIT, KEY_ORBIT_TILT, KEY_TILT, KEY_TURN, MOUSE_LOOK } from "../input/gamepad";
+import { underCeiling } from "../world/underpass";
+import { region } from "../region/active";
 import * as THREE from "three";
 import type { FlightInput } from "../air/flight";
 import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/flyCamera";
@@ -171,6 +173,7 @@ export function attachControls(
   const onFoot = createOnFoot();
   const canopyUp = () => onFoot.chute() === "open";
   const walker: Walker = { pos: new THREE.Vector3(), vy: 0, grounded: false };
+  const unders = region().underpasses ?? []; // (world/underpass.ts)
   const held = new Set<string>();
   let use: () => boolean = () => false;
   let pace = 1, superJump = false, moonGravity = false;
@@ -727,7 +730,7 @@ export function attachControls(
         const mx = axis("KeyD","KeyA"), mz = axis("KeyW","KeyS");
         if (!aiming && !rideView && !lookHeld && shift()) yaw += walkView.step(mx, mz, dt); // (running only: walking, you may be on a wall's top, going straight along it)
         const [right, forward] = impairment.move(mx, mz, dt);
-        const chute = onFoot.chute();
+        const chute = onFoot.chute(), stood = { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z };
         onFoot.step(
           walker,
           { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, superJump, moonGravity, climbs: bridgeAt, indoors: !!indoors, pace: pace * (swimNow ? SWIM_PACE : 1) },
@@ -737,6 +740,7 @@ export function attachControls(
           (x, z) => Math.max(swimAt ? swimAt(x, z).floor : floorAt(x, z, walker.pos.y), topAt(x, z, walker.pos.y)),
           (x, z, over) => solidAt(x, z, WALKER_RADIUS, over ? "hop" : undefined, walker.pos.y),
         );
+        underCeiling(unders, stood, walker); // (a jump in an underpass: your head stops at its ceiling)
         if (chute === "packed" && canopyUp()) tell("Parachute open");
         // (in the air from a jump, over a fence: fences aren't in your way)
         const hopping = !walker.grounded && walker.pos.y - floorAt(walker.pos.x, walker.pos.z, walker.pos.y) > HOP_CLEAR;
