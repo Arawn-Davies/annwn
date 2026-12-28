@@ -1,6 +1,6 @@
 import { locksJob, onChains, drapedHair, looseStyle, tiedStyle } from "./locks";
 import { facingJob, portraitMesh, sourceJob } from "./portraitMesh";
-import { EYE, faceShapeJob, overNeck } from "./faceShape";
+import { EYE, faceShapeJob, headFit, overNeck, setTo } from "./faceShape";
 import { closeDetail } from "../render/closeDetail";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -194,7 +194,7 @@ export function* portraitJob(a: Appearance, cabin = false, crown?: G[]): Job<G> 
         const [mx,my,mz] = shape?.near(side*bx,by,bz) ?? [0,0,0];
         return [side*bx+mx,by+my,bz+mz] as [number,number,number];
       });
-      add(cord(0.0027,...brow),dye);
+      add(cord(0.0027*(1+0.55*setTo(a,"browThickness")),...brow),dye);
     } else {
       const x = side * 0.036;
       add(oval(side*0.092,0.117,0.001,0.015,0.031,0.018));
@@ -306,17 +306,18 @@ export function* portraitJob(a: Appearance, cabin = false, crown?: G[]): Job<G> 
     else if (a.hat === "Baseball cap") add(oval(0,0.179,-0.121,0.094,0.008,0.089,16),fabric[a.accent]);
     else add(oval(0,0.184,0,0.181,0.009,0.197,20),fabric[a.accent]);
   }
-  const wide = a.face === "Round" ? 1.085 : a.face === "Long" ? 0.94 : 1, tall = a.face === "Long" ? 1.06 : a.face === "Round" ? 0.97 : 1;
-  if (cabin) return mergeGeometries(parts).scale(wide,tall,1);
+  const fit = headFit(a);
+  if (cabin) return fit.onto(mergeGeometries(parts));
   // the face's own shape fades out down the neck, which runs on into the body's: the same points, shaded as one
   const face = parts[0], p = face.attributes.position, rgb = face.attributes.color, plain = new T.Color(skin);
   for (let i=0;i<p.count;i++) {
     const up = overNeck(p.getY(i),p.getZ(i)), t = T.MathUtils.smoothstep(up,0.015,0.05), own = T.MathUtils.smoothstep(up,0.002,0.04);
-    p.setXY(i,p.getX(i)*T.MathUtils.lerp(1,wide,t),p.getY(i)*T.MathUtils.lerp(1,tall,t));
+    const [x,y,z] = fit.put(p.getX(i),p.getY(i),p.getZ(i));
+    p.setXYZ(i,T.MathUtils.lerp(p.getX(i),x,t),T.MathUtils.lerp(p.getY(i),y,t),z);
     rgb.setXYZ(i,T.MathUtils.lerp(plain.r,rgb.getX(i),own),T.MathUtils.lerp(plain.g,rgb.getY(i),own),T.MathUtils.lerp(plain.b,rgb.getZ(i),own));
   }
   yield;
-  for (const g of parts.slice(1)) g.scale(wide,tall,1);
+  for (const g of parts.slice(1)) fit.onto(g);
   yield* facingJob(face);
   yield;
   yield* weldJob(face,yield* bodyFormJob(a.sex,a.build));
@@ -512,11 +513,9 @@ export function* makeJob(a: Appearance, weather: string, body = true, portrait =
   if (!portrait) return { worn };
   yield;
   const tied = tiedStyle(a.hair);
-  const lengths = tied ? tiedLengths(a) : looseStyle(a.hair)
-    ? (yield* locksJob(a.hair,hairDyes[a.dye],a.sex === "Female",yield* bodyFormJob(a.sex,a.build),
-        a.face === "Long" ? 1.06 : a.face === "Round" ? 0.97 : 1, chestEase(a,weather)))
-      .scale(a.face === "Round" ? 1.085 : a.face === "Long" ? 0.94 : 1,
-        a.face === "Long" ? 1.06 : a.face === "Round" ? 0.97 : 1,1)
+  const fit = headFit(a), lengths = tied ? tiedLengths(a) : looseStyle(a.hair)
+    ? fit.onto(yield* locksJob(a.hair,hairDyes[a.dye],a.sex === "Female",yield* bodyFormJob(a.sex,a.build),
+        fit.tall, chestEase(a,weather)))
     : undefined;
   yield;
   if (lengths) onChains(lengths);
@@ -524,9 +523,7 @@ export function* makeJob(a: Appearance, weather: string, body = true, portrait =
   const crown:G[]=[];
   const head = yield* portraitJob(a,false,lengths ? undefined : crown);
   yield;
-  const short = crown.length ? mergeGeometries(crown).scale(
-    a.face==="Round" ? 1.085 : a.face==="Long" ? 0.94 : 1,
-    a.face==="Long" ? 1.06 : a.face==="Round" ? 0.97 : 1,1).translate(0,-0.15,0) : undefined;
+  const short = crown.length ? fit.onto(mergeGeometries(crown)).translate(0,-0.15,0) : undefined;
   return { worn, head, lengths, short };
 }
 /** dressForWeather a piece at a time (slices.ts): the groups are as they were until its last step. */

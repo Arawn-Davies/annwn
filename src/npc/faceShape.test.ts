@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import * as T from "three";
-import { choices, defaultLook, defaults, leastOf, sliderKeys, type Appearance, type Slider } from "./appearance";
+import { choices, defaultLook, defaults, type Appearance } from "./appearance";
+import data from "./faces.json";
 import { dressFigures, portraitJob } from "./avatar";
-import { faceShapeJob } from "./faceShape";
+import { faceShapeJob, headFit } from "./faceShape";
 import { buildHumanFigure } from "./human";
 import { sourceJob } from "./portraitMesh";
 import { finish } from "../shared/slices";
@@ -40,13 +41,36 @@ test("each slider moves its own part of the face, both ways, and the neck stays 
   const nose = (x: number, y: number, z: number) => x < 0.02 && y > 0.075 && y < 0.14 && z < -0.1;
   const ear = (x: number, y: number) => x > 0.083 && y > 0.08 && y < 0.16;
   const mouth = (x: number, y: number, z: number) => x < 0.025 && y > 0.045 && y < 0.08 && z < -0.08;
-  const where: Partial<Record<Slider, typeof nose>> = { noseWidth: nose, noseLength: nose, noseBridge: nose, earSize: ear, earsOut: ear, mouthWidth: mouth, lips: mouth };
-  for (const a of looks) for (const k of sliderKeys) for (const v of leastOf(k) < 0 ? [-1, 1] : [1]) {
+  const eye = (x: number, y: number, z: number) => x > 0.012 && x < 0.055 && y > 0.115 && y < 0.165 && z < -0.07;
+  const where: Record<string, typeof nose> = {
+    noseWidth: nose, noseLength: nose, noseHeight: nose, noseDepth: nose, noseBridge: nose, bridgeWidth: nose, noseTip: nose, nostrils: nose,
+    earSize: ear, earsOut: ear, earHeight: ear, earLobes: ear, mouthWidth: mouth, mouthHeight: mouth, mouthDepth: mouth, mouthCorners: mouth, lips: mouth, upperLip: mouth, lowerLip: mouth, cupidsBow: mouth,
+    eyeSize: eye, eyeSpacing: eye, eyeHeight: eye, eyeOpen: eye, eyeSlant: eye, eyeFold: eye, eyeBags: eye, browHeight: eye, browAngle: eye, browRidge: eye,
+  };
+  for (const a of looks) for (const [k, both] of Object.entries(data.sliders)) for (const v of both.length > 1 ? [-1, 1] : [1]) {
     const b = { ...a, [k]: v };
     expect(most(b, where[k] ?? (() => true)), `${a.sex} ${k} ${v}`).toBeGreaterThan(1);
     expect(most(b, (_x, y, z) => y - 0.018 - 0.57 * (z + 0.059) < 0.01), `${a.sex} ${k} ${v}, the neck`).toBe(0);
     if (where[k] === nose) expect(most(b, ear), `${a.sex} ${k} ${v}, the ears`).toBeLessThan(0.5);
     if (where[k] === ear) expect(most(b, nose), `${a.sex} ${k} ${v}, the nose`).toBeLessThan(0.5);
+  }
+});
+
+test("no face and no slider tears the skin: what's joined stays near", () => {
+  // how much longer the worst edge of the head gets, in mm (those that looked torn were 8 to 10)
+  const torn = (a: Appearance) => {
+    const g = finish(sourceJob(a.sex === "Female", "head")), p = g.attributes.position.array, ix = g.index!.array, m = shapeOf(a)!.move;
+    let worst = 0;
+    for (let i = 0; i < ix.length; i++) {
+      const b = 3 * ix[i], c = 3 * ix[i % 3 === 2 ? i - 2 : i + 1];
+      const was = Math.hypot(p[b] - p[c], p[b + 1] - p[c + 1], p[b + 2] - p[c + 2]);
+      worst = Math.max(worst, Math.hypot(p[b] + m[b] - p[c] - m[c], p[b + 1] + m[b + 1] - p[c + 1] - m[c + 1], p[b + 2] + m[b + 2] - p[c + 2] - m[c + 2]) - was);
+    }
+    return worst * 1000;
+  };
+  for (const a of looks) for (const hair of ["Bald", "Crop"] as const) {
+    for (const features of ready) expect(torn({ ...a, hair, features }), `${a.sex} ${hair} ${features}`).toBeLessThan(5);
+    for (const [k, both] of Object.entries(data.sliders)) for (const v of both.length > 1 ? [-1, 1] : [1]) expect.soft(torn({ ...a, hair, [k]: v }), `${a.sex} ${hair} ${k} ${v}`).toBeLessThan(5);
   }
 });
 
@@ -75,7 +99,7 @@ test("the eyes stay behind their lids, whatever the face", () => {
   };
   for (const a of looks) {
     for (const features of ready) expect(through({ ...a, features }), `${a.sex} ${features}`).toBeLessThan(0.7);
-    for (const k of ["eyeSize", "eyeSlant", "age", "cheeks"] as const) for (const v of [-1, 1]) if (v >= leastOf(k)) expect(through({ ...a, [k]: v }), `${a.sex} ${k} ${v}`).toBeLessThan(0.7);
+    for (const [k, both] of Object.entries(data.sliders)) for (const v of both.length > 1 ? [-1, 1] : [1]) expect(through({ ...a, [k]: v }), `${a.sex} ${k} ${v}`).toBeLessThan(0.7);
   }
 });
 
@@ -99,4 +123,27 @@ test("a head's made again when its face changes, and is sound: no point astray",
     const was = as.boundingBox!;
     for (const k of ["x", "y", "z"] as const) { expect(Math.abs(max[k] - was.max[k])).toBeLessThan(0.012); expect(Math.abs(min[k] - was.min[k])).toBeLessThan(0.012); }
   }
+});
+
+test("the head's and the forehead's size take everything on the head with them, hair and all, and leave the neck", () => {
+  const at = (more: object, ...[x, y, z]: readonly [number, number, number]) => headFit({ ...defaults, ...more } as Appearance).put(x, y, z);
+  const ear = [0.09, 0.12, 0] as const, temple = [0.07, 0.18, -0.06] as const, front = [0, 0.19, -0.1] as const, chin = [0.02, 0.03, -0.09] as const;
+  expect(at({}, ...temple)).toEqual([temple[0] * headFit(defaults).wide, temple[1] * headFit(defaults).tall, temple[2]]);
+  expect(at({ headWidth: 1 }, ...ear)[0]).toBeGreaterThan(at({}, ...ear)[0] + 0.005);
+  expect(at({ headLength: 1 }, ...front)[1]).toBeGreaterThan(at({}, ...front)[1] + 0.008);
+  expect(at({ foreheadWidth: 1 }, ...temple)[0]).toBeGreaterThan(at({}, ...temple)[0] + 0.004);
+  expect(at({ foreheadWidth: -1 }, ...temple)[0]).toBeLessThan(at({}, ...temple)[0] - 0.004);
+  expect(at({ foreheadHeight: 1 }, ...front)[1]).toBeGreaterThan(at({}, ...front)[1] + 0.006);
+  expect(at({ foreheadSlope: 1 }, ...front)[2]).toBeGreaterThan(at({}, ...front)[2] + 0.004);
+  for (const k of ["foreheadWidth", "foreheadHeight", "foreheadSlope"]) for (const [x, y, z] of [ear, chin]) expect(at({ [k]: 1 }, x, y, z)).toEqual(at({}, x, y, z));
+  const size = (more: object, name = "head") => {
+    const figure = buildHumanFigure(1, true, true).group;
+    dressFigures({ ...defaults, hair: "Crop", ...more } as Appearance, figure);
+    const p = (figure.getObjectByName(name) as T.Mesh).geometry;
+    p.computeBoundingBox();
+    return p.boundingBox!;
+  };
+  expect(size({ foreheadHeight: 1 }, "crown").max.y).toBeGreaterThan(size({}, "crown").max.y + 0.006);
+  expect(size({ headWidth: 1 }, "crown").max.x).toBeGreaterThan(size({}, "crown").max.x + 0.005);
+  expect(size({ headWidth: 1, headLength: 1 }).min.y).toBeCloseTo(size({}).min.y, 3);
 });

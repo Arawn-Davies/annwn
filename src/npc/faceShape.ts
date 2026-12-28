@@ -1,7 +1,8 @@
+import type * as T from "three";
 import data from "./faces.json";
 import { net, smoothJob } from "./body";
 import { bytesOf, sourceJob } from "./portraitMesh";
-import { choices, sliderKeys, type Appearance } from "./appearance";
+import { choices, type Appearance } from "./appearance";
 import type { Job } from "../shared/slices";
 
 /**
@@ -48,14 +49,49 @@ export const overNeck = (y: number, z: number) => y - 0.018 - 0.57 * (z + 0.059)
 export const EYE = { female: 0.0324, male: 0.0335, y: 0.134, z: -0.073 };
 const ease = (v: number, from: number, to: number) => { const t = Math.min(1, Math.max(0, (v - from) / (to - from))); return t * t * (3 - 2 * t); };
 
+/** How far a slider's moved (0 for one there isn't). */
+export const setTo = (a: Appearance, k: string) => (a as unknown as Record<string, number | undefined>)[k] ?? 0;
+
+/**
+ * The size and shape of a whole head, over what its face is: put to all there is on it, hair, hat, brows and glasses with
+ * the skin, so they still fit. The face shapes (Round, Long), how wide and long the head is, and its forehead.
+ */
+export function headFit(a: Appearance) {
+  const wide = (a.face === "Round" ? 1.085 : a.face === "Long" ? 0.94 : 1) * (1 + 0.09 * setTo(a, "headWidth"));
+  const tall = (a.face === "Long" ? 1.06 : a.face === "Round" ? 0.97 : 1) * (1 + 0.07 * setTo(a, "headLength"));
+  const w = setTo(a, "foreheadWidth"), h = setTo(a, "foreheadHeight"), s = setTo(a, "foreheadSlope");
+  /** Where a point of the head goes. */
+  const put = (x: number, y: number, z: number): [number, number, number] => {
+    if ((w || h || s) && y > 0.142) {
+      const over = ease(y, 0.142, 0.178), front = ease(-z, -0.03, 0.05);
+      x *= 1 + 0.1 * w * over * (1 - 0.75 * ease(y, 0.2, 0.27));
+      z += 0.2 * s * Math.max(0, y - 0.15) * over * front;
+      y += 0.014 * h * ease(y, 0.15, 0.2);
+    }
+    return [x * wide, y * tall, z];
+  };
+  /** All of something on the head, moved with it. */
+  const onto = <G extends T.BufferGeometry>(g: G): G => {
+    if (w || h || s) {
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.142) {
+        const [x, y, z] = put(p.getX(i), p.getY(i), p.getZ(i));
+        p.setXYZ(i, x / wide, y / tall, z);
+      }
+    }
+    return g.scale(wide, tall, 1);
+  };
+  return { wide, tall, put, onto };
+}
+
 /** What `a`'s face does to the painted head, or nothing if it's left as it is. */
 export function* faceShapeJob(a: Appearance): Job<FaceShape | undefined> {
   const sex = a.sex === "Female" ? "female" : "male", wanted: [Kept, number][] = [];
   const n = choices.features.indexOf(a.features);
   if (n > 0) wanted.push([data.faces[sex][n - 1], 1]);
-  for (const k of sliderKeys) if (a[k]) {
-    const both = data.sliders[k] as Kept[], one = both[a[k] > 0 ? 0 : 1];
-    if (one) wanted.push([one, Math.abs(a[k])]);
+  for (const [k, both] of Object.entries(data.sliders as Record<string, Kept[]>)) {
+    const v = setTo(a, k), one = v && both[v > 0 ? 0 : 1];
+    if (one) wanted.push([one, Math.abs(v)]);
   }
   if (!wanted.length) return undefined;
   const coarse = new Float32Array(3 * points), eye = [0, 0, 0, 0];
