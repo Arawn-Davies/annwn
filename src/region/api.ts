@@ -30,8 +30,9 @@ export type RegionLook = {
   doors?: number[];
   /** The colour of the steps up to doors (sRGB). */
   step?: number;
-  /** A terraced house's width along its row, and the depths [shallow, deep] a row of them is taken to have. */
-  terraceHouse?: { width: number; depth: [number, number] };
+  /** A terraced house's width along its row, and the depths [shallow, deep] a row of them is taken to have;
+   * `blocks`: a long block deeper than that is a row of them too (world/terraces.ts BLOCK). */
+  terraceHouse?: { width: number; depth: [number, number]; blocks?: boolean };
   /** A town split by height (`town`: Harlech's Upper and Lower Town; none named, every town): above `splitAbove`
    * metres the `upper` part, else the `lower`. */
   districts?: { town?: string; splitAbove: number; upper: string; lower: string };

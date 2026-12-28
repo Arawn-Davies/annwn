@@ -18,6 +18,10 @@ const HOMES = new Set(["terrace", "house", "residential", "semidetached_house"])
 const STREET = 6;
 const NEIGHBOURHOOD = 35;
 const TWO_STOREYS = 5;
+/** A long block deeper than a house is a row of them too, mapped with their back extensions and yards filled in: this long
+ * at least, no deeper and no higher than this. Its houses are BUILT_DEEP, from the street back. */
+const BLOCK = { length: 20, depth: 17, height: 9 };
+const BUILT_DEEP = 10;
 
 /**
  * `buildings` with each row of houses split into its houses: a building mapped as a terrace, or a home whose
@@ -119,12 +123,14 @@ function split(b: Building, inStreet: boolean): Building[] | undefined {
   if (r.fill < 0.92) return undefined; // (an L or a T: not a plain row)
   const house = houseOf(b);
   const [shallow, deep] = yes ? house.depth : [4.5, 12];
-  const row = b.kind === "terrace" ? length >= 9 : length >= 11 && length >= 1.8 * depth && depth >= shallow && depth <= deep;
+  const block = !!house.blocks && length >= BLOCK.length && depth > deep && depth <= BLOCK.depth && b.top - b.base <= BLOCK.height;
+  const row = b.kind === "terrace" ? length >= 9 : length >= 11 && length >= 1.8 * depth && depth >= shallow && (depth <= deep || block);
   if (!row) return undefined;
   const count = Math.max(2, Math.min(12, Math.round(length / house.width)));
   const w = length / count;
   // the street side: the long side its door's on (else the far side, b1)
   const front = b.door ? (Math.abs(local(r, b.door[0], b.door[1]).b - r.b0) < Math.abs(local(r, b.door[0], b.door[1]).b - r.b1) ? r.b0 : r.b1) : r.b1;
+  const [b0, b1] = !block ? [r.b0, r.b1] : front === r.b0 ? [r.b0, r.b0 + BUILT_DEEP] : [r.b1 - BUILT_DEEP, r.b1];
   const corner = (a: number, bb: number) => {
     const [x, , z] = r.at(a, bb, 0);
     return [x, z];
@@ -132,7 +138,7 @@ function split(b: Building, inStreet: boolean): Building[] | undefined {
   const houses: Building[] = [];
   for (let k = 0; k < count; k++) {
     const a0 = r.a0 + k * w, a1 = a0 + w;
-    let points = [...corner(a0, r.b0), ...corner(a1, r.b0), ...corner(a1, r.b1), ...corner(a0, r.b1)];
+    let points = [...corner(a0, b0), ...corner(a1, b0), ...corner(a1, b1), ...corner(a0, b1)];
     if (Math.sign(signedArea(points)) !== Math.sign(area)) points = reverse(points);
     const side = k % 2 === 0 ? 0.3 : 0.7; // (doors in mirrored pairs: next to the party wall they share)
     const [dx, dz] = corner(a0 + w * side, front);

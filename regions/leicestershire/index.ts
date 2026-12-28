@@ -33,6 +33,8 @@ export const leicestershire: Region = {
   start: { x: -1226, z: 5384, y: 80, yaw: 0, pitch: -0.1 }, // (Leicester's Clock Tower, Haymarket)
   // west past the map's edge (E 430000: x -30000), a kilometre on: Gogledd Cymru, on approach to Llanbedr, beside Harlech
   look: {
+    // (its terraces and semis are mapped in blocks, yards and extensions and all)
+    terraceHouse: { width: 5.5, depth: [5, 12.5], blocks: true },
     // the city's Victorian brick, terraces round it, then the thirties' and post-war estates; brick villages beyond
     building: {
       mixes: {

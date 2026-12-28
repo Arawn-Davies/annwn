@@ -10,7 +10,7 @@ export const ENGINE_LOOK: Required<Omit<RegionLook, "districts" | "building">> &
   // slate
   step: 0x6d6f73,
   // (a LiDAR footprint takes in the back extensions: up to 12.5 m deep)
-  terraceHouse: { width: 5.5, depth: [5, 12.5] },
+  terraceHouse: { width: 5.5, depth: [5, 12.5] } as NonNullable<RegionLook["terraceHouse"]>,
   mapRange: 12000,
   districts: undefined,
 };
