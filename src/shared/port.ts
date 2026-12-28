@@ -72,7 +72,7 @@ import type { Piece as ThrongPiece, Throng } from "../npc/throng";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, raiseCharacters, steerCharacter } from "../region/characters";
 import { type Join, joinedSave } from "../region/joins";
-import { joinedPack } from "../region/joinedPack";
+import { joinedPack, movedLandmarks } from "../region/joinedPack";
 import { type Sector, SectorSet, sectorKey } from "../world/sectors";
 import { type Land, landOf } from "../world/channel";
 import { type Squares, squaresOf, type At, joinedWorld, moveAll, moveFootprints, moveSector } from "../world/joined";
@@ -400,14 +400,18 @@ export function setJoins(json: string): number {
   UNDERPASSES = JSON.stringify(unders);
   UNDER_LIGHTS = JSON.stringify(unders.map(underNumbers));
   NOT_STRUCTURES = JSON.stringify(pack().notStructures ?? []);
+  LANDMARK_SITES = sitesHere();
   return joins.length;
 }
 /** The landmarks on this map: the region's own, and those of the regions joined on to it, where they stand. (The pack
  * played is the first region's alone here: active.ts.) */
 const landmarksHere = () => [
   ...(region().landmarks ?? []),
-  ...joins.flatMap((j) => (PACKS[j.region]?.landmarks ?? []).map((l) => ({ ...l, x: l.x + j.x, z: l.z + j.z }))),
+  ...joins.flatMap((j) => movedLandmarks(PACKS[j.region]?.landmarks, j)),
 ];
+const sitesHere = () => JSON.stringify(landmarksHere().flatMap((l) => l.site ?? []));
+/** The outlines landmarks are drawn in place of: what the bake has inside them isn't drawn (ports/core/src/sites.h). */
+export let LANDMARK_SITES = sitesHere();
 /** Whether you've left already (the edge isn't crossed again while the host goes). */
 let leftForAnother = false;
 /** Which way you left (1 east, -1 west): the flight between's clouds pass the other way (crossingFrame). */

@@ -19,7 +19,7 @@ The fork changed 71 files (+1396/−225). Only its rendering was ported, and Ard
 | Near trees in branches and leaf sprays, swaying | yes | `src/world/grove.ts` |
 | Grass and flowers round the camera, swaying | yes | `src/world/meadow.ts` |
 | Clouds driven by the weather, drifting | yes | `src/render/atmosphere.ts`, `src/main.ts` |
-| Clouds with depth, to fly up through ("3D clouds" in Video Settings) | native only so far | `ports/core/src/clouds.h`, `clouds.cpp`, `cloudnoise.cpp` |
+| Clouds with depth, to fly up through ("3D clouds" in Video Settings) | native only (the web game keeps its painted clouds, by choice) | `ports/core/src/clouds.h`, `clouds.cpp`, `cloudnoise.cpp` |
 | PCF shadows with a radius, smaller normal bias; sky fill balance | yes | `src/render/atmosphere.ts` |
 | Wet roads in rain | yes | `world.setRoadWetness` |
 | Shaped people: lathe limbs and jacket, face, hair, shoes, hands, crowd details | yes, for the crowd. The player now has a body of their own in both renderers (`src/npc/body.ts`) | `src/npc/human.ts`, `src/npc/wardrobe.ts` |

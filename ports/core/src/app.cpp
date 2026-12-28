@@ -92,6 +92,7 @@ App::App(const AppConfig& cfg) {
     }
   script_->setJoins(counties.dump());
   pack_ = std::make_unique<Pack>(worlds_, [&](float part) { stage(0.02f + part * 0.20f); });
+  if (const auto sites = nlohmann::json::parse(script_->text("LANDMARK_SITES"), nullptr, false); sites.is_array()) pack_->leaveOutAt(sites.get<Sites>());
   if (pack_->land().given()) script_->setLand(pack_->landRuns(), pack_->tileSize());
   stage(0.22f);
   // the look comes from the web game's own code, through the bundle

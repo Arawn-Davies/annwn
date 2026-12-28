@@ -17,14 +17,18 @@ export const setRoof = (f: number[], b: Building): void => {
 };
 /** The footprint that's under `b`'s roof, or its own corners. */
 export const blockOf = (b: Building): number[] => beneath.get(b) ?? b.points;
+/** Footprint `f` has a top of its own shape, `height` at a place on it: a landmark's (landmarks.ts). */
+export const setShape = (f: number[], height: (x: number, z: number) => number): void => void shaped.set(f, height);
+const shaped = new WeakMap<number[], (x: number, z: number) => number>();
 /** What's on `f` is flat now, at its top: a building that's come down. */
-export const clearRoof = (f: number[]): void => void over.delete(f);
+export const clearRoof = (f: number[]): void => void (over.delete(f), shaped.delete(f));
 /** Whether footprint `f` has a roof of its own shape (else it's flat, at its top). */
-export const hasRoof = (f: number[]): boolean => over.has(f);
+export const hasRoof = (f: number[]): boolean => over.has(f) || shaped.has(f);
 /** How high the solid on `f` is at (x, z): its roof there, or its `top`; or what a bomb's left of it. */
 export function heightOn(f: number[], x: number, z: number, top: number): number {
-  const b = over.get(f), left = leftOf(f);
+  const b = over.get(f), left = leftOf(f), own = shaped.get(f);
   if (left === "none") return rubbleTop(x, z);
+  if (own) return left === "part" && devastated(x, z) ? rubbleTop(x, z) : own(x, z);
   if (left === "part") return b ? slopeOn(f, b, x, z) : devastated(x, z) ? rubbleTop(x, z) : top;
   return b ? roofHeight(b, x, z) : top;
 }

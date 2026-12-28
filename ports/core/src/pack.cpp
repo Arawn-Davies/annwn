@@ -580,6 +580,7 @@ LoadedUnit Pack::load(int unit) {
       else
         for (uint32_t i = 0; i < m.indices; i++) a.index[i] = reinterpret_cast<const uint16_t*>(ix.data())[i];
     }
+    if (!sites_.empty() && !m.instance.present() && m.name.rfind("buildings", 0) == 0) leaveOut(sites_, m.matrix, a.position, a.index);
     out.geometry.push_back(fromArrays(a, m.hex, m.glow));
     dress(out.geometry.back(), m.name, m.hex);  // (dress.h)
     if (m.name.rfind("barriers:barbed:", 0) == 0) addFenceWire(out.geometry.back());

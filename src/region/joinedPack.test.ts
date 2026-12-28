@@ -17,7 +17,7 @@ test("the regions joined on bring what's theirs to where they stand, after the f
   });
   const joined = joinedPack(base, [east], {
     east: pack("east", {
-      landmarks: [{ model: "clockTower", x: 10, z: 20, replaces: [7] }],
+      landmarks: [{ model: "clockTower", x: 10, z: 20, replaces: [7], site: [[0, 0, 5, 0, 5, 9]] }],
       spots: [{ name: "There", x: 0, z: 0 }],
       barbedWire: ["2"],
       pubs: [{ building: 3, name: "The Swan" }],
@@ -31,7 +31,7 @@ test("the regions joined on bring what's theirs to where they stand, after the f
     }),
   });
   expect(joined.id).toBe("base");
-  expect(joined.landmarks).toEqual([{ model: "maidOfHarlech", x: 1, z: 2 }, { model: "clockTower", x: 4106, z: 8212, replaces: [7] }]);
+  expect(joined.landmarks).toEqual([{ model: "maidOfHarlech", x: 1, z: 2 }, { model: "clockTower", x: 4106, z: 8212, replaces: [7], site: [[4096, 8192, 4101, 8192, 4101, 8201]] }]);
   expect(joined.spots).toEqual([{ name: "Here", x: 5, z: 6 }, { name: "There", x: 4096, z: 8192 }]);
   expect(joined.barbedWire).toEqual(["1", "2"]);
   expect(joined.pubs).toEqual([{ building: 3, name: "The Swan" }]);

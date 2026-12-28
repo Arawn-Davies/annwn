@@ -56,6 +56,13 @@ export const leicestershire: Region = {
     },
   },
   // the Clock Tower, where Haymarket and the Gates meet: drawn from the engine's model, not the map's block
-  landmarks: [{ model: "clockTower", x: -1234, z: 5373, replaces: [233818601] }],
+  // (and the cathedral, St Martin's, its nave along its own axis, in place of the plain block the map has)
+  landmarks: [
+    { model: "clockTower", x: -1234, z: 5373, replaces: [233818601] },
+    {
+      model: "cathedral", x: -1503.36, z: 5548.22, heading: 0.44676, replaces: [176058029],
+      site: [[-1500.56, 5530.16, -1493.97, 5526.94, -1491.73, 5531.6, -1483.57, 5527.58, -1479.89, 5534.95, -1480.85, 5535.42, -1478.29, 5540.86, -1479.3, 5541.35, -1473.65, 5552.96, -1477.67, 5554.91, -1478.57, 5553.06, -1489.19, 5558.15, -1490.71, 5555.02, -1507.2, 5563.06, -1505.32, 5567.03, -1507.52, 5568.07, -1509.73, 5569.11, -1511.62, 5565.15, -1520.79, 5569.5, -1523.99, 5562.86, -1526.37, 5557.94, -1526.68, 5557.28, -1529.95, 5550.52, -1533.06, 5544.07, -1519.29, 5537.47, -1510.32, 5533.18, -1504.4, 5530.34, -1505.25, 5528.67, -1502.13, 5527.04]],
+    },
+  ],
   neighbours: [{ region: "gogledd-cymru", leave: { edge: "west", at: -31000 }, arrive: { out: 6000, height: 450 }, scene: { en: "Flying west, to Harlech", cy: "Hedfan i'r gorllewin, i Harlech" } }],
 };

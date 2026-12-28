@@ -20,6 +20,7 @@
 #include "channel.h"
 #include "distant.h"
 #include "render.h"
+#include "sites.h"
 
 struct PackBlock {
   uint64_t at = 0;
@@ -82,6 +83,8 @@ class Pack {
   explicit Pack(const std::vector<Place>& worlds, std::function<void(float)> progress = {});
   ~Pack();
   const std::vector<PackUnit>& units() const { return units_; }
+  /** Where landmarks are drawn in place of the map's own buildings: those aren't read in. Said before anything's asked for. */
+  void leaveOutAt(Sites sites) { sites_ = std::move(sites); }
   /** Where you are: what's asked for is read, and handed back, nearest first. */
   void around(float x, float z);
   /** Ask for a unit's meshes (they come back through take()). */
@@ -147,6 +150,7 @@ class Pack {
   std::vector<uint8_t> inflate(const PackBlock& b, int source);
 
   std::vector<PackUnit> units_;
+  Sites sites_;
   // the floor
   float floorStep_ = 2, tileSize_ = 256, hScale_ = 1, hOffset_ = 0;
   int floorSamples_ = 0, tx0_ = 0, tz0_ = 0, tw_ = 0, th_ = 0;

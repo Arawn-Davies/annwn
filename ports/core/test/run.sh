@@ -20,4 +20,6 @@ if [ -n "$glm" ]; then
   ports/build/tests/underpass
   c++ -std=c++17 -O1 -Wall -Wextra -isystem "$glm" -o ports/build/tests/clouds ports/core/test/clouds_test.cpp ports/core/src/cloudnoise.cpp
   ports/build/tests/clouds
+  c++ -std=c++17 -O1 -Wall -Wextra -isystem "$glm" -o ports/build/tests/sites ports/core/test/sites_test.cpp
+  ports/build/tests/sites
 fi

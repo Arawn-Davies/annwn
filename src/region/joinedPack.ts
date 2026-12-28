@@ -13,6 +13,9 @@ type At = { x: number; z: number };
 const moved = <T extends At>(list: T[] | undefined, at: At): T[] => (list ?? []).map((v) => ({ ...v, x: v.x + at.x, z: v.z + at.z }));
 const movedPoints = (p: number[], at: At) => p.map((v, i) => v + (i % 2 ? at.z : at.x));
 
+/** A region's landmarks, and the outlines each stands in place of, where they stand on the map it's joined on to. */
+export const movedLandmarks = (list: Region["landmarks"], at: At) => moved(list, at).map((l) => (l.site ? { ...l, site: l.site.map((p) => movedPoints(p, at)) } : l));
+
 /** `list` with `more` after it; left out altogether when there's neither. */
 function both<T>(list: T[] | undefined, more: T[]): T[] | undefined {
   return list || more.length ? [...(list ?? []), ...more] : undefined;
@@ -26,7 +29,7 @@ export function joinedPack(base: Region, joins: JoinedOn[], packs: Record<string
   for (const at of here) {
     const r = packs[at.region];
     const add: Partial<Region> = {
-      landmarks: both(out.landmarks, moved(r.landmarks, at)),
+      landmarks: both(out.landmarks, movedLandmarks(r.landmarks, at)),
       gardens: both(out.gardens, moved(r.gardens, at)),
       spots: both(out.spots, moved(r.spots, at)),
       railCuttings: both(out.railCuttings, moved(r.railCuttings, at)),
