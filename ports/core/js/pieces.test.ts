@@ -27,3 +27,12 @@ test("a mesh too wide for its positions' 16 bits is packed in pieces, each fine 
 test("a mesh the size of a tile is packed as it is", () => {
   expect(tooWide(new THREE.PlaneGeometry(256, 256).rotateX(-Math.PI / 2))).toBe(false);
 });
+
+test("each piece keeps its corners' colours and materials: a railway's ballast came out bare white", () => {
+  const g = apart(), n = g.getAttribute("position").count;
+  g.setAttribute("color", new THREE.BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => (i < (n * 3) / 2 ? 0.25 : 0.5)), 3));
+  g.setAttribute("skin", new THREE.BufferAttribute(Float32Array.from({ length: n * 2 }, (_, i) => (i < n ? 60 : 65)), 2));
+  const pieces = piecesByTile(g, WIDE);
+  expect(pieces.map((p) => [p.getAttribute("color").getX(0), p.getAttribute("skin").getX(0)])).toEqual([[0.25, 60], [0.5, 65]]);
+  for (const p of pieces) expect(p.getAttribute("skin").itemSize).toBe(2);
+});
