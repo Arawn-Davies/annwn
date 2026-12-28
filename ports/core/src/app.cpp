@@ -84,7 +84,9 @@ App::App(const AppConfig& cfg) {
       const std::string dir = cfg.worldDir + j.at("dir").get<std::string>();
       if (std::FILE* there = openFile(dir + "pack.json", "rb")) {
         std::fclose(there);
-        worlds_.push_back({dir, j.at("x").get<float>(), j.at("z").get<float>(), j.value("backdrop", true)});
+        Channel sea;
+        if (const auto s = j.value("sea", nlohmann::json()); s.is_array() && s.size() == 4) sea = {s[0].get<float>(), s[1].get<float>(), s[2].get<float>(), s[3].get<float>()};
+        worlds_.push_back({dir, j.at("x").get<float>(), j.at("z").get<float>(), j.value("backdrop", true), sea});
         if (j.contains("region")) counties.push_back({{"region", j["region"]}, {"x", j["x"]}, {"z", j["z"]}});
       } else
         std::printf("joined: %s isn't here\n", dir.c_str());
@@ -367,7 +369,7 @@ void App::applyVideo() {
 
 std::string App::joinedText(const std::string& kind) {
   std::vector<Script::Joined> others;
-  for (size_t k = 1; k < worlds_.size(); k++) others.push_back({worlds_[k].x, worlds_[k].z, readText(worlds_[k].dir + kind + ".json")});
+  for (size_t k = 1; k < worlds_.size(); k++) others.push_back({worlds_[k].x, worlds_[k].z, readText(worlds_[k].dir + kind + ".json"), worlds_[k].sea});
   return script_->joined(kind, readText(worlds_[0].dir + kind + ".json"), others);
 }
 
@@ -871,7 +873,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       const bool overKey = mapKey_.open && pad.pointerX >= keyX_ && pad.pointerX <= keyX_ + keyW_ && pad.pointerY >= keyY_ && pad.pointerY <= keyY_ + keyRow_ * float(mapKey_.rows.size() + 1);
       const bool taken = mapKeyInput(pad);  // (the key's: the D-pad, A, B and RB while a kind's picked out in it)
       if (!taken && (pad.b || pad.up)) bigOpen_ = false;
-      const float bigMax = std::max(12000.0f, map_->extent());  // (out to the whole world, as the web map: the six counties' 100 km and more)
+      const float bigMax = std::max(12000.0f, map_->extent(bigMapHeight_ / std::max(1.0f, bigMapWidth_)));  // (out to the whole world, as the web map: the six counties' 100 km and more)
       if (!taken && pad.left) bigRange_ = std::min(bigMax, bigRange_ * 1.25f);
       if (!taken && pad.right) bigRange_ = std::max(200.0f, bigRange_ * 0.8f);
       const float zoom = pad.zoom + pad.wheel + travel * 8.f;
@@ -880,31 +882,25 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       // the mouse: drag the map round (the ground follows the pointer)
       if (pad.drag && !overKey && pad.pointerX >= 0 && dragFromX_ >= 0) {
         const float perPixel = bigRange_ / std::max(1.0f, bigMapWidth_);
-        if (!bigPanned_) {
-          bigX_ = view_.x;
-          bigZ_ = view_.z;
-          bigPanned_ = true;
-        }
-        bigX_ -= (pad.pointerX - dragFromX_) * perPixel;
-        bigZ_ -= (pad.pointerY - dragFromY_) * perPixel;
+        const glm::vec2 from = bigCentre();
+        bigPanned_ = true;
+        bigX_ = from.x - (pad.pointerX - dragFromX_) * perPixel;
+        bigZ_ = from.y - (pad.pointerY - dragFromY_) * perPixel;
       }
       dragFromX_ = pad.drag ? pad.pointerX : -1;
       dragFromY_ = pad.drag ? pad.pointerY : -1;
       const float dz = 0.15f;
       const float panX = std::clamp(pad.moveX + heldX, -1.0f, 1.0f), panY = std::clamp(pad.moveY + heldY, -1.0f, 1.0f);  // (the stick, or W A S D / the arrows)
       if (std::fabs(panX) > dz || std::fabs(panY) > dz) {
-        if (!bigPanned_) {
-          bigX_ = view_.x;
-          bigZ_ = view_.z;
-          bigPanned_ = true;
-        }
-        bigX_ += panX * dt * bigRange_ * 0.6f;
-        bigZ_ += panY * dt * bigRange_ * 0.6f;
+        const glm::vec2 from = bigCentre();
+        bigPanned_ = true;
+        bigX_ = from.x + panX * dt * bigRange_ * 0.6f;
+        bigZ_ = from.y + panY * dt * bigRange_ * 0.6f;
       }
       // a right-click on the map: a waypoint there, or cleared if it's on it; Y (E) the same at the map's middle
       // (src/ui/waypoint.ts, as the web game's)
       const float perPx = bigRange_ / std::max(1.0f, bigMapWidth_);
-      const float mcx = bigPanned_ ? bigX_ : view_.x, mcz = bigPanned_ ? bigZ_ : view_.z;
+      const float mcx = bigCentre().x, mcz = bigCentre().y;
       if (pad.rightClick && !overKey && pad.pointerX >= bigMapX0_ && pad.pointerX <= bigMapX0_ + bigMapWidth_ && pad.pointerY >= bigMapY0_ && pad.pointerY <= bigMapY0_ + bigMapHeight_)
         script_->waypointAt(mcx + (pad.pointerX - (bigMapX0_ + bigMapWidth_ / 2)) * perPx, mcz + (pad.pointerY - (bigMapY0_ + bigMapHeight_ / 2)) * perPx, bigRange_ / 40);
       else if (pad.use)  // (Y; E presses it)
@@ -912,11 +908,10 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       // a double-click on the map: you, at the spot under the pointer (the web game's)
       if (pad.doubleClick && !overKey && pad.pointerX >= bigMapX0_ && pad.pointerX <= bigMapX0_ + bigMapWidth_ && pad.pointerY >= bigMapY0_ && pad.pointerY <= bigMapY0_ + bigMapHeight_) {
         const float perPixel = bigRange_ / std::max(1.0f, bigMapWidth_);
-        const float cx = bigPanned_ ? bigX_ : view_.x, cz = bigPanned_ ? bigZ_ : view_.z;
-        script_->teleport(cx + (pad.pointerX - (bigMapX0_ + bigMapWidth_ / 2)) * perPixel, cz + (pad.pointerY - (bigMapY0_ + bigMapHeight_ / 2)) * perPixel);
+        script_->teleport(mcx + (pad.pointerX - (bigMapX0_ + bigMapWidth_ / 2)) * perPixel, mcz + (pad.pointerY - (bigMapY0_ + bigMapHeight_ / 2)) * perPixel);
         bigOpen_ = false;
       } else if (pad.x) {
-        script_->teleport(bigPanned_ ? bigX_ : view_.x, bigPanned_ ? bigZ_ : view_.z);
+        script_->teleport(mcx, mcz);
         bigOpen_ = false;
       }
       in = PadInput{};  // the map has the controller
@@ -2292,15 +2287,20 @@ void App::drawMapKey(float x0, float y0, float h, float s) {
   }
 }
 
+/** Where the large map looks: at you, or where it's been moved to, kept so that it stays on the map. */
+glm::vec2 App::bigCentre() const {
+  return map_->keptOn(bigPanned_ ? bigX_ : view_.x, bigPanned_ ? bigZ_ : view_.z, bigRange_, bigRange_ * bigMapHeight_ / std::max(1.0f, bigMapWidth_));
+}
+
 void App::drawBigMap(int width, int height) {
   // the large map, as the web game's: most of the screen, north up, with every marker and the places named
   const float s = height / 720.0f * uiScale_, pad = 30 * s;
   const float x0 = pad, y0 = pad + 24 * s, w = width - 2 * pad, h = height - 2 * pad - 24 * s;
-  const float cx = bigPanned_ ? bigX_ : view_.x, cz = bigPanned_ ? bigZ_ : view_.z;
   bigMapWidth_ = w;
   bigMapX0_ = x0;
   bigMapY0_ = y0;
   bigMapHeight_ = h;
+  const float cx = bigCentre().x, cz = bigCentre().y;
   text_->begin(width, height);
   text_->rect(0, 0, float(width), float(height), glm::vec3(0), 0.6f);
   text_->end();

@@ -188,6 +188,7 @@ class App {
   int selectedMatch_ = 0;
   bool mapSearch(const PadInput& pad, int width, int height);
   void drawBigMap(int width, int height);
+  glm::vec2 bigCentre() const;
   void drawBoards(int width, int height);
   void drawPerf(int width, int height);
 

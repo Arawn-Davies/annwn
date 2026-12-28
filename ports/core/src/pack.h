@@ -16,6 +16,7 @@
 
 #include <glm/glm.hpp>
 
+#include "channel.h"
 #include "render.h"
 
 struct PackBlock {
@@ -72,6 +73,7 @@ class Pack {
     std::string dir;
     float x = 0, z = 0;
     bool backdrop = true;  // whether its distant land is drawn (not one whose square lies in an earlier world's)
+    Channel sea{};  // the sea between it and the others (none: an empty box)
   };
   /** Each world's `dir` holds pack.json, pack.bin and floor.bin. Throws if they can't be read. */
   explicit Pack(const std::vector<Place>& worlds, std::function<void(float)> progress = {});
@@ -119,6 +121,7 @@ class Pack {
   };
   /** Distant land (mesh `m` of the world `source`, `position` its points) kept below the other worlds' ground. */
   void sinkBackdrop(const PackMesh& m, int source, std::vector<float>& position) const;
+  std::vector<Channel> channels_;  // the seas between the worlds: every one's distant ground is let down in them
   void open(const Place& at, std::vector<std::pair<int, int>>& tiles, const std::function<void(float)>& progress);
   std::vector<uint8_t> inflate(const PackBlock& b, int source);
 

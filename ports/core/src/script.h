@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "channel.h"
 #include "tailor.h"
 
 
@@ -187,6 +188,7 @@ class Script {
   struct Joined {
     float x = 0, z = 0;
     std::string text;
+    Channel sea{};  // (the sea between it and the others: no names left under it)
   };
   /** The counties joined on (JSON [{region, x, z}]), told before a game's loaded. */
   void setJoins(const std::string& json);

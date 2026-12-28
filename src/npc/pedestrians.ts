@@ -237,6 +237,9 @@ export function spawnPedestrians(graph: WalkGraph, count: number, seed: number):
 
 const length = (g: WalkGraph, a: number, b: number) => Math.hypot(g.x(b) - g.x(a), g.z(b) - g.z(a));
 
+/** Whether someone has no place yet: no paths where play started, till they come (rehomeStranded). */
+export const stranded = (p: Pedestrian, graph: WalkGraph): boolean => !p.down && !p.free && p.from >= graph.count;
+
 /** Walk everyone on for `dt` seconds; at a junction each picks a way on, turning back only at a dead end. */
 export function stepPedestrians(
   peds: Pedestrian[],
@@ -246,7 +249,7 @@ export function stepPedestrians(
   clear: (x: number, z: number) => { x: number; z: number } = (x, z) => ({ x, z }),
 ): void {
   for (const p of peds) {
-    if (!p.down && !p.free && p.from >= graph.count) continue; // (no way yet: stranded till the paths come, rehomeStranded)
+    if (stranded(p, graph)) continue;
     if (p.down) {
       const rag = p.down.rag;
       if (rag?.off) stepSevered(rag, dt, ground, clear);
