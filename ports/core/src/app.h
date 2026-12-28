@@ -63,6 +63,8 @@ class App {
   ~App();
   void frame(const PadInput& pad, float dt, int width, int height);
   /** The display's refresh rate (Hz): a frame each refresh is on time, however slow the display. */
+  /** Whether ERYRI's drawing it: held at ERYRI_FPS (pace.h). */
+  bool eryri() const { return eryriOn_; }
   void setRefresh(int hz) { frameBudget_ = 1.f / float(std::clamp(hz, 30, 60)); }
   /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
   void submitLine(const std::string& line);
@@ -229,6 +231,7 @@ class App {
   float sinceSectors_ = 0;
   float detailPressure_ = 0;
   float frameBudget_ = 1.f / 60;  // (setRefresh)
+  float busy_ = 0;  // (the last frame's own work, in seconds: not the wait for the screen)
   float flightLod_ = 0, streamedLod_ = 0;
   // In pack order. Recompute the candidate list after moving through its
   // margin. A far terrain range must not force a county-wide sort per frame.

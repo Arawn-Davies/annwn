@@ -44,6 +44,9 @@ export const FAR_REACH = { wide: 2.5, blocks: 4 };
 /** The settings as the host reads them (Script::nativeVideo). */
 export const hostVideo = (v: NativeVideo) => ({ ...v, wide: v.everything ? FAR_REACH.wide : 1, blocks: v.everything ? FAR_REACH.blocks : 1 });
 
+/** What adaptive resolution aims for (nought: it's off). ERYRI's held at 30 frames a second (ports/core/src/pace.h), Classic isn't. */
+export const resolutionTarget = (v: NativeVideo): 0 | 30 | 60 => (v.target && v.engine === "eryri" ? 30 : v.target ?? 0);
+
 /** ERYRI couldn't start (a scan that won't load, a shader the GL won't compile): back on Classic, and why, to say. */
 export function nativeVideoFailed(v: NativeVideo, reason: string): { video: NativeVideo; note: string } {
   return { video: { ...v, engine: "classic" }, note: reason };

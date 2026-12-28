@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_NATIVE_VIDEO, FAR_REACH, hostVideo, nativeVideoFailed, parseNativeVideo } from "./nativeVideo";
+import { DEFAULT_NATIVE_VIDEO, FAR_REACH, hostVideo, nativeVideoFailed, parseNativeVideo, resolutionTarget } from "./nativeVideo";
 
 describe("the native ports' renderer settings", () => {
   it("start on ERYRI, the scans at full size", () => {
@@ -50,4 +50,11 @@ it("draws everything in view only if asked, kept across renderer changes, and te
   const on = parseNativeVideo('{"everything":true}');
   expect(nativeVideoFailed(on, "fallback").video.everything).toBe(true);
   expect(hostVideo(on)).toMatchObject({ everything: true, ...FAR_REACH });
+});
+
+it("ERYRI is held at 30 frames a second: adaptive resolution never blurs it chasing 60", () => {
+  expect(resolutionTarget({ engine: "eryri", textures: 1, target: 60 })).toBe(30);
+  expect(resolutionTarget({ engine: "eryri", textures: 1, target: 30 })).toBe(30);
+  expect(resolutionTarget({ engine: "classic", textures: 1, target: 60 })).toBe(60);
+  expect(resolutionTarget({ engine: "eryri", textures: 1 })).toBe(0);
 });

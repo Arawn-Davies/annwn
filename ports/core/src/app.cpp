@@ -4,6 +4,7 @@
 #include "files.h"
 #include "json.hpp"
 #include "mixer.h"
+#include "pace.h"
 
 #include <algorithm>
 #include <iterator>
@@ -1030,8 +1031,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   // Ignore menu edits and isolated stalls. Recover more slowly than we
   // back off, keeping near detail and the normal cache eviction radius.
   if (!menu_.open && dt > 0 && dt < 0.1f) {
-    if (dt > frameBudget_ * 1.14f) detailPressure_ = std::min(1.f, detailPressure_ + dt * 0.85f);
-    else if (dt < frameBudget_ * 1.05f) detailPressure_ = std::max(0.f, detailPressure_ - dt * 0.15f);
+    detailPressure_ = eryriOn_ ? thinned(detailPressure_, dt, busy_, 1.f / ERYRI_FPS) : thinned(detailPressure_, dt, 0, frameBudget_);
   }
   if (farReach_.everything) detailPressure_ = 0;  // (everything in view, whatever the frame rate)
   const float altitude = view_.flying && !farReach_.everything ? glm::smoothstep(25.f, 180.f, clearance) : 0.f;
@@ -1347,6 +1347,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   if (title && menu_.logo && !preview) drawTitle(width, height);
   else if (menu_.open) drawMenu(width, height);
   const auto f6 = Clock::now();
+  busy_ = float(ms(f0, f6) / 1000);
   // a frame that took long enough to be seen: logged with where the time went (ARDUDWY_HITCHES)
   if (static const bool hitches = std::getenv("ARDUDWY_HITCHES") != nullptr; hitches) {
     const size_t due = script_->cleanUpDueAt();

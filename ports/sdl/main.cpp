@@ -31,6 +31,7 @@
 #include "app.h"
 #include "gl.h"
 #include "json.hpp"
+#include "pace.h"
 #include "splash.h"
 #include "text.h"
 
@@ -470,14 +471,15 @@ int main(int argc, char** argv) {
   SDL_LogSetPriority(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_WARN);
 #endif
   // a hidden check run (below) on a Mac: a background app, never brought to the front, nor in the Dock
-  if (!shot.empty() || (!bench.empty() && std::getenv("ARDUDWY_HIDDEN") != nullptr)) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
+  const bool hidden = !shot.empty() || std::getenv("ARDUDWY_HIDDEN") != nullptr;  // (a check: no window, no sound)
+  if (hidden) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
     std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
     return 1;
   }
   // the sound (silent, not stopped, if there's no audio); a check run makes none, unless it's told where
   // (SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=...: kept in a file, to look at)
-  if (!shot.empty() || (!bench.empty() && std::getenv("ARDUDWY_HIDDEN") != nullptr)) SDL_setenv("SDL_AUDIODRIVER", "dummy", 0);
+  if (hidden) SDL_setenv("SDL_AUDIODRIVER", "dummy", 0);
   std::unique_ptr<Audio> audio;
   if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) audio = std::make_unique<Audio>(SOUND_DIR);
   else std::printf("sound: %s\n", SDL_GetError());
@@ -510,7 +512,7 @@ int main(int argc, char** argv) {
   if (retina) windowFlags |= SDL_WINDOW_ALLOW_HIGHDPI;
   // a shot never shows its window (the frame is read from the GL back buffer, not the screen), and the bench
   // doesn't either with ARDUDWY_HIDDEN: check runs that don't take over the desktop or the keyboard's focus
-  if (!shot.empty() || (!bench.empty() && std::getenv("ARDUDWY_HIDDEN") != nullptr)) windowFlags |= SDL_WINDOW_HIDDEN;
+  if (hidden) windowFlags |= SDL_WINDOW_HIDDEN;
 #endif
   SDL_Window* win = SDL_CreateWindow("Annwn", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
   if (!win) {
@@ -533,7 +535,7 @@ int main(int argc, char** argv) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", said.c_str(), win);
     return 1;
   }
-  SDL_GL_SetSwapInterval(1);
+  SDL_GL_SetSwapInterval(hidden && shot.empty() ? 0 : 1);  // (a hidden run in real time: no screen to wait for, and macOS makes it)
 #ifndef __SWITCH__
   bool slashPressed = false;
   std::string unsent;
@@ -668,6 +670,9 @@ int main(int argc, char** argv) {
     float mouseDX = 0, mouseDY = 0, wheelRemainder = 0;
     const bool logInput = std::getenv("ARDUDWY_LOG_INPUT") != nullptr;  // (a check: the input each frame)
     Uint64 last = SDL_GetPerformanceCounter();
+    Pace pace;
+    double refresh = 1.0 / 60;  // (how long the screen shows each frame)
+    const auto seconds = [] { return double(SDL_GetPerformanceCounter()) / double(SDL_GetPerformanceFrequency()); };
     bool running = true;
     std::vector<std::string> pressList;
     for (size_t at = 0; !presses.empty() && at <= presses.size();) {
@@ -1009,7 +1014,10 @@ int main(int argc, char** argv) {
       }
       if (frame % 120 == 0) {  // (the display it's on now: the window can be moved to another)
         SDL_DisplayMode shown;
-        if (SDL_GetCurrentDisplayMode(std::max(0, SDL_GetWindowDisplayIndex(win)), &shown) == 0 && shown.refresh_rate > 0) app.setRefresh(shown.refresh_rate);
+        if (SDL_GetCurrentDisplayMode(std::max(0, SDL_GetWindowDisplayIndex(win)), &shown) == 0 && shown.refresh_rate > 0) {
+          app.setRefresh(shown.refresh_rate);
+          refresh = 1.0 / shown.refresh_rate;
+        }
       }
 #ifndef __SWITCH__
       if (typing) {
@@ -1063,7 +1071,12 @@ int main(int argc, char** argv) {
         std::printf("saved %s (%dx%d) at %.0f, %.0f: %s\n", shot.c_str(), w, h, app.view().x, app.view().z, app.view().place.c_str());
         running = false;
       }
+      if (app.eryri() && shot.empty()) {
+        glFlush();  // (the graphics card gets on with it meanwhile)
+        for (double left; (left = pace.until(refresh) - seconds()) > 0;) SDL_Delay(left > 0.002 ? Uint32(left * 1000 - 1) : 0);
+      }
       SDL_GL_SwapWindow(win);
+      pace.shown(seconds());
     }
     if (pad) SDL_GameControllerClose(pad);
     cfg.playVoices(nullptr, 0);  // (off to another region: quiet while it loads)

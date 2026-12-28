@@ -54,7 +54,7 @@ import { controlsPages } from "../ui/controlsPages";
 import { goStraightIn, takeStraightIn, titleMenu } from "../ui/titleMenu";
 import { adaptiveScale } from "../ui/adaptiveScale";
 import { TITLE_TIME, type TitleView, titleFlight } from "../ui/titleFlight";
-import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, hostVideo, nativeVideoFailed, parseNativeVideo } from "../ui/nativeVideo";
+import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, hostVideo, nativeVideoFailed, parseNativeVideo, resolutionTarget } from "../ui/nativeVideo";
 import { alignSpans } from "../world/spanGrade";
 import { suspensionBridge } from "../world/suspensionBridge";
 import * as THREE from "three";
@@ -2520,7 +2520,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
 
   return {
     step(pad: PadInput, dt: number): View {
-      const sceneScale = video.target ? frameBudget.frame(dt * 1000, video.target) : 0;
+      const rate = resolutionTarget(video), sceneScale = rate ? frameBudget.frame(dt * 1000, rate) : 0;
       dt *= slowTime; // the weapon wheel open: time slows, as the web game's
       if (pad.keyboard !== undefined) keyboardLast = consoleKeys = pad.keyboard;
       const t0 = Date.now();
