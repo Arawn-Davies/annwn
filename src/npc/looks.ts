@@ -46,9 +46,13 @@ export function lookOf(id: number): { who: Appearance; apron?: number } {
   return { who: { ...who, outerwear: "None", hat: "None", glasses: (work + k) % 5 === 0 ? "Spectacles" : "None", ...dress.wears }, apron: dress.apron };
 }
 
+/** Not clothes: a great shaggy man (shaggy.ts), made on the same thread. */
+export const SHAGGY = 200;
+
 /** All of them, in the order they're wanted: the street's before anyone's gone in anywhere. */
 export const TAILORED = [
   ...Array.from({ length: STREET }, (_, k) => k),
+  SHAGGY,
   ...Array.from({ length: 2 * WORKS.length }, (_, k) => LIGHT + STREET + k),
   ...Array.from({ length: STREET }, (_, k) => LIGHT + k),
 ];

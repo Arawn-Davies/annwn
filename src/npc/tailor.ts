@@ -2,7 +2,8 @@ import * as T from "three";
 import { type Made, makeJob } from "./avatar";
 import { withApron } from "./apron";
 import { lighterMade } from "./lighter";
-import { LIGHT, lookOf } from "./looks";
+import { LIGHT, SHAGGY, lookOf } from "./looks";
+import { type Shaggy, shaggyParts } from "./shaggy";
 import { type Job, finish } from "../shared/slices";
 
 /**
@@ -47,8 +48,23 @@ export function keep(id: number, one: Made) {
   return one;
 }
 
+/** The great shaggy man, to send. */
+export function tailorShaggy(): Sent {
+  const arrays: ArrayBuffer[] = [], keep = (a: ArrayLike<number>, as: typeof Float32Array | typeof Uint32Array) => arrays.push(as.from(a as number[]).buffer as ArrayBuffer) - 1;
+  const parts = Object.entries(finish(shaggyParts())).map(([name, g]) => [name, keep(g.index!.array, Uint32Array), ...["position", "normal", "color"].map((k) => keep(g.attributes[k].array, Float32Array))]);
+  return { plan: JSON.stringify(parts), arrays };
+}
+export function shaggyFrom({ plan, arrays }: Sent): Shaggy {
+  return Object.fromEntries((JSON.parse(plan) as [string, number, number, number, number][]).map(([name, index, ...rest]) => {
+    const g = new T.BufferGeometry();
+    ["position", "normal", "color"].forEach((k, i) => g.setAttribute(k, new T.BufferAttribute(new Float32Array(arrays[rest[i]]), 3)));
+    return [name, g.setIndex(new T.BufferAttribute(new Uint32Array(arrays[index]), 1))];
+  }));
+}
+
 /** What the second engine's asked for. */
 export function tailorFor(id: number): Sent {
+  if (id === SHAGGY) return tailorShaggy();
   const whole = finish(clothesJob(id));
   if (id < LIGHT) spare.set(id + LIGHT, lighterMade(whole));
   const { worn, head, lengths, short } = whole;

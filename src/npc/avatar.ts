@@ -56,7 +56,7 @@ function tiedLengths(a:Appearance, cabin=false) {
 
 const portrait = (a: Appearance, cabin = false, crown?: G[]) => finish(portraitJob(a,cabin,crown));
 /** A head: its face, hair and what's on it, a piece at a time (slices.ts). */
-function* portraitJob(a: Appearance, cabin = false, crown?: G[]): Job<G> {
+export function* portraitJob(a: Appearance, cabin = false, crown?: G[]): Job<G> {
   const skin = tones[a.skin], dye = hairDyes[a.dye], female = a.sex === "Female";
   const jaw = (female ? 0.88 : 1) * (a.face === "Angular" ? 1.13 : a.face === "Oval" ? 0.94 : 1);
   const lip = new T.Color(skin).lerp(new T.Color(0x923e40),female?0.58:0.42).getHex();

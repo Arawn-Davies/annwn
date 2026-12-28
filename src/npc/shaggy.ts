@@ -1,5 +1,8 @@
 import * as THREE from "three";
 import type { Job } from "../shared/slices";
+import { type Appearance, defaults } from "./appearance";
+import { portraitJob } from "./avatar";
+import { lighter } from "./lighter";
 import type { PedestrianPose } from "./pedestrians";
 
 /**
@@ -42,6 +45,15 @@ class Shape {
     this.facing.push(n[0], n[1], n[2]);
     this.colour.push(c[0], c[1], c[2]);
     return this.at.length / 3 - 1;
+  }
+  /** Another's points and triangles, each put where `to` says. */
+  add(g: THREE.BufferGeometry, to: (p: V, c: V) => [at: V, colour: V]): void {
+    const from = this.at.length / 3, p = g.getAttribute("position"), n = g.getAttribute("normal"), c = g.getAttribute("color");
+    for (let i = 0; i < p.count; i++) {
+      const [at, colour] = to([p.getX(i), p.getY(i), p.getZ(i)], [c.getX(i), c.getY(i), c.getZ(i)]);
+      this.corner(at, [n.getX(i), n.getY(i), n.getZ(i)], colour);
+    }
+    for (const k of g.index!.array) this.faces.push(from + k);
   }
   geometry(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
@@ -226,8 +238,10 @@ function* torso(rand: () => number): Generator<void, Shape> {
   return g;
 }
 
+/** Whose face he has, under it all. */
+const FACE: Appearance = { ...defaults, skin: "Peach", face: "Angular", eyes: "Green", hair: "Bald", dye: "Espresso" };
 function* head(rand: () => number): Generator<void, Shape> {
-  const g = new Shape(), skin = rgb(SKIN), red = rgb(SKIN_RED), dark = rgb(SKIN_DARK);
+  const g = new Shape(), red = rgb(SKIN_RED), dark = rgb(SKIN_DARK);
   // neck and skull: a heavy jaw, a broad brow
   const skull: Surface = (v, a) => {
     const t = v * Math.PI, y = Math.cos(t), r = Math.sin(t), front = Math.max(0, Math.cos(a)), side = Math.abs(Math.sin(a));
@@ -237,45 +251,30 @@ function* head(rand: () => number): Generator<void, Shape> {
     return [Math.sin(a) * r * (0.121 * jaw + out), 0.175 + y * 0.158, -Math.cos(a) * r * (0.143 * flat * jaw + out) + 0.004];
   };
   skinOver(g, through([[-0.06, 0.12, 0.12, 0.01], [0.0, 0.1, 0.105, 0.008], [0.07, 0.094, 0.1, 0.004], [0.13, 0.09, 0.1, 0]]), 6, 18, -1, () => dark);
-  skinOver(g, skull, 30, 36, 1, (_, a, p) => {
-    if (p[1] > 0.3 || (p[1] > 0.1 && Math.cos(a) < 0.1)) return mix(ROOT, TONES[0], 0.6); // (what shows of his scalp, under all that)
-    const cheek = Math.exp(-(((p[1] - 0.14) / 0.035) ** 2)) * Math.exp(-(((Math.abs(p[0]) - 0.075) / 0.03) ** 2)) * clamp(Math.cos(a));
-    const under = Math.exp(-(((p[1] - 0.18) / 0.016) ** 2)) * Math.exp(-(((Math.abs(p[0]) - 0.045) / 0.022) ** 2)) * clamp(Math.cos(a));
-    return mix(mix(skin, red, 0.6 * cheek), dark, 0.55 * under + 0.12 * Math.sin(p[1] * 160) * rise(0.22, 0.26, p[1]) * clamp(Math.cos(a)));
-  });
+  // his scalp and the back of his head, dark under all that hair; the face itself is a person's (avatar.ts), his size
+  skinOver(g, (v, a) => { const p = skull(v, a), c = Math.cos(a), in_ = 1 - 0.16 * rise(0.05, 0.4, c) * rise(0.3, 0.24, p[1]); return [p[0] * in_, p[1], p[2] * in_]; }, 16, 24, 1, () => mix(ROOT, TONES[0], 0.6));
   yield;
-  // the nose: broken once, and red
-  const nose = (t: number) => mix(skin, red, 0.35 + 0.5 * t);
-  rod(g, [[0, 0.212, -0.132], [0.003, 0.19, -0.146], [0.005, 0.166, -0.162], [0.001, 0.15, -0.166]], [0.013, 0.0155, 0.0195, 0.0205], nose, 9);
-  ball(g, [0.001, 0.147, -0.168], [0.0225, 0.0185, 0.0185], nose(1));
-  for (const s of [-1, 1]) {
-    ball(g, [s * 0.021, 0.143, -0.153], [0.0135, 0.0125, 0.0155], nose(0.8));
-    ball(g, [s * 0.0115, 0.1345, -0.163], [0.0055, 0.003, 0.006], rgb(0x2a130d), 8, 5);
-    // eyes, deep set: the white, a grey-green iris, the black of it and the light in it, and the lids over
-    const ex = s * 0.0455, ey = 0.186;
-    ball(g, [ex, ey, -0.117], [0.0165, 0.0135, 0.0135], rgb(0xe9e0d2), 14, 9);
-    ball(g, [ex - s * 0.001, ey, -0.1285], [0.0072, 0.0072, 0.0028], rgb(0x5c7350), 12, 6);
-    ball(g, [ex - s * 0.001, ey, -0.1303], [0.0036, 0.0036, 0.0015], rgb(0x080605), 10, 5);
-    ball(g, [ex + 0.002, ey + 0.0028, -0.1315], [0.0011, 0.0011, 0.0008], rgb(0xffffff), 6, 4);
-    ball(g, [ex, ey + 0.0098, -0.1165], [0.0195, 0.0075, 0.0165], mix(skin, dark, 0.35), 14, 7, 0.25);
-    ball(g, [ex, ey - 0.0115, -0.1155], [0.0185, 0.0058, 0.0155], mix(skin, red, 0.4), 14, 7);
-    // ears
-    ball(g, [s * 0.131, 0.172, 0.01], [0.012, 0.035, 0.022], (n) => mix(red, skin, clamp(0.5 + 0.5 * n[1])), 12, 9);
-    ball(g, [s * 0.139, 0.174, 0.004], [0.006, 0.022, 0.012], dark, 10, 7);
-  }
-  // his lower lip, all there is of his mouth in all that
-  ball(g, [0, 0.094, -0.142], [0.03, 0.0085, 0.011], rgb(0x9c4f43), 12, 6);
-  ball(g, [0, 0.105, -0.141], [0.031, 0.006, 0.008], rgb(0x35120e), 12, 6);
+  const face = lighter(yield* portraitJob(FACE), (_x, y, z) => (z > -0.06 || y > 0.2 ? 0.012 : 0.0032));
+  yield;
+  g.add(face, (p, c) => {
+    const q: V = [p[0] * 1.3, p[1] * 1.27 + 0.014, p[2] * 1.16 - 0.004];
+    // a great nose, broken once and red with the weather, and his cheeks the same
+    const nose = Math.exp(-((q[0] / 0.026) ** 2) - ((q[1] - 0.139) / (q[1] > 0.139 ? 0.03 : 0.014)) ** 2) * rise(-0.1, -0.13, q[2]);
+    const cheek = Math.exp(-(((q[1] - 0.15) / 0.024) ** 2) - ((Math.abs(q[0]) - 0.066) / 0.028) ** 2) * rise(-0.04, -0.09, q[2]);
+    const scalp = Math.max(rise(0.292, 0.306, q[1]), rise(-0.05, 0, q[2]) * rise(0.09, 0.12, q[1]));
+    return [[q[0] * (1 + 0.6 * nose) * (1 - 0.1 * scalp) + 0.004 * nose, q[1] - 0.004 * nose - 0.012 * scalp, (q[2] - 0.024 * nose) * (1 - 0.1 * scalp)],
+      mix(mix(c, mix(c, red, 0.75), clamp(0.7 * nose + 0.55 * cheek)), mix(ROOT, TONES[0], 0.6), scalp)];
+  });
   yield;
   // eyebrows: a hedge of them
   for (const s of [-1, 1]) for (let k = 0; k < 46; k++) {
-    const t = k / 45, x = s * (0.012 + 0.066 * t), y = 0.2125 + 0.011 * Math.sin(t * 2.5) + (rand() - 0.5) * 0.012;
-    tuft(g, [x, y, -0.139 + 0.33 * x * x * 12], unit(x * 4, 0.35, -1), unit(s * (0.55 + t), 0.35 - 0.75 * t, -0.35), 0.026 + 0.016 * rand(), 0.0036, tone(rand, 0.15, 0.12), 0.55);
+    const t = k / 45, x = s * (0.012 + 0.066 * t), y = 0.2025 + 0.011 * Math.sin(t * 2.5) + (rand() - 0.5) * 0.013;
+    tuft(g, [x, y, -0.123 + 3.4 * x * x], unit(x * 4, 0.35, -1), unit(s * (0.55 + t), 0.35 - 0.75 * t, -0.35), 0.026 + 0.016 * rand(), 0.0036, tone(rand, 0.15, 0.12), 0.55);
   }
   // the short hair of his cheeks, up to his eyes nearly, and his neck
   yield* coat(g, skull, 1, rand, 620, {
     long: 0.04, wide: 0.0045, stands: 0.5, light: 0.45, grey: 0.1,
-    grows: (_, a, p) => (Math.cos(a) < -0.2 ? 0 : p[1] < 0.075 ? 1 : p[1] < 0.155 && Math.abs(p[0]) > 0.052 + 0.2 * Math.max(0, p[1] - 0.115) ? 0.95 : 0),
+    grows: (_, a, p) => (Math.cos(a) < -0.2 ? 0 : p[1] < 0.075 ? 1 : p[1] < 0.14 && Math.abs(p[0]) > 0.052 + 0.2 * Math.max(0, p[1] - 0.115) ? 0.95 : 0),
     lie: (p) => [p[0] * 2.5, -1, 0],
   });
   // the beard: down over his chest, thickest at the chin
@@ -289,10 +288,10 @@ function* head(rand: () => number): Generator<void, Shape> {
   // the moustache, parted, out over the beard
   for (const s of [-1, 1]) for (let k = 0; k < 26; k++) {
     const t = rand(), x = s * (0.004 + 0.032 * t);
-    lock(g, [x, 0.123 + 0.007 * rand(), -0.157 + 0.012 * t], unit(s * (0.9 + 0.5 * rand()), -0.05 - 0.3 * rand(), -0.55), 0.07 + 0.055 * rand(), 0.0062 + 0.003 * rand(), tone(rand, 0.45, 0.12), rand, 0.7, 6);
+    lock(g, [x, 0.112 + 0.008 * rand(), -0.137 + 0.012 * t], unit(s * (0.9 + 0.5 * rand()), -0.45 - 0.4 * rand(), -0.6), 0.07 + 0.055 * rand(), 0.0062 + 0.003 * rand(), tone(rand, 0.45, 0.12), rand, 0.7, 6);
   }
   // and the mane: from a low hairline, back off his face and down past his shoulders
-  for (let k = 0; k < 380; k++) {
+  for (let k = 0; k < 330; k++) {
     if (k % 20 === 19) yield;
     const a = rand() * Math.PI * 2, front = Math.cos(a), lowest = front > 0.35 ? 0.3 - 0.06 * front : 0.52 + 0.14 * rise(0.35, -0.4, front);
     const v = Math.sqrt(rand()) * lowest, p = skull(v, a), part = p[0] >= 0 ? 1 : -1;
@@ -381,25 +380,34 @@ function* foot(side: number, rand: () => number): Generator<void, Shape> {
 /** What joint each part hangs from, by a part of the figure's that hangs there already (human.ts). */
 type Figure = { group: THREE.Group; animate: (phase: number) => void };
 
-/** Put him on the figure `f`, a little at a time (it's some milliseconds' work): its own parts put away under his. */
-export function* shaggyJob(f: Figure): Job {
-  const rand = dice(77), at = (name: string) => f.group.getObjectByName(name)!;
-  const joint = (name: string) => at(name).parent!;
-  const put: [THREE.Object3D, string, Shape][] = [];
-  put.push([joint("torso"), "torso", yield* torso(rand)], [joint("head"), "head", yield* head(rand)]);
+/** His parts, by the joint each hangs from. */
+export type Shaggy = Record<string, THREE.BufferGeometry>;
+/** Make him, a little at a time: on a thread of its own where there's one (tailor.ts). */
+export function* shaggyParts(): Job<Shaggy> {
+  const rand = dice(77), made: Shaggy = {};
+  made.torso = (yield* torso(rand)).geometry();
+  made.head = (yield* head(rand)).geometry();
   for (const [name, side] of [["left", -1], ["right", 1]] as const) {
-    put.push([joint(`${name}Arm`), "arm", yield* upperArm(side, rand)], [at(`${name}Elbow`), "forearm", yield* foreArm(side, rand)]);
-    put.push([joint(`${name}Leg`), "thigh", thigh(side)], [joint(`${name}Shin`), "shin", yield* shin(side, rand)], [at(`${name}Ankle`), "foot", yield* foot(side, rand)]);
-  }
-  yield;
-  f.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.visible = false; });
-  for (const [to, name, shape] of put) {
-    const m = new THREE.Mesh(shape.geometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }));
-    m.name = `shaggy:${name}`;
-    m.castShadow = true;
-    to.add(m);
+    made[`${name}Arm`] = (yield* upperArm(side, rand)).geometry();
+    made[`${name}Elbow`] = (yield* foreArm(side, rand)).geometry();
+    made[`${name}Leg`] = thigh(side).geometry();
+    yield;
+    made[`${name}Shin`] = (yield* shin(side, rand)).geometry();
+    made[`${name}Ankle`] = (yield* foot(side, rand)).geometry();
     yield;
   }
+  return made;
+}
+/** Put him on the figure `f`: its own parts put away under his. */
+export function wearShaggy(f: Figure, made: Shaggy): void {
+  const joints = Object.keys(made).map((name) => { const o = f.group.getObjectByName(name)!; return /Elbow|Ankle/.test(name) ? o : o.parent!; });
+  f.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.visible = false; });
+  Object.entries(made).forEach(([name, g], k) => {
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }));
+    m.name = `shaggy:${name}`;
+    m.castShadow = true;
+    joints[k].add(m);
+  });
   f.group.userData.cullRadius = 4;
   f.group.userData.drape ??= () => {};
 }

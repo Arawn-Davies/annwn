@@ -4,7 +4,9 @@ import { createLocomotion } from "./locomotion";
 import { putOn } from "./avatar";
 import type { At } from "./body";
 import { BAR, type Grip, heldHand, looseHand } from "./hands";
-import { type Tailored, clothesJob, keep, madeFor } from "./tailor";
+import { type Tailored, clothesJob, keep, madeFor, shaggyFrom } from "./tailor";
+import { SHAGGY } from "./looks";
+import { type Shaggy, layShaggy, shaggyParts, wearShaggy, whole } from "./shaggy";
 import type { Job } from "../shared/slices";
 import { type BodyPose, POSE as HELD } from "../player/poses";
 import { closeDetail } from "../render/closeDetail";
@@ -688,6 +690,23 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
   // the one being made: seconds of work on a slow machine, so a few milliseconds of it a frame
   let making: { id: number; figure: ReturnType<typeof buildHumanFigure>; job: Job } | undefined;
   const MAKING = 3;
+  // a region's great shaggy man (shaggy.ts): himself this near, being twice the size, and a wide plain figure further off
+  const SHAGGY_NEAR = 75, SHAGGY_MAKE = 200;
+  const shaggy = new Uint8Array(cap);
+  let great: { figure: ReturnType<typeof buildHumanFigure>; step: ReturnType<typeof createLocomotion> } | undefined, growing: Job<Shaggy> | undefined;
+  const grow = () => {
+    const sent = tailored?.(SHAGGY);
+    if (sent === null) return;
+    let made = sent ? shaggyFrom(sent) : undefined;
+    if (!made) for (const until = Date.now() + MAKING, job = (growing ??= shaggyParts()); !made && Date.now() < until; ) { const next = job.next(); if (next.done) made = next.value; }
+    if (!made) return;
+    growing = undefined;
+    const figure = buildHumanFigure(4242, true, true);
+    wearShaggy(figure, made);
+    figure.group.visible = false;
+    great = { figure, step: createLocomotion(figure) };
+    addClose!(figure.group);
+  };
   const candidates: { i: number; distance: number }[] = [];
   const selected = new Set<number>();
   const outfits: Outfit[] = [];
@@ -767,6 +786,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
   const dress = (i: number, police: boolean, dealer = false, seed = i, hairy = false, service?: Service) => {
     const id = addClose && !police && !service && !hairy && !dealer ? Math.abs(seed) % profiles.length : -1;
     identity[i] = id;
+    shaggy[i] = hairy ? 1 : 0;
     const profile = profiles[id];
     const cloth = (look: Part["look"]) => {
       if (profile) {
@@ -784,7 +804,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
     if (detailed || profile) {
       const long = profile ? profile.sex === "Female" : !police && !hairy && seed % 4 === 1;
       const width = profile ? [1,0.89,1.05,1.11,1.16][Math.floor(id/2)] * (long ? 0.92 : 1) : pick([0.87,0.94,1,1.06,1.14],seed,8);
-      sizes.set([width,pick([0.92,0.96,1,1.04],seed,9),width],i*3);
+      sizes.set(hairy ? [1.55,1.02,1.7] : [width,pick([0.92,0.96,1,1.04],seed,9),width],i*3);
       outfits[i] = {
         style: police ? 0 : pick([1,2,3,4,5,6],seed,10),
         hair: cloth("hair"),
@@ -883,6 +903,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
       for (const item of trim) item.mesh.count = 0;
       for (const mesh of Object.values(guns)) mesh.count = 0;
       stumps.count = 0;
+      if (great) great.figure.group.visible = false;
       for (let i = 0; i < count; i++) {
         const pose = pedestrianPoseInto(peds[i], graph, POSE);
         const near = Math.hypot(pose.x - viewerX, pose.z - viewerZ) <= range;
@@ -894,6 +915,23 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
         if (moved < 3 && pose.fallen === 0) phase[i] = strideAfter(phase[i], moved);
         lastX[i] = pose.x;
         lastZ[i] = pose.z;
+        if (shaggy[i] && addClose) {
+          const away = Math.hypot(pose.x - viewerX, pose.z - viewerZ);
+          if (!great && away < SHAGGY_MAKE) grow();
+          if (great && !great.figure.group.visible && away < SHAGGY_NEAR && whole(pose)) {
+            const f = great.figure.group, size = peds[i].scale ?? 1, floor = groundHeight(pose.x, pose.z);
+            const dx = (pose.x - f.position.x) / size, dz = (pose.z - f.position.z) / size;
+            f.visible = true;
+            selected.add(i);
+            if (pose.fallen || pose.rag) { layShaggy(great.figure, pose, floor, size); continue; }
+            f.position.set(pose.x, floor, pose.z);
+            f.rotation.set(0, pose.heading, 0);
+            f.scale.setScalar(size);
+            // (his own great strides, not twice as many of anyone's)
+            great.step(dx, dz, _dt, 0, false, pose.heading);
+            continue;
+          }
+        }
         if (selected.has(i)) {
           const f = close.get(identity[i])!;
           const dx = pose.x - f.group.position.x, dz = pose.z - f.group.position.z;
