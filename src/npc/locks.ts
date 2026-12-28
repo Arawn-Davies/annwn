@@ -26,7 +26,7 @@ export const locks = (style: Appearance["hair"], dye: number, female: boolean, f
   finish(locksJob(style,dye,female,form,heightScale));
 /** locks a piece at a time (slices.ts). */
 /** `cloth`: how far off the body what they're wearing is. */
-export function* locksJob(style: Appearance["hair"], dye: number, female: boolean, form?: Form, heightScale = 1, cloth: ClothOff = { chest: 0.008, throat: () => 0, back: () => 0 }): Job<T.BufferGeometry> {
+export function* locksJob(style: Appearance["hair"], dye: number, female: boolean, form?: Form, heightScale = 1, cloth: ClothOff = { chest: () => 0.008, throat: () => 0, back: () => 0 }): Job<T.BufferGeometry> {
   const cut = cuts[style], long = !!cut;
   const pixie=style==="Textured pixie", crop=style==="French crop", slick=style==="Slick back";
   const quiff=style==="Quiff", bangs=style==="French bob" || crop;
@@ -138,7 +138,7 @@ export function* locksJob(style: Appearance["hair"], dye: number, female: boolea
           // Plumb from the temple until it meets the chest, then down that:
           // eased from the one to the other, as a lock bends.
           const up=0.62+level*heightScale, collar=cloth.throat(up);
-          const chest=form!.hang(Math.abs(across),up)-cloth.chest;
+          const chest=form!.hang(Math.abs(across),up)-cloth.chest(up);
           const rest=(collar ? Math.min(chest,form!.girth(up)[1]-collar) : chest)-0.014-(j<=rows ? 0.012*(1-t**5) : 0);
           const h=T.MathUtils.clamp(0.5+(rest-depth)/0.05,0,1);
           safe=T.MathUtils.lerp(rest,depth,h)-0.025*h*(1-h);

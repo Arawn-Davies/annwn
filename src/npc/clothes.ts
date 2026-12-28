@@ -496,8 +496,8 @@ export const outermost = (a: Appearance, weather: string): string => {
 };
 /** How far off the body the outermost of what someone's wearing comes, metres, folds and all: what long hair lies on. */
 export type ClothOff = {
-  /** Off the chest. */
-  chest: number;
+  /** Off the chest, at a height above the hips. */
+  chest: (y: number) => number;
   /** Off the front of the neck, at a height above the hips: a collar, a hood's roll, a scarf. 0: nothing there. */
   throat: (y: number) => number;
   /** Off the back and the nape, at a height above the hips. */
@@ -512,9 +512,11 @@ export const clothOff = (a: Appearance, weather: string): ClothOff => {
     top === "Wool coat" && a.accessory !== "Scarf" ? 0.048 : hood ? 0.05 : top === "Puffer" ? 0.03 : top === "Track jacket" ? 0.018
       : ["Field jacket", "Leather jacket", "Denim jacket", "Moto jacket"].includes(top) ? plan.ease + 0.012
       : top === "Blazer" || top.endsWith("shirt") || top === "Polo" ? plan.ease + 0.0095 : 0);
-  const pockets = plan.cuff === 1 ? 0.006 : 0; // (and lapels: every jacket's sleeves come to the wrist)
+  // (a scarf's ends, a hood's edges, a big collar's and a puffer's top row, lying on the chest below the neck)
+  const scarf = a.accessory === "Scarf", laid = scarf ? 0.05 : top === "Hoodie" ? 0.026 : hood || top === "Wool coat" || top === "Puffer" ? 0.02 : 0;
+  const pockets = top === "Denim jacket" ? 0.011 : plan.cuff === 1 ? 0.006 : 0; // (and lapels: every jacket's sleeves come to the wrist)
   return {
-    chest: plan.ease + folds + Math.max(pockets, a.accessory === "Scarf" ? 0.016 : 0),
+    chest: (y) => plan.ease + folds + Math.max(pockets, scarf ? 0.016 : 0, laid * smoothstep(y, scarf ? 0.36 : 0.41, 0.45)),
     throat: (y) => collar * smoothstep(y, 0.46, 0.5),
     back: (y) => {
       const cloth = plan.ease + folds + (plan.flare ?? 0) * (1 - smoothstep(y, 0.02, 0.36));
