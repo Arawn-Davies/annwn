@@ -514,7 +514,7 @@ export const clothOff = (a: Appearance, weather: string): ClothOff => {
       : top === "Blazer" || top.endsWith("shirt") || top === "Polo" ? plan.ease + 0.0095 : 0);
   // (a scarf's ends, a hood's edges, a big collar's and a puffer's top row, lying on the chest below the neck)
   const scarf = a.accessory === "Scarf", laid = scarf ? 0.05 : top === "Hoodie" ? 0.026 : hood || top === "Wool coat" || top === "Puffer" ? 0.02 : 0;
-  const pockets = top === "Denim jacket" ? 0.011 : plan.cuff === 1 ? 0.006 : 0; // (and lapels: every jacket's sleeves come to the wrist)
+  const pockets = /azer$|^(Denim|Field|Moto) jacket$/.test(top) ? 0.011 : plan.cuff === 1 ? 0.006 : 0; // (and lapels: every jacket's sleeves come to the wrist)
   return {
     chest: (y) => plan.ease + folds + Math.max(pockets, scarf ? 0.016 : 0, laid * smoothstep(y, scarf ? 0.36 : 0.41, 0.45)),
     throat: (y) => collar * smoothstep(y, 0.46, 0.5),

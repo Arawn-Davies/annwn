@@ -186,6 +186,13 @@ const offCloth = (look: Parameters<typeof wear>[0]) => {
   }
   return { back, front, met };
 };
+test.each(["Blazer", "Linen blazer", "Moto jacket", "Field jacket", "Jumper", "Track jacket"] as const)("long hair lies outside a %s with nothing over it", (top) => {
+  for (const build of ["Regular", "Slim"] as const) {
+    const { back, front } = offCloth({ ...defaults, sex: "Female", build, hair: "Long", top, outerwear: "None", accessory: "None" });
+    expect(back, `${build} behind`).toBeGreaterThan(0.008);
+    expect(front, `${build} in front`).toBeGreaterThan(0.008);
+  }
+});
 test.each(["Wool coat", "Raincoat", "Puffer", "Leather jacket", "Denim jacket", "None"] as const)("long hair lies outside a %s, front and back, with room to swing", (outerwear) => {
   for (const [hair, top, accessory] of [["Long", "Hoodie", "None"], ["Long", "Shirt", "Scarf"], ["Beach waves", "Vest", "None"], ["Ponytail", "Hoodie", "None"], ["Twin braids", "Jumper", "None"]] as const) {
     const { back, front, met } = offCloth({ ...defaults, sex: "Female", build: "Regular", hair, top, outerwear, accessory });
