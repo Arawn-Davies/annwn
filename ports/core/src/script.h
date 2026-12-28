@@ -106,6 +106,7 @@ struct View {
   float mph = 0;
   std::vector<float> treeFalls, paneHits, fallen, waste;
   std::vector<float> sight;  // the crosshair's strokes (src/ui/sights.ts), nine numbers each
+  std::vector<float> dialStrokes, dialLabels;  // driving, the speedometer (src/ui/speedo.ts): seven numbers a stroke, five a label
   bool headlights = false;
   float beamYaw = 0, beamPitch = 0;
   float nitroTank = -1;  // in a vehicle, its nitrous (0 to 1; -1 on foot)

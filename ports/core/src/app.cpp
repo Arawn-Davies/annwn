@@ -1648,9 +1648,20 @@ void App::hud(int width, int height) {
     y += 28 * s;
   }
   // driving: the speed, bottom right; and what you can do here, bottom centre
-  if (view_.driving) text_->write(std::to_string(int(std::round(view_.mph))) + " mph", x, height - 30 * s, 28 * s, glm::vec3(1), 1);
+  if (!view_.dialStrokes.empty()) {
+    // the speedometer, as the web game draws it (src/ui/speedoCanvas.ts), fuel and nitrous round its rim
+    const glm::vec2 mid(width - 100 * s, height - 100 * s);
+    auto rgb = [](float c) { const int n = int(c); return glm::vec3(n >> 16 & 255, n >> 8 & 255, n & 255) / 255.f; };
+    text_->disc(mid.x, mid.y, 84 * s, glm::vec3(0.03f, 0.043f, 0.055f), 0.62f);
+    const auto& k = view_.dialStrokes;
+    for (size_t i = 0; i + 6 < k.size(); i += 7)
+      text_->line(mid.x + k[i] * s, mid.y + k[i + 1] * s, mid.x + k[i + 2] * s, mid.y + k[i + 3] * s, k[i + 4] * s, rgb(k[i + 5]), k[i + 6]);
+    const auto& l = view_.dialLabels;
+    for (size_t i = 0; i + 4 < l.size(); i += 5)
+      text_->write(l[i] == -1 ? "mph" : l[i] == -2 ? "R" : std::to_string(int(l[i])), mid.x + l[i + 1] * s, mid.y + (l[i + 2] + l[i + 3] * 0.36f) * s, l[i + 3] * s, rgb(l[i + 4]), 0.5f);
+  } else if (view_.driving) text_->write(std::to_string(int(std::round(view_.mph))) + " mph", x, height - 30 * s, 28 * s, glm::vec3(1), 1);
   // in a vehicle, the nitrous bar over the speed: blue, glowing orange while it burns (as the web game's)
-  if (view_.nitroTank >= 0) {
+  if (view_.nitroTank >= 0 && view_.dialStrokes.empty()) {
     const float bw = 170 * s, bh = 9 * s, bx = x - bw, by = height - 66 * s;
     const glm::vec3 fill = view_.nitroOn ? glm::vec3(1.0f, 0.55f, 0.1f) : glm::vec3(0.35f, 0.7f, 1.0f);
     text_->write("NITROUS", x, by - 6 * s, 14 * s, view_.nitroOn ? fill : glm::vec3(0.85f), 1);

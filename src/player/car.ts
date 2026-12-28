@@ -150,6 +150,7 @@ const MAX_STEER = 0.85; // radians at a standstill: tighter than a real car's 0.
 const STEER_FADE = 22; // metres per second at which the lock has halved
 const TRACK_TURN = 1; // radians per second a tracked vehicle turns at a standstill
 const STEER_RATE = 5; // radians per second the wheels can turn
+const HANDBRAKE_SWING = 1.5; // with the handbrake on the back swings round this much further than the front wheels ask
 const TYRES = 2; // the tyres hold this much better sideways than the ground alone would: it turns in when asked, and tightly
 const STILL = 1e-3;
 const CLIFF = 0.87; // radians (50 degrees): a face this steep stops the car like a wall
@@ -288,7 +289,7 @@ export function stepCar(
   // the car rotates more freely (oversteer).
   const u = car.speed;
   const lateralGrip = surface.grip * GRAVITY * TYRES;
-  let yawRate = (u / (car.wheelbase ?? WHEELBASE)) * Math.tan(car.steerAngle);
+  let yawRate = (u / (car.wheelbase ?? WHEELBASE)) * Math.tan(car.steerAngle) * (input.handbrake ? HANDBRAKE_SWING : 1);
   // on tracks: one driven against the other, standing still too, and the same way round in reverse
   if (car.tracked) yawRate = (car.steerAngle / MAX_STEER) * TRACK_TURN * (car.fuel === 0 && !car.unlimitedFuel ? 0 : enginePower(car.damage));
   const frontLimit = lateralGrip / Math.max(Math.abs(u), 1);

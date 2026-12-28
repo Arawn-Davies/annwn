@@ -407,6 +407,11 @@ View Script::step(const PadInput& pad, float dt) {
   v.flying = modeName == "pilot" || modeName == "fly";
   v.mph = float(num(ctx, r, "mph"));
   {
+    JSValue dial = JS_GetPropertyStr(ctx, r, "dial");
+    if (JS_IsObject(dial)) v.dialStrokes = typedArray<float>(ctx, dial, "strokes"), v.dialLabels = typedArray<float>(ctx, dial, "labels");
+    JS_FreeValue(ctx, dial);
+  }
+  {
     const double tank = num(ctx, r, "nitroTank");
     v.nitroTank = std::isnan(tank) ? -1.0f : float(tank);
     v.nitroOn = num(ctx, r, "nitroOn") > 0.5;
