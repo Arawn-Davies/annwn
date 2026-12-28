@@ -59,6 +59,26 @@ static float drawn(const Geometry& g, float x, float z) {
 }
 
 int main() {
+  // where the land runs out and no world has distant ground: made from the land's own edge
+  {
+    const auto edge = [](const Land::Near& n) { return 60 + 20 * std::sin(float(n.x) / 400); };
+    DistantHeights own;  // (a world's, west of x = 102000: a plain 90 m up)
+    own.add(41, 98000, 34000, 100, std::vector<float>(41 * 41, 90.f));
+    own.add(41, 98000, 38000, 100, std::vector<float>(41 * 41, 90.f));
+    const std::vector<MadeGround> made = groundPast(SEA, own, edge);
+    DistantHeights all = own;
+    for (const MadeGround& m : made) all.add(MadeGround::N, m.x0, m.z0, MadeGround::STEP, m.heights);
+    bool everywhere = true;
+    for (float z = 36360; z < 36352 + 3200; z += 170)
+      for (float x = 97300 - 3000; x < 256256 + 3000; x += 1700) everywhere &= !std::isnan(all.at(x, z));
+    check(everywhere, "there's ground all along the land's edge");
+    check(!made.empty() && std::isnan(all.at(120000, 36352 + 9000)), "and none out at sea");
+    float off = 0, seam = 0;
+    for (float x = 110080; x < 150000; x += 128) off = std::max(off, std::fabs(all.at(x, 36352) - (60 + 20 * std::sin(x / 400))));
+    for (float z = 36480; z < 39500; z += 128) seam = std::max(seam, std::fabs(all.at(102016, z) - 90));
+    check(off < 0.5f, "it meets the land's edge at the height it has there");
+    check(seam < 1, "and the ground that is there, with no step");
+  }
   // the distant ground's own heights, for the maps
   {
     DistantHeights own;

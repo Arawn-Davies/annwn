@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <unordered_map>
 #include <vector>
 
@@ -33,6 +34,8 @@ class DistantHeights {
   void add(int n, float x0, float z0, float step, std::vector<float> heights);
   /** The height at (x, z), the higher where two lie over each other; NaN off them all. */
   float at(float x, float z) const;
+  /** The height at the edge of the nearest of them to (x, z), and how far off that is; NaN if there are none. */
+  std::pair<float, float> nearest(float x, float z) const;
 
  private:
   struct Piece {
@@ -43,6 +46,20 @@ class DistantHeights {
   std::vector<Piece> pieces_;
   std::unordered_map<int64_t, std::vector<int>> in_;  // those touching each square of the map
 };
+
+/** A square of ground made past the tiles where no world has any distant ground: its corner, and its points' heights. */
+struct MadeGround {
+  static constexpr int N = 33;
+  static constexpr float STEP = 128;
+  float x0, z0;
+  std::vector<float> heights;
+};
+/**
+ * The ground for every place within the shelf (channel.h) that `own` has none for. Its height is that of the land's edge
+ * (`edge`): the average at the place nearest and those nearest to four points half as far from it, so the edge's bumps
+ * aren't drawn out as ridges; run into `own`'s over the last 2 km. The web game's: src/world/world.ts.
+ */
+std::vector<MadeGround> groundPast(const Land& land, const DistantHeights& own, const std::function<float(const Land::Near&)>& edge);
 
 struct ShoreColours {
   glm::vec3 sand, shore, rock, field;

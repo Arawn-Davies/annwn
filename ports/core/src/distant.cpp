@@ -93,6 +93,52 @@ float DistantHeights::at(float x, float z) const {
   return top;
 }
 
+std::pair<float, float> DistantHeights::nearest(float x, float z) const {
+  float best = std::numeric_limits<float>::infinity(), bx = 0, bz = 0;
+  for (const Piece& p : pieces_) {
+    const float wide = float(p.n - 1) * p.step, nx = std::clamp(x, p.x0, p.x0 + wide), nz = std::clamp(z, p.z0, p.z0 + wide), away = std::hypot(x - nx, z - nz);
+    if (away < best) best = away, bx = nx, bz = nz;
+  }
+  return {std::isinf(best) ? NAN : at(bx, bz), best};
+}
+
+std::vector<MadeGround> groundPast(const Land& land, const DistantHeights& own, const std::function<float(const Land::Near&)>& edge) {
+  constexpr float SEAM = 2048, UNDER = 3;  // metres: it's run into the ground there is over this far, and goes on this far under it
+  constexpr float SIDE = float(MadeGround::N - 1) * MadeGround::STEP;
+  std::vector<MadeGround> out;
+  if (!land.given()) return out;
+  const auto [x0, z0, x1, z1] = land.around();
+  const auto height = [&](float x, float z) {
+    const float there = own.at(x, z);
+    if (!std::isnan(there)) return there - UNDER;
+    const Land::Near near = land.nearest(x, z);
+    if (std::isinf(near.away)) return float(CHANNEL_BED);
+    float sum = edge(near);
+    const double by = near.away / 2;
+    for (const auto& [dx, dz] : {std::pair{-by, 0.0}, {by, 0.0}, {0.0, -by}, {0.0, by}}) sum += edge(land.nearest(x + dx, z + dz));
+    const auto [seam, away] = own.nearest(x, z);
+    const float w = std::isnan(seam) ? 0 : std::clamp(1 - away / SEAM, 0.f, 1.f);
+    return glm::mix(sum / 5, seam, w * w * (3 - 2 * w));
+  };
+  for (float z = std::floor(float(z0) / SIDE) * SIDE; z < z1; z += SIDE)
+    for (float x = std::floor(float(x0) / SIDE) * SIDE; x < x1; x += SIDE) {
+      bool wanted = false;
+      for (int j = 0; j < MadeGround::N && !wanted; j++)
+        for (int i = 0; i < MadeGround::N && !wanted; i++) {
+          const float px = x + float(i) * MadeGround::STEP, pz = z + float(j) * MadeGround::STEP;
+          const double far = land.depth(px, pz);
+          wanted = far > CHANNEL_EDGE && !std::isinf(far) && std::isnan(own.at(px, pz));
+        }
+      if (!wanted) continue;
+      MadeGround m{x, z, {}};
+      m.heights.reserve(size_t(MadeGround::N) * MadeGround::N);
+      for (int j = 0; j < MadeGround::N; j++)
+        for (int i = 0; i < MadeGround::N; i++) m.heights.push_back(height(x + float(i) * MadeGround::STEP, z + float(j) * MadeGround::STEP));
+      out.push_back(std::move(m));
+    }
+  return out;
+}
+
 DistantPiece layDistant(Geometry& g, const glm::vec3& at, const std::vector<float>& before, const Land& land, const ShoreColours& paint) {
   DistantPiece out;
   const int n = int(std::lround(std::sqrt(double(g.v.size()))));

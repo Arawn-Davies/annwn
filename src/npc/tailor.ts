@@ -46,9 +46,10 @@ export function keep(id: number, one: Made) {
 }
 
 /** The great shaggy man, to send. */
-export function tailorShaggy(): Sent {
+export const tailorShaggy = (): Sent => finish(shaggyJob());
+function* shaggyJob(): Job<Sent> {
   const arrays: ArrayBuffer[] = [], keep = (a: ArrayLike<number>, as: typeof Float32Array | typeof Uint32Array) => arrays.push(as.from(a as number[]).buffer as ArrayBuffer) - 1;
-  const parts = Object.entries(finish(shaggyParts())).map(([name, g]) => [name, keep(g.index!.array, Uint32Array), ...["position", "normal", "color"].map((k) => keep(g.attributes[k].array, Float32Array))]);
+  const parts = Object.entries(yield* shaggyParts()).map(([name, g]) => [name, keep(g.index!.array, Uint32Array), ...["position", "normal", "color"].map((k) => keep(g.attributes[k].array, Float32Array))]);
   return { plan: JSON.stringify(parts), arrays };
 }
 export function shaggyFrom({ plan, arrays }: Sent): Shaggy {
@@ -66,8 +67,8 @@ export function crowdJob(id: number): Job<Likeness> {
 }
 type Told = { at: Likeness["at"]; poses: number; levels: Part[][]; gun?: { id: NonNullable<Likeness["gun"]>["id"]; shape: Part } };
 /** Somebody in the crowd, to send. */
-function tailorCrowd(id: number): Sent {
-  const { at, levels, gun, poses } = finish(crowdJob(id)), arrays: ArrayBuffer[] = [poses.buffer as ArrayBuffer];
+function* tailorCrowd(id: number): Job<Sent> {
+  const { at, levels, gun, poses } = yield* crowdJob(id), arrays: ArrayBuffer[] = [poses.buffer as ArrayBuffer];
   const keep = (a: ArrayLike<number> & { buffer: ArrayBufferLike }) => arrays.push(a.buffer as ArrayBuffer) - 1;
   const part = (g: T.BufferGeometry): Part => ({
     index: keep(Uint32Array.from(g.index!.array)),
@@ -86,10 +87,13 @@ export function likenessFrom({ plan, arrays }: Sent): Likeness {
 }
 
 /** What the second engine's asked for. */
-export function tailorFor(id: number): Sent {
-  if (id === SHAGGY) return tailorShaggy();
-  if (id >= CROWD) return tailorCrowd(id);
-  const whole = finish(clothesJob(id));
+export const tailorFor = (id: number): Sent => finish(tailorJob(id));
+/** The same a piece at a time: the desktop game closing leaves it between two of them (cut off in the middle of one, the
+ * script engine fell over). */
+export function* tailorJob(id: number): Job<Sent> {
+  if (id === SHAGGY) return yield* shaggyJob();
+  if (id >= CROWD) return yield* tailorCrowd(id);
+  const whole = yield* clothesJob(id);
   const { worn, head, lengths, short } = whole;
   // (a skirt's shape is worked out as it hangs, by functions, and those can't be sent: none of the crowd has one)
   if (worn!.hanging.length) throw new Error(`person ${id} wears something that hangs`);

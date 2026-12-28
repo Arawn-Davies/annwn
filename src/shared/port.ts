@@ -189,7 +189,7 @@ import { SKIN_GLSL, skinTable, vertexCodes } from "../world/skins";
 import { MATTER_GLSL } from "../world/matter";
 import type { Tailored } from "../npc/tailor";
 /** For the second engine, which makes the crowd's clothes (ports/core/src/tailor.cpp). */
-export { tailorFor } from "../npc/tailor";
+export { tailorJob } from "../npc/tailor";
 export { TAILORED } from "../npc/looks";
 import { GLASS_GLSL, damagedPanes } from "../world/glass";
 import { CLOSE_DETAIL_GLSL as patterns } from "../render/closeDetail";

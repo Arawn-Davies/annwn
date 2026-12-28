@@ -2,6 +2,7 @@
 // (src/world/channel.ts, and keptOn in src/ui/minimap.ts), held to them by src/world/channelNative.test.ts.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -38,7 +39,7 @@ inline std::vector<int> runsOf(const std::vector<std::pair<int, int>>& tiles) {
 class Land {
  public:
   Land() = default;
-  Land(const std::vector<int>& runs, float size) : size_(size), reach_(int(std::ceil(CHANNEL_SHELF / size)) + 1), given_(true) {
+  Land(const std::vector<int>& runs, float size) : size_(size), reach_(int(std::ceil(CHANNEL_SHELF / size)) + 1), given_(true), runs_(runs) {
     if (runs.size() < 3) return;
     int i1 = runs[2], j1 = runs[0];
     i0_ = runs[1], j0_ = runs[0];
@@ -59,6 +60,25 @@ class Land {
     for (size_t k = 0; k < along_.size(); k++) known_[k].store(-1, std::memory_order_relaxed);
   }
   bool given() const { return given_; }
+  /** The place on the tiles nearest to (x, z), the tile it's on, and how far off it is (infinity: none within reach). */
+  struct Near {
+    double x = 0, z = 0;
+    int tx = 0, tz = 0;
+    double away = std::numeric_limits<double>::infinity();
+  };
+  Near nearest(double x, double z) const {
+    Near out;
+    for (size_t k = 0; k + 2 < runs_.size(); k += 3) {
+      const int tz = runs_[k], first = runs_[k + 1], last = runs_[k + 2];
+      if (std::fabs(tz * size_ - z) > (reach_ + 1) * size_) continue;
+      const double nx = std::clamp(x, first * size_, (last + 1) * size_), nz = std::clamp(z, tz * size_, (tz + 1) * size_), away = std::hypot(x - nx, z - nz);
+      if (away < out.away) out = {nx, nz, std::clamp(int(std::floor(nx / size_)), first, last), tz, away};
+    }
+    return out;
+  }
+  float size() const { return float(size_); }
+  /** The box round its tiles and the shelf past them, metres: x0, z0, x1, z1. */
+  std::array<double, 4> around() const { return {i0_ * size_, j0_ * size_, (i0_ + wide_ - 1) * size_, (j0_ + deep_ - 1) * size_}; }
   double depth(double x, double z) const {
     const double u = x / size_ - i0_, v = z / size_ - j0_, fi = std::floor(u), fj = std::floor(v);
     if (!(fi >= 0 && fj >= 0 && fi < wide_ - 1 && fj < deep_ - 1)) return std::numeric_limits<double>::infinity();
@@ -86,6 +106,7 @@ class Land {
   double size_ = 256;
   int reach_ = 0, i0_ = 0, j0_ = 0, wide_ = 0, deep_ = 0;
   bool given_ = false;
+  std::vector<int> runs_;
   std::vector<uint16_t> along_;  // along each row of tiles, how many from each corner to the nearest of the row's
   std::unique_ptr<std::atomic<float>[]> known_;
 };

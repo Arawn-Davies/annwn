@@ -103,6 +103,12 @@ std::string readAll(const std::string& path) {
   return ss.str();
 }
 
+/** Whether it's sea at a place past the worlds' ground. */
+bool seaPast(float x, float z, const Land& land, const DistantHeights& distant, float seaLevel) {
+  if (std::isinf(land.depth(x, z))) return true;
+  const float h = distant.at(x, z);
+  return !(h > seaLevel) || channelBed(h, x, z, land) <= seaLevel;
+}
 }  // namespace
 
 MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int(float, float)>& worldAt, const Land& land, const DistantHeights& distant, float seaLevel, const std::string& wastedMap) {
@@ -122,8 +128,13 @@ MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int
     std::printf("map: can't read %s\n", (dir + "map.bin").c_str());
     return;
   }
-  if (worlds.size() > 1) uncoast(img, w_, h_, scale_, x0_, z0_, 0, worldAt);
-  for (size_t k = 1; k < worlds.size(); k++) join(img, worlds[k], int(k), worldAt);
+  // (whose ground a place is on, or that there's land there past them all: no coast of their own pictures' is left by either)
+  const auto groundAt = [&](float x, float z) {
+    const int world = worldAt(x, z);
+    return world < 0 && land.given() && !seaPast(x, z, land, distant, seaLevel) ? int(worlds.size()) : world;
+  };
+  if (worlds.size() > 1) uncoast(img, w_, h_, scale_, x0_, z0_, 0, groundAt);
+  for (size_t k = 1; k < worlds.size(); k++) join(img, worlds[k], int(k), groundAt);
   if (land.given()) pastGround(img, worldAt, land, distant, seaLevel);
   glGenTextures(1, &texture_);
   glBindTexture(GL_TEXTURE_2D, texture_);
@@ -163,11 +174,7 @@ void MapView::pastGround(std::vector<unsigned char>& img, const std::function<in
   x0_ -= float(by) / scale_, z0_ -= float(by) / scale_;
   w_ = wide, h_ = deep;
   margin_ = 0;
-  const auto sea = [&](float x, float z) {
-    if (std::isinf(land.depth(x, z))) return true;
-    const float h = distant.at(x, z);
-    return !(h > seaLevel) || channelBed(h, x, z, land) <= seaLevel;
-  };
+  const auto sea = [&](float x, float z) { return seaPast(x, z, land, distant, seaLevel); };
   const auto x = [&](float i) { return x0_ + i / scale_; };
   const auto z = [&](float j) { return z0_ + j / scale_; };
   // (rows of it on as many threads as there are cores to spare)

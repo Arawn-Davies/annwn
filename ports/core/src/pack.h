@@ -101,8 +101,8 @@ class Pack {
   const Land& land() const { return land_; }
   const std::vector<int>& landRuns() const { return landRuns_; }
   float tileSize() const { return tileSize_; }
-  /** The distant ground's own heights, all of it, read now. */
-  DistantHeights distantHeights();
+  /** The distant ground's own heights, all of it, with what's made where there's none (kept from the start: once only). */
+  DistantHeights takeDistantHeights() { return std::move(heights_); }
   /** The distant ground's height at (x, z), where no world has a tile; NaN where one has, or there's none. */
   float distantAt(float x, float z) const;
   /** Whether the world is in sectors (sectors.json): its floor then comes and goes with them (addFloor, dropFloor). */
@@ -120,6 +120,13 @@ class Pack {
 
  private:
   LoadedUnit load(int unit);
+  /** The distant ground's own heights, all of it, read now. */
+  DistantHeights distantHeights();
+  /** Ground past the tiles where no world has any (distant.h groundPast), each square a unit that's always there. */
+  void makeGround();
+  LoadedUnit loadMade(int unit, const MadeGround& ground) const;
+  std::unordered_map<int, MadeGround> made_;  // by its unit
+  DistantHeights heights_;
   /** A unit's meshes: those kept, or (a newer pack's) read from pack-meta.bin. */
   std::vector<PackMesh> meshesOf(int unit);
   void run();

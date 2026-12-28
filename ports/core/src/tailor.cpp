@@ -88,19 +88,17 @@ void Tailor::run() {
   quietly();
   JSRuntime* rt = JS_NewRuntime();
   JS_SetMaxStackSize(rt, 256 * 1024);  // (a thread's own stack is small: 512 KB on macOS)
-  // the game closing doesn't wait for the clothes being made
-  JS_SetInterruptHandler(rt, [](JSContext*, void* stop) { return static_cast<std::atomic<bool>*>(stop)->load() ? 1 : 0; }, &stop_);
   JSContext* ctx = JS_NewContext(rt);
   JSValue ran = JS_Eval(ctx, ALONE, std::char_traits<char>::length(ALONE), "alone.js", JS_EVAL_TYPE_GLOBAL);
   JS_FreeValue(ctx, ran);
   ran = JS_Eval(ctx, logic_.c_str(), logic_.size(), "logic.js", JS_EVAL_TYPE_GLOBAL);
   bool good = !JS_IsException(ran);
-  if (!good && !stop_) complain(ctx, "logic.js");
+  if (!good) complain(ctx, "logic.js");
   JS_FreeValue(ctx, ran);
   std::string().swap(logic_);
-  JSValue global = JS_GetGlobalObject(ctx), game = JS_GetPropertyStr(ctx, global, "Game"), make = JS_GetPropertyStr(ctx, game, "tailorFor");
+  JSValue global = JS_GetGlobalObject(ctx), game = JS_GetPropertyStr(ctx, global, "Game"), make = JS_GetPropertyStr(ctx, game, "tailorJob");
   if (good && !JS_IsFunction(ctx, make)) {
-    std::printf("tailor: logic.js has no tailorFor\n");
+    std::printf("tailor: logic.js has no tailorJob\n");
     good = false;
   }
   if (good) {
@@ -127,10 +125,25 @@ void Tailor::run() {
       if (stop_) break;
       id = wanted_.front();
     }
-    JSValue arg = JS_NewInt32(ctx, id), sent = JS_Call(ctx, make, game, 1, &arg);
+    // (a piece at a time: the game closing doesn't wait for the whole of it. Not by the engine's own way of being cut off,
+    // JS_SetInterruptHandler: in the middle of a generator that's a crash now and then, as it frees an array)
+    JSValue arg = JS_NewInt32(ctx, id), job = JS_Call(ctx, make, game, 1, &arg), next = JS_GetPropertyStr(ctx, job, "next"), sent = JS_UNDEFINED;
+    for (bool done = false; !done && !stop_;) {
+      JSValue step = JS_Call(ctx, next, job, 0, nullptr), ended = JS_GetPropertyStr(ctx, step, "done");
+      done = JS_IsException(step) || JS_ToBool(ctx, ended) != 0;
+      if (done) sent = JS_IsException(step) ? JS_EXCEPTION : JS_GetPropertyStr(ctx, step, "value");
+      JS_FreeValue(ctx, ended);
+      JS_FreeValue(ctx, step);
+    }
+    JS_FreeValue(ctx, next);
+    JS_FreeValue(ctx, job);
+    if (stop_) {
+      JS_FreeValue(ctx, sent);
+      break;
+    }
     Clothes clothes;
     const bool made = !JS_IsException(sent) && read(ctx, sent, clothes);
-    if (!made && !stop_) complain(ctx, "tailorFor");
+    if (!made) complain(ctx, "tailorJob");
     JS_FreeValue(ctx, sent);
     std::lock_guard<std::mutex> hold(lock_);
     wanted_.erase(std::remove(wanted_.begin(), wanted_.end(), id), wanted_.end());

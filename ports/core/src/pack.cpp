@@ -146,6 +146,7 @@ Pack::Pack(const std::vector<Place>& worlds, std::function<void(float)> progress
       first = end;
     }
   }
+  if (land_.given()) makeGround();
   size_t meshes = 0;
   for (const auto& u : units_) meshes += u.meshes.size();
   std::printf("pack: %zu units, %zu meshes, %zu worlds\n", units_.size(), meshes, sources_.size());
@@ -458,7 +459,76 @@ void Pack::sinkBackdrop(const PackMesh& m, int source, std::vector<float>& posit
   }
 }
 
+static const ShoreColours SHORE{rgb(0xcdbf90), rgb(0x9c9379), rgb(0x7b776d), rgb(0x7b964c)};  // (COVER_COLOURS, src/shared/look.ts)
+
+void Pack::makeGround() {
+  heights_ = distantHeights();
+  if (lows_.empty()) return;
+  const auto cell = [&](int tx, int tz) { return tx < tx0_ || tz < tz0_ || tx >= tx0_ + tw_ || tz >= tz0_ + th_ ? size_t(-1) : size_t(tz - tz0_) * tw_ + (tx - tx0_); };
+  // the land's edge: the lowest ground of the tile's 64 m square there
+  const auto edge = [&](const Land::Near& n) {
+    const size_t c = cell(n.tx, n.tz);
+    if (std::isinf(n.away) || c == size_t(-1) || lowAt_[c] < 0) return 0.f;
+    const auto square = [&](double v, int t) { return size_t(std::clamp(int((v / tileSize_ - t) * 4), 0, 3)); };
+    return lows_[size_t(lowAt_[c]) * 16 + square(n.z, n.tz) * 4 + square(n.x, n.tx)] * hScale_ + hOffset_;
+  };
+  for (MadeGround& m : groundPast(land_, heights_, edge)) {
+    PackMesh mesh;
+    mesh.name = "backdrop:made";
+    mesh.vertices = uint32_t(m.heights.size());
+    mesh.matrix[3] = glm::vec4(m.x0, 0, m.z0, 1);
+    const float side = float(MadeGround::N - 1) * MadeGround::STEP;
+    mesh.lo = glm::vec3(m.x0, CHANNEL_BED - 1, m.z0);
+    mesh.hi = glm::vec3(m.x0 + side, *std::max_element(m.heights.begin(), m.heights.end()) + 1, m.z0 + side);
+    PackUnit unit;
+    unit.x = m.x0 + side / 2, unit.z = m.z0 + side / 2;
+    unit.meshes.push_back(mesh);
+    heights_.add(MadeGround::N, m.x0, m.z0, MadeGround::STEP, m.heights);
+    made_.emplace(int(units_.size()), std::move(m));
+    units_.push_back(std::move(unit));
+  }
+  std::printf("ground made past the land's edge: %zu squares\n", made_.size());
+}
+
+LoadedUnit Pack::loadMade(int unit, const MadeGround& ground) const {
+  constexpr int N = MadeGround::N;
+  constexpr float STEP = MadeGround::STEP, DOWN = 50;  // metres it's let down by under the tiles, from their edge in
+  LoadedUnit out;
+  out.unit = unit;
+  out.meshes = units_[size_t(unit)].meshes;
+  const auto tiled = [&](float x, float z) {
+    const int tx = int(std::floor(x / tileSize_)), tz = int(std::floor(z / tileSize_));
+    return tx >= tx0_ && tz >= tz0_ && tx < tx0_ + tw_ && tz < tz0_ + th_ && tiled_[size_t(tz - tz0_) * tw_ + (tx - tx0_)];
+  };
+  const auto h = [&](int i, int j) { return ground.heights[size_t(std::clamp(j, 0, N - 1)) * N + size_t(std::clamp(i, 0, N - 1))]; };
+  const glm::vec3 shore = rgb(0x9c9379), grass = rgb(0x5d7b42);  // (COVER_COLOURS, src/shared/look.ts; backdropColour, world.ts)
+  Arrays a;
+  for (int j = 0; j < N; j++)
+    for (int i = 0; i < N; i++) {
+      const float lx = float(i) * STEP, lz = float(j) * STEP, x = ground.x0 + lx, z = ground.z0 + lz;
+      const bool under = tiled(x - 1, z - 1) && tiled(x + 1, z - 1) && tiled(x - 1, z + 1) && tiled(x + 1, z + 1);
+      const float y = channelBed(h(i, j), x, z, land_) - (under ? DOWN : 0);
+      const glm::vec3 normal = glm::normalize(glm::vec3(h(i - 1, j) - h(i + 1, j), 2 * STEP, h(i, j - 1) - h(i, j + 1)));
+      const glm::vec3 colour = glm::mix(shore, grass, std::clamp((h(i, j) - 2.5f) / 5.5f, 0.f, 1.f));
+      for (int k = 0; k < 3; k++) a.normal.push_back(normal[k]), a.colour.push_back(colour[k]);
+      a.position.insert(a.position.end(), {lx, y, lz});
+    }
+  for (uint32_t j = 0; j + 1 < N; j++)
+    for (uint32_t i = 0; i + 1 < N; i++) {
+      const uint32_t p = j * N + i, q = p + 1, r = p + N, s = r + 1;
+      a.index.insert(a.index.end(), {p, s, q, p, r, s});
+    }
+  out.geometry.push_back(fromArrays(a, 0xffffff, 0));
+  addGridLods(out.geometry.back());
+  out.distant.push_back(layDistant(out.geometry.back(), glm::vec3(ground.x0, 0, ground.z0), ground.heights, land_, SHORE));
+  out.far.emplace_back();
+  out.instances.emplace_back();
+  out.tints.emplace_back();
+  return out;
+}
+
 LoadedUnit Pack::load(int unit) {
+  if (const auto m = made_.find(unit); m != made_.end()) return loadMade(unit, m->second);
   LoadedUnit out;
   out.unit = unit;
   out.meshes = meshesOf(unit);
@@ -516,8 +586,7 @@ LoadedUnit Pack::load(int unit) {
     // terrain grids (the tiles, the backdrop): their coarser versions for far away, made here off the main thread
     if (!m.instance.present() && (m.name.rfind("tile", 0) == 0 || units_[size_t(unit)].kind == PackUnit::Always)) addGridLods(out.geometry.back());
     if (distant) {
-      static const ShoreColours paint{rgb(0xcdbf90), rgb(0x9c9379), rgb(0x7b776d), rgb(0x7b964c)};  // (COVER_COLOURS, src/shared/look.ts)
-      out.distant.push_back(layDistant(out.geometry.back(), glm::vec3(m.matrix[3]), before, land_, paint));
+      out.distant.push_back(layDistant(out.geometry.back(), glm::vec3(m.matrix[3]), before, land_, SHORE));
     }
     std::vector<float> inst, tint;
     if (m.instance.present()) {

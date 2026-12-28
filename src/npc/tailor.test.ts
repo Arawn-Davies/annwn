@@ -4,7 +4,7 @@ import { dressFigures, putOn } from "./avatar";
 import { buildHumanFigure, createCrowd, pedestrianLook } from "./human";
 import { likenessJob } from "./likeness";
 import { CROWD, crowdLook } from "./looks";
-import { likenessFrom, madeFrom, tailorFor, type Sent } from "./tailor";
+import { likenessFrom, madeFrom, tailorFor, tailorJob, type Sent } from "./tailor";
 import { finish } from "../shared/slices";
 import { buildWalkGraph } from "./pedestrians";
 
@@ -84,3 +84,13 @@ test("with a tailor the crowd waits for each person, making none itself", () => 
   expect(new Set(crowd.throng!.pieces.filter((m) => m.count).map((m) => m.userData.look)).size).toBe(2);
   expect((crowd.group.children[0] as THREE.InstancedMesh).count).toBe(0);
 }, 60000);
+
+test("the clothes are made in pieces, so the game closing can leave them between two", () => {
+  for (const id of [3, CROWD + 12]) {
+    const job = tailorJob(id);
+    let pieces = 0, step = job.next();
+    for (; !step.done; step = job.next()) pieces++;
+    expect(pieces).toBeGreaterThan(50);
+    expect(step.value.plan).toBe(tailorFor(id).plan);
+  }
+});
