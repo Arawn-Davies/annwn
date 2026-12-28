@@ -1,9 +1,10 @@
 import { locksJob, onChains, drapedHair, looseStyle, tiedStyle } from "./locks";
 import { facingJob, portraitMesh, sourceJob } from "./portraitMesh";
+import { EYE, faceShapeJob, overNeck } from "./faceShape";
 import { closeDetail } from "../render/closeDetail";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { weatherLayer, type Appearance, tones, fabric, hairDyes } from "./appearance";
+import { sliderKeys, weatherLayer, type Appearance, tones, fabric, hairDyes } from "./appearance";
 import { BONE_COUNT, HIP, bodyFormJob, boneMatrices, rimJob, type Form } from "./body";
 import { box, chestEase, cord, loft, oval, tint, wearJob, type Worn } from "./clothes";
 import { type Job, finish } from "../shared/slices";
@@ -61,6 +62,22 @@ export function* portraitJob(a: Appearance, cabin = false, crown?: G[]): Job<G> 
   const jaw = (female ? 0.88 : 1) * (a.face === "Angular" ? 1.13 : a.face === "Oval" ? 0.94 : 1);
   const lip = new T.Color(skin).lerp(new T.Color(0x923e40),female?0.58:0.42).getHex();
   const parts: G[] = [];
+  const shape = cabin ? undefined : yield* faceShapeJob(a);
+  /** Where glasses sit: on the bridge of the nose, wherever that's gone. */
+  const bridge = a.glasses === "None" || !shape ? [0,0,0] : shape.near(0,0.134,-0.112);
+  /** `g` moved as the skin it lies on has, each of its points by its own. */
+  const onFace = (g: G) => {
+    if (!shape) return g;
+    const p = g.attributes.position;
+    for (let i=0;i<p.count;i++) {
+      const [x,y,z] = shape.near(p.getX(i),p.getY(i),p.getZ(i));
+      // (and 2 mm further out: between its points the skin may have gone further than they have)
+      const out = 0.002/(Math.hypot(p.getX(i),p.getZ(i)+0.02) || 1);
+      p.setXYZ(i,p.getX(i)*(1+out)+x,p.getY(i)+y,p.getZ(i)+(p.getZ(i)+0.02)*out+z);
+    }
+    g.computeVertexNormals();
+    return g;
+  };
   if (!cabin) {
     yield* sourceJob(female,"head");
     yield;
@@ -80,6 +97,7 @@ export function* portraitJob(a: Appearance, cabin = false, crown?: G[]): Job<G> 
         p.setY(i,y+front*(0.0036*corner+0.0014*cheek));
         p.setX(i,p.getX(i)*(1+0.042*corner*front));
       }
+      if (shape) p.setXYZ(i,p.getX(i)+shape.move[3*i],p.getY(i)+shape.move[3*i+1],p.getZ(i)+shape.move[3*i+2]);
       // Trim the hidden skull to fit beneath the close-cut scalp.
       if (a.hair !== "Bald" && y>0.108) {
         const back = T.MathUtils.smoothstep(p.getZ(i),-0.027,0.032);
@@ -164,14 +182,19 @@ export function* portraitJob(a: Appearance, cabin = false, crown?: G[]): Job<G> 
   const iris = { Brown:0x483125, Blue:0x486c80, Green:0x4e664f, Grey:0x72787d }[a.eyes];
   for (const side of [-1,1]) {
     if (!cabin) {
-      const x=side*(female?0.0324:0.0335);
-      const eye = (g:G) => g.rotateY(-side*0.10).translate(x,0.134,-0.073);
+      const x=side*(female?EYE.female:EYE.male);
+      const e = shape?.eye ?? { x: 0, y: 0, z: 0, size: 1 };
+      const eye = (g:G) => g.scale(e.size,e.size,e.size).rotateY(-side*0.10).translate(x+side*e.x,EYE.y+e.y,EYE.z+e.z);
       add(eye(oval(0,0,0,0.0182,0.017,0.0181,24)),0xb5a69b);
       add(eye(oval(0,0,-0.017,0.0066,0.0066,0.0018,20)),0x302a28);
       add(eye(oval(0,0,-0.0176,0.0057,0.0057,0.0016,20)),iris);
       add(eye(oval(0,0,-0.0187,0.0029,0.0029,0.0008,14)),0x110f11);
       add(eye(oval(-0.0019,0.002,-0.0193,0.0009,0.0009,0.0004)),0xfff8ea);
-      add(cord(0.0027,[side*0.014,0.149,-0.099],[side*0.032,0.153,-0.099],[side*0.048,0.155,-0.093],[side*0.061,0.149,-0.08]),dye);
+      const brow = ([[0.014,0.149,-0.099],[0.032,0.153,-0.099],[0.048,0.155,-0.093],[0.061,0.149,-0.08]] as const).map(([bx,by,bz]) => {
+        const [mx,my,mz] = shape?.near(side*bx,by,bz) ?? [0,0,0];
+        return [side*bx+mx,by+my,bz+mz] as [number,number,number];
+      });
+      add(cord(0.0027,...brow),dye);
     } else {
       const x = side * 0.036;
       add(oval(side*0.092,0.117,0.001,0.015,0.031,0.018));
@@ -186,20 +209,21 @@ export function* portraitJob(a: Appearance, cabin = false, crown?: G[]): Job<G> 
     }
     if (a.glasses !== "None") {
       const x = side * 0.036;
-      add(new T.TorusGeometry(0.025,0.002,5,20).scale(1.11,0.78,1).translate(x,0.133,-0.124),0x202020);
-      add(cord(0.002,[side*0.063,0.136,-0.124],[side*0.099,0.139,0]),0x252528);
-      if (a.glasses === "Sunglasses") add(oval(x,0.133,-0.124,0.028,0.02,0.002,16),0x1a2329);
+      add(new T.TorusGeometry(0.025,0.002,5,20).scale(1.11,0.78,1).translate(x+bridge[0],0.133+bridge[1],-0.124+bridge[2]),0x202020);
+      add(cord(0.002,[side*0.063+bridge[0],0.136+bridge[1],-0.124+bridge[2]],[side*0.099,0.139,0]),0x252528);
+      if (a.glasses === "Sunglasses") add(oval(x+bridge[0],0.133+bridge[1],-0.124+bridge[2],0.028,0.02,0.002,16),0x1a2329);
     }
     if (a.beard === "Beard" || a.beard === "Moustache")
-      add(oval(0,0,0,0.018,0.006,0.005).rotateZ(-side*0.22).translate(side*0.014,0.082,-0.107),dye);
+      add(onFace(oval(0,0,0,0.018,0.006,0.005).rotateZ(-side*0.22).translate(side*0.014,0.082,-0.107)),dye);
   }
-  if (a.glasses !== "None") add(box(0,0.137,-0.124,0.021,0.003,0.004),0x242426);
+  if (a.glasses !== "None") add(box(bridge[0],0.137+bridge[1],-0.124+bridge[2],0.021,0.003,0.004),0x242426);
   if (a.beard === "Beard" || a.beard === "Stubble") {
     const beard = loft([[a.beard === "Beard" ? 0.003 : 0.022,0.012,0.021,-0.072],
       [0.033,0.055*jaw,0.05,-0.054],[0.057,0.079*jaw,0.084,-0.018],[0.066,0.08*jaw,0.085,-0.016]],20);
     const v = beard.getAttribute("position");
     for (let i=0; i<v.count; i++) v.setY(i,v.getY(i)+0.04*(Math.abs(v.getX(i))/0.085)**3);
     beard.computeVertexNormals();
+    onFace(beard);
     add(beard,a.beard === "Beard" ? dye : new T.Color(skin).lerp(new T.Color(dye),0.44).getHex());
   }
   const hairStart = parts.length;
@@ -299,9 +323,6 @@ export function* portraitJob(a: Appearance, cabin = false, crown?: G[]): Job<G> 
   yield;
   return mergeGeometries(parts);
 }
-
-/** How far a point of the head is above where it's joined on: a slant up from the throat to the nape. */
-const overNeck = (y: number, z: number) => y-0.018-0.57*(z+0.059);
 
 /**
  * Join the head to the body where the body stops: the points they share are the body's, facing as they do there, and the
@@ -479,7 +500,7 @@ export function dressForWeather(a: Appearance, weather: string, ...groups: T.Gro
 }
 const bodyKeyOf = (a: Appearance, weather: string) => [a.sex,a.build,a.skin,a.top,a.topColour,a.legs,a.legColour,a.hosiery,
   a.shoes,a.shoeColour,a.shoeTrim,a.accessory,a.accent,weatherLayer(a,weather)].join("/");
-const headKeyOf = (a: Appearance, weather: string) => [a.sex,a.build,a.skin,a.face,a.eyes,a.hair,a.dye,a.hat,a.beard,a.glasses,a.accent,
+const headKeyOf = (a: Appearance, weather: string) => [a.sex,a.build,a.skin,a.face,a.features,...sliderKeys.map(k => a[k]),a.eyes,a.hair,a.dye,a.hat,a.beard,a.glasses,a.accent,
   // (long hair lies on what they're wearing)
   looseStyle(a.hair) ? chestEase(a,weather) : 0].join("/");
 

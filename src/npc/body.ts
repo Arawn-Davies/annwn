@@ -66,7 +66,7 @@ function topology() {
   return { ...net(quads, n), half, twin, realFine: real * 2 * 4 * 6, weights };
 }
 /** How a mesh of quads is joined up, and the triangles one smoothing pass makes of it. */
-function net(quads: Uint32Array, n: number) {
+export function net(quads: Uint32Array, n: number) {
   const Q = quads.length / 4;
   // the edges, each with the one or two quads beside it
   const edges = new Map<number, number>(), ends: number[] = [], sides: number[] = [], edgeOf = new Uint32Array(Q * 4);
@@ -92,7 +92,7 @@ const mesh = () => (made ??= topology());
 
 /** One Catmull-Clark pass over values held `dim` to a point: the points, then the edges', then the quads'. */
 const smooth = (X: Float32Array, dim: number, on: Net = mesh()): Float32Array => finish(smoothJob(X, dim, on));
-function* smoothJob(X: Float32Array, dim: number, on: Net = mesh()): Job<Float32Array> {
+export function* smoothJob(X: Float32Array, dim: number, on: Net = mesh()): Job<Float32Array> {
   const { n, E, Q, quads, ends, sides, valence, around, border } = on;
   const out = new Float32Array((n + E + Q) * dim), face = (n + E) * dim;
   const facing = new Float32Array(n * dim), edging = new Float32Array(n * dim);
