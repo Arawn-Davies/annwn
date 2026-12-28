@@ -1,4 +1,6 @@
 #include "app.h"
+
+#include "waste.h"
 #include "dress.h"
 #include "gl.h"
 #include "files.h"
@@ -1201,7 +1203,9 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       }
       renderer_->cutGround(pm.name.rfind("tile", 0) == 0);
       renderer_->setFallen(!f.fallen.empty() && pm.name.rfind("buildings", 0) == 0);
-      renderer_->setWaste(f.waste.empty() ? 0 : wasteKind(pm.name));
+      const int waste = f.waste.empty() ? 0 : wasteKind(pm.name);
+      renderer_->setWaste(waste);
+      renderer_->seeInside(waste == 1 && halfDown(f.waste, pm.lo, pm.hi));
       if (pm.name.rfind("structure", 0) == 0) {
         // a castle: floodlit after dark (main.ts world.floodlit), its lamps placed the first time it's seen
         const float cx = (pm.lo.x + pm.hi.x) / 2, cz = (pm.lo.z + pm.hi.z) / 2;
@@ -1251,6 +1255,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   }
   renderer_->setFlood(0, 0, 0, 0);
   renderer_->setFallen(false);
+  renderer_->seeInside(false);
   renderer_->cutGround(true);
   renderer_->setWaste(3);
   renderer_->drawGround();

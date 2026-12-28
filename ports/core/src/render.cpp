@@ -1278,7 +1278,8 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod,
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(4, 4);
   }
-  if (m.twoSided) glDisable(GL_CULL_FACE);
+  const bool both = m.twoSided || bothSides_;
+  if (both) glDisable(GL_CULL_FACE);
   // Consecutive world chunks share a transform. Their mesh origins still differ.
   if (!plainModelSet_ || model != lastPlainModel_) {
     const glm::mat4 rel = relative(model);
@@ -1294,7 +1295,7 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod,
   draws++;
   triangles += n / 3;
   if (offset) glDisable(GL_POLYGON_OFFSET_FILL);
-  if (m.twoSided) glEnable(GL_CULL_FACE);
+  if (both) glEnable(GL_CULL_FACE);
 }
 
 /** What goes up for each copy: 16 numbers of matrix, 3 of colour and, a body's, where its bones are. */

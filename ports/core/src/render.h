@@ -169,6 +169,8 @@ class Renderer {
   /** What becomes of what's drawn next where a bomb's been (devastation.ts WASTE: 0 nothing, 1 rubble, 2 a tree, 3 the
    * ground). Costs nothing with none gone off. */
   void setWaste(int kind);
+  /** What's drawn next is seen from both sides, or as it was made: a building half down, seen in under (waste.h). */
+  void seeInside(bool both) { bothSides_ = both; }
   /** `alpha` below 1: see-through (draw it after the solid things); `unlit`: its own colour, as a flame. */
   void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false, int look = -1, bool trees = false);
   /** The world's looks (their photos and details), for draws that name one; none: everything plain. */
@@ -205,6 +207,7 @@ class Renderer {
   unsigned wasteGround_ = 0;     // and the finer one's (unit 13)
   float wasteGroundK_[4] = {0, 0, 1, 1};
   int wasteKind_ = 0;            // what the programs have been told (setWaste)
+  bool bothSides_ = false;       // (seeInside)
   float flood_ = 0;               // how brightly what's drawn now is floodlit (setFlood)
   std::vector<float> room_;      // (setRoom)
   bool cutOn_ = false;           // indoors: the ground cut from the room (setCut)
