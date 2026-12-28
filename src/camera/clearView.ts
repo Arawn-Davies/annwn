@@ -37,6 +37,8 @@ export type Probe = {
   solids?: { index: ObstacleIndex; spans: Spans };
   /** The ground's height. */
   ground?: (x: number, z: number) => number;
+  /** The floor where you are, in the ground's place: an underpass's. */
+  floor?: (x: number, z: number) => number;
   /** Vehicles about (one you're in, the pivot inside it, is passed over). */
   boxes?: Box[];
   /** The room you're in: its walls (flattened x, z corners) and its ceiling; the camera stays in it. */
@@ -151,11 +153,12 @@ export function clearView(pivot: V3, wanted: V3, probe: Probe): number {
     });
   }
 
-  if (probe.ground) {
+  const ground = probe.floor ?? probe.ground;
+  if (ground) {
     const n = Math.max(2, Math.ceil(len / GROUND_STEP));
     for (let k = 1; k <= n && k / n < first; k++) {
       const p = at(k / n);
-      if (p.y < probe.ground(p.x, p.z)) {
+      if (p.y < ground(p.x, p.z)) {
         first = Math.min(first, (k - 1) / n);
         break;
       }

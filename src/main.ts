@@ -108,6 +108,7 @@ import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, addTops, buildTopIndex, insideAny, moveBody, resolve, topUnder, lowerBlock } from "./world/obstacles";
+import { floorUnder as underpassAt, keptIn, viewIn } from "./world/underpass";
 import { createRobberies } from "./game/robbery";
 import { useOf } from "./world/usage";
 import { buildInterior, doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "./world/interiors";
@@ -424,6 +425,7 @@ async function start(): Promise<void> {
   const camera = new THREE.PerspectiveCamera(60, 1, 1, 80000);
   // The floor is solid: the terrain, or the sea where the terrain is under water.
   let floorAt = (_x: number, _z: number, _y?: number) => SEA_LEVEL;
+  const unders = region().underpasses ?? []; // (world/underpass.ts)
   // The player is a figure like everyone else, in clothes of their own.
   const player = buildHumanFigure(4242, true, true);
   const figure = player.group;
@@ -542,11 +544,12 @@ async function start(): Promise<void> {
       // your body against the blocks, as drawn (obstacles.ts): over, under or stood on them, else in your way;
       // the move judged as one, from where you were (in a jump: over the fences, nothing else)
       const index = probe === "hop" && hopIndex ? hopIndex : obstacles;
+      const under = keptIn(unders, x, z, feet ?? floorAt(x, z, radius >= ON_FOOT ? controls.car()?.y : undefined), radius); // (in an underpass: its walls)
       const prior = probe === true || probe === "end" ? undefined : radius >= ON_FOOT ? lastCarAt : lastWalkerAt;
       const from = prior && Math.hypot(x - prior.x, z - prior.z) <= (radius >= ON_FOOT ? 25 : 5) ? prior : undefined; // (put somewhere: no move)
       if (from && radius >= ON_FOOT && movingCar) scenery.strike(x,z,radius,movingCar,index);
       if (from && radius >= ON_FOOT && movingCar && index) scenery.trees.car(index, from, { x,z }, radius, movingCar);
-      let clear = index ? moveBody(from, { x, z }, radius, index, spans, feet ?? floorAt(x, z), probe === "hop" && feet !== undefined ? feet-floorAt(x,z) : 0) : { x, z };
+      let clear = under ?? (index ? moveBody(from, { x, z }, radius, index, spans, feet ?? floorAt(x, z), probe === "hop" && feet !== undefined ? feet-floorAt(x,z) : 0) : { x, z });
       // and the parked aircraft, and to you on foot your parked car (only the free camera goes through things)
       clear = clearOfBodies(clear, radius, feet ?? floorAt(x, z), [...parkedPlanes(clear.x, clear.z), ...(radius >= ON_FOOT && probe !== true ? [] : [...pursuing(clear.x, clear.z), ...(wrecks?.loose.solids(clear.x, clear.z) ?? [])]),
         ...(movingCar && radius < ON_FOOT && !cycling && controls.mode() === "walk" ? [carSolid(movingCar, CAR_RADIUS)] : [])]);
@@ -1738,7 +1741,7 @@ async function start(): Promise<void> {
   };
 
   // Traffic: cars on the roads, more by day and at rush hour, few at night, coming and going out of sight.
-  const trafficSystem = createTraffic(publicRoads, (x, z, y) => world.floorHeight(x, z, y)); // no traffic on the private land either
+  const trafficSystem = createTraffic(publicRoads, (x, z, y) => world.floorHeight(x, z, y), (x, z) => !!underpassAt(unders, x, z)); // no traffic on the private land either
   const traffic = trafficSystem.vehicles;
   // the guns of what you drive and fly (combat/mounted.ts), and the crosshairs
   const inTank = () => controls.mode() === "drive" && !!controls.car()?.tracked;
@@ -3402,7 +3405,7 @@ async function start(): Promise<void> {
     const boxes: Box[] = [];
     for (const v of traffic) {
       const at = vehiclePose(v, trafficSystem.driveGraph);
-      if (near(at.x, at.z)) boxes.push({ ...at, y: world.groundHeight(at.x, at.z), ...CAR_BOX });
+      if (near(at.x, at.z)) boxes.push({ ...at, y: v.y ?? world.groundHeight(at.x, at.z), ...CAR_BOX });
     }
     const mine = controls.car();
     if (mine && near(mine.x, mine.z)) boxes.push({ x: mine.x, y: mine.y, z: mine.z, heading: mine.heading, ...CAR_BOX });
@@ -3410,6 +3413,8 @@ async function start(): Promise<void> {
       if (near(c.mesh.position.x, c.mesh.position.z)) boxes.push({ ...carPose(c.mesh), ...COACH_BOX });
     for (const tr of trains)
       for (const car of tr.cars) if (near(car.position.x, car.position.z)) boxes.push({ ...carPose(car), ...TRAIN_BOX });
+    const room = viewIn(unders, me.x, me.z, me.y); // (down in an underpass: its walls and ceiling, not what's built on top)
+    if (room) return { room, floor: (x, z) => floorAt(x, z, me.y), boxes };
     return { solids: obstacles ? { index: obstacles, spans } : undefined, boxes };
   });
   // compile an interior's shaders now, on a sample room, so the first door you go through doesn't stall

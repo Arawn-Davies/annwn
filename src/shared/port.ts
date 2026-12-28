@@ -18,6 +18,7 @@ import { type HearState, createHearing, packVoices } from "../audio/hear";
 import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
+import { floorOr, floorUnder as underpassAt, keptIn, underpassGroup, viewIn } from "../world/underpass";
 import { notStructure, withoutThem } from "../world/notStructures";
 import { type RoomLight, roomNumbers } from "../world/roomLight";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
@@ -239,8 +240,10 @@ export function setDecks(json: unknown): void {
  * with every deck exactly where there is one, for whoever's up on it. */
 /** A bridge over (x, z), or under your feet there: the step at its end can be climbed. */
 const atBridge = (x: number, z: number) => !!decks && bridgeAt(decks, x, z);
+/** The underpasses (world/underpass.ts): their floors for who's down in them. */
+const unders = region().underpasses ?? [];
 const onDecks = (floor: FloorAt): FloorAt => (x, z, y) => {
-  const f = floor(x, z);
+  const f = floorOr(unders, x, z, y, floor(x, z));
   const d = decks ? deckFloor(decks, x, z, y, f) : undefined;
   return d !== undefined && d > f ? d : f;
 };
@@ -1896,12 +1899,13 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     }
     // your body against the blocks, as drawn (obstacles.ts): over, under or stood on them, else in your way;
     // the move judged as one, from where you were
-    const feet = radius < 0.5 ? walker.pos.y : floorAt(px, pz);
+    const feet = radius < 0.5 ? walker.pos.y : floorAt(px, pz, car.y);
+    const under = keptIn(unders, px, pz, feet, radius);
     const index = probe === "hop" && hopObstacles ? hopObstacles : obstacles;
     const from = asking ? undefined : radius >= 0.5 ? lastCarAt : lastWalkerAt;
     if (!asking && radius >= .5) streetProps?.strike(px,pz,radius,car,index);
     if (!asking && radius >= .5 && from && index) streetProps?.trees.car(index, from, { x: px, z: pz }, radius, car);
-    let clear = index ? moveBody(from, { x: px, z: pz }, radius, index, spans, feet, probe === "hop" ? feet - floorAt(px,pz) : 0) : { x: px, z: pz };
+    let clear = under ?? (index ? moveBody(from, { x: px, z: pz }, radius, index, spans, feet, probe === "hop" ? feet - floorAt(px,pz) : 0) : { x: px, z: pz });
     // the traffic is solid too: you're pushed clear of it (your car, driven into it, knocks it about: roadDamage.ts)
     const driven = radius >= 0.5 && probe !== true;
     for (const p of driven ? [] : (town?.traffic.poses() ?? [])) {
@@ -2388,7 +2392,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       walker.pos.x = out.x;
       walker.pos.z = out.z;
-      walker.pos.y = floorAt(out.x, out.z);
+      walker.pos.y = floorAt(out.x, out.z, car.y);
       walker.vy = 0;
       mode = "walk";
       yaw = car.heading;
@@ -2869,11 +2873,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const boxes: Box[] = [];
         const near = (x: number, z: number) => Math.abs(x - me.x) < CAMERA_NEAR && Math.abs(z - me.z) < CAMERA_NEAR;
         if (withBoxes) {
-          for (const v of town?.traffic.poses() ?? []) if (near(v.x, v.z)) boxes.push({ x: v.x, y: ground(v.x, v.z), z: v.z, heading: v.heading, ...CAR_BOX });
+          for (const v of town?.traffic.poses() ?? []) if (near(v.x, v.z)) boxes.push({ x: v.x, y: ground(v.x, v.z, me.y), z: v.z, heading: v.heading, ...CAR_BOX });
           if (near(car.x, car.z)) boxes.push({ x: car.x, y: car.y, z: car.z, heading: car.heading, ...CAR_BOX });
           for (const c of coaches?.coaches ?? []) if (near(c.mesh.position.x, c.mesh.position.z)) boxes.push({ ...carPose(c.mesh), ...COACH_BOX });
           for (const tr of trainService?.trains ?? []) for (const k of tr.cars) if (near(k.position.x, k.position.z)) boxes.push({ ...carPose(k), ...TRAIN_BOX });
         }
+        // (down in an underpass: its walls and ceiling, not what's built on top of it)
+        const room = viewIn(unders, me.x, me.z, me.y);
+        if (room) return { room, ground: (x, z) => floorAt(x, z, me.y), boxes };
         return { solids: obstacles ? { index: obstacles, spans } : undefined, ground: floorAt, boxes };
       };
       let tight = false; // (something right by the camera: drawn from closer to)
@@ -3005,7 +3012,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           cam = {x:car.x+seatEye.x,y:car.y+seatEye.y,z:car.z+seatEye.z};
         } else {
           const c0 = chaseCamera(behind, yaw, pitch + tilt, distance, CHASE_LIFT + (car.tracked ? TANK_LIFT : 0));
-          c0.y = Math.max(c0.y, floorAt(c0.x, c0.z) + CAMERA_CLEARANCE);
+          c0.y = Math.max(c0.y, floorAt(c0.x, c0.z, car.y) + CAMERA_CLEARANCE);
           const pivot = { x: car.x, y: behind.y + 1.2, z: car.z };
           const held = holdClear(pivot, c0, camReach, cameraProbe(true), dt);
           camReach = held.reach;
@@ -3088,7 +3095,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         } else {
           // (riding a bus or coach: behind and over it, as the web game's; on foot over your shoulder)
           c = onBus !== undefined ? chaseCamera(me, yaw, pitch, RIDE_DISTANCE * zoom.bus.step(dt), RIDE_LIFT) : followCamera(follow, yaw, pitch, FOLLOW_DISTANCE * walkScale, shoulder);
-          c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE); // never under the ground
+          c.y = Math.max(c.y, floorAt(c.x, c.z, me.y) + CAMERA_CLEARANCE); // never under the ground
           // not through what's behind you, as the web game's (not under a parachute: what's far below isn't behind you)
           const head = { x: me.x, y: me.y + 1.6, z: me.z };
           const held = holdClear(head, c, canopyUp() ? 1 : camReach, canopyUp() ? {} : cameraProbe(true), dt);
@@ -3792,7 +3799,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   buildReservoirZone(); // (now the public lanes are known: the zone keeps clear of them, as the web game's)
   const people = createPeople(roads, floorAt);
   townPeople = people;
-  const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y));
+  const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y), (x, z) => !!underpassAt(unders, x, z));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
   // (what's by a road that isn't a bridge's, and the grass, is on the ground, under any there is over it)
   const laid = (x: number, z: number) => Math.max(hostFloor(x, z), look.SEA_LEVEL);
@@ -3842,6 +3849,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   // the reservoir's gate, drawn (it was only ever its lock and its gap in the wall here), swung below
   gateMesh = zone.buildGate(ground);
   if (gateMesh) movers.add(gateMesh.group);
+  for (const u of unders) movers.add(underpassGroup(u));
   for (const m of loot.meshes) movers.add(m);
   const holes = bulletHoles((o) => movers.add(o));
   const blood = createBloodshed({

@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import * as THREE from "three";
-import { closesMouth, floorUnder, goesUnder, groundOver, underpassFloor, underpassParts, within, type Underpass } from "./underpass";
+import { clearView } from "../camera/clearView";
+import { buildTerrainGeometry } from "./terrainMesh";
+import { closesMouth, floorOr, floorUnder, goesUnder, groundOver, keptIn, openMouths, viewIn, underpassFloor, underpassParts, within, type Underpass } from "./underpass";
 
 // 100 m along +x, climbing a metre, the ground 5.6 m over its floor
 const U: Underpass = { from: [10, 20, 50], to: [110, 20, 51], half: 8, headroom: 5, divided: true, ways: [7, 8].map((id) => ({ id, points: [10, 20, 110, 20], width: 6.5 })) };
@@ -22,6 +24,29 @@ test("who's down in it is on its floor, and who's on top of it isn't", () => {
   expect(groundOver(all, 5, 20, 52)).toBe(52);
 });
 
+test("the floor by how high up you are, as everything asks for it", () => {
+  expect(floorOr(all, 60, 20, 50.5, 57)).toBeCloseTo(50.5);
+  expect(floorOr(all, 60, 20, 57, 57)).toBe(57);
+  expect(floorOr(all, 60, 20, undefined, 57)).toBe(57); // (nobody in particular: on top)
+  expect(floorOr(all, 0, 20, 50, 50)).toBe(50);
+  expect(floorOr([], 60, 20, 50, 57)).toBe(57);
+});
+
+test("down in it, its walls and the one between are what's in your way", () => {
+  expect(keptIn(all, 60, 24, 50.5, 0.4)).toEqual({ x: 60, z: 24 });
+  expect(keptIn(all, 60, 27.9, 50.5, 0.4)!.z).toBeCloseTo(27.6);
+  expect(keptIn(all, 60, 28.5, 50.5, 0.4)!.z).toBeCloseTo(27.6);
+  expect(keptIn(all, 60, 12.1, 50.5, 0.4)!.z).toBeCloseTo(12.4);
+  expect(keptIn(all, 60, 20.1, 50.5, 0.4)!.z).toBeCloseTo(20.6); // the wall between
+  expect(keptIn(all, 60, 19.9, 50.5, 0.4)!.z).toBeCloseTo(19.4);
+  expect(keptIn(all, 60, 24, 57, 0.4)).toBeUndefined(); // on top
+  expect(keptIn(all, 0, 24, 50, 0.4)).toBeUndefined();
+  const slant = { ...U, from: [-1645.5, 5655.4, 56.6], to: [-1709.3, 5520.6, 58] } as Underpass, w = within(slant, -1690, 5580);
+  const k = keptIn([slant], -1690, 5580, 57, 1)!, now = within(slant, k.x, k.z);
+  expect(now.along).toBeCloseTo(w.along, 6);
+  expect(Math.abs(now.across)).toBeLessThanOrEqual(slant.half - 1 + 1e-6);
+});
+
 test("the ground that closes a mouth is left out, and what's on top of it isn't", () => {
   const at = (x: number, z: number, y: number, up = 0) => [x, y, z, x + 1, y + up, z, x, y, z + 1];
   expect(closesMouth(all, at(13, 20, 51, 3))).toBe(true);
@@ -30,6 +55,37 @@ test("the ground that closes a mouth is left out, and what's on top of it isn't"
   expect(closesMouth(all, at(5, 20, 50))).toBe(false); // the cutting's own floor
   expect(closesMouth(all, at(13, 32, 52))).toBe(false); // its bank
   expect(closesMouth(all, at(60, 20, 54))).toBe(false); // (a dip in the middle isn't a mouth)
+});
+
+test("the ground's mesh is opened at both mouths and nowhere else", () => {
+  // 128 m of ground at 1 m: 5 m of banks over the way through, its cuttings at either end
+  const n = 129, h = new Float32Array(n * n), from = 10, to = 110;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = i, cut = Math.abs(j - 20) < 8 ? Math.min(1, Math.max(0, Math.min(x - from, to - x) / 6)) : 1;
+    h[j * n + i] = 50.5 + cut * 6;
+  }
+  const g = buildTerrainGeometry(h, n, 1, 1), before = g.getIndex()!.count;
+  openMouths(all, g, 0, 0);
+  expect(g.getIndex()!.count).toBeLessThan(before);
+  expect(before - g.getIndex()!.count).toBeLessThan(2 * 16 * 14 * 6);
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  const in1 = new THREE.Raycaster(new THREE.Vector3(5, 52.5, 24), new THREE.Vector3(1, 0, 0), 0, 110);
+  expect(in1.intersectObject(mesh).length).toBe(0); // right through, a metre or two up
+  expect(new THREE.Raycaster(new THREE.Vector3(60, 80, 20), new THREE.Vector3(0, -1, 0)).intersectObject(mesh)[0].point.y).toBeCloseTo(56.5);
+  const far = buildTerrainGeometry(h, n, 1, 1), index = far.getIndex();
+  expect(openMouths(all, far, 5000, 0).getIndex()).toBe(index);
+});
+
+test("the camera behind you down there stays in it, under its ceiling", () => {
+  const room = viewIn(all, 60, 24, 50.5)!;
+  expect(room.ceiling).toBeCloseTo(55.35);
+  const me = { x: 60, y: 52.1, z: 24 }, reach = (x: number, y: number, z: number) => clearView(me, { x, y, z }, { room });
+  expect(reach(64, 53, 24)).toBe(1);
+  expect(reach(60, 53, 30)).toBeLessThan(0.7); // its side
+  expect(reach(60, 53, 18)).toBeLessThan(0.7); // the wall between
+  expect(reach(64, 58, 24)).toBeLessThan(0.6); // its ceiling
+  expect(viewIn(all, 60, 24, 57)).toBeUndefined();
+  expect(viewIn(all, 60, 16, 50.5)!.points.filter((_, i) => i % 2).every((z) => z < 20)).toBe(true);
 });
 
 test("the map's own roads through it are known by their ids", () => {

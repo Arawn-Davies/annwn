@@ -42,6 +42,8 @@ const floorAlong = (u: Underpass, along: number, length: number) => u.from[2] + 
 /** The floor of the underpass under (x, z), or undefined where there's none. */
 export function floorUnder(list: readonly Underpass[], x: number, z: number): { floor: number; ceiling: number } | undefined {
   for (const u of list) {
+    // (asked of every step anybody takes: most are nowhere near)
+    if (x < Math.min(u.from[0], u.to[0]) - u.half || x > Math.max(u.from[0], u.to[0]) + u.half || z < Math.min(u.from[1], u.to[1]) - u.half || z > Math.max(u.from[1], u.to[1]) + u.half) continue;
     const { along, across, length } = within(u, x, z);
     if (along < 0 || along > length || Math.abs(across) > u.half) continue;
     const floor = floorAlong(u, along, length);
@@ -61,6 +63,83 @@ export function underpassFloor(list: readonly Underpass[], x: number, z: number,
 export function groundOver(list: readonly Underpass[], x: number, z: number, ground: number): number {
   const f = floorUnder(list, x, z);
   return f ? Math.max(ground, f.ceiling + SLAB) : ground;
+}
+
+/** The floor at (x, z), `ground` being the survey's: an underpass's for who's down in it at height `y`, else what's on top. */
+export const floorOr = (list: readonly Underpass[], x: number, z: number, y: number | undefined, ground: number): number =>
+  list.length ? ((y === undefined ? undefined : underpassFloor(list, x, z, y)) ?? groundOver(list, x, z, ground)) : ground;
+
+/** Somebody or something `radius` across, down in an underpass at height `y`, kept off its side walls and the wall
+ * between: where they are instead of (x, z). Undefined if they're not in one (what's built on top is over them, and in
+ * nobody's way down there). */
+export function keptIn(list: readonly Underpass[], x: number, z: number, y: number, radius: number): { x: number; z: number } | undefined {
+  for (const u of list) {
+    const { along, across, length } = within(u, x, z);
+    // (a body's middle past a wall's face, a step too far at speed, is still brought back in)
+    if (along < 0 || along > length || Math.abs(across) > u.half + 1 || y >= floorAlong(u, along, length) + u.headroom - UNDER) continue;
+    const least = u.divided ? WALL / 2 + radius : -Infinity, most = u.half - radius, side = across < 0 ? -1 : 1;
+    const to = u.divided ? side * Math.min(most, Math.max(least, Math.abs(across))) : Math.min(most, Math.max(-most, across));
+    const by = to - across, ux = (u.to[0] - u.from[0]) / length, uz = (u.to[1] - u.from[1]) / length;
+    return { x: x - uz * by, z: z + ux * by };
+  }
+  return undefined;
+}
+
+/** The covered way as the camera's room (camera/clearView.ts Probe) for who's down in it at (x, z, y): its walls, the wall
+ * between and its ceiling. It goes on past the mouths, open as they are, so it can look in from behind you. */
+export function viewIn(list: readonly Underpass[], x: number, z: number, y: number): { points: number[]; ceiling: number } | undefined {
+  const PAST = 12;
+  for (const u of list) {
+    const { along, across, length } = within(u, x, z);
+    if (along < 0 || along > length || Math.abs(across) > u.half || y >= floorAlong(u, along, length) + u.headroom - UNDER) continue;
+    const ux = (u.to[0] - u.from[0]) / length, uz = (u.to[1] - u.from[1]) / length;
+    const near = u.divided ? WALL / 2 : -u.half, [a, b] = u.divided && across < 0 ? [-u.half, -near] : [near, u.half];
+    const at = (d: number, c: number) => [u.from[0] + ux * d - uz * c, u.from[1] + uz * d + ux * c];
+    return { points: [...at(-PAST, a), ...at(length + PAST, a), ...at(length + PAST, b), ...at(-PAST, b)], ceiling: floorAlong(u, along, length) + u.headroom - 0.15 };
+  }
+  return undefined;
+}
+
+/** It ready to draw, where it stands (its points from its own mouth: a county away from the map's middle they'd shake). */
+export function underpassGroup(u: Underpass): THREE.Group {
+  const { road, concrete, lights } = underpassParts(u), out = new THREE.Group();
+  out.name = "underpass";
+  const parts: [string, THREE.BufferGeometry, THREE.Material][] = [
+    ["road", road, new THREE.MeshStandardMaterial({ color: 0x4b4a48, roughness: 0.95 })],
+    ["concrete", concrete, new THREE.MeshStandardMaterial({ color: 0x8c8a84, roughness: 0.95 })],
+    ["lights", lights, new THREE.MeshStandardMaterial({ color: 0xfff2d6, emissive: 0xffe2ae, emissiveIntensity: 2 })],
+  ];
+  for (const [name, geometry, material] of parts) {
+    const mesh = new THREE.Mesh(geometry.translate(-u.from[0], -u.from[2], -u.from[1]), material);
+    mesh.name = `underpass:${name}`;
+    mesh.castShadow = mesh.receiveShadow = name !== "lights";
+    mesh.userData.still = true; // (the ports: sent again only when it's moved)
+    out.add(mesh);
+  }
+  out.position.set(u.from[0], u.from[2], u.from[1]);
+  return out;
+}
+
+/** `g` (its points (dx, dz) from the world's) without the triangles that close a mouth; itself if there are none. */
+export function openMouths<G extends THREE.BufferGeometry>(list: readonly Underpass[], g: G, dx: number, dz: number): G {
+  const index = g.getIndex(), p = g.getAttribute("position");
+  if (!list.length || !index) return g;
+  if (!g.boundingBox) g.computeBoundingBox();
+  const b = g.boundingBox!;
+  const near = list.filter((u) => Math.min(u.from[0], u.to[0]) - u.half <= b.max.x + dx && Math.max(u.from[0], u.to[0]) + u.half >= b.min.x + dx && Math.min(u.from[1], u.to[1]) - u.half <= b.max.z + dz && Math.max(u.from[1], u.to[1]) + u.half >= b.min.z + dz);
+  if (!near.length) return g;
+  const kept: number[] = [], t = new Array<number>(9);
+  for (let i = 0; i < index.count; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      const v = index.getX(i + k);
+      t[k * 3] = p.getX(v) + dx;
+      t[k * 3 + 1] = p.getY(v);
+      t[k * 3 + 2] = p.getZ(v) + dz;
+    }
+    if (!closesMouth(near, t)) kept.push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
+  }
+  if (kept.length !== index.count) g.setIndex(kept);
+  return g;
 }
 
 /** Whether a triangle of the ground closes a mouth (three points, x y z each): it's in the way through, near an end, and

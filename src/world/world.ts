@@ -21,6 +21,7 @@ import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, ROAD_LIFT, buildRoadGeometry, drawnAs, parseRoadsJob } from "./roads";
 import { buildStructureGeometry, fillDropouts } from "./structures";
 import { notStructure } from "./notStructures";
+import { goesUnder, groundOver, openMouths, underpassFloor, underpassGroup } from "./underpass";
 import { type CastleGrid, archOver, carveWalks, layStairs, refine } from "./castlePlan";
 import { dressCastle } from "./castleDrawing";
 import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWaysJob, doorsOf, buildFacadeGeometries, facadeLayout, wallHoles } from "./facades";
@@ -403,10 +404,12 @@ export async function loadWorld(
     const o = tileOrigin(t.tx, t.tz, tileSize);
     return { x: o.x + tileSize / 2, z: o.z + tileSize / 2 };
   };
-  const levelMesh = (heights: Float32Array, n: number, step: number, stride: number, colour?: (i: number, j: number, out: number[]) => void) => {
+  const unders = region().underpasses ?? [];
+  const levelMesh = (heights: Float32Array, n: number, step: number, stride: number, colour?: (i: number, j: number, out: number[]) => void, tile?: { tx: number; tz: number }) => {
     while (stride > 1 && (n - 1) % stride !== 0) stride = Math.floor(stride / 2); // (a stride the tile's cells divide by)
+    const ground = buildTerrainGeometry(heights, n, step, stride, { skirt: step * stride * SKIRT_PER_STRIDE, colour }), corner = tile && tileOrigin(tile.tx, tile.tz, tileSize);
     const m = new THREE.Mesh(
-      buildTerrainGeometry(heights, n, step, stride, { skirt: step * stride * SKIRT_PER_STRIDE, colour }),
+      corner ? openMouths(unders, ground, corner.x, corner.z) : ground,
       colour ? coveredMaterial : tileMaterial,
     );
     m.position.set(-tileSize / 2, 0, -tileSize / 2);
@@ -491,7 +494,7 @@ export async function loadWorld(
       const bed = new THREE.Mesh(buildTerrainGeometry(heights, samples, spacing, samples - 1), tileMaterial);
       bed.position.set(-tileSize / 2, 0, -tileSize / 2);
       lod.addLevel(bed, 0);
-    } else for (const level of valid.slice(0, -1)) lod.addLevel(levelMesh(heights, samples, spacing, level.stride, colour), level.distance);
+    } else for (const level of valid.slice(0, -1)) lod.addLevel(levelMesh(heights, samples, spacing, level.stride, colour, t), level.distance);
     // Anchored at the tile's centre, because that is where the level's distance is measured from.
     lod.name = `tile:${tileKey(t.tx, t.tz)}`;
     const c = centreOf(t);
@@ -1232,7 +1235,7 @@ export async function loadWorld(
   let platforms: Bridges | undefined;
   let platformLines = new Set<number[]>();
   const groundHeight = (x: number, z: number) => {
-    const g = terrainHeight(x, z);
+    const g = groundOver(unders, x, z, terrainHeight(x, z));
     const d = deck(x, z);
     const top = d !== undefined && d > g ? d : g;
     const pl = platforms ? deckAt(platforms, x, z) : undefined;
@@ -1285,10 +1288,12 @@ export async function loadWorld(
     return surfaceHeight(x, z, y);
   };
   const surfaceHeight = (x: number, z: number, y?: number) => {
+    const under = y === undefined ? undefined : underpassFloor(unders, x, z, y);
+    if (under !== undefined) return under;
     const d = deck(x, z, y);
     if (d !== undefined) return Math.max(d, terrainHeight(x, z));
     const here = tileSurface(x, z);
-    if (here !== undefined) return here;
+    if (here !== undefined) return groundOver(unders, x, z, here);
     const far = backdropSurface(x, z);
     if (manifest.tiles.length === 0) return far;
     const cx = Math.min(Math.max(x, extent.x0), extent.x1);
@@ -1506,7 +1511,7 @@ export async function loadWorld(
           addBridges(spans, "road", false, spans.length && railLine === over ? made : undefined); // (a railway come since: made again)
           for (const surface of ["paved", "track", "path"] as const) {
             yield;
-            const some = roads.filter((r) => drawnAs(r.kind) === surface);
+            const some = roads.filter((r) => drawnAs(r.kind) === surface && !goesUnder(unders, r.id)); // (an underpass's: its own floor)
             const material = roadMaterials[surface];
             for (const [key, list] of yield* byTile(some)) {
               const build = () => {
@@ -1787,7 +1792,7 @@ export async function loadWorld(
           const ground = yield* streetGroundJob(roadList, buildingList, (x, z) => insideAny(x, z, feet), barrierList);
           yield;
           pavements.clear();
-          for (const [key, list] of yield* byTile(roadList.map((road, n) => ({ id: road.id, road, n, points: road.points })))) {
+          for (const [key, list] of yield* byTile(roadList.map((road, n) => ({ id: road.id, road, n, points: road.points })).filter(({ road }) => !goesUnder(unders, road.id)))) {
             const build = () => {
               const mesh = new THREE.Mesh(buildStreets(list, ground, laidHeight, (x, z) => pavements.add(x, z)), roadMaterials.paved);
               mesh.name = `roads:street:${key}`;
@@ -1998,6 +2003,9 @@ export async function loadWorld(
     structuresToCome = structuresToCome.filter((s) => !now.includes(s));
     for (const s of now) void buildStructure(s).then(() => layersVersion++);
   };
+
+  // the underpasses: their floor, their concrete and the lights along them (the native game's: port.ts, its maps being baked already)
+  if (typeof document !== "undefined") for (const u of unders) group.add(underpassGroup(u));
 
   // the lamps' glows follow the floodlights
   const flood = { get value() { return floodlit.value; }, set value(v: number) { floodlit.value = v; for (const g of floodGlows) g.opacity = Math.min(1, v * 1.2); } };

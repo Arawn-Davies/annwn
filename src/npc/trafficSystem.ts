@@ -72,7 +72,7 @@ export function trafficShapes(): { body: THREE.BufferGeometry; glass: THREE.Buff
   };
 }
 
-export function createTraffic(roads: Road[], groundHeight: (x: number, z: number, y?: number) => number) {
+export function createTraffic(roads: Road[], groundHeight: (x: number, z: number, y?: number) => number, covered?: (x: number, z: number) => boolean) {
   let driveGraph = buildDriveGraph(roads);
   /** The road points with a way on, by 256 m tile, for spawning near you and finding the nearest. */
   function* tilesOf(graph: DriveGraph): Job<Map<string, number[]>> {
@@ -213,7 +213,8 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
           const list = near[Math.floor(random() * near.length)];
           const n = list[Math.floor(random() * list.length)];
           const d = Math.hypot(driveGraph.x(n) - me.x, driveGraph.z(n) - me.z);
-          if (d > 180 && d < 550) {
+          // (not in an underpass: it's told from the road on top by how high a car is, and a new one isn't anywhere yet)
+          if (d > 180 && d < 550 && !covered?.(driveGraph.x(n), driveGraph.z(n))) {
             const next = driveGraph.neighbours(n);
             const v = spawnVehicle(driveGraph, n, next[Math.floor(random() * next.length)], random);
             v.kind = carKindFor(random());
