@@ -1,3 +1,4 @@
+import { createBulletFlight } from "./bulletFlight";
 import type { By, createWounds } from "./wounds";
 import * as THREE from "three";
 import type { DriveGraph } from "../npc/traffic";
@@ -49,7 +50,6 @@ const BESIDE = 2; // metres from the middle of a car to what it has just hit
 const REGEN = 2; // health per second once you have been left alone
 const REGEN_AFTER = 6; // seconds
 const SKY_RANGE = 130; // metres: a loud gun's bullets carry at least this far to what's up in the sky
-const TRACER_TIME = 0.08;
 const CAR_DAMAGE = 3; // health per metre per second of impact speed
 const BODY_RADIUS = 0.5;
 /** What each weapon sounds like. */
@@ -151,8 +151,7 @@ export function createCombat(opts: {
   const armed = () => !mount && (controls.mode() === "walk" || controls.mode() === "drive");
   let policeSeed = 7;
   let searched = { at: -Infinity, wanted: 0 }; // when more police were last looked for, and how many were wanted
-  const tracers: { line: THREE.Line; until: number }[] = [];
-  const tracerMaterial = new THREE.LineBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0.9 });
+  const bullets = createBulletFlight(scene);
 
   let vehicles: Body[] = []; // what's pulled up by you: solid to people too
   const clear = (x: number, z: number) => {
@@ -164,12 +163,7 @@ export function createCombat(opts: {
   const waited = new Map<Crew, number>();
   const canSee = (x0: number, z0: number, x1: number, z1: number) => lineOfSight(x0, z0, x1, z1, opts.obstacles());
 
-  const tracer = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, now: number) => {
-    const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)]);
-    const line = new THREE.Line(g, tracerMaterial);
-    scene.add(line);
-    tracers.push({ line, until: now + TRACER_TIME });
-  };
+  const tracer = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, now: number) => bullets.fire({ x: x0, y: y0, z: z0 }, { x: x1, y: y1, z: z1 }, now);
 
   const units = createPursuit({ scene, ground: groundHeight, roads: () => opts.roads?.(), canSee });
 
@@ -250,7 +244,9 @@ export function createCombat(opts: {
       opts.sound?.("bump", end);
       if (about![hit.index!].shot?.(end, dir, w.damage) !== "glass" && bore) opts.hole?.(end, hit.facing, now, bore, hit.vehicle);
     } else if (hit.kind === "ground" && bore) opts.hole?.(end, undefined, now, bore);
-    tracer(me.x, me.y + 1.3, me.z, end.x, end.y, end.z, now);
+    // (seen leaving from the gun: an arm's length out and a little to your right, not from the middle of you)
+    const reach = Math.min(0.7, hit.distance / 2), flat = Math.hypot(dir.x, dir.z) || 1;
+    tracer(me.x + dir.x * reach - (dir.z / flat) * 0.18, me.y + 1.35 + dir.y * reach, me.z + dir.z * reach + (dir.x / flat) * 0.18, end.x, end.y, end.z, now);
     if (hit.kind === "person" && hit.index !== undefined) {
       hurt(actors[standing[hit.index]], w.damage, now, { w, at: end, way: dir, d: Math.hypot(end.x - me.x, end.z - me.z) });
     } else if (w.loud && !(up && hit.kind === "nothing")) {
@@ -849,13 +845,7 @@ export function createCombat(opts: {
       if (player.health <= 0 && !dying) goDown(lastCause);
       if (dying && !arrested) player.health = 0;
 
-      for (let i = tracers.length - 1; i >= 0; i--) {
-        if (now >= tracers[i].until) {
-          scene.remove(tracers[i].line);
-          tracers[i].line.geometry.dispose();
-          tracers.splice(i, 1);
-        }
-      }
+      bullets.update(now, camera.position);
     },
   };
 }
