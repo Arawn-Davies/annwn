@@ -4060,7 +4060,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   };
 
   let clockSeconds = 0;
-  const timing = { people: 0, traffic: 0, combat: 0, all: 0, trains: 0, air: 0, rest: 0, out: 0, frames: 0 };
+  const timing = { people: 0, grass: 0, scenery: 0, lamps: 0, walk: 0, draw: 0, traffic: 0, combat: 0, all: 0, trains: 0, air: 0, rest: 0, out: 0, frames: 0 };
   return {
     shapes: (): Shape[] => [...people.parts.map((m) => shapeOf(m)), ...traffic.meshes.map((m, k) => shapeOf(m, k === 3 ? 1 : 0))],
     /** Advance `dt` seconds with you at (x, z), the camera at (camX, camZ), at `minutes` past midnight. */
@@ -4128,12 +4128,20 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       const walker = you?.controls.player();
       if (groundCover && walker) groundCover(meadowEye.set(walker.x, walker.y, walker.z),
         video.engine === "eryri" && you?.controls.mode() === "walk" && !mannequin?.visible, video.distance);
+      const tGrass = Date.now();
       scenery.update(x,z,dt,obstacles);
       roadsideDetail.update(x,z,video.distance);
       wildlife?.(x,z,dt);
+      const tScenery = Date.now();
       pools.update(x, z, lampsOn);
       floodlights?.update(x, z, lampsOn);
+      const tLamps = Date.now();
       people.step(x, z, dt);
+      timing.grass += tGrass - t0;
+      timing.scenery += tScenery - tGrass;
+      timing.lamps += tLamps - tScenery;
+      timing.draw += people.drawing();
+      timing.walk += Date.now() - tLamps - people.drawing();
       const t1 = Date.now();
       traffic.step({
         me: { x, z },
@@ -4156,8 +4164,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       timing.all += Date.now() - tAll;
       if (timing.frames === 1800) {
         const f = (v: number) => (v / 1800).toFixed(2);
-        console.log(`town: people ${f(timing.people)} ms, traffic ${f(timing.traffic)} ms, combat ${f(timing.combat)} ms, all ${f(timing.all)} ms (before the trains); trains ${f(timing.trains)}, air ${f(timing.air)}, rest ${f(timing.rest)}, out ${f(timing.out)} ms a frame`);
-        timing.people = timing.traffic = timing.combat = timing.all = timing.trains = timing.air = timing.rest = timing.out = timing.frames = 0;
+        console.log(`town: people ${f(timing.people)} ms (grass ${f(timing.grass)}, scenery ${f(timing.scenery)}, lamps ${f(timing.lamps)}, walking ${f(timing.walk)}, posing ${f(timing.draw)}), traffic ${f(timing.traffic)} ms, combat ${f(timing.combat)} ms, all ${f(timing.all)} ms (before the trains); trains ${f(timing.trains)}, air ${f(timing.air)}, rest ${f(timing.rest)}, out ${f(timing.out)} ms a frame`);
+        timing.people = timing.grass = timing.scenery = timing.lamps = timing.walk = timing.draw = timing.traffic = timing.combat = timing.all = timing.trains = timing.air = timing.rest = timing.out = timing.frames = 0;
       }
       // the trains: sent out by the timetable, run on along the line (drawn with the movers)
       const tTrains = Date.now();
@@ -4371,6 +4379,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
   const slotService: Actor["service"][] = [];
   let nearIdx: number[] = [];
   let since = Infinity;
+  let posing = 0;
   let lived = 0; // seconds of the town so far
   return {
     parts,
@@ -4435,8 +4444,12 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
       for (const p of peds) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, drawn, (px, pz) => clearOf(px, pz, 0.3));
       // the named characters run their haunts wherever you are (they're on the map), not only when they're near
       for (const i of named.keys()) if (!peds[i].down && near.indexOf(peds[i]) < 0) stepPedestrians([peds[i]], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
+      const t = Date.now();
       crowd.update(near, graph, drawn, x, z, PEDESTRIAN_RANGE, dt);
+      posing = Date.now() - t;
     },
+    /** Milliseconds the last step took to pose them. */
+    drawing: () => posing,
   };
 }
 
