@@ -76,7 +76,7 @@ class Pack {
     std::string dir;
     float x = 0, z = 0;
     bool backdrop = true;  // whether its distant land is drawn (not one whose square lies in an earlier world's)
-    Channel sea{};  // the sea between it and the others (none: an empty box)
+    bool island = false;  // it stands in the sea by itself: the others' distant land isn't carried on to it
   };
   /** Each world's `dir` holds pack.json, pack.bin and floor.bin. Throws if they can't be read. */
   explicit Pack(const std::vector<Place>& worlds, std::function<void(float)> progress = {});
@@ -97,6 +97,12 @@ class Pack {
   LoadedUnit loadNow(int unit);
   /** The web game's floor (decks included) at (x, z), or NaN off the tiles (or off the sectors held). */
   float floorAt(float x, float z) const;
+  /** Where the worlds' ground is, and that as the script's told it (channel.h runsOf). */
+  const Land& land() const { return land_; }
+  const std::vector<int>& landRuns() const { return landRuns_; }
+  float tileSize() const { return tileSize_; }
+  /** The distant ground's own heights, all of it, read now. */
+  DistantHeights distantHeights();
   /** The distant ground's height at (x, z), where no world has a tile; NaN where one has, or there's none. */
   float distantAt(float x, float z) const;
   /** Whether the world is in sectors (sectors.json): its floor then comes and goes with them (addFloor, dropFloor). */
@@ -128,7 +134,8 @@ class Pack {
   void sinkBackdrop(const PackMesh& m, int source, std::vector<float>& position) const;
   std::unordered_map<int, std::vector<DistantPiece>> distant_;  // by the unit it came with
   std::vector<bool> tiled_;     // whether there's a tile, held or not (by the grid below)
-  std::vector<Channel> channels_;  // the seas between the worlds: every one's distant ground is let down in them
+  std::vector<int> landRuns_;
+  Land land_;  // where the worlds' ground is: past it every one's distant ground is let down to the sea
   void open(const Place& at, std::vector<std::pair<int, int>>& tiles, const std::function<void(float)>& progress);
   std::vector<uint8_t> inflate(const PackBlock& b, int source);
 

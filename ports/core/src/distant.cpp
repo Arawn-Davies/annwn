@@ -65,7 +65,35 @@ float DistantPiece::at(float x, float z) const {
   return NAN;
 }
 
-DistantPiece layDistant(Geometry& g, const glm::vec3& at, const std::vector<float>& before, const std::vector<Channel>& channels, const ShoreColours& paint) {
+static constexpr float SQUARE = 2048;
+static int squareOf(float v) { return int(std::floor(v / SQUARE)); }
+static int64_t keyOf(int x, int z) { return (int64_t(x) << 32) ^ int64_t(uint32_t(z)); }
+
+void DistantHeights::add(int n, float x0, float z0, float step, std::vector<float> heights) {
+  if (n < 2 || step <= 0 || heights.size() != size_t(n) * n) return;
+  const float wide = float(n - 1) * step;
+  for (int z = squareOf(z0); z <= squareOf(z0 + wide); z++)
+    for (int x = squareOf(x0); x <= squareOf(x0 + wide); x++) in_[keyOf(x, z)].push_back(int(pieces_.size()));
+  pieces_.push_back({n, x0, z0, step, std::move(heights)});
+}
+
+float DistantHeights::at(float x, float z) const {
+  float top = NAN;
+  const auto here = in_.find(keyOf(squareOf(x), squareOf(z)));
+  if (here == in_.end()) return top;
+  for (const int k : here->second) {
+    const Piece& p = pieces_[size_t(k)];
+    const float i = (x - p.x0) / p.step, j = (z - p.z0) / p.step;
+    if (i < 0 || j < 0 || i > float(p.n - 1) || j > float(p.n - 1)) continue;
+    const int a = std::min(int(i), p.n - 2), b = std::min(int(j), p.n - 2);
+    const auto h = [&](int q, int r) { return p.h[size_t(r) * p.n + q]; };
+    const float y = glm::mix(glm::mix(h(a, b), h(a + 1, b), i - float(a)), glm::mix(h(a, b + 1), h(a + 1, b + 1), i - float(a)), j - float(b));
+    if (!(y <= top)) top = y;
+  }
+  return top;
+}
+
+DistantPiece layDistant(Geometry& g, const glm::vec3& at, const std::vector<float>& before, const Land& land, const ShoreColours& paint) {
   DistantPiece out;
   const int n = int(std::lround(std::sqrt(double(g.v.size()))));
   if (n < 3 || n % 2 == 0 || size_t(n) * n != g.v.size() || before.size() != g.v.size()) return out;
@@ -73,13 +101,10 @@ DistantPiece layDistant(Geometry& g, const glm::vec3& at, const std::vector<floa
   out.n_ = n;
   for (const Vertex& v : g.v) out.points_.push_back(glm::vec3(v.x, v.y, v.z) + at);
   out.x0_ = out.points_.front().x, out.z0_ = out.points_.front().z, out.x1_ = out.points_.back().x, out.z1_ = out.points_.back().z;
-  if (std::none_of(channels.begin(), channels.end(), [&](const Channel& c) { return c.x1 > out.x0_ && c.x0 < out.x1_ && c.z1 > out.z0_ && c.z0 < out.z1_; })) return out;
+  if (!land.given()) return out;
 
-  const auto cut = [&](float h, float x, float z) {
-    for (const Channel& c : channels) h = channelBed(h, x, z, c);
-    return h;
-  };
-  // which of its points a channel changed, and which have been kept down under another world's tiles since (those stay so)
+  const auto cut = [&](float h, float x, float z) { return channelBed(h, x, z, land); };
+  // which of its points the sea changed, and which have been kept down under another world's tiles since (those stay so)
   std::vector<bool> changed(g.v.size()), sunk(g.v.size());
   for (size_t k = 0; k < g.v.size(); k++) {
     const glm::vec3& p = out.points_[k];
@@ -87,7 +112,7 @@ DistantPiece layDistant(Geometry& g, const glm::vec3& at, const std::vector<floa
     changed[k] = std::fabs(h - before[k] - at.y) > 0.01f;
     sunk[k] = p.y < h - 0.05f;
   }
-  const auto was = [&](float i, float j) {  // the ground there without the channels
+  const auto was = [&](float i, float j) {  // the ground there without the sea
     const int a = std::min(int(i), n - 2), b = std::min(int(j), n - 2);
     const float u = i - float(a), v = j - float(b);
     const auto h = [&](int p, int q) { return before[size_t(q) * n + p] + at.y; };
@@ -116,14 +141,16 @@ DistantPiece layDistant(Geometry& g, const glm::vec3& at, const std::vector<floa
     return false;
   };
 
-  // (its grass in the colours of the fields it runs on from: channelFields)
+  // (none of it the shore's: as it was)
+  if (std::none_of(changed.begin(), changed.end(), [](bool c) { return c; })) return out;
+  // (its grass in the colours of the fields it runs on from, past the tiles: channelFields)
   for (size_t k = 0; k < g.v.size(); k++) {
     Vertex& v = g.v[k];
     const glm::vec3& p = out.points_[k];
-    for (const Channel& c : channels) {
-      const float t = channelFields(p.x, p.z, c) * step(2.5f, 8, p.y) * (p.y < 250 ? 1.f : 0.f);
-      if (t > 0) v.r += (paint.field.r - v.r) * t, v.g += (paint.field.g - v.g) * t, v.b += (paint.field.b - v.b) * t;
-    }
+    const double far = land.depth(p.x, p.z);
+    if (far <= CHANNEL_EDGE || std::isinf(far)) continue;
+    const float t = channelFields(p.x, p.z) * step(2.5f, 8, p.y) * (p.y < 250 ? 1.f : 0.f);
+    if (t > 0) v.r += (paint.field.r - v.r) * t, v.g += (paint.field.g - v.g) * t, v.b += (paint.field.b - v.b) * t;
   }
 
   const auto turn = [&](uint32_t a, uint32_t b, uint32_t c) {

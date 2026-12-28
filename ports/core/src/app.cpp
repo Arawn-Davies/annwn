@@ -82,15 +82,15 @@ App::App(const AppConfig& cfg) {
       const std::string dir = cfg.worldDir + j.at("dir").get<std::string>();
       if (std::FILE* there = openFile(dir + "pack.json", "rb")) {
         std::fclose(there);
-        Channel sea;
-        if (const auto s = j.value("sea", nlohmann::json()); s.is_array() && s.size() == 4) sea = {s[0].get<float>(), s[1].get<float>(), s[2].get<float>(), s[3].get<float>()};
-        worlds_.push_back({dir, j.at("x").get<float>(), j.at("z").get<float>(), j.value("backdrop", true), sea});
+        // (an island: said so, or as it was at first, by the box of sea round it)
+        worlds_.push_back({dir, j.at("x").get<float>(), j.at("z").get<float>(), j.value("backdrop", true), j.value("island", false) || j.contains("sea")});
         if (j.contains("region")) counties.push_back({{"region", j["region"]}, {"x", j["x"]}, {"z", j["z"]}});
       } else
         std::printf("joined: %s isn't here\n", dir.c_str());
     }
   script_->setJoins(counties.dump());
   pack_ = std::make_unique<Pack>(worlds_, [&](float part) { stage(0.02f + part * 0.20f); });
+  if (pack_->land().given()) script_->setLand(pack_->landRuns(), pack_->tileSize());
   stage(0.22f);
   // the look comes from the web game's own code, through the bundle
   seaLevel_ = float(script_->look("SEA_LEVEL"));
@@ -245,7 +245,7 @@ App::App(const AppConfig& cfg) {
   sea_.upload(seaMesh(45000, seaLevel_));
   text_ = std::make_unique<Text>(cfg.fontFile);
   script_->wooded = [this](float x, float z, bool bare) { return (map_ && map_->wooded(x,z,bare)) || (bare && !grassy(x, z)); };
-  map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); }, script_->text("WASTED_MAP_GLSL"));
+  map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); }, pack_->land(), pack_->land().given() ? pack_->distantHeights() : DistantHeights(), seaLevel_, script_->text("WASTED_MAP_GLSL"));
 
   // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
   // start, read before play so you never stand in an empty world
@@ -367,7 +367,7 @@ void App::applyVideo() {
 
 std::string App::joinedText(const std::string& kind) {
   std::vector<Script::Joined> others;
-  for (size_t k = 1; k < worlds_.size(); k++) others.push_back({worlds_[k].x, worlds_[k].z, readText(worlds_[k].dir + kind + ".json"), worlds_[k].sea});
+  for (size_t k = 1; k < worlds_.size(); k++) others.push_back({worlds_[k].x, worlds_[k].z, readText(worlds_[k].dir + kind + ".json"), worlds_[k].island});
   return script_->joined(kind, readText(worlds_[0].dir + kind + ".json"), others);
 }
 

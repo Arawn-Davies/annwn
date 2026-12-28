@@ -11,7 +11,13 @@ static void check(bool ok, const char* what) {
   if (!ok) failed++, std::printf("FAILED: %s\n", what);
 }
 
-static const Channel SEA{102400, 36096, 250000, 150000};
+/** Land down to z = 36352, and the sea south of it. */
+static std::vector<int> rows() {
+  std::vector<int> out;
+  for (int tz = 100; tz <= 141; tz++) out.insert(out.end(), {tz, 380, 1000});
+  return out;
+}
+static const Land SEA(rows(), 256);
 static const ShoreColours PAINT{{1, 1, 0}, {0.6f, 0.5f, 0.4f}, {0.2f, 0.2f, 0.2f}, {0, 0.5f, 0}};
 static float hill(float x, float z) { return 120 + 25 * std::sin(x / 700) * std::cos(z / 900); }
 
@@ -53,6 +59,18 @@ static float drawn(const Geometry& g, float x, float z) {
 }
 
 int main() {
+  // the distant ground's own heights, for the maps
+  {
+    DistantHeights own;
+    check(std::isnan(own.at(0, 0)), "none anywhere without any");
+    own.add(3, 100, 200, 50, {0, 10, 20, 0, 10, 20, 0, 10, 20});
+    own.add(3, 200, 200, 50, {20, 20, 20, 20, 20, 20, 20, 20, 20});
+    own.add(5, 100, 200, 25, std::vector<float>(25, 5));  // (another world's, over the first)
+    check(std::fabs(own.at(175, 233) - 15) < 1e-3f, "between its points");
+    check(std::fabs(own.at(110, 210) - 5) < 1e-3f, "where two lie over each other, the higher");
+    check(std::fabs(own.at(260, 250) - 20) < 1e-3f, "the next piece");
+    check(std::isnan(own.at(99, 250)) && std::isnan(own.at(301, 250)) && std::isnan(own.at(150, 199)) && std::isnan(own.at(150, 301)), "none off it");
+  }
   const int N = 17;
   const float X = 130000, Z = 36000;
   std::vector<float> h1, h2, h3;

@@ -7,7 +7,7 @@
 /** Where the worlds' ground is, for the coast round it: how far from the nearest of it a place is, metres, and
  * EDGE more (so EDGE on it, and by its edge); Infinity from SHELF on. */
 export type Land = { depth(x: number, z: number): number };
-const EDGE = 256;
+export const EDGE = 256;
 
 /** Tiles as runs along their rows, [tz, first tx, last tx, tz, ...]: how both games are told where the ground is. */
 export function runsOf(tiles: Iterable<{ tx: number; tz: number }>): number[] {

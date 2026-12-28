@@ -711,12 +711,18 @@ void Script::setJoins(const std::string& json) {
   JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "setJoins", 1, args));
 }
 
+void Script::setLand(const std::vector<int>& runs, float tileSize) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[2] = {JS_NewString(ctx, nlohmann::json(runs).dump().c_str()), JS_NewFloat64(ctx, tileSize)};
+  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "setLand", 2, args));
+}
+
 std::string Script::joined(const std::string& kind, const std::string& text, const std::vector<Joined>& others) {
   if (others.empty()) return text;
   nlohmann::json list = nlohmann::json::array();
   for (const Joined& o : others) {
     list.push_back({{"x", o.x}, {"z", o.z}, {"text", o.text}});
-    if (o.sea.x1 > o.sea.x0) list.back()["sea"] = {{"x0", o.sea.x0}, {"z0", o.sea.z0}, {"x1", o.sea.x1}, {"z1", o.sea.z1}};
+    if (o.island) list.back()["island"] = true;
   }
   JSContext* ctx = impl_->ctx;
   JSValue args[3] = {JS_NewString(ctx, kind.c_str()), JS_NewString(ctx, text.c_str()), JS_NewString(ctx, list.dump().c_str())};

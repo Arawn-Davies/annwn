@@ -98,12 +98,15 @@ PackMesh moved(PackMesh m, const Pack::Place& at) {
 
 Pack::Pack(const std::vector<Place>& worlds, std::function<void(float)> progress) {
   std::vector<std::pair<int, int>> tiles;
-  for (const Place& w : worlds)
-    if (w.sea.x1 > w.sea.x0) channels_.push_back(w.sea);
-  for (size_t k = 0; k < worlds.size(); k++)
+  std::vector<std::pair<int, int>> land;
+  for (size_t k = 0; k < worlds.size(); k++) {
+    const size_t before = tiles.size();
     open(worlds[k], tiles, [&](float part) {
       if (progress) progress((float(k) + part) / float(worlds.size()));
     });
+    if (!worlds[k].island) land.insert(land.end(), tiles.begin() + std::ptrdiff_t(before), tiles.end());
+  }
+  if (worlds.size() > 1) landRuns_ = runsOf(land), land_ = Land(landRuns_, tileSize_);
   int x0 = 1 << 30, z0 = 1 << 30, x1 = -(1 << 30), z1 = -(1 << 30);
   for (const auto& [tx, tz] : tiles) {
     x0 = std::min(x0, tx);
@@ -311,6 +314,31 @@ float Pack::distantAt(float x, float z) const {
   return top;
 }
 
+DistantHeights Pack::distantHeights() {
+  DistantHeights out;
+  for (size_t u = 0; u < units_.size(); u++) {
+    if (units_[u].kind != PackUnit::Always) continue;
+    for (const PackMesh& m : meshesOf(int(u))) {
+      const int n = int(std::lround(std::sqrt(double(m.vertices))));
+      if (m.name.rfind("backdrop", 0) != 0 || n < 2 || size_t(n) * n != m.vertices || !m.position.present()) continue;
+      const std::vector<uint8_t> p = inflate(m.position, units_[u].source);
+      if (p.size() < size_t(m.vertices) * 6) continue;
+      const uint16_t* q = reinterpret_cast<const uint16_t*>(p.data());
+      const auto point = [&](size_t i) {
+        glm::vec4 v(0, 0, 0, 1);
+        for (int k = 0; k < 3; k++) v[k] = m.origin[k] + q[i * 3 + size_t(k)] / 65535.0f * m.extent[k];
+        return m.matrix * v;
+      };
+      const glm::vec4 a = point(0), b = point(size_t(n) * n - 1);
+      if (b.x - a.x < 1 || std::fabs((b.x - a.x) - (b.z - a.z)) > 1) continue;  // (not a square, row by row)
+      std::vector<float> h(m.vertices);
+      for (size_t i = 0; i < h.size(); i++) h[i] = point(i).y;
+      out.add(n, a.x, a.z, (b.x - a.x) / float(n - 1), std::move(h));
+    }
+  }
+  return out;
+}
+
 std::vector<uint8_t> Pack::inflate(const PackBlock& b, int source) {
   std::vector<uint8_t> z(b.size), out(b.raw);
   {
@@ -406,10 +434,10 @@ static void addFenceWire(Geometry& g) {
 }
 
 void Pack::sinkBackdrop(const PackMesh& m, int source, std::vector<float>& position) const {
-  for (const Channel& c : channels_)
+  if (land_.given())
     for (size_t i = 0; i + 2 < position.size(); i += 3) {
       const glm::vec4 p = m.matrix * glm::vec4(position[i], position[i + 1], position[i + 2], 1);
-      position[i + 1] += channelBed(p.y, p.x, p.z, c) - p.y;
+      position[i + 1] += channelBed(p.y, p.x, p.z, land_) - p.y;
     }
   constexpr float SQUARE = 64, CLEARANCE = 5;  // (the pipeline's own, backdrop.py)
   if (lows_.empty() || position.size() < 6) return;
@@ -489,7 +517,7 @@ LoadedUnit Pack::load(int unit) {
     if (!m.instance.present() && (m.name.rfind("tile", 0) == 0 || units_[size_t(unit)].kind == PackUnit::Always)) addGridLods(out.geometry.back());
     if (distant) {
       static const ShoreColours paint{rgb(0xcdbf90), rgb(0x9c9379), rgb(0x7b776d), rgb(0x7b964c)};  // (COVER_COLOURS, src/shared/look.ts)
-      out.distant.push_back(layDistant(out.geometry.back(), glm::vec3(m.matrix[3]), before, channels_, paint));
+      out.distant.push_back(layDistant(out.geometry.back(), glm::vec3(m.matrix[3]), before, land_, paint));
     }
     std::vector<float> inst, tint;
     if (m.instance.present()) {

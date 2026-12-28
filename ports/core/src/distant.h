@@ -17,7 +17,7 @@ class DistantPiece {
   float z1() const { return z1_; }
 
  private:
-  friend DistantPiece layDistant(Geometry&, const glm::vec3&, const std::vector<float>&, const std::vector<Channel>&, const struct ShoreColours&);
+  friend DistantPiece layDistant(Geometry&, const glm::vec3&, const std::vector<float>&, const Land&, const struct ShoreColours&);
   glm::vec3 point(int i, int j) const { return points_[size_t(j) * n_ + i]; }
   glm::vec3 between(float i, float j) const;
   int n_ = 0;
@@ -26,13 +26,31 @@ class DistantPiece {
   std::unordered_map<int, std::vector<float>> fine_;  // the blocks the coast runs through: their finer heights
 };
 
+/** The distant ground's own heights, before any sea's cut into it (the maps' coasts are worked out from them). */
+class DistantHeights {
+ public:
+  /** A square of `n` by `n` points `step` metres apart, row by row from its north-west corner. */
+  void add(int n, float x0, float z0, float step, std::vector<float> heights);
+  /** The height at (x, z), the higher where two lie over each other; NaN off them all. */
+  float at(float x, float z) const;
+
+ private:
+  struct Piece {
+    int n;
+    float x0, z0, step;
+    std::vector<float> h;
+  };
+  std::vector<Piece> pieces_;
+  std::unordered_map<int64_t, std::vector<int>> in_;  // those touching each square of the map
+};
+
 struct ShoreColours {
   glm::vec3 sand, shore, rock, field;
 };
 
 /**
  * A piece of the distant ground (`g`: a square grid of points, row by row, standing at `at`) as it's drawn: every second
- * point, but where a channel's coast (channel.h) runs through, cut finer (25 m) and coloured as beach and cliff, with no
- * gap at the edges. `before`: its points' heights without the channels. What's drawn is g.lods[0], then.
+ * point, but where the coast (channel.h) runs through, cut finer (25 m) and coloured as beach and cliff, with no
+ * gap at the edges. `before`: its points' heights without the sea. What's drawn is g.lods[0], then.
  */
-DistantPiece layDistant(Geometry& g, const glm::vec3& at, const std::vector<float>& before, const std::vector<Channel>& channels, const ShoreColours& paint);
+DistantPiece layDistant(Geometry& g, const glm::vec3& at, const std::vector<float>& before, const Land& land, const ShoreColours& paint);

@@ -188,10 +188,12 @@ class Script {
   struct Joined {
     float x = 0, z = 0;
     std::string text;
-    Channel sea{};  // (the sea between it and the others: no names left under it)
+    bool island = false;  // (its names are its own, whatever sea it stands in)
   };
   /** The counties joined on (JSON [{region, x, z}]), told before a game's loaded. */
   void setJoins(const std::string& json);
+  /** Where the worlds' ground is (Pack::landRuns), told before the places are asked for: none under the sea are named. */
+  void setLand(const std::vector<int>& runs, float tileSize);
   std::string joined(const std::string& kind, const std::string& text, const std::vector<Joined>& others);
   void dropSector(const std::string& key);
   void relayerSectors(float tileSize);

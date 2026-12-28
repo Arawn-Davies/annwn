@@ -1,6 +1,8 @@
 #include "map.h"
 #include "files.h"
 
+#include <atomic>
+#include <thread>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -15,7 +17,7 @@
 
 namespace {
 
-constexpr unsigned char SEA[3] = {0x3d, 0x6a, 0x8a}, COAST[3] = {0xe4, 0xd8, 0xb0};  // (MAP_STYLE.water and coast, mapStyle.ts)
+constexpr unsigned char SEA[3] = {0x3d, 0x6a, 0x8a}, COAST[3] = {0xe4, 0xd8, 0xb0}, LAND[3] = {0x3f, 0x5a, 0x35};  // (MAP_STYLE.water, coast and land, mapStyle.ts)
 constexpr float RANGE = 400;  // metres across, as the web game's corner map
 
 const char* VS = R"(layout(location = 0) in vec2 aPos;  // -1 to 1 across the map's square
@@ -103,7 +105,7 @@ std::string readAll(const std::string& path) {
 
 }  // namespace
 
-MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int(float, float)>& worldAt, const std::string& wastedMap) {
+MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int(float, float)>& worldAt, const Land& land, const DistantHeights& distant, float seaLevel, const std::string& wastedMap) {
   const std::string& dir = worlds[0].dir;
   const std::string text = readAll(dir + "map.json");
   if (text.empty()) return;
@@ -122,40 +124,7 @@ MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int
   }
   if (worlds.size() > 1) uncoast(img, w_, h_, scale_, x0_, z0_, 0, worldAt);
   for (size_t k = 1; k < worlds.size(); k++) join(img, worlds[k], int(k), worldAt);
-  // the sea between the worlds, to its own shore (channel.h) and with the line along it, wherever there's no world's own ground
-  for (const Pack::Place& w : worlds) {
-    const Channel& c = w.sea;
-    if (c.x1 <= c.x0) continue;
-    const int px0 = std::max(0, int((c.x0 - x0_) * scale_)), px1 = std::min(w_, int((c.x1 - x0_) * scale_));
-    const int py0 = std::max(0, int((c.z0 - z0_) * scale_)), py1 = std::min(h_, int((c.z1 - z0_) * scale_));
-    const int across = px1 - px0 + 2;
-    if (px1 <= px0 || py1 <= py0) continue;
-    std::vector<char> sea(size_t(across) * size_t(py1 - py0 + 2));  // (a pixel over, all round)
-    const auto wet = [&](int x, int y) -> char& { return sea[size_t(y - py0 + 1) * across + (x - px0 + 1)]; };
-    for (int y = py0; y < py1; y++)
-      for (int x = px0; x < px1; x++) {
-        const float wx = x0_ + (float(x) + 0.5f) / scale_, wz = z0_ + (float(y) + 0.5f) / scale_;
-        wet(x, y) = channelBed(10, wx, wz, c) < 0 && worldAt(wx, wz) < 0;
-      }
-    for (int y = py0; y < py1; y++)
-      for (int x = px0; x < px1; x++) {
-        unsigned char* const to = &img[(size_t(y) * w_ + x) * 3];
-        bool same = true;
-        for (int j = y - 1; j <= y + 1; j++)
-          for (int i = x - 1; i <= x + 1; i++) same &= wet(i, j) == wet(x, y);
-        if (same) {
-          if (wet(x, y)) std::copy_n(SEA, 3, to);
-          continue;
-        }
-        if (worldAt(x0_ + (float(x) + 0.5f) / scale_, z0_ + (float(y) + 0.5f) / scale_) >= 0) continue;
-        // by the shore: how much of it's sea, looked at over a little more than itself, or the line's a flight of steps
-        int in = 0;
-        for (int j = 0; j < 8; j++)
-          for (int i = 0; i < 8; i++) in += channelBed(10, x0_ + (float(x) + (float(i) + 0.5f) / 4 - 0.5f) / scale_, z0_ + (float(y) + (float(j) + 0.5f) / 4 - 0.5f) / scale_, c) < 0;
-        const float t = float(in) / 32;  // (0 land, 1 the line, 2 sea)
-        for (int k = 0; k < 3; k++) to[k] = (unsigned char)(t < 1 ? float(to[k]) + (float(COAST[k]) - float(to[k])) * t : float(COAST[k]) + (float(SEA[k]) - float(COAST[k])) * (t - 1));
-      }
-  }
+  if (land.given()) pastGround(img, worldAt, land, distant, seaLevel);
   glGenTextures(1, &texture_);
   glBindTexture(GL_TEXTURE_2D, texture_);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -181,9 +150,74 @@ MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int
   shapes_ = std::make_unique<MapShapes>(worlds);
 }
 
+// The country past the worlds' ground, as it's drawn in the world: the land there let down to the sea, with the line of its
+// coast (channel.h), over whatever their own pictures had. The picture's made bigger by the sea shown round it, for the
+// coast of the outermost ground (src/ui/joinedPicture.ts pastGround).
+void MapView::pastGround(std::vector<unsigned char>& img, const std::function<int(float, float)>& worldAt, const Land& land, const DistantHeights& distant, float seaLevel) {
+  const int by = int(std::ceil(MAP_MARGIN * scale_)), wide = w_ + 2 * by, deep = h_ + 2 * by;
+  {
+    std::vector<unsigned char> more(size_t(wide) * deep * 3);
+    for (int y = 0; y < h_; y++) std::copy_n(img.begin() + std::ptrdiff_t(size_t(y) * w_ * 3), size_t(w_) * 3, more.begin() + std::ptrdiff_t((size_t(y + by) * wide + by) * 3));
+    img = std::move(more);
+  }
+  x0_ -= float(by) / scale_, z0_ -= float(by) / scale_;
+  w_ = wide, h_ = deep;
+  margin_ = 0;
+  const auto sea = [&](float x, float z) {
+    if (std::isinf(land.depth(x, z))) return true;
+    const float h = distant.at(x, z);
+    return !(h > seaLevel) || channelBed(h, x, z, land) <= seaLevel;
+  };
+  const auto x = [&](float i) { return x0_ + i / scale_; };
+  const auto z = [&](float j) { return z0_ + j / scale_; };
+  // (rows of it on as many threads as there are cores to spare)
+#ifdef __SWITCH__
+  const int threads = 1;
+#else
+  const int threads = std::clamp(int(std::thread::hardware_concurrency()) - 1, 1, 8);
+#endif
+  const auto rows = [&](const std::function<void(int)>& row) {
+    std::atomic<int> next{0};
+    const auto work = [&] {
+      for (int j; (j = next++) < deep;) row(j);
+    };
+    std::vector<std::thread> others;
+    for (int k = 1; k < threads; k++) others.emplace_back(work);
+    work();
+    for (std::thread& t : others) t.join();
+  };
+  enum : unsigned char { GROUND, DRY, WET };
+  std::vector<unsigned char> is(size_t(wide) * deep);
+  rows([&](int j) {
+    for (int i = 0; i < wide; i++) {
+      const float wx = x(float(i) + 0.5f), wz = z(float(j) + 0.5f);
+      is[size_t(j) * wide + i] = worldAt(wx, wz) >= 0 ? GROUND : sea(wx, wz) ? WET : DRY;
+    }
+  });
+  rows([&](int j) {
+    for (int i = 0; i < wide; i++) {
+      const unsigned char here = is[size_t(j) * wide + i];
+      if (here == GROUND) continue;
+      unsigned char* const to = &img[(size_t(j) * wide + i) * 3];
+      bool shore = false;
+      for (int b = std::max(0, j - 1); b <= std::min(deep - 1, j + 1); b++)
+        for (int a = std::max(0, i - 1); a <= std::min(wide - 1, i + 1); a++) shore |= is[size_t(b) * wide + a] == (here == WET ? DRY : WET);
+      if (!shore) {
+        std::copy_n(here == WET ? SEA : LAND, 3, to);
+        continue;
+      }
+      // by the shore: how much of it's sea, looked at over a little more than itself, or the line's a flight of steps
+      int in = 0;
+      for (int b = 0; b < 6; b++)
+        for (int a = 0; a < 6; a++) in += sea(x(float(i) + (float(a) + 0.5f) / 3 - 0.5f), z(float(j) + (float(b) + 0.5f) / 3 - 0.5f));
+      const float t = float(in) / 18;  // (0 land, 1 the line, 2 sea)
+      for (int k = 0; k < 3; k++) to[k] = (unsigned char)(t < 1 ? float(LAND[k]) + (float(COAST[k]) - float(LAND[k])) * t : float(COAST[k]) + (float(SEA[k]) - float(COAST[k])) * (t - 1));
+    }
+  });
+}
+
 // A world's picture has a coast along every edge its ground stops at. Where another's ground goes on there's none.
 void MapView::uncoast(std::vector<unsigned char>& img, int w, int h, float scale, float x0, float z0, int world, const std::function<int(float, float)>& worldAt) {
-  constexpr unsigned char LAND[3] = {0x3f, 0x5a, 0x35};  // (MAP_STYLE, minimap.ts)
   constexpr float NEAR = 200;  // metres: a few of the picture's pixels
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++) {
@@ -284,7 +318,7 @@ void MapView::drawRect(int width, int height, float x0, float y0, float w, float
   if (count) glUniform4fv(glGetUniformLocation(program_, "uWaste[0]"), count, rings);
   glUniform2f(glGetUniformLocation(program_, "uHalf"), range / 2, range / 2 * h / w);
   glUniform4f(glGetUniformLocation(program_, "uEdges"), x0_ - cx, z0_ - cz, x0_ + float(w_) / scale_ - cx, z0_ + float(h_) / scale_ - cz);
-  glUniform1f(glGetUniformLocation(program_, "uMargin"), MAP_MARGIN);
+  glUniform1f(glGetUniformLocation(program_, "uMargin"), margin_);
   glUniform3f(glGetUniformLocation(program_, "uSea"), float(SEA[0]) / 255, float(SEA[1]) / 255, float(SEA[2]) / 255);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, texture);

@@ -38,7 +38,7 @@ import { mergePlantsJob } from "./mergePlants";
 import { CellMarks } from "./cellMarks";
 import { type Sector, SectorSet, farStride, groundStride, sectorKey } from "./sectors";
 import { type WorldFiles, plainFiles } from "./joinedFiles";
-import { channelFields, cutChannels } from "./channel";
+import { EDGE, channelFields, cutChannels } from "./channel";
 import { type Shore, shoreCells, shoreSurface, withShore } from "./shoreMesh";
 import { sinkUnder } from "./sinkBackdrop";
 import { splitTerracesJob } from "./terraces";
@@ -518,7 +518,8 @@ export async function loadWorld(
   const distantColour = (h: number, x: number, z: number, out: number[]) => {
     backdropColour(h, out);
     const grass = Math.min(1, Math.max(0, (h - SEA_LEVEL - 2.5) / 5.5)) * (h - SEA_LEVEL < 250 ? 1 : 0);
-    if (grass > 0 && manifest.land && manifest.land.depth(x, z) < Infinity) {
+    const far = grass > 0 && manifest.land ? manifest.land.depth(x, z) : 0;
+    if (far > EDGE && far < Infinity) { // (past the tiles: under them the hills afar are the colours they were)
       const t = grass * channelFields(x, z);
       [BACKDROP_FIELD.r, BACKDROP_FIELD.g, BACKDROP_FIELD.b].forEach((v, k) => (out[k] += (v - out[k]) * t));
     }
