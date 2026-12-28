@@ -1,6 +1,7 @@
 // Drawing: one shader (sun, sky light, fog, vertex colours) and meshes built on the CPU, uploaded once.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -98,6 +99,7 @@ struct Frame {
   glm::vec4 beam{0};  // centre at road level and range
   glm::vec3 forward{0};
   float seaLevel = 0;
+  std::array<float, 12> under{};  // the light in the underpass that's nearest (world/underLight.ts), or nothing
   float sun = 1, ambient = 0.6f, night = 0;  // from the shared sky (lightingAt)
   bool lamps = false;                        // the street lamps are on
   float time = 0;                            // seconds, for the water's waves
@@ -130,7 +132,7 @@ class Renderer {
  public:
   /** `fogGlsl`: the fog's function (world/fog.ts's FOG_GLSL, from the bundle); `waterGlsl`: the water's look
    * (world/waterLook.ts's WATER_GLSL), the same both renderers. */
-  Renderer(const std::string& fogGlsl, const std::string& waterGlsl, const std::string& fallenGlsl);
+  Renderer(const std::string& fogGlsl, const std::string& waterGlsl, const std::string& fallenGlsl, const std::string& underGlsl);
   ~Renderer();
   Renderer(const Renderer&) = delete;
   Renderer& operator=(const Renderer&) = delete;
@@ -191,7 +193,7 @@ class Renderer {
     int viewProj = -1, model = -1, sun = -1, sky = -1, eye = -1, fog = -1, light = -1, mat = -1;
     int surface = -1;
     int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
-    int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1, room = -1, flood = -1, lampsK = -1, beam = -1, forward = -1, paneHits = -1, trees = -1, treeCount = -1, fallen = -1, fallenCount = -1;
+    int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1, room = -1, flood = -1, lampsK = -1, under = -1, beam = -1, forward = -1, paneHits = -1, trees = -1, treeCount = -1, fallen = -1, fallenCount = -1;
     int waste = -1, wasteCount = -1, wasteKind = -1, wasteGroundK = -1, farGroundK = -1;
     int from = -1;  // (the crowd's: throng.h)
     int origin = -1, skins = -1, skinMean = -1, skinDepth = -1;  // the buildings' scans (looks.h Skins)

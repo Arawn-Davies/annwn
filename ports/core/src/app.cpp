@@ -120,6 +120,8 @@ App::App(const AppConfig& cfg) {
     }
     underpasses_.push_back(std::move(p));
   }
+  const auto underLights = nlohmann::json::parse(script_->text("UNDER_LIGHTS"), nullptr, false);
+  if (underLights.is_array()) for (const auto& u : underLights) underLights_.push_back(u.get<std::array<float, 12>>());
   sectored_ = pack_->sectored();
   if (sectored_) {
     // (named as src/world/joined.ts names them: a square an earlier world has too, with this world's number after)
@@ -223,7 +225,7 @@ App::App(const AppConfig& cfg) {
 #endif
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
-  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL") + "\n" + script_->text("FOLIAGE_GLSL") + "\n" + script_->text("SURFACE_GLSL") + "\n" + script_->text("FIRE_GLSL"), script_->text("FALLEN_GLSL") + "\n" + script_->text("WASTE_GLSL") + "\n" + script_->text("FIRE_GLSL"));
+  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL") + "\n" + script_->text("FOLIAGE_GLSL") + "\n" + script_->text("SURFACE_GLSL") + "\n" + script_->text("FIRE_GLSL"), script_->text("FALLEN_GLSL") + "\n" + script_->text("WASTE_GLSL") + "\n" + script_->text("FIRE_GLSL"), script_->text("UNDER_GLSL"));
 #ifdef ARDUDWY_LOOKS
   // what the surfaces are made of (the web game's photos and details), where this build draws them
   looks_ = std::make_unique<Looks>(cfg.worldDir);
@@ -1111,6 +1113,11 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   f.fallen = view_.fallen;
   f.waste = view_.waste;
   f.lamps = sky_.lampsOn;
+  float nearest = 600;  // (from further off than this there's no seeing in)
+  for (const auto& u : underLights_) {
+    const float d = glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(u[0] + u[4] * u[6] / 2, u[1] + u[5] * u[6] / 2)) - u[6] / 2;
+    if (d < nearest) nearest = d, f.under = u;
+  }
   if (f.lamps && view_.headlights) {
     f.beam = glm::vec4(view_.x, view_.y, view_.z, 55.f);
     f.forward = glm::vec3(-std::sin(view_.beamYaw), std::sin(view_.beamPitch), -std::cos(view_.beamYaw));

@@ -124,6 +124,8 @@ class App {
   std::vector<glm::vec4> notStructures_;
   /** The roads that go under a junction (underpass.h): opened as each tile comes in. */
   std::vector<Underpass> underpasses_;
+  /** The light in each (world/underLight.ts underNumbers). */
+  std::vector<std::array<float, 12>> underLights_;
   float cutBed(float x, float z, float terrain) const;
   /** The tiles with ground under a bridge: their roads laid on it as they come in (underfoot.h layUnderBridges). */
   std::set<std::pair<int, int>> bridged_;

@@ -289,6 +289,7 @@ uniform vec3 uSurface;
 #endif
 out vec3 vColour;
 out vec3 vWorld;
+out vec3 vFrom;  // from the camera: exact, however far out on the map
 uniform int uWasteKind;  // what a bomb makes of what's drawn now (world/devastation.ts WASTE), 0 with none gone off
 uniform vec3 uOrigin;  // the mesh's own corner: what its scans are laid from, so they're sharp 80 km out
 out vec3 vLocal;
@@ -398,6 +399,7 @@ void main() {
     vGlow = 0.0;
     if (uWasteKind == 1) vNormal = mix(vNormal, vec3(0.0, 1.0, 0.0), 0.7 * burnt);
   }
+  vFrom = w.xyz;
   gl_Position = uViewProj * w;
 }
 )";
@@ -410,6 +412,7 @@ in vec3 vDetailPosition;
 in vec3 vLeaf;
 in vec3 vColour;
 in vec3 vWorld;
+in vec3 vFrom;
 in vec3 vLocal;
 in float vGlow;  // 0, or 1 lit after dark; 1 to 2 a window's glass; 2 and up a skin and a height (skins.ts skinCode)
 uniform int uSkins;  // 1 with the skins' scans loaded
@@ -439,6 +442,7 @@ uniform highp sampler2D uLamps; // the street lamps round you (Renderer::setLamp
 uniform vec4 uLampsK; // its west and north edges, 1/width, and whether they're on
 uniform vec4 uBeam;
 uniform vec3 uForward;
+uniform vec4 uUnder[3]; // the light in the underpass that's nearest (world/underLight.ts)
 uniform vec4 uFlood; // the castle's floodlights: the middle they stand round (x, z), the walls' foot, their strength
 uniform vec4 uCutA;  // indoors, the room the ground isn't drawn in: its middle (x, z) and its long wall's way (x, z)
 uniform vec4 uCutB;  // its half length and width, its floor, and 1 while it's cut (the ground's meshes only)
@@ -622,17 +626,20 @@ void main() {
     base *= mix(1.0, d * 2.0, uDetailK.y * far);
   }
 #endif
-  float sun = max(dot(n, uSun), 0.0) * uLight.x * 0.45;
-  float skyLight = (0.5 + 0.5 * n.y) * uLight.y;
+  vec3 under = underLight(uUnder[0], uUnder[1], uUnder[2], vFrom, n, uSun);
+  float sunlight = uLight.x * under.x, daylight = uLight.y * under.y;
+  float sun = max(dot(n, uSun), 0.0) * sunlight * 0.45;
+  float skyLight = (0.5 + 0.5 * n.y) * daylight;
   vec3 direct = vec3(1.0, 0.96, 0.88);
   vec3 fill = uSky * skyLight * 0.9 + vec3(0.03);
 #ifdef ERYRI
   direct = mix(vec3(1.0, 0.56, 0.32), direct, smoothstep(0.05, 0.43, uSun.y));
   // Soft ground bounce below the horizon keeps shaded eaves and cars legible.
-  fill += vec3(0.103, 0.081, 0.060) * uLight.y * (0.5 - 0.5 * n.y);
+  fill += vec3(0.103, 0.081, 0.060) * daylight * (0.5 - 0.5 * n.y);
 #endif
+  fill += vec3(1.0, 0.93, 0.80) * under.z;
   vec3 lit = base * (direct * sun + fill);
-  if (leafy) lit = leafLight(base, n, normalize(uEye - vWorld), uSun, direct * uLight.x * 0.45, fill);
+  if (leafy) lit = leafLight(base, n, normalize(uEye - vWorld), uSun, direct * sunlight * 0.45, fill);
 #ifdef ERYRI
   // the sun's highlight off the surface, by its roughness (GGX, Schlick's Fresnel on a dielectric's 4%): the wet
   // sheen on slate and tarmac, none on grass
@@ -645,7 +652,7 @@ void main() {
       vec3 ray = reflect(-v, n);
       float blur = 0.03 + 0.52 * rough * rough;
       float sky = smoothstep(-blur, blur, ray.y);
-      vec3 env = mix(vec3(0.10, 0.085, 0.07) * uLight.y, uSky * (1.0 - 0.40 * max(ray.y, 0.0)), sky);
+      vec3 env = mix(vec3(0.10, 0.085, 0.07) * uLight.y, uSky * (1.0 - 0.40 * max(ray.y, 0.0)), sky) * under.y;
       float grazing = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
       vec3 f0 = mix(vec3(0.04), base, uSurface.y);
       vec3 coat = mix(f0, vec3(1.0), grazing) * (1.0 - rough * rough);
@@ -655,13 +662,13 @@ void main() {
     float nh = max(dot(n, h), 0.0);
     float d = nh * nh * (a2 - 1.0) + 1.0;
     float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
-    lit += direct * (a2 / (3.14159 * d * d)) * fresnel * 0.25 * max(dot(n, uSun), 0.0) * uLight.x * 0.45;
+    lit += direct * (a2 / (3.14159 * d * d)) * fresnel * 0.25 * max(dot(n, uSun), 0.0) * sunlight * 0.45;
   }
 #endif
   if (window && !paneGone) {
     // the sky in the glass, and the street below the horizon
     vec3 v = normalize(uEye - vWorld), ray = reflect(-v, n);
-    vec3 env = mix(vec3(0.16, 0.15, 0.135) * uLight.y, uSky * (1.0 - 0.35 * max(ray.y, 0.0)), smoothstep(-0.06, 0.06, ray.y));
+    vec3 env = mix(vec3(0.16, 0.15, 0.135) * uLight.y, uSky * (1.0 - 0.35 * max(ray.y, 0.0)), smoothstep(-0.06, 0.06, ray.y)) * under.y;
     lit = mix(lit, env, 0.09 + 0.91 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0));
   }
   // lit windows after dark
@@ -692,7 +699,7 @@ void main() {
       }
     }
   }
-  if (uLampsK.w > 0.0) {
+  if (uLampsK.w > 0.0 && under.z == 0.0) {
     // by the nearest street lamp: a pool of light on the ground, and a little up the walls and whoever's in it
     vec2 lamp = texture(uLamps, (vWorld.xz - uLampsK.xy) * uLampsK.z).rg;
     if (lamp.x > 0.0) {
@@ -842,7 +849,7 @@ Renderer::~Renderer() {
   if (lampMap_) glDeleteTextures(1, &lampMap_);
 }
 
-Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl, const std::string& fallenGlsl) : vs_(fallenGlsl + VS), fs_(fogGlsl + waterGlsl + FS) {
+Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl, const std::string& fallenGlsl, const std::string& underGlsl) : vs_(fallenGlsl + VS), fs_(fogGlsl + waterGlsl + underGlsl + FS) {
   plain_ = make(false, false);
   instanced_ = make(true, false);
   bent_ = make(true, false, 1);
@@ -897,6 +904,7 @@ Renderer::Program Renderer::make(bool instanced, bool eryri, int bent) const {
     p.forward = glGetUniformLocation(p.id, "uForward");
     p.flood = glGetUniformLocation(p.id, "uFlood");
     p.lampsK = glGetUniformLocation(p.id, "uLampsK");
+    p.under = glGetUniformLocation(p.id, "uUnder[0]");
     glUseProgram(p.id);
     glUniform2f(p.mat, 1.0f, 0.0f);  // opaque and lit, unless a draw says otherwise
     // the look's textures on their own units (the colour 1, the relief 2, the detail 3); plain to begin with
@@ -1105,6 +1113,9 @@ void Renderer::use(const Program& p) {
   else glUniform4fv(p.paneHits, GLsizei(frame_.paneHits.size()/4), frame_.paneHits.data());
   glUniform4fv(p.beam, 1, glm::value_ptr(frame_.lamps ? frame_.beam : glm::vec4(0)));
   glUniform3fv(p.forward, 1, glm::value_ptr(frame_.forward));
+  std::array<float, 12> under = frame_.under;
+  under[0] -= frame_.eye.x - shake_.x, under[1] -= frame_.eye.z - shake_.z, under[2] -= frame_.eye.y - shake_.y;
+  glUniform4fv(p.under, 3, under.data());
   glUniform4f(p.lampsK, lampsK_[0], lampsK_[1], lampsK_[2], frame_.lamps && lampMap_ && !(cutOn_ && &p != plainP_) ? 1.f : 0.f);
   glActiveTexture(GL_TEXTURE11);
   glBindTexture(GL_TEXTURE_2D, lampMap_);

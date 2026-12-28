@@ -13,6 +13,9 @@ test("what a joined region says of its own map reaches the host, moved to where 
   const [under] = JSON.parse(port.UNDERPASSES);
   expect(under.from[0]).toBeCloseTo(129426.46, 1);
   expect(under.from[1]).toBeCloseTo(13847.39, 1);
+  const [light] = JSON.parse(port.UNDER_LIGHTS);
+  expect(light).toHaveLength(12);
+  expect(light.slice(0, 2)).toEqual(under.from.slice(0, 2));
 });
 
 test("a joined region's false castle isn't in your way: a square of it's left out of the solids, a house by it kept", () => {

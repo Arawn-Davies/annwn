@@ -19,6 +19,7 @@ import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
 import { floorOr, floorUnder as underpassAt, groundOver, keptIn, underCeiling, underpassGroup, viewIn } from "../world/underpass";
+import { underNumbers } from "../world/underLight";
 import { notStructure, withoutThem } from "../world/notStructures";
 import { type RoomLight, roomNumbers } from "../world/roomLight";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
@@ -189,6 +190,9 @@ export const RAIL_PROFILE = JSON.stringify(region().railProfile ?? []);
 export const RAIL_CUTTINGS = JSON.stringify(region().railCuttings ?? []);
 /** The underpasses (world/underpass.ts Underpass), for the ground that closes their mouths and the roads baked over them to be left out. */
 export let UNDERPASSES = JSON.stringify(region().underpasses ?? []);
+/** The light in each of them, as the shader takes it (world/underLight.ts). */
+export let UNDER_LIGHTS = JSON.stringify((region().underpasses ?? []).map(underNumbers));
+export { UNDER_GLSL } from "../world/underLight";
 /** The structures baked by mistake (world/notStructures.ts Patch), for the host to leave undrawn. */
 export let NOT_STRUCTURES = JSON.stringify(region().notStructures ?? []);
 export { GRASS_LIGHT_GLSL } from "../render/grassLight";
@@ -387,6 +391,7 @@ export function setJoins(json: string): number {
   joinedMap = joinedPack(region(), joins, PACKS);
   unders = pack().underpasses ?? [];
   UNDERPASSES = JSON.stringify(unders);
+  UNDER_LIGHTS = JSON.stringify(unders.map(underNumbers));
   NOT_STRUCTURES = JSON.stringify(pack().notStructures ?? []);
   return joins.length;
 }
