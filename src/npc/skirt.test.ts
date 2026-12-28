@@ -175,6 +175,48 @@ test("it faces outwards all round, and is only shaped again when the pose change
   expect(drape(figure)).toBe(false);
 });
 
+test("cloth's seen from the inside too, whatever it's made of, and skin only from outside", () => {
+  const { group } = buildHumanFigure(4242, true, true), cloths = new Set<string>();
+  for (const look of [{ top: "Mini dress", legs: "Mini skirt" }, { top: "Day dress", legs: "Skater skirt" }, { legs: "Denim skirt" }, { legs: "Pleated skirt" }, { outerwear: "Wool coat" }] as const) {
+    dressFigures({ ...defaults, sex: "Female", ...look }, group);
+    let hung = 0;
+    group.traverse((o) => {
+      const m = o as T.Mesh, of = m.material as T.MeshStandardMaterial;
+      if (!m.isMesh) return;
+      if (m.name === "skirt") { hung++; cloths.add(`${of.userData.detailKind}`); }
+      expect(of.side, `${Object.values(look)}, ${m.name}`).toBe(["skirt", "bodyCloth", "bodyWoven", "leftShoe", "rightShoe"].includes(m.name) ? T.DoubleSide : T.FrontSide);
+    });
+    expect(hung, `${Object.values(look)}`).toBeGreaterThan(0);
+  }
+  expect(cloths.size).toBe(2); // (plain, and twill)
+});
+test("looked up into from any side, standing or with the legs flung out, there's no seeing through whoever's in it", () => {
+  for (const [top, legs] of [["Mini dress", "Mini skirt"], ["Skater dress", "Skater skirt"], ["Ribbed crop", "Mini skirt"], ["T-shirt", "Pleated skirt"], ["T-shirt", "Midi skirt"]] as const) for (const flung of [0, 0.9]) {
+    const figure = buildHumanFigure(4242, true, true);
+    dressFigures({ ...defaults, sex: "Female", top, legs }, figure.group);
+    for (const [side, out] of [["left", -1], ["right", 1]] as const) figure.group.getObjectByName(side + "Leg")!.parent!.rotation.set(-0.6 * flung, 0, 0.5 * flung * out);
+    figure.group.userData.drape();
+    figure.group.updateMatrixWorld(true);
+    // (what's bent with the body, where it is now; only ever seen from its outside, unless it's of cloth that isn't)
+    const solid = ["bodySkin", "bodyCloth", "bodyWoven"].flatMap((name) => {
+      const drawn = figure.group.getObjectByName(name) as T.Mesh | undefined;
+      if (!drawn) return [];
+      const g = new T.BufferGeometry().setFromPoints(bodyPoints(figure.group, [name]).map((p) => new T.Vector3(p.x, p.y, p.z)));
+      return [new T.Mesh(g.setIndex(drawn.geometry.index), drawn.material)];
+    });
+    const seen = [...solid, skirtOf(figure)], ray = new T.Raycaster(), inside = new T.Vector3(), eye = new T.Vector3();
+    let through = 0, looks = 0;
+    for (let k = 0; k < 24; k++) for (const down of [0.5, 0.9, 1.3]) for (const y of [0, 0.07, 0.14, 0.25]) {
+      const round = (k * Math.PI) / 12;
+      eye.set(Math.sin(round) * Math.cos(down), -Math.sin(down), Math.cos(round) * Math.cos(down)).multiplyScalar(2.5).add(inside.set(0, HIP + y, 0.01));
+      ray.set(eye, inside.clone().sub(eye).normalize());
+      looks++; // (past there too: the inside of the far cloth is right to see, and out the other side isn't)
+      if (!ray.intersectObjects(seen, false).length) through++;
+    }
+    expect(looks).toBe(288);
+    expect(through, `${top}, ${legs}, ${flung}`).toBe(0);
+  }
+}, 120000);
 test("changing out of it takes it off", () => {
   const figure = outfit("Mini dress", "Mini skirt");
   dressFigures({ ...defaults, sex: "Female" }, figure.group);

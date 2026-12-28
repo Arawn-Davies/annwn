@@ -540,7 +540,8 @@ export function putOn(a: Appearance, weather: string, { worn, head, lengths, sho
   const bodyKey = bodyKeyOf(a,weather), headKey = headKeyOf(a,weather), keepHead = !head;
   const parts: Record<string,G> = head ? { head } : {};
   if (worn) Object.assign(parts,{ leftShoe: worn.leftShoe, rightShoe: worn.rightShoe });
-  const cloth = new T.MeshStandardMaterial({vertexColors:true, roughness:0.82});
+  // (one layer, with nobody drawn under it: there's looking up a skirt or into a sleeve. Its shadow's as of one side)
+  const cloth = new T.MeshStandardMaterial({vertexColors:true, roughness:0.82, side:T.DoubleSide, shadowSide:T.BackSide});
   const skin = new T.MeshStandardMaterial({vertexColors:true, roughness:0.61});
   const woven = closeDetail(cloth.clone(), "twill");
   const oldGeometry = new Set<G>(), oldMaterials = new Set<T.Material>();
