@@ -403,6 +403,7 @@ export function setJoins(json: string): number {
   UNDER_LIGHTS = JSON.stringify(unders.map(underNumbers));
   NOT_STRUCTURES = JSON.stringify(pack().notStructures ?? []);
   LANDMARK_SITES = sitesHere();
+  groundsHere = landmarksHere();
   return joins.length;
 }
 /** The landmarks on this map: the region's own, and those of the regions joined on to it, where they stand. (The pack
@@ -411,6 +412,8 @@ const landmarksHere = () => [
   ...(region().landmarks ?? []),
   ...joins.flatMap((j) => movedLandmarks(PACKS[j.region]?.landmarks, j)),
 ];
+/** Those, worked out once: asked of every tuft of grass, before any's been drawn. */
+let groundsHere = landmarksHere();
 const sitesHere = () => JSON.stringify(landmarksHere().flatMap((l) => l.site ?? []));
 /** The outlines landmarks are drawn in place of: what the bake has inside them isn't drawn (ports/core/src/sites.h). */
 export let LANDMARK_SITES = sitesHere();
@@ -1374,7 +1377,7 @@ export function sectorIndexer(h: HeldSector, held: HeldIndices) {
 /** The landmarks (by place) whose own blocks are solid already, and into which index (a world begun again has new ones). */
 let landmarksIn: { index: ObstacleIndex | undefined; done: Set<string> } = { index: undefined, done: new Set() };
 /** The landmarks drawn as the game runs (those the native maps weren't baked with), each with what's solid of it. */
-const landmarksDrawn: { model: string; x: number; z: number; heading?: number; o: THREE.Object3D; feet: number[][] }[] = [];
+const landmarksDrawn: { x: number; z: number; o: THREE.Object3D; feet: number[][] }[] = [];
 let landmarksLooked = 0;
 /** One a bomb's been over is gone, and nothing's in the way there. */
 function fellLandmarks(): void {
@@ -1410,7 +1413,7 @@ function fileLandmarks(): void {
     o.position.set(l.x, Math.max(base, look.SEA_LEVEL), l.z);
     o.rotation.y = l.heading ?? 0;
     movers.add(o);
-    landmarksDrawn.push({ model: l.model, x: l.x, z: l.z, heading: l.heading, o, feet });
+    landmarksDrawn.push({ x: l.x, z: l.z, o, feet });
   }
   fellLandmarks();
 }
@@ -3916,7 +3919,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     coverAt: (x,z) => wooded(x,z,true) ? undefined : "grass",
     layersVersion: () => (upheaval?.version() ?? 0) + 4096 * passes(meadowEye.x, meadowEye.z),
   }, (x,z) => devastated(x,z) || !!upheaval?.split(x,z) || !!(town && onRoad(x,z,town.roadIndex)) || paved(x,z) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z)
-    || underfoot(x,z,ground(x,z)) > 0 || onLid(x,z) || onGrounds(landmarksDrawn,x,z), 0.48, true); // (nor up through a pavement, where a street's ground is green)
+    || underfoot(x,z,ground(x,z)) > 0 || onLid(x,z) || onGrounds(groundsHere,x,z), 0.48, true); // (nor up through a pavement, where a street's ground is green)
   const roadsideDetail = roadside(o => movers.add(o), laid,
     (x,z) => wetAt(floorAt,x,z) || !!(obstacles && insideAny(x,z,obstacles)) || onLid(x,z), () => video.engine === "eryri");
   const scenery = streetProps = streetDamage(o => movers.add(o), ground, false, at => hearing.play("timber", at));

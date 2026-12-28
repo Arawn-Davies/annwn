@@ -30,12 +30,32 @@ const walk = (blocks: Block[], from: [number, number], to: [number, number], fee
 };
 
 describe.each([["the bowl", buildBowl, 42, 60], ["the four stands", buildFourStands, 40, 61]] as const)("%s", (_, build, x, z) => {
-  const g = build(), blocks = g.userData.blocks as Block[], mesh = g.children[0] as THREE.Mesh;
+  const g = build(), blocks = g.userData.blocks as Block[];
 
-  test("is one draw, of a size a landmark can be", () => {
-    expect(g.children).toHaveLength(1);
-    expect(mesh.geometry.getAttribute("position").count / 3).toBeLessThan(60000);
-    for (const v of mesh.geometry.getAttribute("position").array) expect(Number.isFinite(v)).toBe(true);
+  test("is a few draws, of a size a landmark can be, all of it with somewhere to be", () => {
+    expect(g.children.length).toBeLessThan(6);
+    let triangles = 0;
+    for (const m of g.children as THREE.Mesh[]) {
+      const at = m.geometry.getAttribute("position");
+      triangles += at.count / 3;
+      for (const v of at.array) if (!Number.isFinite(v)) throw new Error(m.name);
+    }
+    expect(triangles).toBeLessThan(90000);
+  });
+
+  test("its walls outside are brick and sheeting with doors and glass, standing out from the plain wall behind", () => {
+    g.updateMatrixWorld(true);
+    expect(g.children.map((m) => m.name.split(":")[2]).filter(Boolean).sort()).toEqual(["glass", "lamps", "plain", "stone"]);
+    const ray = new THREE.Raycaster(), seen = new Set<string>();
+    for (let along = -30; along <= 30; along += 0.7)
+      for (const y of [1.2, 3, 8]) for (const [px, pz, dx, dz] of [[150, along, -1, 0], [-150, along, 1, 0], [along, 150, 0, -1], [along, -150, 0, 1]]) {
+        if (Math.abs(along) < 3) continue; // (the way in)
+        ray.set(new THREE.Vector3(px, y, pz), new THREE.Vector3(dx, 0, dz));
+        const hit = ray.intersectObject(g)[0];
+        expect(hit.object.name.split(":").length, `${px},${y},${pz}: ${hit.object.name}`).toBe(3);
+        seen.add(hit.object.name.split(":")[2]);
+      }
+    expect([...seen].sort()).toEqual(["glass", "plain", "stone"]);
   });
 
   test("you can walk in under the middle of each stand to the pitch, and nowhere else through its back", () => {
@@ -59,7 +79,7 @@ describe.each([["the bowl", buildBowl, 42, 60], ["the four stands", buildFourSta
       const at: [number, number] = [x + d, 9.3], feet = stand(blocks, ...at, d * 0.6);
       if (feet === undefined) continue;
       ray.set(new THREE.Vector3(at[0], feet + 1.6, at[1]), new THREE.Vector3(0, -1, 0));
-      const seen = ray.intersectObject(mesh)[0]?.point.y ?? 0;
+      const seen = ray.intersectObject(g)[0]?.point.y ?? 0;
       expect(seen - feet).toBeGreaterThan(-0.05); // (the step, or the seat on it: never in the air)
       expect(seen - feet).toBeLessThan(0.85);
       looked++;
@@ -71,7 +91,7 @@ describe.each([["the bowl", buildBowl, 42, 60], ["the four stands", buildFourSta
     const ray = new THREE.Raycaster();
     for (const [px, pz, dx, dz] of [[150, 9, -1, 0], [-150, 9, 1, 0], [9, 150, 0, -1], [9, -150, 0, 1]]) {
       ray.set(new THREE.Vector3(px, 5, pz), new THREE.Vector3(dx, 0, dz));
-      const hit = ray.intersectObject(mesh)[0]; // (a mesh drawn on one side is hit on that side alone)
+      const hit = ray.intersectObject(g)[0]; // (a mesh drawn on one side is hit on that side alone)
       expect(Math.hypot(hit.point.x - px, hit.point.z - pz)).toBeLessThan(110);
       expect(hit.face!.normal.dot(new THREE.Vector3(dx, 0, dz))).toBeLessThan(-0.5);
     }
@@ -92,7 +112,7 @@ test("nothing grows on a ground, turned as it stands, and it does beside it", ()
   mesh.position.set(1000, 0, 500);
   mesh.rotation.y = -0.456;
   mesh.updateMatrixWorld(true);
-  for (const [u, v] of [[0, 0], [60, 0], [-70, 0], [0, 85], [30, -80]]) {
+  for (const [u, v] of [[0, 0], [60, 0], [-74, 0], [0, 92], [30, -80]]) {
     const p = new THREE.Vector3(u, 0, v).applyMatrix4(mesh.matrixWorld);
     expect(onGrounds(at, p.x, p.z), `${u}, ${v}`).toBe(true);
   }
