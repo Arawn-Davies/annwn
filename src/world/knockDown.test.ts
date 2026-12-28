@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { expect, test } from "vitest";
 import { newCar } from "../player/car";
 import { CAR_KINDS, type CarKind, MASS, fitCar } from "../player/carKinds";
@@ -36,6 +37,37 @@ test("every kind of vehicle runs a lamppost over and drives on, nose first or ba
     expect(down, what).toBe(true);
     expect(-car.z * way, what).toBeGreaterThan(16);
   }
+});
+
+test("a lamppost comes down as fast as it's hit, shoved along ahead of you: not still stood there as you drive through it", () => {
+  /** How upright it is, and how far on its foot's been pushed, `after` seconds from when it's hit at `speed`. */
+  const hit = (speed: number, after: number) => {
+    let post: THREE.InstancedMesh | undefined;
+    const street = streetDamage((o) => void (o.name === "damage:lamp" && (post = o as THREE.InstancedMesh)), flat), index = buildObstacleIndex([], 64);
+    street.setLamps([{ x: 0, z: -3 }]);
+    street.update(0, 0, 0.01, index);
+    const car = newCar(0, 0, 0);
+    car.speed = speed;
+    knockDown(street, index, undefined, { x: 0, z: -2.2 }, 1, car);
+    for (let t = 0; t < after - 1e-6; t += 0.01) street.update(0, 0, 0.01, index);
+    street.update(0, 0, 1e-9, index);
+    const m = new THREE.Matrix4();
+    expect(post!.count).toBe(1);
+    post!.getMatrixAt(0, m);
+    const top = new THREE.Vector3(0, 1, 0).transformDirection(m), foot = new THREE.Vector3().setFromMatrixPosition(m);
+    return { up: top.y, ahead: -top.z, pushed: -3 - foot.z, box: post!.geometry };
+  };
+  const fast = hit(27, 0.27); // (60 mph: the car's tail's just past it)
+  expect(fast.up).toBeLessThan(0.05);
+  expect(fast.ahead).toBeGreaterThan(0.99); // (the way you were going)
+  expect(fast.pushed).toBeGreaterThan(3);
+  expect(hit(27, 0.1).pushed).toBeGreaterThan(1.8); // (its foot goes with your bumper)
+  const slow = hit(8, 0.27);
+  expect(slow.up).toBeGreaterThan(0.8);
+  expect(hit(8, 1).up).toBeLessThan(0.05);
+  fast.box.computeBoundingBox(); // (its lamp still on the end of it)
+  expect(fast.box.boundingBox!.max.x).toBeCloseTo(0.25);
+  expect(fast.box.boundingBox!.max.y).toBeGreaterThan(6.05);
 });
 
 test("one nudged at a walking pace stands", () => {

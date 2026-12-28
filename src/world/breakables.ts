@@ -3,6 +3,7 @@ import { quakeForce } from "./disasters";
 import { treeDamage } from "./treeDamage";
 import { fragments } from "./fragments";
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildClutterGeometry, type Placed } from "./clutter";
 import { postSolid } from "./solids";
 import { addToIndex, eachNear, removeFromIndex, type ObstacleIndex } from "./obstacles";
@@ -10,7 +11,7 @@ import { spatialCells } from "./spatialCells";
 
 export const fragile = new Set(["wheelie_bin", "bench", "plant_pots", "recycling", "traffic_cone", "gnome", "trolley", "flamingo"]);
 type Point = { x: number; z: number };
-type Fall = { shattered: boolean; start: number; direction: number; slide: number };
+type Fall = { shattered: boolean; start: number; direction: number; slide: number; /** How long it takes to come down. */ takes: number };
 const key = (p: Point) => Math.round(p.x * 100) + ":" + Math.round(p.z * 100);
 const nearby = spatialCells<Placed>(32, (p) => ({ x0: p.x, x1: p.x, z0: p.z, z1: p.z }));
 
@@ -59,7 +60,9 @@ export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: numbe
   const id = (p: Placed) => p.id + key(p);
   for (const kind of [...fragile, "lamp"]) {
     const pole = kind === "lamp";
-    const geo = pole ? new THREE.CylinderGeometry(0.07, 0.09, 6, 6).translate(0, 3, 0) : buildClutterGeometry(kind);
+    const geo = pole
+      ? mergeGeometries([new THREE.CylinderGeometry(0.07, 0.09, 6, 6).translate(0, 3, 0), new THREE.BoxGeometry(0.5, 0.15, 0.25).translate(0, 6, 0)]) // (as lampPools.ts stands them)
+      : buildClutterGeometry(kind);
     const mesh = new THREE.InstancedMesh(
       geo,
       new THREE.MeshStandardMaterial({
@@ -78,13 +81,13 @@ export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: numbe
     add(mesh);
   }
 
-  function smash(p: Placed, speed: number, direction: number, index = held, heavy = false) {
+  function smash(p: Placed, speed: number, direction: number, index = held, by?: { heavy?: boolean }) {
     const pole = p.id === "lamp";
-    if ((!heavy && speed < (pole ? 7 : 2)) || fallen.has(id(p)) || (!pole && !bases.has(p))) return;
+    if ((!by?.heavy && speed < (pole ? 7 : 2)) || fallen.has(id(p)) || (!pole && !bases.has(p))) return;
     const pottery = p.id === "plant_pots" || p.id === "gnome";
     const shattered = pottery || (p.id === "bench" && speed >= 8);
     if (shattered) effects.burst(pottery ? "clay" : "wood", p.x, ground(p.x, p.z) + 0.45, p.z);
-    fallen.set(id(p), { start: time, direction, shattered, slide: pole ? 0 : Math.min(3, speed * 0.14) });
+    fallen.set(id(p), { start: time, direction, shattered, slide: pole ? (by ? Math.min(6, speed * 0.16) : 0) : Math.min(3, speed * 0.14), takes: pole ? Math.min(1, Math.max(0.2, 6 / speed)) : 0.65 }); // (a post hit hard is down before you're past it)
     const base = bases.get(p);
     if (held && base) removeFromIndex(held, [base]);
     bases.delete(p);
@@ -136,7 +139,7 @@ export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: numbe
         const reach = radius + (pole ? 0.18 : 0.35);
         if ((p.x - x) ** 2 + (p.z - z) ** 2 > reach * reach) continue;
         if (Math.abs(car.y - ground(p.x, p.z)) <= 1.6)
-          smash(p, speed, car.heading + (car.speed > 0 ? Math.PI : 0), index, car.heavy);
+          smash(p, speed, car.heading + (car.speed > 0 ? Math.PI : 0), index, car);
       }
     },
     update(x: number, z: number, dt: number, index?: ObstacleIndex) {
@@ -172,12 +175,13 @@ export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: numbe
         pivot.position.set(p.x, ground(p.x, p.z), p.z);
         pivot.rotation.set(0, p.yaw, 0);
         if (fall) {
-          const t = Math.min(1, (time - fall.start) / (pole ? 1 : 0.65));
-          const u = pole ? t * t : 1 - (1 - t) ** 2;
+          const t = Math.min(1, (time - fall.start) / fall.takes), shoved = 1 - (1 - t) ** 2;
+          const u = pole ? t * t : shoved;
           const dx = Math.sin(fall.direction),
             dz = Math.cos(fall.direction);
-          pivot.position.x += dx * fall.slide * u;
-          pivot.position.z += dz * fall.slide * u;
+          pivot.position.x += dx * fall.slide * shoved;
+          pivot.position.z += dz * fall.slide * shoved;
+          if (pole) pivot.position.y = ground(pivot.position.x, pivot.position.z);
           pivot.position.y += (pole ? 0.09 : 0.24) * u + (pole ? 0 : 1.6 * t * (1 - t));
           pivot.quaternion.premultiply(tilt.setFromAxisAngle(axis.set(dz, 0, -dx), (u * Math.PI) / 2));
         }
