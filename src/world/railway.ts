@@ -42,12 +42,12 @@ export function trackOf(points: number[]): Track {
 /** The nearest distance from (x, z) to a run of track's points. */
 function distanceTo(points: number[], x: number, z: number): number {
   let best = Infinity;
-  for (let i = 0; i + 3 < points.length; i += 2) {
+  nearBlocks(points, x, z, (i) => {
     const ax = points[i], az = points[i + 1], ex = points[i + 2] - ax, ez = points[i + 3] - az;
     const len2 = ex * ex + ez * ez || 1;
     const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / len2));
-    best = Math.min(best, Math.hypot(x - ax - ex * t, z - az - ez * t));
-  }
+    return (best = Math.min(best, Math.hypot(x - ax - ex * t, z - az - ez * t)));
+  });
   return best;
 }
 
@@ -170,10 +170,10 @@ export function clearOfTrack(platform: number[], line: number[], width = PLATFOR
   const want = PLATFORM_EDGE + width / 2;
   const nearest = (x: number, z: number) => {
     let best = { d: Infinity, qx: 0, qz: 0, nx: 0, nz: 0, side: 0 };
-    for (let i = 0; i + 3 < line.length; i += 2) {
+    nearBlocks(line, x, z, (i) => {
       const ax = line[i], az = line[i + 1], dx = line[i + 2] - ax, dz = line[i + 3] - az;
       const len2 = dx * dx + dz * dz;
-      if (len2 < 1e-9) continue;
+      if (len2 < 1e-9) return best.d;
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
       const qx = ax + t * dx, qz = az + t * dz;
       const d = Math.hypot(x - qx, z - qz);
@@ -182,16 +182,18 @@ export function clearOfTrack(platform: number[], line: number[], width = PLATFOR
         const nx = -dz / len, nz = dx / len; // (the line's left-hand normal)
         best = { d, qx, qz, nx, nz, side: (x - qx) * nx + (z - qz) * nz };
       }
-    }
+      return best.d;
+    });
     return best;
   };
   // which side of the line the platform is on, by its points as a whole
   let side = 0;
-  for (let i = 0; i + 1 < platform.length; i += 2) side += nearest(platform[i], platform[i + 1]).side;
+  const at: ReturnType<typeof nearest>[] = [];
+  for (let i = 0; i + 1 < platform.length; i += 2) side += (at[i / 2] = nearest(platform[i], platform[i + 1])).side;
   const s = side >= 0 ? 1 : -1;
   const out = platform.slice();
   for (let i = 0; i + 1 < out.length; i += 2) {
-    const n = nearest(out[i], out[i + 1]);
+    const n = at[i / 2];
     if (n.d > want + 10 || n.side * s >= want) continue; // (well away from the line, or clear of it already)
     out[i] = n.qx + n.nx * s * want;
     out[i + 1] = n.qz + n.nz * s * want;
@@ -254,6 +256,23 @@ function boundsFor(points: number[]) {
   }
   trackBounds.set(points,bounds);
   return bounds;
+}
+
+/** Look at the stretches of a line that may be the nearest to (x, z), in order (`look` is given where each begins, and says
+ * how near the nearest is so far): whole blocks further off than that are passed over. */
+function nearBlocks(points: number[], x: number, z: number, look: (i: number) => number): void {
+  if (points.length < 4) return;
+  const bounds = boundsFor(points);
+  // (a corner of each block: the nearest's no further than the nearest of those)
+  let limit = Infinity;
+  for (let i = 0; i < points.length; i += BLOCK) limit = Math.min(limit, (points[i] - x) ** 2 + (points[i + 1] - z) ** 2);
+  limit += 1e-6;
+  for (let start = 0, b = 0; b < bounds.length; start += BLOCK, b += 4) {
+    const dx = Math.max(0, bounds[b] - x, x - bounds[b + 1]), dz = Math.max(0, bounds[b + 2] - z, z - bounds[b + 3]);
+    if (dx * dx + dz * dz > limit) continue;
+    const end = Math.min(start + BLOCK, points.length - 2);
+    for (let i = start; i < end; i += 2) limit = Math.min(limit, look(i) ** 2 + 1e-6);
+  }
 }
 
 /** How far along the line the point nearest (x, z) is. */
