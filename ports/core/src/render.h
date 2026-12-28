@@ -41,10 +41,14 @@ struct Mesh {
   int worldLook = -1;
   glm::vec3 surface{1, 0, 0};
   bool twoSided = false;  // drawn from either face (not culled)
+  unsigned bones = 0;     // a body's (body.h): the buffer of which bones each of its points goes with, and its share of each
+  int pose = -1;          // and where in the poses its bones are
   int page = -1, slot = 0;  // far ground: its place in the shared buffers (GroundPages), which its vao's is
   /** The same shape in a new form (as many vertices, joined alike): into the buffers it has. False if it isn't. */
   bool refill(const Geometry& g);
   void upload(const Geometry& g);
+  /** Bent by its bones: four to a point, and its share of each. */
+  void bend(const std::vector<uint8_t>& bone, const std::vector<float>& share);
   void free();
   bool ready() const { return count > 0; }
 };
@@ -117,6 +121,9 @@ struct Instanced {
   std::vector<float> placed, tinted;
   bool unsent = false;
   void free();
+
+ private:
+  std::vector<float> packed(const std::vector<float>& matrices, const std::vector<float>& colours) const;
 };
 
 class Renderer {
@@ -166,6 +173,8 @@ class Renderer {
   void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false, int look = -1, bool trees = false);
   /** The world's looks (their photos and details), for draws that name one; none: everything plain. */
   void setLooks(const Looks* looks);
+  /** Where everybody's bones are (Poses::send), for the bodies drawn next. */
+  void setPoses(unsigned texture);
   /** Draw with ERYRI's shaders (its scans: setLooks with ERYRI's looks) or Classic's. ERYRI's are compiled the first
    * time; if they won't, it's Classic still, `why` says why, and it returns false. */
   bool useEryri(bool on, std::string& why);
@@ -187,7 +196,7 @@ class Renderer {
   glm::vec3 shake_{0};
   int fallen_ = 0;  // how many ruins what's drawn now is told of (setFallen)
   std::string fs_;  // the fragment shader's source (the fog's and the water's functions in front)
-  Program make(bool instanced, bool eryri) const;
+  Program make(bool instanced, bool eryri, bool bent = false) const;
   unsigned ground_ = 0;          // the ground window's texture (unit 4)
   unsigned wasteGround_ = 0;     // and the finer one's (unit 13)
   float wasteGroundK_[4] = {0, 0, 1, 1};
@@ -207,13 +216,14 @@ class Renderer {
   bool plainModelSet_ = false;
   int plainLook_ = -1;  // the look the plain program has set
   void look(const Program& p, int k);
-  Program plain_, instanced_;
-  Program plainE_, instancedE_;  // ERYRI's (docs/eryri.md), once chosen
+  Program plain_, instanced_, bent_;
+  Program plainE_, instancedE_, bentE_;  // ERYRI's (docs/eryri.md), once chosen
   unsigned skyProgram_ = 0, cloud_ = 0, skyVao_ = 0;
   void makeSky();
   bool eryriReady_ = false;
   const Program* plainP_ = &plain_;  // the programs drawing now: Classic's or ERYRI's
   const Program* instancedP_ = &instanced_;
+  const Program* bentP_ = &bent_;  // the bodies': as instanced, each point moved by its bones
   void use(const Program& p);
   /** A model matrix with the camera's position taken out (in double precision): drawn with viewProjRel, every
    * vertex is a small number however far from the world's origin (float32 steps are 4-8 mm 40-130 km out). */
@@ -221,7 +231,7 @@ class Renderer {
   Frame frame_{};
   glm::vec4 planes_[6]{};
   const Program* bound_ = nullptr;
-  glm::vec3 surface_{1, 0, 0};
+  glm::vec3 surface_[2]{{1, 0, 0}, {1, 0, 0}};  // (what the instanced and the bodies' programs have been told)
   int instanceLook_ = -2;
   void bind(const Program& p);
 };

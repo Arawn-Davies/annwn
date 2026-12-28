@@ -1,40 +1,77 @@
 #include "body.h"
 
+#include "gl.h"
+
 #include <algorithm>
 #include <cmath>
 
-bool Body::good(size_t bones) const {
-  const size_t n = rest.v.size() * 4;
-  return n && bone.size() == n && share.size() == n && *std::max_element(bone.begin(), bone.end()) < bones;
+bool goodBones(const std::vector<uint8_t>& bone, const std::vector<float>& share, size_t points) {
+  return points && bone.size() == points * 4 && share.size() == points * 4;
 }
 
-void Body::bend(const std::vector<float>& matrices) {
-  if (!good(matrices.size() / 16)) return;
-  if (posed.v.size() != rest.v.size()) posed = rest;
-  const float* all = matrices.data();
-  const uint8_t* b = bone.data();
-  const float* s = share.data();
-  for (size_t k = 0; k < rest.v.size(); k++, b += 4, s += 4) {
-    // the point's own matrix: its bones', by their shares (most have one or two)
-    float m[12];
-    const float* one = all + 16 * b[0];
-    for (int c = 0; c < 4; c++)
-      for (int r = 0; r < 3; r++) m[c * 3 + r] = one[c * 4 + r] * s[0];
-    for (int j = 1; j < 4; j++) {
-      if (s[j] <= 0) continue;
-      const float* more = all + 16 * b[j];
-      for (int c = 0; c < 4; c++)
-        for (int r = 0; r < 3; r++) m[c * 3 + r] += more[c * 4 + r] * s[j];
+Poses::~Poses() {
+  for (unsigned t : textures_)
+    if (t) glDeleteTextures(1, &t);
+}
+
+int Poses::take(int bones) {
+  for (auto it = spare_.begin(); it != spare_.end(); ++it)
+    if (it->second >= bones) {
+      const int at = it->first;
+      it->first += bones;
+      it->second -= bones;
+      if (!it->second) spare_.erase(it);
+      return at;
     }
-    const Vertex& from = rest.v[k];
-    Vertex& to = posed.v[k];
-    to.x = m[0] * from.x + m[3] * from.y + m[6] * from.z + m[9];
-    to.y = m[1] * from.x + m[4] * from.y + m[7] * from.z + m[10];
-    to.z = m[2] * from.x + m[5] * from.y + m[8] * from.z + m[11];
-    const float x = m[0] * from.nx + m[3] * from.ny + m[6] * from.nz, y = m[1] * from.nx + m[4] * from.ny + m[7] * from.nz, z = m[2] * from.nx + m[5] * from.ny + m[8] * from.nz;
-    const float l = std::sqrt(x * x + y * y + z * z), i = l > 1e-6f ? 1 / l : 0;
-    to.nx = x * i;
-    to.ny = y * i;
-    to.nz = z * i;
+  const int at = int(texels_.size() / 12);
+  texels_.resize(texels_.size() + size_t(bones) * 12, 0.f);
+  return at;
+}
+
+void Poses::give(int at, int bones) {
+  // (joined to what's spare on either side of it, or it'd be in ever smaller pieces)
+  auto it = std::lower_bound(spare_.begin(), spare_.end(), std::make_pair(at, 0));
+  it = spare_.insert(it, {at, bones});
+  if (auto next = it + 1; next != spare_.end() && it->first + it->second == next->first) {
+    it->second += next->second;
+    spare_.erase(next);
   }
+  if (it != spare_.begin())
+    if (auto before = it - 1; before->first + before->second == it->first) {
+      before->second += it->second;
+      spare_.erase(it);
+    }
+}
+
+void Poses::set(int at, const std::vector<float>& m) {
+  float* to = &texels_[size_t(at) * 12];
+  for (size_t b = 0; b + 16 <= m.size(); b += 16)
+    for (int r = 0; r < 3; r++)
+      for (int c = 0; c < 4; c++) *to++ = m[b + size_t(c * 4 + r)];
+  changed_ = true;
+}
+
+unsigned Poses::send() {
+  if (!changed_) return textures_[now_];
+  changed_ = false;
+  now_ = (now_ + 1) % 3;
+  constexpr int ACROSS = PER_ROW * 3;
+  const int rows = int((texels_.size() / 4 + ACROSS - 1) / ACROSS);
+  glActiveTexture(GL_TEXTURE14);
+  if (!textures_[now_]) glGenTextures(1, &textures_[now_]);
+  glBindTexture(GL_TEXTURE_2D, textures_[now_]);
+  if (rows > rows_[now_]) {
+    rows_[now_] = std::max(16, rows + rows / 2);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, ACROSS, rows_[now_], 0, GL_RGBA, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  }
+  // (whole rows, and what's in the last of them)
+  const int whole = int(texels_.size() / 4) / ACROSS, left = int(texels_.size() / 4) % ACROSS;
+  if (whole) glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, ACROSS, whole, GL_RGBA, GL_FLOAT, texels_.data());
+  if (left) glTexSubImage2D(GL_TEXTURE_2D, 0, 0, whole, left, 1, GL_RGBA, GL_FLOAT, texels_.data() + size_t(whole) * ACROSS * 4);
+  glActiveTexture(GL_TEXTURE0);
+  return textures_[now_];
 }

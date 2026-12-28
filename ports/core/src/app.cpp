@@ -1277,10 +1277,13 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         movers_.erase(it);
       }
       if (auto it = moverShapes_.find(id); it != moverShapes_.end()) {
+        if (auto b = bodies_.find(id); b != bodies_.end()) {
+          if (it->second.pose >= 0) poses_.give(it->second.pose, b->second);
+          bodies_.erase(b);
+        }
         it->second.free();
         moverShapes_.erase(it);
       }
-      bodies_.erase(id);
     }
     for (auto& a : added) {
       Geometry shape = fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow);
@@ -1291,15 +1294,20 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       moverShapes_[a.id].twoSided = a.shape.twoSided;
       moverShapes_[a.id].worldLook = looks_ && !a.look.empty() ? looks_->index(a.look) : -1;
       moverShapes_[a.id].surface = {a.shape.roughness, a.shape.metalness, a.shape.detailKind};
-      if (!a.bone.empty()) bodies_[a.id] = {std::move(shape), {}, std::move(a.bone), std::move(a.share)};
+      if (goodBones(a.bone, a.share, shape.v.size())) {
+        moverShapes_[a.id].bend(a.bone, a.share);
+        bodies_.try_emplace(a.id, 0);
+      }
     }
     const auto formed = Clock::now();
     // the bodies that have moved, bent to how they stand now
     for (const auto& s : skins)
       if (auto it = bodies_.find(s.id); it != bodies_.end()) {
-        it->second.bend(s.matrices);
-        moverShapes_[s.id].refill(it->second.posed);
+        Mesh& body = moverShapes_[s.id];
+        if (body.pose < 0) body.pose = poses_.take(it->second = int(s.matrices.size() / 16));
+        if (int(s.matrices.size() / 16) == it->second) poses_.set(body.pose, s.matrices);
       }
+    renderer_->setPoses(poses_.send());
     moversFormMs_ = std::chrono::duration<double, std::milli>(formed - f4).count() - moversScriptMs_;
     moversBendMs_ = std::chrono::duration<double, std::milli>(Clock::now() - formed).count();
     moversBent_ = int(skins.size());

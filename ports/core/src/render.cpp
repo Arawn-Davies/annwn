@@ -65,6 +65,20 @@ void Mesh::upload(const Geometry& g) {
   count = g.lods.empty() ? int(g.i.size()) : g.lods[0].first;  // the full detail (the coarser versions follow it)
 }
 
+void Mesh::bend(const std::vector<uint8_t>& bone, const std::vector<float>& share) {
+  // (eight bytes a point; the shares are divided by what they come to, which rounded isn't quite one)
+  std::vector<uint8_t> both(bone.size() * 2);
+  for (size_t k = 0; k < bone.size(); k += 4)
+    for (size_t j = 0; j < 4; j++) {
+      both[k * 2 + j] = bone[k + j];
+      both[k * 2 + 4 + j] = uint8_t(std::lround(std::clamp(share[k + j], 0.f, 1.f) * 255));
+    }
+  if (!bones) glGenBuffers(1, &bones);
+  glBindBuffer(GL_ARRAY_BUFFER, bones);
+  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(both.size()), both.data(), GL_STATIC_DRAW);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
 GroundPages& groundPages() {
   static GroundPages pages;
   return pages;
@@ -207,7 +221,8 @@ void Mesh::free() {
   if (vao) glDeleteVertexArrays(1, &vao);
   if (vbo) glDeleteBuffers(1, &vbo);
   if (ibo) glDeleteBuffers(1, &ibo);
-  vao = vbo = ibo = 0;
+  if (bones) glDeleteBuffers(1, &bones);
+  vao = vbo = ibo = bones = 0;
   count = 0;
   gpuBytes -= (long long)bytes;
   bytes = 0;
@@ -230,6 +245,12 @@ layout(location = 6) in vec4 aM2;
 layout(location = 7) in vec4 aM3;
 layout(location = 8) in vec3 aTint;
 #endif
+#ifdef BENT
+layout(location = 9) in uvec4 aBone;
+layout(location = 10) in vec4 aShare;
+layout(location = 11) in float aPose;
+uniform highp sampler2D uPoses;
+#endif
 uniform mat4 uViewProj;
 uniform mat4 uModel;
 uniform vec3 uEye;
@@ -248,7 +269,26 @@ out vec3 vLocal;
 out float vGlow;
 void main() {
   vLocal = aPos - uOrigin;
-  vec3 corner = aPos;
+  vec3 corner = aPos, facing = aNormal;
+#ifdef BENT
+  {
+    // a body's point, where its bones have it (body.h)
+    int from = int(aPose + 0.5);
+    vec4 x = vec4(0.0), y = x, z = x;
+    for (int k = 0; k < 4; ++k) {
+      if (aShare[k] <= 0.0) continue;
+      int bone = from + int(aBone[k]);
+      ivec2 at = ivec2((bone & 255) * 3, bone >> 8);
+      x += aShare[k] * texelFetch(uPoses, at, 0);
+      y += aShare[k] * texelFetch(uPoses, at + ivec2(1, 0), 0);
+      z += aShare[k] * texelFetch(uPoses, at + ivec2(2, 0), 0);
+    }
+    float all = dot(aShare, vec4(1.0));
+    vec4 whole = vec4(aPos, 1.0);
+    corner = vec3(dot(x, whole), dot(y, whole), dot(z, whole)) / all;
+    facing = normalize(vec3(dot(x.xyz, aNormal), dot(y.xyz, aNormal), dot(z.xyz, aNormal)) + vec3(0.0, 1e-9, 0.0));
+  }
+#endif
 #ifdef INSTANCED
   mat4 m = uModel * mat4(aM0, aM1, aM2, aM3);
   if (uSurface.z > 11.5 && uSurface.z < 12.5) corner = flameLick(aPos, m[3].xz + uEye.xz, uTime);  // (world/fire.ts)
@@ -286,7 +326,7 @@ void main() {
     if (burnt > 0.0) w.xyz += wastePlace(whole, foot, uWasteKind) - whole;
   }
   vWorld = w.xyz + uEye;
-  vNormal = mat3(m) * aNormal;
+  vNormal = mat3(m) * facing;
   vGlow = aGlow;
   vLeaf = vec3(0.0);
 #ifndef INSTANCED
@@ -732,10 +772,10 @@ std::vector<uint8_t> cloudTile() {
   return pixels;
 }
 
-unsigned compile(unsigned kind, const char* src, bool instanced = false, bool eryri = false) {
+unsigned compile(unsigned kind, const char* src, bool instanced = false, bool eryri = false, bool bent = false) {
   unsigned s = glCreateShader(kind);
-  const char* parts[3] = {shaderHeader(instanced), eryri ? "#define ERYRI 1\n" : "", src};
-  glShaderSource(s, 3, parts, nullptr);
+  const char* parts[4] = {shaderHeader(instanced), eryri ? "#define ERYRI 1\n" : "", bent ? "#define BENT 1\n" : "", src};
+  glShaderSource(s, 4, parts, nullptr);
   glCompileShader(s);
   int ok = 0;
   glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
@@ -750,7 +790,7 @@ unsigned compile(unsigned kind, const char* src, bool instanced = false, bool er
 }  // namespace
 
 Renderer::~Renderer() {
-  for (const Program* p : {&plain_, &instanced_, &plainE_, &instancedE_})
+  for (const Program* p : {&plain_, &instanced_, &bent_, &plainE_, &instancedE_, &bentE_})
     if (p->id) glDeleteProgram(p->id);
   if (skyProgram_) glDeleteProgram(skyProgram_);
   if (skyVao_) glDeleteVertexArrays(1, &skyVao_);
@@ -763,16 +803,18 @@ Renderer::~Renderer() {
 Renderer::Renderer(const std::string& fogGlsl, const std::string& waterGlsl, const std::string& fallenGlsl) : vs_(fallenGlsl + VS), fs_(fogGlsl + waterGlsl + FS) {
   plain_ = make(false, false);
   instanced_ = make(true, false);
+  bent_ = make(true, false, true);
   plainP_ = &plain_;
   instancedP_ = &instanced_;
+  bentP_ = &bent_;
 }
 
-Renderer::Program Renderer::make(bool instanced, bool eryri) const {
+Renderer::Program Renderer::make(bool instanced, bool eryri, bool bent) const {
   {
     Program p;
     p.id = glCreateProgram();
-    glAttachShader(p.id, compile(GL_VERTEX_SHADER, vs_.c_str(), instanced, eryri));
-    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs_.c_str(), instanced, eryri));
+    glAttachShader(p.id, compile(GL_VERTEX_SHADER, vs_.c_str(), instanced, eryri, bent));
+    glAttachShader(p.id, compile(GL_FRAGMENT_SHADER, fs_.c_str(), instanced, eryri, bent));
     glLinkProgram(p.id);
     int ok = 0;
     glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
@@ -822,6 +864,7 @@ Renderer::Program Renderer::make(bool instanced, bool eryri) const {
     glUniform1i(glGetUniformLocation(p.id, "uWasteGround"), 13);
     glUniform1i(glGetUniformLocation(p.id, "uLamps"), 11);
     glUniform1i(glGetUniformLocation(p.id, "uLeaves"), 12);
+    if (bent) glUniform1i(glGetUniformLocation(p.id, "uPoses"), 14);
     glUniform1i(p.water, 0);
     // the skins (looks.h): their arrays on units 9 and 10, whether or not there are any
     p.origin = glGetUniformLocation(p.id, "uOrigin");
@@ -899,6 +942,7 @@ bool Renderer::useEryri(bool on, std::string& why) {
     try {
       plainE_ = make(false, true);
       instancedE_ = make(true, true);
+      bentE_ = make(true, true, true);
       makeSky();
       eryriReady_ = true;
     } catch (const std::exception& e) {
@@ -908,6 +952,7 @@ bool Renderer::useEryri(bool on, std::string& why) {
   }
   plainP_ = on ? &plainE_ : &plain_;
   instancedP_ = on ? &instancedE_ : &instanced_;
+  bentP_ = on ? &bentE_ : &bent_;
   plainModelSet_ = false;
   plainLook_ = -2;  // (the look's set again on the next draw, in the program now drawing)
   cutting_ = -1;    // (and the room's cut told to it)
@@ -915,6 +960,12 @@ bool Renderer::useEryri(bool on, std::string& why) {
 }
 
 void Renderer::setLooks(const Looks* looks) { looks_ = looks; }
+
+void Renderer::setPoses(unsigned texture) {
+  glActiveTexture(GL_TEXTURE14);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glActiveTexture(GL_TEXTURE0);
+}
 
 void Renderer::look(const Program& p, int k) {
   // what a draw's surface is made of: its photo or detail and their textures (plain: neither)
@@ -1006,7 +1057,7 @@ void Renderer::use(const Program& p) {
   else glUniform4fv(p.paneHits, GLsizei(frame_.paneHits.size()/4), frame_.paneHits.data());
   glUniform4fv(p.beam, 1, glm::value_ptr(frame_.lamps ? frame_.beam : glm::vec4(0)));
   glUniform3fv(p.forward, 1, glm::value_ptr(frame_.forward));
-  glUniform4f(p.lampsK, lampsK_[0], lampsK_[1], lampsK_[2], frame_.lamps && lampMap_ && !(cutOn_ && &p == instancedP_) ? 1.f : 0.f);
+  glUniform4f(p.lampsK, lampsK_[0], lampsK_[1], lampsK_[2], frame_.lamps && lampMap_ && !(cutOn_ && &p != plainP_) ? 1.f : 0.f);
   glActiveTexture(GL_TEXTURE11);
   glBindTexture(GL_TEXTURE_2D, lampMap_);
   glActiveTexture(GL_TEXTURE12);
@@ -1105,7 +1156,8 @@ void Renderer::begin(const Frame& f, int width, int height) {
   bound_ = nullptr;
   plainModelSet_ = false;
   instanceLook_ = -2;
-  surface_ = glm::vec3(1, 0, 0);
+  surface_[0] = surface_[1] = glm::vec3(1, 0, 0);
+  use(*bentP_);
   use(*instancedP_);
   use(*plainP_);
   look(*plainP_, -1);
@@ -1196,6 +1248,18 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod,
   if (m.twoSided) glEnable(GL_CULL_FACE);
 }
 
+/** What goes up for each copy: 16 numbers of matrix, 3 of colour and, a body's, where its bones are. */
+std::vector<float> Instanced::packed(const std::vector<float>& matrices, const std::vector<float>& colours) const {
+  const size_t each = shape.bones ? 20 : 19;
+  std::vector<float> data(size_t(count) * each);
+  for (size_t k = 0; k < size_t(count); k++) {
+    std::copy(&matrices[k * 16], &matrices[k * 16] + 16, &data[k * each]);
+    std::copy(&colours[k * 3], &colours[k * 3] + 3, &data[k * each + 16]);
+    if (shape.bones) data[k * each + 19] = float(shape.pose);
+  }
+  return data;
+}
+
 void Instanced::upload(const Mesh& s, const std::vector<float>& matrices, const std::vector<float>& colours) {
   free();
   // as many as there are both a matrix and a colour for; nothing at all if the shape isn't there
@@ -1212,12 +1276,7 @@ void Instanced::upload(const Mesh& s, const std::vector<float>& matrices, const 
     lo = glm::min(lo, at - glm::vec3(10, 0, 10));
     hi = glm::max(hi, at + glm::vec3(10, 30, 10));
   }
-  // per instance: 16 floats of matrix then 3 of colour
-  std::vector<float> data(size_t(count) * 19);
-  for (int k = 0; k < count; k++) {
-    std::copy(&matrices[k * 16], &matrices[k * 16] + 16, &data[size_t(k) * 19]);
-    std::copy(&colours[k * 3], &colours[k * 3] + 3, &data[size_t(k) * 19 + 16]);
-  }
+  const auto data = packed(matrices, colours);
   glGenVertexArrays(1, &vao);
   glBindVertexArray(vao);
   glBindBuffer(GL_ARRAY_BUFFER, shape.vbo);
@@ -1233,10 +1292,21 @@ void Instanced::upload(const Mesh& s, const std::vector<float>& matrices, const 
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STATIC_DRAW);
   bytes = data.size() * sizeof(float);
   gpuBytes += (long long)bytes;
+  const GLsizei each = GLsizei((shape.bones ? 20 : 19) * sizeof(float));
   for (int c = 0; c < 5; c++) {
     glEnableVertexAttribArray(4 + c);
-    glVertexAttribPointer(4 + c, c < 4 ? 4 : 3, GL_FLOAT, GL_FALSE, 19 * sizeof(float), reinterpret_cast<void*>(uintptr_t(c * 16)));
+    glVertexAttribPointer(4 + c, c < 4 ? 4 : 3, GL_FLOAT, GL_FALSE, each, reinterpret_cast<void*>(uintptr_t(c * 16)));
     glVertexAttribDivisor(4 + c, 1);
+  }
+  if (shape.bones) {
+    glEnableVertexAttribArray(11);
+    glVertexAttribPointer(11, 1, GL_FLOAT, GL_FALSE, each, reinterpret_cast<void*>(uintptr_t(19 * sizeof(float))));
+    glVertexAttribDivisor(11, 1);
+    glBindBuffer(GL_ARRAY_BUFFER, shape.bones);
+    glEnableVertexAttribArray(9);
+    glVertexAttribIPointer(9, 4, GL_UNSIGNED_BYTE, 8, nullptr);
+    glEnableVertexAttribArray(10);
+    glVertexAttribPointer(10, 4, GL_UNSIGNED_BYTE, GL_TRUE, 8, reinterpret_cast<void*>(uintptr_t(4)));
   }
   glBindVertexArray(0);
 }
@@ -1244,11 +1314,7 @@ void Instanced::upload(const Mesh& s, const std::vector<float>& matrices, const 
 void Instanced::update(const Mesh& s, const std::vector<float>& matrices, const std::vector<float>& colours) {
   if (!vao) return upload(s, matrices, colours);
   count = int(std::min(colours.size() / 3, matrices.size() / 16));
-  std::vector<float> data(size_t(count) * 19);
-  for (int k = 0; k < count; k++) {
-    std::copy(&matrices[k * 16], &matrices[k * 16] + 16, &data[size_t(k) * 19]);
-    std::copy(&colours[k * 3], &colours[k * 3] + 3, &data[size_t(k) * 19 + 16]);
-  }
+  const auto data = packed(matrices, colours);
   glBindBuffer(GL_ARRAY_BUFFER, instances);
   glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STREAM_DRAW);
   gpuBytes += (long long)(data.size() * sizeof(float)) - (long long)bytes;
@@ -1297,24 +1363,25 @@ void Instanced::free() {
 
 void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, bool unlit, int lk, bool trees) {
   if (!m.count || alpha <= 0) return;
-  bind(*instancedP_);
+  const Program& p = m.shape.bones ? *bentP_ : *instancedP_;
+  bind(p);
   int count = 0;
   if (trees) while (count < 32 && count*4+3 < int(frame_.treeFalls.size()) && frame_.treeFalls[count*4+3] > 0) ++count;
-  glUniform1i(instancedP_->treeCount, count);
-  if (instancedP_->surface >= 0 && surface_ != m.shape.surface) {
-    surface_ = m.shape.surface;
-    glUniform3fv(instancedP_->surface, 1, glm::value_ptr(surface_));
+  glUniform1i(p.treeCount, count);
+  if (glm::vec3& told = surface_[m.shape.bones ? 1 : 0]; p.surface >= 0 && told != m.shape.surface) {
+    told = m.shape.surface;
+    glUniform3fv(p.surface, 1, glm::value_ptr(told));
   }
-  if (lk != instanceLook_) {
-    look(*instancedP_, lk);
+  if (!m.shape.bones && lk != instanceLook_) {  // (nobody's made of brick)
+    look(p, lk);
     instanceLook_ = lk;
     plainLook_ = -2;
   }
   const glm::mat4 rel = relative(model);
-  glUniformMatrix4fv(instancedP_->model, 1, GL_FALSE, glm::value_ptr(rel));
-  glUniform3fv(instancedP_->origin, 1, glm::value_ptr(m.shape.lo));
+  glUniformMatrix4fv(p.model, 1, GL_FALSE, glm::value_ptr(rel));
+  glUniform3fv(p.origin, 1, glm::value_ptr(m.shape.lo));
   const bool see = alpha < 1;
-  if (see || unlit) glUniform2f(instancedP_->mat, alpha, unlit ? 1.0f : 0.0f);
+  if (see || unlit) glUniform2f(p.mat, alpha, unlit ? 1.0f : 0.0f);
   if (see) {
     // see-through (drawn after everything solid): blended, and not hiding what's behind it
     glEnable(GL_BLEND);
@@ -1332,7 +1399,7 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
   }
-  if (see || unlit) glUniform2f(instancedP_->mat, 1.0f, 0.0f);
+  if (see || unlit) glUniform2f(p.mat, 1.0f, 0.0f);
 }
 
 bool Renderer::visible(const glm::vec3& lo, const glm::vec3& hi, float range) const {
