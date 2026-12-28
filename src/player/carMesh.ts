@@ -317,8 +317,12 @@ export function buildCarMesh(): THREE.Group {
 type WheelSet = { wheels: THREE.Mesh[]; roll: number; car: THREE.Group; body?: THREE.Object3D };
 const wheelSets = new WeakMap<THREE.Object3D, WheelSet>();
 
+/** Radians the front wheels are seen to turn at most: the car turns tighter than its arches have room for (car.ts). */
+const DRAWN_LOCK = 0.6;
+
 /** Wheel rotations in the shell's frame. The offside wheel is mirrored by a half turn. */
 export function turnCarWheels(root: THREE.Group, metres: number, steer: number) {
+  steer = Math.max(-DRAWN_LOCK, Math.min(DRAWN_LOCK, steer));
   const set = wheelSets.get(root);
   if (!set) return;
   if (set.body?.userData.wheels) {

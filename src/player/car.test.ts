@@ -397,9 +397,9 @@ test("full lock at speed, the front washes wide: it can't corner harder than the
   const h0 = car.heading;
   drive(car, { throttle: 0, steer: 1, handbrake: false }, 1, TARMAC, holdSpeed(30));
   const turned = Math.abs(car.heading - h0);
-  // turning at the grip limit, 0.9 g and the tyres' own bite (TYRES), at 30 m/s is about 0.4 rad/s
-  expect(turned).toBeLessThan(0.4 * 1.25);
-  expect(turned).toBeGreaterThan(0.4 * 0.6);
+  // turning at the grip limit, 0.9 g and the tyres' own bite (TYRES), at 30 m/s is about 0.59 rad/s
+  expect(turned).toBeLessThan(0.59 * 1.1);
+  expect(turned).toBeGreaterThan(0.59 * 0.6);
   void lateral;
 });
 
@@ -556,5 +556,18 @@ test("the steering answers at once: a quarter of a second of D and it's well int
     expect(-car.heading, `${v} m/s`).toBeGreaterThan(least);
     drive(car, { throttle: 0, steer: 0, handbrake: false }, 0.2, TARMAC, holdSpeed(v));
     expect(Math.abs(car.steerAngle), `${v} m/s, let go`).toBeLessThan(0.01);
+  }
+});
+
+test("it turns tightly on full lock, at a crawl, round a street corner and at 34 mph", () => {
+  // (the circle's radius at a steady speed on full lock: how far it goes for each radian it turns)
+  for (const [v, most] of [[3, 2.8], [8, 4], [15, 14]]) {
+    const car = newCar(0, 0, 0);
+    car.speed = v;
+    drive(car, { throttle: 0, steer: 1, handbrake: false }, 0.5, TARMAC, holdSpeed(v));
+    const from = car.heading;
+    drive(car, { throttle: 0, steer: 1, handbrake: false }, 1, TARMAC, holdSpeed(v));
+    expect(v / Math.abs(car.heading - from), `${v} m/s`).toBeLessThan(most);
+    expect(Math.abs(car.slip), `${v} m/s: and holds the road`).toBeLessThan(0.6);
   }
 });
