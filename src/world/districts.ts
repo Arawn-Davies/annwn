@@ -59,7 +59,9 @@ function settlement(places: Place[], x: number, z: number): Place | undefined {
   let bestRatio = 1;
   for (const p of places) {
     if (!SETTLEMENTS.has(p.kind)) continue;
-    const r = Math.hypot(p.x - x, p.z - z) / (REACH[p.kind] ?? 250);
+    // (a city's name only where nothing smaller in it, a suburb, is in reach)
+    const d = Math.hypot(p.x - x, p.z - z) / (REACH[p.kind] ?? 250);
+    const r = p.kind === "city" && d < 1 ? 0.999 + d / 1000 : d;
     if (r < bestRatio) {
       bestRatio = r;
       best = p;

@@ -27,6 +27,8 @@ import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addT
 import { batches, finish, type Job } from "./slices";
 import { type Decks, bridgeAt, deckAt, deckFloor, decksFromJson, decksJob } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
+import { createWhereabouts } from "../world/whereabouts";
+import { type Dial, speedo } from "../ui/speedo";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { labelRoads } from "../ui/roadLabels";
 import { CROSSING, cloudsAt, crossingAt } from "../region/crossing";
@@ -349,6 +351,8 @@ export type View = {
   /** On foot, at the wheel, flying an aircraft or the free camera; how fast (mph) when driving. */
   mode: "walk" | "drive" | "pilot" | "fly";
   mph: number;
+  /** Driving: the speedometer (ui/speedo.ts), for the port to draw. */
+  dial?: Dial;
   /** In a vehicle, its nitrous tank (0 to 1; -1 on foot), and whether it's burning: the bar over the speed. */
   nitroTank: number;
   nitroOn: boolean;
@@ -1949,6 +1953,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (radius < 0.5 && townPeople && !indoors) clear = avoidPedestrians(clear.x, clear.z, radius, nearPeople, townPeople.graph);
     return clear;
   };
+  const whereabouts = createWhereabouts();
   const surfaceAt = (px: number, pz: number) => (town && onRoad(px, pz, town.roadIndex) ? ROAD_SURFACE : GROUND_SURFACE);
   /** Whether a car at (cx, cz) facing `heading` stands on dry ground: its middle, nose, tail and both sides (no
    * car parked half in the reservoir). */
@@ -3255,7 +3260,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // where you are: flying the free camera, the camera (as the web game's controls.player()): the map, the
       // world streamed in, the town and the place name follow it, not the figure left standing below
       const at = mode === "fly" ? { x: flyAt.x, y: floorAt(flyAt.x, flyAt.z), z: flyAt.z } : me;
-      const place = t(districtAt(places, at.x, at.z, at.y));
+      // (up in the air, the place below, not whichever road you're over)
+      const aloft = mode === "fly" ? cam.y - floorAt(at.x, at.z) > 25 : mode === "pilot" ? !ownPlane?.grounded : false;
+      const place = whereabouts.at(at.x, at.z, clockNow, aloft ? undefined : town?.roadIndex, language, () => t(districtAt(places, at.x, at.z, at.y)));
       followWaypoint(at, dt, say, mode === "pilot"); // (where the place name is of: you, your car, your aircraft, the free camera)
       const t2 = Date.now();
       prof.move += t1 - t0;
@@ -3284,6 +3291,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         place,
         mode,
         mph: mode === "drive" ? Math.abs(car.speed) * MPH : 0,
+        dial: mode === "drive" ? speedo(car) : undefined,
         nitroTank: mode === "drive" ? (car.nitrous ?? 1) : mode === "pilot" && ownPlane ? (ownPlane.nitrous ?? 1) : mode === "walk" && onFoot.pack.worn ? onFoot.pack.nitrous : -1,
         nitroOn: mode === "drive" ? !!car.boosting : mode === "pilot" ? !!ownPlane?.boosting : mode === "walk" && onFoot.pack.worn && onFoot.pack.boosting,
         // what you've taken: the view sways, and its colours change (the web game's canvas filter)

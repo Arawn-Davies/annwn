@@ -142,6 +142,9 @@ import { armyPosts, createParked, policePosts } from "./player/parkedForces";
 import { type RoadDamage, type Yours, createRoadDamage } from "./player/roadDamage";
 import { dateText, moonAt, moonPhase, scatterStars, today } from "./world/calendar";
 import { type Places, districtAt, parsePlaces } from "./world/districts";
+import { createWhereabouts } from "./world/whereabouts";
+import { speedo } from "./ui/speedo";
+import { createSpeedoCanvas } from "./ui/speedoCanvas";
 import { fuelRules, fuelText, refuel } from "./game/fuel";
 import { streetCrowd } from "./npc/streetCrowd";
 import { woodlandWildlife } from "./world/wildlife";
@@ -453,6 +456,7 @@ async function start(): Promise<void> {
   nitroTrack.append(nitroFill);
   nitroBar.append(nitroLabel, nitroTrack);
   document.body.append(nitroBar);
+  const speedDial = createSpeedoCanvas();
   scene.add(carMesh);
   const carShade = contactShade(scene,true);
   const footShade = contactShade(scene,false);
@@ -1891,6 +1895,7 @@ async function start(): Promise<void> {
     })
     .catch((e) => console.warn(e));
   let district = "";
+  const whereabouts = createWhereabouts();
   // smoke and fire from a damaged car
   let wreckOf: unknown;
   let burningSince: number | undefined;
@@ -3811,7 +3816,9 @@ async function start(): Promise<void> {
       nitroZoom = nitroFov(nitroZoom, burning, dt);
       // the bar, bottom right: blue, glowing orange while it burns (as the ports')
       const tank = mode === "drive" ? controls.car()?.nitrous ?? 1 : mode === "pilot" && ownPlane ? ownPlane.nitrous ?? 1 : controls.mode() === "walk" && controls.onFoot.pack.worn ? controls.onFoot.pack.nitrous : -1;
-      nitroBar.style.display = tank >= 0 ? "block" : "none";
+      const dialled = controls.mode() === "drive" ? controls.car() : undefined;
+      speedDial.show(dialled && speedo(dialled));
+      nitroBar.style.display = tank >= 0 && !dialled ? "block" : "none"; // (driving, it's round the dial)
       if (tank >= 0) {
         nitroFill.style.width = `${Math.round(Math.max(0, Math.min(1, tank)) * 100)}%`;
         nitroFill.style.background = burning ? "#ff8c1a" : "#5ab3ff";
@@ -4032,9 +4039,11 @@ async function start(): Promise<void> {
       // (in the air it's the ground that shakes: you and your aircraft go with the camera, so against it you're still)
       if (flying) for (const o of [plane ? entryOf(ownPlane)?.mesh : undefined, figure.visible ? figure : undefined]) o?.position.add(jolt);
     }
-    if (now - districtAt0 > 500) {
+    if (now - districtAt0 > 250) {
       const me = controls.player();
-      district = districtAt(places, me.x, me.z, Math.max(world.groundHeight(me.x, me.z), SEA_LEVEL));
+      // (up in the air, the place below, not whichever road you're over)
+      const high = controls.mode() === "fly" ? camera.position.y - world.groundHeight(me.x, me.z) > 25 : controls.mode() === "pilot" && !ownPlane.grounded;
+      district = whereabouts.at(me.x, me.z, now / 1000, high ? undefined : roadIndex, lang(), () => t(districtAt(places, me.x, me.z, Math.max(world.groundHeight(me.x, me.z), SEA_LEVEL))));
       districtAt0 = now;
     }
     const myCar = controls.car();
@@ -4052,7 +4061,7 @@ async function start(): Promise<void> {
       : controls.mode() === "drive" && myCar ? `\n${carYear} ${cycling ? bikeName(cycling) : CAR_KINDS[carKind].name} · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
     const gauge = controls.mode() === "pilot" ? nitrousText(ownPlane, t) + fuelText(ownPlane) : controls.mode() === "drive" && myCar ? nitrousText(myCar, t) + fuelText(myCar) : boating>=0 ? fuelText(boats.list[boating].boat) : controls.mode() === "walk" && controls.onFoot.pack.worn ? "Jetpack" + nitrousText(controls.onFoot.pack, t) + fuelText(controls.onFoot.pack) : "";
     const wayLine = waypoint ? `\n${t("Waypoint")} ${distanceText(Math.hypot(waypoint.x - controls.player().x, waypoint.z - controls.player().z))}` : "";
-    clockEl.textContent = `${t(district)}${wayLine}${tLines(carLine)}${gauge}\n${t(dateText(clock.day))}\n${clockText(clock.minutes)} · ${t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog", snow: "Snow", thunderstorm: "Thunderstorm" }[weather.blend >= 1 ? weather.kind : weather.next])}${light.night > 0.5 ? `\n${t(lunar.name)}` : ""}`;
+    clockEl.textContent = `${district}${wayLine}${tLines(carLine)}${gauge}\n${t(dateText(clock.day))}\n${clockText(clock.minutes)} · ${t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog", snow: "Snow", thunderstorm: "Thunderstorm" }[weather.blend >= 1 ? weather.kind : weather.next])}${light.night > 0.5 ? `\n${t(lunar.name)}` : ""}`;
 
     // (moved a way: the lamps near drawn again)
     if (lampRevision !== scenery.revision || Math.hypot(camera.position.x - lampsAt.x, camera.position.z - lampsAt.z) > LAMP_REPICK) drawLampsNear(camera.position.x, camera.position.z);

@@ -70,3 +70,13 @@ export function onRoad(x: number, z: number, index: RoadIndex): boolean {
   }
   return false;
 }
+
+/** The pieces of road, and of path, in the small cells round (x, z): any whose edge is within a cell's side (16 m) of it, and some further. */
+export function* roadsRound(x: number, z: number, index: RoadIndex): Generator<Segment> {
+  const cell = index.size / CELLS, cx = Math.floor(x / cell), cz = Math.floor(z / cell);
+  for (let i = cx - 1; i <= cx + 1; i++)
+    for (let j = cz - 1; j <= cz + 1; j++) {
+      yield* nearCell(index, i, j);
+      if (index.paths) yield* nearCell(index.paths, i, j);
+    }
+}
