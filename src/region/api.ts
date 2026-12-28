@@ -71,6 +71,19 @@ export type Character = {
 
 export type View = { x: number; z: number; y: number; yaw: number; pitch: number };
 
+export type Landmark = {
+  model: "clockTower" | "maidOfHarlech" | "cathedral" | "bowl" | "fourStands" | "market";
+  x: number;
+  z: number;
+  heading?: number;
+  replaces?: number[];
+  /** The outlines of the map's buildings it's drawn in place of, [x, z, x, z...] each and not closed: gone altogether,
+   * what was solid of them with them. Natively what the bake has inside them isn't drawn (ports/core/src/sites.h). */
+  site?: number[][];
+  /** It's in the native maps as they're baked: not drawn again. (One without it's drawn as the game runs.) */
+  baked?: true;
+};
+
 export type Region = {
   gardens?: import("../world/gardens").GardenRow[];
   railProfile?: import("../world/railBed").RailProfile;
@@ -97,10 +110,9 @@ export type Region = {
   /** Tower centres in world metres, aligned with the road deck. */
   suspensionSpans?: import("../world/spanGrade").Span[];
   /** Landmarks drawn from the engine's own models (src/world/landmarks.ts), each where it stands (world metres,
-   * facing `heading`), in place of the map's building(s) `replaces` (OSM ids: their footprints stay solid). `site`: those
-   * buildings' outlines (x, z, x, z... in the region's metres), for a landmark made after the map was baked: natively
-   * what the bake has inside them isn't drawn (ports/core/src/sites.h). */
-  landmarks?: { model: "clockTower" | "maidOfHarlech" | "cathedral"; x: number; z: number; heading?: number; replaces?: number[]; site?: number[][] }[];
+   * facing `heading`), in place of the map's building(s) `replaces` (OSM ids: their footprints stay solid, unless it
+   * has its `site` given). */
+  landmarks?: Landmark[];
   /** The regions joined on to this one as one map, and how far each is moved (src/region/joinedPack.ts). */
   joins?: import("./joinedPack").JoinedOn[];
   /** The regions reached from this one, by air (src/region/travel.ts): past an edge, arriving on approach to theirs. */

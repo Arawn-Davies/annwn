@@ -26,6 +26,7 @@ import { ROUTE_COLOUR, createMinimap, type MapMarker } from "./ui/minimap";
 import { endCrossing, playCrossing } from "./ui/crossingScene";
 import { suspensionBridge } from "./world/suspensionBridge";
 import { LANDMARK_MODELS } from "./world/landmarks";
+import { onGrounds } from "./world/grounds";
 import { arrived, distanceText, routePoints, strayed, toggleWaypoint, wayDue } from "./ui/waypoint";
 import { routeBetween } from "./npc/busroute";
 import { besidePlane, buildCanopy, buildEjectionSeat, createAirport, planeInReach as planeInReachOf, spawnPlane, stepUnpiloted, velocityOf } from "./air/airport";
@@ -714,8 +715,8 @@ async function start(): Promise<void> {
       const o = make();
       o.position.set(l.x, Math.max(world.groundHeight(l.x, l.z), SEA_LEVEL), l.z);
       o.rotation.y = l.heading ?? 0;
-      o.name = `landmark:${l.model}`;
-      o.traverse((m) => (m as THREE.Mesh).isMesh && wasteMesh(m as THREE.Mesh, o.name)); // (a bomb brings it down)
+      o.name = `${l.baked ? "landmark" : "liveLandmark"}:${l.model}`; // (a live one's left out of the native bake: capture.js)
+      o.traverse((m) => (m as THREE.Mesh).isMesh && wasteMesh(m as THREE.Mesh, `landmark:${l.model}`)); // (a bomb brings it down)
       return o;
     });
   }
@@ -3286,7 +3287,7 @@ async function start(): Promise<void> {
   roadIndex = buildRoadIndex(world.roads, manifest.tileSize);
   // ERYRI: grass and flowers round you on the grassy ground (meadow.ts), off the roads and out of buildings;
   // not made at all on Classic
-  const groundCover = eryri() && gfx.eryriGrass !== "off" ? meadow(scene, { groundHeight: world.laidHeight, coverAt: world.coverAt, layersVersion: () => world.layersVersion() + (upheaval.version() + 64 * passes(camera.position.x, camera.position.z)) / 1024 }, (x, z) => devastated(x, z) || upheaval.split(x, z) || !!(roadIndex && onRoad(x, z, roadIndex)) || world.pavedAt(x, z) || world.platformAt(x, z) !== undefined || !!(obstacles && insideAny(x, z, obstacles)), gfx.eryriGrass === "dense" ? 1.7 : 1) : undefined;
+  const groundCover = eryri() && gfx.eryriGrass !== "off" ? meadow(scene, { groundHeight: world.laidHeight, coverAt: world.coverAt, layersVersion: () => world.layersVersion() + (upheaval.version() + 64 * passes(camera.position.x, camera.position.z)) / 1024 }, (x, z) => devastated(x, z) || upheaval.split(x, z) || !!(roadIndex && onRoad(x, z, roadIndex)) || world.pavedAt(x, z) || world.platformAt(x, z) !== undefined || !!(obstacles && insideAny(x, z, obstacles)) || onGrounds(region().landmarks ?? [], x, z), gfx.eryriGrass === "dense" ? 1.7 : 1) : undefined;
   // sheep in the fields: flocks over the farmland and meadows, not on a road, in a building or in water
   const flocks = createFlocks(mapGround.has, manifest.tileSize, world.coverAt, (x, z) =>
     wet(x, z) || (roadIndex ? onRoad(x, z, roadIndex) : false) || (obstacles ? insideAny(x, z, obstacles) : false));

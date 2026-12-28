@@ -12,6 +12,7 @@ import { type Chunk, ChunkList, free, groupByChunk, pointsByChunkJob, splitAtTil
 import { type LayoutStep, runSteps, spreadSteps } from "./layoutRun";
 import { replaceFront } from "./arrays";
 import { landmarkBlocks } from "./landmarks";
+import { builtOver } from "./builtOver";
 import { setRoof } from "./roofs";
 import { alignSpans } from "./spanGrade";
 import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildBridgesJob, buildSurface, bridgeAt, bridgeDeck, deckAt } from "./bridges";
@@ -1613,8 +1614,9 @@ export async function loadWorld(
           const split = yield* splitTerracesJob(yield* parseBuildingsJob({ buildings: yield* mergedJob("buildings") }));
           const floored = floorForDoor(roadList, groundHeight, kerb);
           const all: ReturnType<typeof floored<(typeof split)[number]>>[] = [];
+          const over = builtOver(region().landmarks ?? []);
           for (let i = 0; i < split.length; i++) {
-            all.push(floored(split[i]));
+            if (!over.has(split[i].id)) all.push(floored(split[i]));
             if (i % 25 === 24) yield; // (a door's floor is a search out to its kerb)
           }
           onRoad = (x: number, z: number) => kerb(x, z).room === 0;

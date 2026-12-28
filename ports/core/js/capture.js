@@ -16,7 +16,7 @@
   };
   // what moves or can be used, and what isn't scenery: not captured
   // (the street lamps too: the ports draw their own near you, lampPools.ts)
-  const SKIP = /^(crowd|traffic|figure|car|bicycle|plane|sea|glimpse|interior|rain|stars|moon|smoke|packets|cash|weaponPickups|lamps)/;
+  const SKIP = /^(liveLandmark|crowd|traffic|figure|car|bicycle|plane|sea|glimpse|interior|rain|stars|moon|smoke|packets|cash|weaponPickups|lamps)/;
   const out = [];
   const take = (m) => {
     const g = m.geometry;

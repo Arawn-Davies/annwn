@@ -46,7 +46,7 @@ test("a page plays the whole map the region it names is on, beginning in that re
   const whole = opened("", null);
   expect(whole.region.id).toBe("gogledd-cymru");
   expect(whole.region.joins?.map((j) => j.region)).toEqual(["y-gororau", "leicestershire", "avalon"]);
-  expect(whole.region.landmarks).toHaveLength(3);
+  expect(whole.region.landmarks?.map((l) => l.model)).toEqual(["maidOfHarlech", "clockTower", "cathedral", "bowl", "fourStands", "market"]);
   expect(whole.region.neighbours).toEqual([]);
   expect(whole.start).toEqual(PACKS["gogledd-cymru"].start);
   const east = opened("?region=leicestershire", null);

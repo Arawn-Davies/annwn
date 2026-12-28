@@ -51,6 +51,6 @@ export const gogleddCymru: Region = {
     // Surveyed ground at the two ends of the approach roads in the installed terrain.
     approaches: [[-2523.21, -40336.1, 28.32], [-2349.1, -40017.33, 22.83]],
   }],
-  landmarks: [{ model: "maidOfHarlech", x: 255998 - 258100, z: 331250 - 332744, heading: 0.6 }],
+  landmarks: [{ model: "maidOfHarlech", x: 255998 - 258100, z: 331250 - 332744, heading: 0.6, baked: true }],
   structures: { "Castell Harlech": { plan: harlechPlan, towers: harlechTowers } },
 };

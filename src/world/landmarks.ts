@@ -5,11 +5,15 @@ import { buildClockTower } from "./clockTower";
 import { buildMaidOfHarlech } from "./maidOfHarlech";
 import type { Block } from "./mason";
 import { setShape } from "./roofs";
+import { buildBowl, buildFourStands, buildMarket } from "./grounds";
 
 export const LANDMARK_MODELS: Record<string, () => THREE.Object3D> = {
   clockTower: buildClockTower,
   maidOfHarlech: buildMaidOfHarlech,
   cathedral: buildCathedral,
+  bowl: buildBowl,
+  fourStands: buildFourStands,
+  market: buildMarket,
 };
 
 /** A landmark's own solids: its blocks as they're drawn (its steps are walked up, its walls are walls), standing on

@@ -136,7 +136,9 @@ import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pub
 import { CRIME } from "../combat/wanted";
 import { type Mind, cheersAt, treeFor } from "../npc/dialogue";
 import { type Building, isCanopy, parseBuildings, parseBuildingsJob, settleCanopies } from "../world/buildings";
-import { landmarkBlocks } from "../world/landmarks";
+import { LANDMARK_MODELS, landmarkBlocks } from "../world/landmarks";
+import { builtOver, withoutBuilt } from "../world/builtOver";
+import { onGrounds } from "../world/grounds";
 import { matchRoofs, setRoof } from "../world/roofs";
 import { type DrawnTop, liftOnto } from "../world/underfoot";
 import { withAirfields } from "../world/airfieldTop";
@@ -1371,11 +1373,27 @@ export function sectorIndexer(h: HeldSector, held: HeldIndices) {
 
 /** The landmarks (by place) whose own blocks are solid already, and into which index (a world begun again has new ones). */
 let landmarksIn: { index: ObstacleIndex | undefined; done: Set<string> } = { index: undefined, done: new Set() };
+/** The landmarks drawn as the game runs (those the native maps weren't baked with), each with what's solid of it. */
+const landmarksDrawn: { model: string; x: number; z: number; heading?: number; o: THREE.Object3D; feet: number[][] }[] = [];
+let landmarksLooked = 0;
+/** One a bomb's been over is gone, and nothing's in the way there. */
+function fellLandmarks(): void {
+  for (const l of landmarksDrawn) {
+    if (!l.o.visible || !devastated(l.x, l.z)) continue;
+    l.o.visible = false;
+    for (const index of [obstacles, buildingObstacles]) if (index) removeFromIndex(index, l.feet);
+    if (airTops) removeTops(airTops, l.feet);
+    for (const f of l.feet) spans.delete(f);
+  }
+}
 /** A landmark's steps and walls made solid as they're drawn, once the ground it stands on is in: the bake has only the
  * map's building there, and it can be smaller (you stood to your knees in the Clock Tower's steps). */
 function fileLandmarks(): void {
   if (!obstacles) return;
-  if (landmarksIn.index !== obstacles) landmarksIn = { index: obstacles, done: new Set() };
+  if (landmarksIn.index !== obstacles) {
+    landmarksIn = { index: obstacles, done: new Set() };
+    for (const l of landmarksDrawn.splice(0)) movers.remove(l.o);
+  }
   for (const l of landmarksHere()) {
     const key = `${l.model},${l.x},${l.z}`;
     if (landmarksIn.done.has(key) || !groundIn(l.x, l.z)) continue;
@@ -1387,7 +1405,14 @@ function fileLandmarks(): void {
     if (airTops) addTops(airTops, feet, blocks.map((b) => b.top));
     if (buildingObstacles) addToIndex(buildingObstacles, blocks.filter((b) => b.bottom === -Infinity).map((b) => b.points));
     for (const b of blocks) spans.set(b.points, { bottom: b.bottom, top: b.top });
+    if (l.baked) continue;
+    const o = LANDMARK_MODELS[l.model]();
+    o.position.set(l.x, Math.max(base, look.SEA_LEVEL), l.z);
+    o.rotation.y = l.heading ?? 0;
+    movers.add(o);
+    landmarksDrawn.push({ model: l.model, x: l.x, z: l.z, heading: l.heading, o, feet });
   }
+  fellLandmarks();
 }
 
 /** Each sector read, and how far its footprints are filed (sectorWork files them, a slice at a time). */
@@ -1411,7 +1436,7 @@ function regionOfSector(key: string): string | undefined {
 }
 setRegionAt((x, z) => joinedSquares && regionOfSector(`${Math.floor(x / joinedSquares.size)}_${Math.floor(z / joinedSquares.size)}`));
 function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string, at?: At, from?: string): Generator<void, HeldSector> {
-  const geometry = withoutThem(yield* solidSlices(solids), pack().notStructures, at);
+  let geometry = withoutThem(yield* solidSlices(solids), pack().notStructures, at);
   yield;
   const decks = JSON.parse(decksJson || "{}");
   yield;
@@ -1420,6 +1445,13 @@ function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string
   let buildings = (JSON.parse(buildingsJson || "{}") as { buildings?: unknown[] }).buildings ?? [];
   // (what each is built of, its roof with it, is its own region's: as the web game's, joinedFiles.ts)
   if (from) for (const b of buildings as { region?: string }[]) b.region = from;
+  yield;
+  // (those a landmark stands on the site of are gone, and what was solid of them)
+  const over = builtOver(landmarksHere()), under_ = (buildings as Building[]).filter((b) => over.has(b.id));
+  if (under_.length) {
+    geometry = withoutBuilt(geometry, new Set(matchRoofs(geometry.footprints.slice(0, geometry.built), under_.map((b) => b.points))));
+    buildings = (buildings as Building[]).filter((b) => !over.has(b.id));
+  }
   yield;
   // (whose roof is over which solid, by their corners as they were baked: before either's moved)
   const blocks = geometry.footprints.slice(0, geometry.built), which = matchRoofs(blocks, (buildings as Building[]).map((b) => b.points));
@@ -3884,7 +3916,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     coverAt: (x,z) => wooded(x,z,true) ? undefined : "grass",
     layersVersion: () => (upheaval?.version() ?? 0) + 4096 * passes(meadowEye.x, meadowEye.z),
   }, (x,z) => devastated(x,z) || !!upheaval?.split(x,z) || !!(town && onRoad(x,z,town.roadIndex)) || paved(x,z) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z)
-    || underfoot(x,z,ground(x,z)) > 0 || onLid(x,z), 0.48, true); // (nor up through a pavement, where a street's ground is green)
+    || underfoot(x,z,ground(x,z)) > 0 || onLid(x,z) || onGrounds(landmarksDrawn,x,z), 0.48, true); // (nor up through a pavement, where a street's ground is green)
   const roadsideDetail = roadside(o => movers.add(o), laid,
     (x,z) => wetAt(floorAt,x,z) || !!(obstacles && insideAny(x,z,obstacles)) || onLid(x,z), () => video.engine === "eryri");
   const scenery = streetProps = streetDamage(o => movers.add(o), ground, false, at => hearing.play("timber", at));
@@ -4257,6 +4289,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       // the trains: sent out by the timetable, run on along the line (drawn with the movers)
       const tTrains = Date.now();
       const wasteland = devastated(x, z); // (nothing runs there now)
+      if (++landmarksLooked % 30 === 0) fileLandmarks(); // (one whose ground's come in since)
       if (trainService && skyClock) {
         // what's due goes out; a coach by road for each one cancelled
         // (the signals work from where you are: the train you're riding, else you; signalling.ts, as the web game's)
