@@ -1,46 +1,43 @@
 /**
- * The distant ground's shore drawn finer than its grid (100 m, over which a cove is one triangle): each cell a channel's
+ * The distant ground's shore drawn finer than its grid (100 m, over which a cove is one triangle): each cell the
  * coast (channel.ts) runs through is cut into SPLIT by SPLIT, and its neighbours' edges met without a gap. The ground
  * you stand on there is the same.
  */
 import * as THREE from "three";
-import { type Channel, SHELF, channelBed, channelCover } from "./channel";
+import { BED, type Land, channelBed, channelCover } from "./channel";
 import { sampleSurface } from "./heightmap";
 
 export const SPLIT = 4;
 const OFF = 1.5; // metres the grid may be out by, before a cell's cut finer
+const NEAR = 15; // metres: a cell with a corner this low has the water by it
 const N = SPLIT + 1;
 export type Grid = { heights: Float32Array; samples: number; spacing: number; x0: number; z0: number };
 export type Shore = { cells: Map<number, Float32Array>; at(i: number, j: number): Float32Array | undefined };
 
-/** The cells of `grid` (its channels already cut) the coast runs through, with their finer ground. `before`: its heights
- * without the channels. */
-export function shoreCells(grid: Grid, before: Float32Array, channels: Channel[]): Shore {
+/** The cells of `grid` (let down to the sea already) the coast runs through, with their finer ground. `before`: its heights
+ * before that. */
+export function shoreCells(grid: Grid, before: Float32Array, land: Land): Shore {
   const { heights, samples: n, spacing, x0, z0 } = grid, step = spacing / SPLIT;
   const cells = new Map<number, Float32Array>(), corners = new Map<number, number[]>();
-  const last = n - 2, cell = (v: number) => Math.min(last, Math.max(0, Math.floor(v / spacing)));
+  const last = n - 2;
   const four = (k: number) => [heights[k], heights[k + 1], heights[k + n], heights[k + n + 1]];
-  for (const c of channels)
-    for (let j = cell(c.z0 - z0); j <= cell(c.z1 - z0); j++)
-      for (let i = cell(c.x0 - x0); i <= cell(c.x1 - x0); i++) {
-        const x = x0 + i * spacing, z = z0 + j * spacing, k = j * n + i;
-        if (Math.min(x - c.x0, z - c.z0, c.x1 - x - spacing, c.z1 - z - spacing) >= SHELF) {
-          i = Math.max(i, cell(c.x1 - x0 - SHELF) - 1); // (open sea all the way over)
-          continue;
+  for (let j = 0; j <= last; j++)
+    for (let i = 0; i <= last; i++) {
+      const k = j * n + i, now = four(k), low = Math.min(...now);
+      // (the shore's own: neither open sea all over, nor ground too high for the water to be near, nor land as it was)
+      if (low >= NEAR || Math.max(...now) < BED + 0.1) continue;
+      if (now[0] === before[k] && now[1] === before[k + 1] && now[2] === before[k + n] && now[3] === before[k + n + 1]) continue;
+      const x = x0 + i * spacing, z = z0 + j * spacing, fine = new Float32Array(N * N);
+      let out = 0;
+      for (let b = 0; b < N; b++)
+        for (let a = 0; a < N; a++) {
+          const at = (h: Float32Array) => sampleSurface(h, n, spacing, 1, (i + a / SPLIT) * spacing, (j + b / SPLIT) * spacing);
+          const h = channelBed(at(before), x + a * step, z + b * step, land);
+          out = Math.max(out, Math.abs(h - at(heights)));
+          fine[b * N + a] = h;
         }
-        if (cells.has(k)) continue;
-        const fine = new Float32Array(N * N);
-        let out = 0;
-        for (let b = 0; b < N; b++)
-          for (let a = 0; a < N; a++) {
-            const at = (h: Float32Array) => sampleSurface(h, n, spacing, 1, (i + a / SPLIT) * spacing, (j + b / SPLIT) * spacing);
-            let h = at(before);
-            for (const o of channels) h = channelBed(h, x + a * step, z + b * step, o);
-            out = Math.max(out, Math.abs(h - at(heights)));
-            fine[b * N + a] = h;
-          }
-        if (out > OFF) cells.set(k, fine), corners.set(k, four(k));
-      }
+      if (out > OFF) cells.set(k, fine), corners.set(k, now);
+    }
   // (a cell since sunk under another world's tiles, sinkBackdrop.ts, is the grid's again)
   const held = (i: number, j: number) => {
     const k = j * n + i, was = corners.get(k);

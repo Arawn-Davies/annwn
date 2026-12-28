@@ -67,6 +67,7 @@ import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, raiseCharacters, steerCharacter } from "../region/characters";
 import { type Join, joinedSave } from "../region/joins";
 import { type Sector, SectorSet, sectorKey } from "../world/sectors";
+import { type Land, landOf } from "../world/channel";
 import { type Squares, squaresOf, type At, joinedWorld, moveAll, moveFootprints, moveSector } from "../world/joined";
 import type { Character } from "../region/api";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
@@ -1222,7 +1223,13 @@ let joinedSquares: Squares | undefined;
 export function joined(kind: string, text: string, others: string): string {
   const rest = JSON.parse(others) as Parameters<typeof squaresOf>[1];
   if (kind === "sectors") joinedSquares = squaresOf(text, rest); // (read first: what's asked for after goes by them)
-  return joinedWorld(kind as Parameters<typeof joinedWorld>[0], text, rest, joinedSquares);
+  return joinedWorld(kind as Parameters<typeof joinedWorld>[0], text, rest, joinedSquares, joinedLand);
+}
+let joinedLand: Land | undefined;
+/** Where the worlds' ground is (channel.ts runsOf: [tz, first tx, last tx, ...] on the whole map, an island's left out),
+ * before the places are asked for: those under the sea past it aren't named. */
+export function setLand(runs: string, tileSize: number): void {
+  joinedLand = landOf(JSON.parse(runs) as number[], tileSize);
 }
 /** The bake's sectors.json, and how far round you to hold them (metres). */
 export function setSectors(json: string, radius: number): number {

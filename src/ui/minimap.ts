@@ -1,4 +1,4 @@
-import { type WorldAt, drawRegion, plainEdges, seaBelow } from "./joinedPicture";
+import { type WorldAt, drawPastGround, drawRegion, pastGround, plainEdges } from "./joinedPicture";
 import { GROUND_CELL, SHAPES_BELOW, groundCells, paintShapes } from "./mapShapes";
 import { MAP_STYLE } from "./mapStyle";
 import { placeRank, placeReach, placeStyle } from "../world/districts";
@@ -7,7 +7,7 @@ import { distanceText, edgePin } from "./waypoint";
 import { searchPlaces } from "./placeSearch";
 import { LOOKED_FOR, type MapKey } from "./mapKey";
 import { COAST, LAND, SEA, seaCells } from "./seaMap";
-import { type Channel, channelSea } from "../world/channel";
+import type { Land } from "../world/channel";
 import { devastation } from "../world/devastation";
 import { WASTED_EDGE, burnMap, wasteOver } from "./wastedMap";
 
@@ -368,40 +368,33 @@ export function createMinimap(base: {
     seaLevel: number;
     /** Goes up as more of the ground is known (a map of several regions reads each as you near it). */
     known?: () => number;
+    /** The ground past the regions' own is in, to be drawn from. */
+    distantIn?: Promise<unknown>;
   };
   /** The squares of the map the roads, buildings and water are loaded for (all of it, if not given). */
   held?: () => { x0: number; z0: number; x1: number; z1: number }[] | undefined;
   /** Each region's map picture (the bake's map.png) and the box of ground it's of: drawn under all, once loaded, if
    * they fit. */
   pictures?: { url: string; extent: { x0: number; z0: number; x1: number; z1: number } }[];
-  /** The sea between its regions (world/channel.ts). */
-  channels?: Channel[];
+  /** On a map of several regions, where their ground is: past it the land goes down to the sea (world/channel.ts). */
+  land?: Land;
   /** Whose ground a place is on, on a map of several regions: a picture's number, or -1. */
   worldAt?: WorldAt;
 }) {
-  const { x0, z0, x1, z1 } = base.extent;
+  // (a map of several regions is drawn out into the sea round them, for the coast of their outermost ground)
+  const box = base.land ? withMargin(base.extent) : base.extent;
+  const { x0, z0, x1, z1 } = box;
   // as fine as the size of the world allows (close up, the big map draws the buildings themselves)
   const pictures = base.pictures ?? [];
-  BAKE = mapScale(base.extent, pictures.length);
+  BAKE = mapScale(box, pictures.length);
   const baked = document.createElement("canvas");
-  const edges = withMargin(base.extent);
+  const edges = withMargin(base.extent); // (one region's, the sea round it is painted as it's shown: drawPicture)
   const bigMax = bigRangeMax(edges); // (zoomed out: the whole world, and the sea round it)
   baked.width = Math.ceil((x1 - x0) * BAKE);
   baked.height = Math.ceil((z1 - z0) * BAKE);
   const b = baked.getContext("2d")!;
   b.fillStyle = MAP_STYLE.land;
   b.fillRect(0, 0, baked.width, baked.height);
-  // the sea between its regions, to its own shore (channel.ts), with the line along it
-  const seaStep = Math.max(1 / BAKE, 25);
-  const seaRuns = (base.channels ?? []).flatMap((c) => channelSea(c, base.extent, seaStep));
-  const paintChannels = () => {
-    for (const [colour, rim] of [[MAP_STYLE.coast, 1], [MAP_STYLE.water, 0]] as const) {
-      b.fillStyle = colour;
-      // (a little over its own row, or the rows show as lines)
-      for (const r of seaRuns) b.fillRect((r.x - x0) * BAKE - rim, (r.z - z0) * BAKE - rim, r.long * BAKE + 2 * rim, seaStep * BAKE + 2 * rim + 0.3);
-    }
-  };
-  paintChannels();
   const path = (pts: number[], close: boolean) => {
     b.beginPath();
     for (let i = 0; i < pts.length; i += 2) {
@@ -476,7 +469,6 @@ export function createMinimap(base: {
     const grid = seaGrid();
     if (!grid) return;
     b.drawImage(grid, 0, 0, grid.width * seaCell * BAKE, grid.height * seaCell * BAKE);
-    paintChannels();
     paintLayers();
     painted++;
   };
@@ -503,10 +495,15 @@ export function createMinimap(base: {
         if (img && base.worldAt && pictures.length > 1) {
           const { extent } = pictures[k];
           await drawRegion(b, { x0, z0, scale: BAKE }, img, extent, k, base.worldAt);
-          if (!k && extent.x0 === x0) seaBelow(b, (extent.z1 - z0) * BAKE, (extent.x1 - x0) * BAKE);
         } else if (img) b.drawImage(img, 0, 0);
       plainEdges(b);
       painted++;
+      if (base.land && base.worldAt && base.sea) {
+        await base.sea.distantIn;
+        const { land, worldAt, sea } = base;
+        await drawPastGround(b, pastGround({ x0, z0, scale: BAKE, wide: baked.width, deep: baked.height }, { worldAt, land, height: (x, z) => sea.ground(x, z) ?? -1, seaLevel: sea.seaLevel }));
+        painted++;
+      }
     });
   } else setTimeout(paintSea, 0);
 

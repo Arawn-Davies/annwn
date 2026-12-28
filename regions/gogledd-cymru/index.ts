@@ -23,7 +23,7 @@ export const gogleddCymru: Region = {
   joins: [
     { region: "y-gororau", x: 0, z: 0, backdrop: false },
     { region: "leicestershire", x: 131072, z: 8192 },
-    { region: "avalon", x: 131072, z: 45056, sea: { x0: 102400, z0: 36096, x1: 250000, z1: 150000 } },
+    { region: "avalon", x: 131072, z: 45056, island: true },
   ],
   // south-west of Harlech's castle, level with its towers, looking north-east at it
   start: { x: -250, z: 250, y: 75, yaw: -Math.PI / 4, pitch: -0.05 },

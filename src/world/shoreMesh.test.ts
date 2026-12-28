@@ -1,15 +1,15 @@
 import * as THREE from "three";
 import { expect, test } from "vitest";
-import { channelBed, cutChannels } from "./channel";
+import { channelBed, cutChannels, landOf } from "./channel";
 import { SPLIT, shoreCells, shoreSurface, withShore } from "./shoreMesh";
 import { buildTerrainGeometry } from "./terrainMesh";
 
-const sea = { x0: 0, z0: 1000, x1: 90000, z1: 60000 };
+const sea = landOf(Array.from({ length: 30 }, (_, k) => [k - 26, -100, 500]).flat(), 256); // (ground north of z = 1024)
 const grid = () => {
   const samples = 81, g = { samples, spacing: 100, x0: 8000, z0: 0, heights: new Float32Array(samples * samples).fill(90) };
   const before = g.heights.slice();
-  cutChannels(g.heights, g, [sea]);
-  return { g, shore: shoreCells(g, before, [sea]) };
+  cutChannels(g.heights, g, sea);
+  return { g, shore: shoreCells(g, before, sea) };
 };
 const drawn = ({ g, shore }: ReturnType<typeof grid>, window = { i0: 0, j0: 0, ni: 80, nj: 80 }) =>
   withShore(buildTerrainGeometry(g.heights, g.samples, g.spacing, 1, { window, colour: (_i, _j, o) => o.fill(0.5) }), shore, g, window, (_h, _x, _z, o) => o.fill(0.5), new THREE.Color(1, 1, 0), new THREE.Color(1, 0, 0));

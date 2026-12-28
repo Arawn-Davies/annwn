@@ -183,6 +183,8 @@ export type LoadResult = {
   holds: (x: number, z: number) => boolean;
   /** Read it, if it hasn't been: whether it's held then. Waited for before you're put down somewhere far off. */
   near: (x: number, z: number) => Promise<boolean>;
+  /** Every world's distant ground has come (or failed to). */
+  distantIn: Promise<unknown>;
   /** Goes up each time a world's ground is read. */
   groundRead: () => number;
   /** The railway's line, once it's loaded: a road or path bridge over it is lifted clear of the trains. */
@@ -516,11 +518,10 @@ export async function loadWorld(
   const distantColour = (h: number, x: number, z: number, out: number[]) => {
     backdropColour(h, out);
     const grass = Math.min(1, Math.max(0, (h - SEA_LEVEL - 2.5) / 5.5)) * (h - SEA_LEVEL < 250 ? 1 : 0);
-    if (grass > 0)
-      for (const c of manifest.channels ?? []) {
-        const t = grass * channelFields(x, z, c);
-        if (t > 0) [BACKDROP_FIELD.r, BACKDROP_FIELD.g, BACKDROP_FIELD.b].forEach((v, k) => (out[k] += (v - out[k]) * t));
-      }
+    if (grass > 0 && manifest.land && manifest.land.depth(x, z) < Infinity) {
+      const t = grass * channelFields(x, z);
+      [BACKDROP_FIELD.r, BACKDROP_FIELD.g, BACKDROP_FIELD.b].forEach((v, k) => (out[k] += (v - out[k]) * t));
+    }
   };
   const drawPiece = (d: Backdrop, pi: number, pj: number) => {
     const { perSide, size } = piecesOf(d);
@@ -543,10 +544,10 @@ export async function loadWorld(
   const fetchBackdrop = async ({ file, samples: n, spacing: step }: { file: string; samples: number; spacing: number }, x: number, z: number, part: number): Promise<Backdrop> => {
     const half = ((n - 1) / 2) * step;
     const d: Backdrop = { heights: decodeHeights(await files.buf(file), n, height), samples: n, spacing: step, x0: x - half, z0: z - half, half, part, mesh: new THREE.Group() };
-    if (manifest.channels?.length) {
+    if (manifest.land) {
       const before = d.heights.slice();
-      cutChannels(d.heights, d, manifest.channels);
-      d.shore = shoreCells(d, before, manifest.channels);
+      cutChannels(d.heights, d, manifest.land);
+      d.shore = shoreCells(d, before, manifest.land);
     }
     d.mesh.name = "backdrop";
     d.mesh.position.set(d.x0, 0, d.z0);
@@ -754,7 +755,7 @@ export async function loadWorld(
   if (backdrop[0].status === "fulfilled") addBackdrop(backdrop[0].value);
   else failed.push({ key: "backdrop", reason: reasonOf(backdrop[0].reason) });
   // (the other worlds', seen from afar: not waited for)
-  for (const d of manifest.backdrops ?? []) void fetchBackdrop(d, d.x, d.z, d.part).then(addBackdrop, (e) => failed.push({ key: "backdrop", reason: reasonOf(e) }));
+  const distantIn = Promise.all((manifest.backdrops ?? []).map((d) => fetchBackdrop(d, d.x, d.z, d.part).then(addBackdrop, (e) => failed.push({ key: "backdrop", reason: reasonOf(e) }))));
 
   let fineNow: ((key: string) => Float32Array | undefined) | undefined;
   /** From here on, the ground's detailed heights wherever they're asked for, a tile not held read there and then (the
@@ -2016,6 +2017,6 @@ export async function loadWorld(
         m.needsUpdate = true;
       }
     },
-    tileGround: tileSurface, holds, near: nearGround, groundRead: () => farParts.filter((q) => q.heights).length,
+    tileGround: tileSurface, distantIn, holds, near: nearGround, groundRead: () => farParts.filter((q) => q.heights).length,
     railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }

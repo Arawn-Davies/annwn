@@ -1,16 +1,33 @@
 import { expect, test } from "vitest";
-import { SHELF, channelBed, channelCover, channelFields, channelSea, cutChannels } from "./channel";
+import { SHELF, channelBed, channelCover, channelFields, cutChannels, landOf, runsOf } from "./channel";
 
-const box = { x0: 0, z0: 0, x1: 20000, z1: 20000 };
+const EDGE = 256;
+/** Land north of z = `EDGE`: so a place's z is its depth, along a straight edge. */
+const coast = landOf(Array.from({ length: 30 }, (_, k) => [k - 29, -100, 500]).flat(), 256);
 
-test("the land goes down to the sea inside a channel, and is as it was at its edge and outside", () => {
-  expect(channelBed(90, 5000, 0, box)).toBe(90);
-  expect(channelBed(90, 5000, -100, box)).toBe(90);
-  expect(channelBed(90, 5000, 100, box)).toBeGreaterThan(80); // (no cliff at the edge)
-  for (let x = 5000; x < 15000; x += 250) expect(channelBed(90, x, SHELF, box)).toBe(-14);
+test("how far a place is from the nearest tile, by whichever way is shortest, in any shape of land", () => {
+  const tiles = [{ tx: 0, tz: 0 }, { tx: 1, tz: 0 }, { tx: 8, tz: 0 }, { tx: 0, tz: 5 }, { tx: -3, tz: -4 }];
+  expect(runsOf(tiles)).toEqual([-4, -3, -3, 0, 0, 1, 0, 8, 8, 5, 0, 0]);
+  const land = landOf(runsOf(tiles), 256);
+  const true_ = (x: number, z: number) => Math.min(...tiles.map((t) => Math.hypot(Math.max(0, t.tx * 256 - x, x - (t.tx + 1) * 256), Math.max(0, t.tz * 256 - z, z - (t.tz + 1) * 256))));
+  for (let x = -4000; x < 6000; x += 170)
+    for (let z = -4000; z < 5000; z += 190) {
+      const d = land.depth(x, z), t = true_(x, z) + EDGE;
+      if (d === Infinity) expect(t).toBeGreaterThan(SHELF - 40);
+      else expect(Math.abs(d - t), `${x} ${z}`).toBeLessThan(128); // (read between the tiles' corners)
+    }
+  expect(land.depth(300, 100)).toBe(EDGE);
+  expect(landOf([], 256).depth(0, 0)).toBe(Infinity);
 });
 
-const coast = { x0: 0, z0: 0, x1: 80000, z1: 40000 };
+test("the land goes down to the sea past the last tile, and is as it was on it and by it", () => {
+  expect(coast.depth(5000, 1000)).toBeCloseTo(1000, 3);
+  expect(channelBed(90, 5000, 0, coast)).toBe(90);
+  expect(channelBed(90, 5000, 260, coast)).toBe(90);
+  expect(channelBed(90, 5000, 330, coast)).toBeGreaterThan(70); // (no cliff at the tiles' edge)
+  for (let x = 5000; x < 15000; x += 250) expect(channelBed(90, x, SHELF, coast)).toBe(-14);
+});
+
 const shores = Array.from({ length: 1200 }, (_, k) => { let z = 0; while (channelBed(90, 6000 + k * 50, z, coast) > 0) z += 10; return z; });
 
 test("its shore's no straight line: bays and headlands kilometres across, ragged down to a hundred metres", () => {
@@ -47,26 +64,19 @@ test("sand by the water, rock where it's steep, and its own grass above", () => 
 
 test("the land down to a channel's coast is fields as the tiles by it are, in patches, not one flat green to a ruled line", () => {
   const seen: number[] = [];
-  for (let x = 6000; x < 12000; x += 100) for (let z = 260; z < 1500; z += 100) seen.push(channelFields(x, z, coast));
+  for (let x = 6000; x < 12000; x += 100) for (let z = 260; z < 1500; z += 100) seen.push(channelFields(x, z));
   expect(Math.min(...seen)).toBeGreaterThan(0.3);
   expect(Math.max(...seen)).toBeLessThanOrEqual(1);
   expect(Math.max(...seen) - Math.min(...seen)).toBeGreaterThan(0.3);
-  expect(channelFields(6000, coast.z0 - 1, coast)).toBe(0); // outside the channel: as it was
 });
 
-test("the maps' sea is the ground's", () => {
-  const part = { x0: 6000, z0: 0, x1: 12000, z1: 5000 }, runs = channelSea(coast, part, 50);
-  for (let x = 6025; x < 12000; x += 350)
-    for (let z = 25; z < 5000; z += 150) expect(runs.some((r) => z >= r.z && z < r.z + 50 && x >= r.x && x < r.x + r.long), `${x} ${z}`).toBe(channelBed(10, x, z, coast) < 0);
-});
+test("a bed deeper already is left", () => expect(channelBed(-40, 5000, 5000, coast)).toBe(-40));
 
-test("a bed deeper already is left", () => expect(channelBed(-40, 5000, 5000, box)).toBe(-40));
-
-test("a grid of distant ground: only the part in the channel", () => {
+test("a grid of distant ground: only the part past the land", () => {
   const h = new Float32Array(81).fill(50);
-  cutChannels(h, { samples: 9, spacing: 1000, x0: -4000, z0: -4000 }, [box]);
-  const at = (x: number, z: number) => h[((z + 4000) / 1000) * 9 + (x + 4000) / 1000];
-  expect(at(-1000, 3000)).toBe(50);
+  cutChannels(h, { samples: 9, spacing: 1000, x0: 0, z0: -4000 }, coast);
+  const at = (x: number, z: number) => h[((z + 4000) / 1000) * 9 + x / 1000];
+  expect(at(3000, -1000)).toBe(50);
   expect(at(3000, 0)).toBe(50);
   expect(at(4000, 4000)).toBe(-14);
 });

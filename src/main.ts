@@ -1446,12 +1446,13 @@ async function start(): Promise<void> {
     held: world.laidGround,
     // the sea and the coast from the ground (until the bake's map.png has them): past the tiles nothing's known
     sea: {
-      ground: world.tileGround,
+      ground: manifest.land ? world.terrainHeight : world.tileGround,
+      distantIn: world.distantIn,
       seaLevel: SEA_LEVEL,
       known: world.groundRead,
     },
     airfield: world.airfield,
-    channels: manifest.channels,
+    land: manifest.land,
     pictures: map.pictures(), // (each whole region: the bake's)
     worldAt: mapGround.at,
     key: [
