@@ -110,6 +110,22 @@ function rimGeometry(): THREE.BufferGeometry {
   return b.geometry();
 }
 
+/** A racing car's front splitter: a thin lip under the nose, round as the nose is and a few centimetres proud of it, and the
+ * upright under the bumper that it hangs from. */
+function splitter(): THREE.BufferGeometry[] {
+  // (from in front of the wheels to `tip` metres on from the car's middle, `half` to each side, from `low` to `high`)
+  const blade = (half: number, tip: number, low: number, high: number) => {
+    const BACK = 1.5, right: THREE.Vector2[] = [new THREE.Vector2(half, BACK)];
+    for (let k = 0; k <= 14; k++) {
+      const v = Math.sin((Math.PI / 2) * (k / 14)); // (closer together where it turns)
+      right.push(new THREE.Vector2(half * Math.cbrt(Math.max(0, 1 - v ** 3)), END + (tip - END) * v));
+    }
+    const left = right.slice(0, -1).reverse().map((p) => new THREE.Vector2(-p.x, p.y));
+    return new THREE.ExtrudeGeometry(new THREE.Shape([...right, ...left]), { depth: high - low, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, low, 0);
+  };
+  return [blade(0.8, BODY_HALF_LENGTH + 0.04, 0.225, 0.25), blade(0.76, BODY_HALF_LENGTH - 0.04, 0.25, 0.32)];
+}
+
 /** A rounded block, a superellipsoid `w` x `h` x `d`. */
 function blob(w: number, h: number, d: number, e = 0.35, segments = 12): THREE.BufferGeometry {
   const g = new THREE.SphereGeometry(1, segments, Math.ceil(segments * 2 / 3));
@@ -144,9 +160,9 @@ export function buildCarMesh(): THREE.Group {
   const mirrorGlass = new THREE.MeshStandardMaterial({ color: 0x8a96a0, roughness: 0.05, metalness: 0.9 });
 
   const aero = new THREE.Mesh(mergeGeometries([
-    new THREE.BoxGeometry(1.84,0.042,0.23).translate(0,1.44,1.81),
-    new THREE.BoxGeometry(1.72,0.048,0.32).translate(0,0.17,-1.89),
-    ...[-1,1].map(s=>new THREE.BoxGeometry(0.045,0.58,0.102).translate(s*0.53,1.15,1.76)),
+    new THREE.BoxGeometry(1.84,0.042,0.23).translate(0,1.44,1.81).toNonIndexed(),
+    ...splitter(),
+    ...[-1,1].map(s=>new THREE.BoxGeometry(0.045,0.58,0.102).translate(s*0.53,1.15,1.76).toNonIndexed()),
   ]),trim);
   aero.name = "raceAero";
   aero.visible = false;
