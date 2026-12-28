@@ -3975,7 +3975,9 @@ async function start(): Promise<void> {
     else scene.environment = null;
     // the castle's floodlights come on with the street lights, fading in with the dark
     world.floodlit.value = light.lampsOn ? Math.min(1, 0.4 + light.night) : 0;
-    bloom.enabled = gfx.bloom && light.night > 0.55; // by day the bright sky would bloom the whole screen; glows are for the dark
+    // by day the bright sky would bloom the whole screen; glows are for the dark. Nor in a room: its light's worked out for
+    // the screen and run back through the film's tones (roomLit.ts), so a white wall's many times brighter than a lamp out here
+    bloom.enabled = gfx.bloom && light.night > 0.55 && !indoors;
     scene.environmentIntensity = (0.01 + 0.05 * (1 - light.night)) * (1 - light.cover * 0.35); // the sky is very bright in HDR: a little goes a long way
     skyLight.intensity = light.ambient * (eryri() ? skyLightScale(gfx.skyLight) : 0.5);
     if (eryri()) {
