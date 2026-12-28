@@ -26,8 +26,13 @@ class MapView {
   void drawRect(int width, int height, float x0, float y0, float w, float h, bool round, float cx, float cz, float range, float mx, float mz, float heading);
   bool wooded(float x, float z, bool bare = false) const { return shapes_ && shapes_->wooded(x,z,bare); }
   bool ready() const { return texture_ != 0; }
-  /** The world's size, metres (its longer side): how far the large map zooms out. 0 with no map. */
-  float extent() const { return scale_ > 0 ? float(std::max(w_, h_)) / scale_ : 0; }
+  /** How far across a view must be to have the whole map in it, metres, `tall` as high as it's wide: how far the large
+   * map zooms out. 0 with no map. */
+  float extent(float tall) const { return scale_ > 0 ? std::max(float(w_), float(h_) / tall) / scale_ : 0; }
+  /** The middle of a view `across` by `down` metres at (x, z), kept on the map (channel.h). */
+  glm::vec2 keptOn(float x, float z, float across, float down) const {
+    return texture_ ? glm::vec2(::keptOn(x, x0_, x0_ + float(w_) / scale_, across), ::keptOn(z, z0_, z0_ + float(h_) / scale_, down)) : glm::vec2(x, z);
+  }
 
  private:
   /** Another world's picture added to this one's, where it stands. */

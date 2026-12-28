@@ -59,7 +59,7 @@ import { alignSpans } from "../world/spanGrade";
 import { suspensionBridge } from "../world/suspensionBridge";
 import * as THREE from "three";
 import type { Road } from "../world/roads";
-import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeJob, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
+import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeJob, spawnPedestrians, stepPedestrians, stranded } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
 import { CROWD_BONES } from "../npc/likeness";
 import type { Piece as ThrongPiece, Throng } from "../npc/throng";
@@ -4471,7 +4471,7 @@ export function mapMarks(): string {
     parkedAircraft: airport?.fleet.filter((f) => !f.craft.wrecked && f.craft.grounded).map((f) => f.craft),
     dealers: people ? [...people.dealers].map((i) => people.peds[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, people.graph)) : [],
     police: people ? people.peds.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, people.graph)) : [],
-    named: people ? [...people.named].filter(([i]) => !people.peds[i].down).map(([i, c]) => ({ at: pedestrianPose(people.peds[i], people.graph), name: c.name, colour: c.map.colour })) : [],
+    named: people ? [...people.named].filter(([i]) => !people.peds[i].down && !stranded(people.peds[i], people.graph)).map(([i, c]) => ({ at: pedestrianPose(people.peds[i], people.graph), name: c.name, colour: c.map.colour })) : [],
     stations: trainService?.stations,
     busStops,
     coaches: coaches?.running(),

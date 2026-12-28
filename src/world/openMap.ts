@@ -80,7 +80,7 @@ export async function openMap(
     async places() {
       const [first, ...rest] = await Promise.all(worlds.map((w, k) => (k ? text(w.dir + "places.json").catch(() => "") : text(w.dir + "places.json"))));
       const squares = worlds.map((w) => JSON.stringify(w.manifest.sectors ?? {}));
-      return JSON.parse(joinedWorld("places", first, rest.map((t, k) => ({ ...worlds[k + 1].at, text: t })),
+      return JSON.parse(joinedWorld("places", first, rest.map((t, k) => ({ ...worlds[k + 1].at, text: t, sea: worlds[k + 1].sea })),
         worlds.length > 1 ? squaresOf(squares[0], worlds.slice(1).map((w, k) => ({ ...w.at, text: squares[k + 1] }))) : undefined));
     },
     async railway(world) {

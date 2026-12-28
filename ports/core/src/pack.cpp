@@ -98,6 +98,8 @@ PackMesh moved(PackMesh m, const Pack::Place& at) {
 
 Pack::Pack(const std::vector<Place>& worlds, std::function<void(float)> progress) {
   std::vector<std::pair<int, int>> tiles;
+  for (const Place& w : worlds)
+    if (w.sea.x1 > w.sea.x0) channels_.push_back(w.sea);
   for (size_t k = 0; k < worlds.size(); k++)
     open(worlds[k], tiles, [&](float part) {
       if (progress) progress((float(k) + part) / float(worlds.size()));
@@ -388,6 +390,11 @@ static void addFenceWire(Geometry& g) {
 }
 
 void Pack::sinkBackdrop(const PackMesh& m, int source, std::vector<float>& position) const {
+  for (const Channel& c : channels_)
+    for (size_t i = 0; i + 2 < position.size(); i += 3) {
+      const glm::vec4 p = m.matrix * glm::vec4(position[i], position[i + 1], position[i + 2], 1);
+      position[i + 1] += channelBed(p.y, p.x, p.z, c) - p.y;
+    }
   constexpr float SQUARE = 64, CLEARANCE = 5;  // (the pipeline's own, backdrop.py)
   if (lows_.empty() || position.size() < 6) return;
   const float reach = std::max(std::fabs(position[3] - position[0]), std::fabs(position[5] - position[2]));  // a cell of the grid

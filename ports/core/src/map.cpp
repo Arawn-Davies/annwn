@@ -15,6 +15,7 @@
 
 namespace {
 
+constexpr unsigned char SEA[3] = {0x3d, 0x6a, 0x8a};  // (MAP_STYLE.water, minimap.ts)
 constexpr float RANGE = 400;  // metres across, as the web game's corner map
 
 const char* VS = R"(layout(location = 0) in vec2 aPos;  // -1 to 1 across the map's square
@@ -43,6 +44,7 @@ out vec4 outColour;
 uniform vec4 uWaste[8];   // where a bomb's been (wastedMap.ts), from the middle of the map, metres: x, z, how far its front is
 uniform int uWasteCount;
 uniform vec2 uHalf;     // metres from the middle to its edges
+uniform vec4 uEdges;    // the whole map's edges from the middle, metres: west, north, east, south
 // how far inside a triangle, from its nearest edge (less than 0: outside it)
 float inside(vec2 p, vec2 a, vec2 b, vec2 c) {
   vec2 ab = normalize(b - a), bc = normalize(c - b), ca = normalize(a - c);
@@ -65,6 +67,9 @@ void main() {
   }
   c = mix(c, wastedMap(c), burnt);
   if (uWasteCount > 0) c = mix(c, vec3(0.878, 0.337, 0.11), edge * (1.0 - smoothstep(1.0, 2.0, abs(within) / (pixel * uHalf.x))));
+  // (the large map ends at its edges, in a plain frame: no country made up past them)
+  vec2 at = vLocal * uHalf;
+  if (uRound < 0.5 && (at.x < uEdges.x || at.y < uEdges.y || at.x > uEdges.z || at.y > uEdges.w)) c = vec3(0.086, 0.141, 0.173);
   // you: an arrow pointing the way you face (north up), white with a dark edge
   float s = sin(uHeading), co = cos(uHeading);
   vec2 l = vec2(vLocal.x - uYou.x, (vLocal.y - uYou.y) * uAspect);
@@ -114,6 +119,17 @@ MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int
   }
   if (worlds.size() > 1) uncoast(img, w_, h_, scale_, x0_, z0_, 0, worldAt);
   for (size_t k = 1; k < worlds.size(); k++) join(img, worlds[k], int(k), worldAt);
+  // the sea between the worlds, to about its shore, wherever there's no world's own ground
+  for (const Pack::Place& w : worlds) {
+    const Channel& c = w.sea;
+    if (c.x1 <= c.x0) continue;
+    const float in = CHANNEL_SHELF / 2;
+    const int px0 = std::max(0, int((c.x0 + in - x0_) * scale_)), px1 = std::min(w_, int((c.x1 - in - x0_) * scale_));
+    const int py0 = std::max(0, int((c.z0 + in - z0_) * scale_)), py1 = std::min(h_, int((c.z1 - in - z0_) * scale_));
+    for (int y = py0; y < py1; y++)
+      for (int x = px0; x < px1; x++)
+        if (worldAt(x0_ + (float(x) + 0.5f) / scale_, z0_ + (float(y) + 0.5f) / scale_) < 0) std::copy_n(SEA, 3, &img[(size_t(y) * w_ + x) * 3]);
+  }
   glGenTextures(1, &texture_);
   glBindTexture(GL_TEXTURE_2D, texture_);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -179,12 +195,12 @@ void MapView::join(std::vector<unsigned char>& img, const Pack::Place& at, int w
   h_ = nh;
   // each of its pixels the average of the other's under it
   const float step = scale / scale_;
-  const int ax = std::max(0, int(std::ceil((x0 - x0_) * scale_))), az = std::max(0, int(std::ceil((z0 - z0_) * scale_)));
+  const int ax = std::max(0, int(std::floor((x0 - x0_) * scale_))), az = std::max(0, int(std::floor((z0 - z0_) * scale_)));
   for (int y = az; y < nh; y++)
     for (int x = ax; x < nw; x++) {
       // (only its own ground: round it, its picture has sea or bare land where another's ground is)
       if (worldAt(x0_ + (float(x) + 0.5f) / scale_, z0_ + (float(y) + 0.5f) / scale_) != world) continue;
-      const float u = (x0_ + x / scale_ - x0) * scale, v = (z0_ + y / scale_ - z0) * scale;
+      const float u = std::max(0.f, (x0_ + x / scale_ - x0) * scale), v = std::max(0.f, (z0_ + y / scale_ - z0) * scale);
       int sum[3] = {0, 0, 0}, n = 0;
       for (int b = int(v); b < std::min(h, int(v + step) + 1); b++)
         for (int a = int(u); a < std::min(w, int(u + step) + 1); a++, n++)
@@ -241,6 +257,7 @@ void MapView::drawRect(int width, int height, float x0, float y0, float w, float
   glUniform1i(glGetUniformLocation(program_, "uWasteCount"), count);
   if (count) glUniform4fv(glGetUniformLocation(program_, "uWaste[0]"), count, rings);
   glUniform2f(glGetUniformLocation(program_, "uHalf"), range / 2, range / 2 * h / w);
+  glUniform4f(glGetUniformLocation(program_, "uEdges"), x0_ - cx, z0_ - cz, x0_ + float(w_) / scale_ - cx, z0_ + float(h_) / scale_ - cz);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, texture);
   glBindVertexArray(vao_);
