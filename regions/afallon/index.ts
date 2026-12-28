@@ -11,8 +11,8 @@ export const ynysAfallon: Region = {
   worldPath: "regions/afallon/",
   seaLevel: 0,
   bridgeDatum: 0,
-  start: { x: 230, z: 1950, y: 150, yaw: 0, pitch: -0.12 }, // (off the south beach: the town, and Carn Gwyn behind it)
-  walkStart: { x: 157, z: 1202.6 }, // (the High Street, its shops across the road)
+  start: { x: 600, z: 4500, y: 190, yaw: 0, pitch: -0.1 }, // (off the south beach: the harbour, the town, and the mountains behind)
+  walkStart: { x: 562.4, z: 3409.4 }, // (the High Street, its shops across the road)
   look: {
     doors: [0x1f5f8b, 0xb03a2e, 0xe0a526, 0x2f6b4f, 0x6a3d7c, 0xe8e4d8, 0x20364f],
     building: {
@@ -20,22 +20,30 @@ export const ynysAfallon: Region = {
       mixes: {
         painted: { colourRender: 9, whiteRender: 3, whitewash: 1, victorianCity: 1, gritstone: 1 },
         town: { colourRender: 3, whiteRender: 3, redTerrace: 2, pebbledash: 2, interwar: 2 },
+        market: { gritstone: 4, rubble: 3, whitewash: 2, colourRender: 2, redTerrace: 1 },
         country: { whitewash: 5, rubble: 3, gritstone: 2, whiteRender: 2, bungalow: 1 },
       },
       areas: [
-        { mix: "painted", x: 230, z: 1190, r: 165, alike: 0 },
-        { mix: "painted", x0: -90, x1: 560, z0: 1330, z1: 1440, alike: 0 }, // (the Promenade)
-        { mix: "town", x: 230, z: 1180, r: 480, alike: 0.5 },
+        { mix: "painted", x0: 215, x1: 990, z0: 3335, z1: 3462, alike: 0 }, // (Porth Afallon's High Street)
+        { mix: "painted", x0: 80, x1: 1160, z0: 3525, z1: 3660, alike: 0 }, // (and its Promenade)
+        { mix: "town", x: 600, z: 3370, r: 760, alike: 0.5 },
+        { mix: "painted", x: -5700, z: -330, r: 190, alike: 0 },
+        { mix: "town", x: -5680, z: -330, r: 480, alike: 0.4 },
+        { mix: "market", x: 1560, z: -560, r: 480, alike: 0.3 },
+        { mix: "market", x: 4720, z: 930, r: 400, alike: 0.2 },
+        { mix: "painted", x: 3300, z: -2830, r: 330, alike: 0 },
       ],
       base: "country",
       stoneBarns: 0.8,
     },
   },
-  about: "Afallon Island: a small made-up island of mountain, farmland, beaches and one town.",
+  about: "Afallon Island: a made-up island of mountains, lakes, farmland and beaches, with five towns and ten villages.",
   spots: [
-    { name: "Afallon Airfield", x: -1240, z: 470 },
-    { name: "Llyn y Pair", x: 250, z: -330 },
-    { name: "Caer Siddi", x: 1435, z: 510 },
-    { name: "Porth Sands", x: 200, z: 1560 },
+    { name: "Afallon Airfield", x: -3150, z: 2200 },
+    { name: "Llyn y Pair", x: 330, z: -20 },
+    { name: "Caer Siddi", x: 5385, z: 1320 },
+    { name: "Porth Sands", x: 1000, z: 3650 },
+    { name: "Carn Gwyn", x: -1700, z: -1150 },
+    { name: "Goleudy Afallon", x: 4430, z: -2960 },
   ],
 };

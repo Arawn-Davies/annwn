@@ -8,23 +8,95 @@ import math
 import numpy as np
 
 SEED = 7411
-HALF_E, HALF_N = 2560, 2048  # the map's box, whole tiles of 256 m
+HALF_E, HALF_N = 7424, 5120  # the map's box, whole tiles of 256 m
 SEA_BED = -3.0  # (the pipeline's own: open sea this deep is left out of the game's download)
 
-COAST_A, COAST_B = 2150.0, 1550.0  # the island's half length and half breadth
-MOUNTAIN = (-450.0, 600.0, 980.0, 400.0)  # x, y, reach, height
-HILLS = ((760.0, 860.0, 620.0, 105.0), (-1450.0, 480.0, 520.0, 70.0), (1650.0, 200.0, 420.0, 30.0))
-LAKE = (520.0, 230.0, 235.0, 130.0, 22.0)  # x, y, half length, half breadth, level
-RIVER = ((640.0, 122.0), (700.0, -40.0), (690.0, -230.0), (770.0, -430.0), (790.0, -640.0), (770.0, -860.0), (810.0, -1060.0), (850.0, -1260.0), (885.0, -1530.0))
+COAST_A, COAST_B = 6100.0, 3850.0  # the big island's half length and half breadth
+# the small ones off it: name, x, y, how far out their shores are, height
+ISLETS = (("Ynys y Morloi", -2600.0, -4330.0, 330.0, 24.0), ("Ynys Wylan", 4350.0, 3780.0, 300.0, 32.0), ("Yr Efeilliaid", 6330.0, 1950.0, 200.0, 22.0),
+          ("Yr Efeilliaid", 6680.0, 1560.0, 160.0, 18.0), ("Ynys Lanw", -6480.0, 2150.0, 270.0, 26.0))
+# where the sea comes further in: x, y, how wide, how far
+BAYS = ((-5750.0, -1250.0, 620.0, 620.0), (2150.0, -3700.0, 620.0, 480.0), (5650.0, 1350.0, 560.0, 560.0), (-3000.0, 3300.0, 560.0, 480.0), (1300.0, 3950.0, 520.0, 560.0), (-1500.0, -3900.0, 520.0, 420.0))
+# name, x, y, reach, height: the range across the north west
+MOUNTAINS = (("Carn Gwyn", -1700.0, 1150.0, 2000.0, 760.0), ("Crib y Ddraig", -2950.0, 1450.0, 1450.0, 590.0), ("Moel y Gwynt", -450.0, 1900.0, 1300.0, 480.0), ("Pen y Frân", -3950.0, 800.0, 1150.0, 410.0), ("Bryn y Cawr", -2350.0, -480.0, 1000.0, 300.0))
+HILLS = (("Bryn y Gog", 2700.0, 1700.0, 1150.0, 180.0), ("Clogwyn Mawr", -4850.0, 1650.0, 800.0, 130.0), ("Mynydd Siddi", 4200.0, 380.0, 950.0, 165.0), ("Bryn Eithin", 1750.0, -1250.0, 850.0, 115.0),
+         ("Cefn Coch", -1250.0, -1750.0, 900.0, 95.0), ("Moel Fach", 3050.0, -1500.0, 700.0, 75.0), ("Trum yr Haul", 1150.0, 2500.0, 650.0, 90.0))
+# name, x, y, half length, half breadth (each one's level is the land's own, round it: LEVELS)
+LAKES = (("Llyn y Pair", 330.0, 330.0, 520.0, 260.0), ("Llyn y Ddraig", -2230.0, 640.0, 170.0, 105.0), ("Llyn Siddi", 3420.0, -330.0, 260.0, 150.0), ("Llyn y Gog", 2050.0, 2420.0, 210.0, 120.0), ("Llyn y Gwynt", -1050.0, 2380.0, 130.0, 85.0))
 RIVER_HALF = 8.0  # half the water's width
-TOWN = (230.0, -1170.0, math.radians(6.0))  # its middle, and how far it's turned
-RUNWAY = ((-1930.0, -380.0), (-1010.0, -380.0))
-AIRFIELD_LEVEL = 9.0
-CASTLE = (1610.0, -470.0, 27.0)  # x, y, the crag's height over the land round it
-VILLAGE = (1290.0, 600.0)
-# the railway: the airfield's halt, the town, over the river, the castle's halt, the village
-RAIL = ((-1180.0, -640.0), (-900.0, -700.0), (-560.0, -800.0), (-250.0, -925.0), (0.0, -975.0), (230.0, -951.0), (460.0, -927.0), (700.0, -880.0), (900.0, -800.0), (1100.0, -640.0), (1240.0, -420.0), (1310.0, -160.0), (1330.0, 120.0), (1350.0, 330.0), (1390.0, 520.0))
-RAIL_GRADE = 0.015
+# each from its lake to the sea: name, which lake, its course
+RIVERS = (
+    ("Afon Pair", 0, ((330.0, 200.0), (400.0, -60.0), (330.0, -420.0), (470.0, -800.0), (330.0, -1250.0), (420.0, -1650.0), (150.0, -2050.0), (20.0, -2450.0), (-150.0, -2850.0), (-130.0, -3250.0), (-190.0, -3650.0), (-200.0, -4150.0))),
+    ("Afon Wen", 1, ((-2280.0, 610.0), (-2600.0, 380.0), (-3000.0, 100.0), (-3450.0, -160.0), (-3900.0, -380.0), (-4350.0, -330.0), (-4800.0, -480.0), (-5250.0, -400.0), (-5700.0, -450.0), (-6050.0, -420.0), (-6500.0, -450.0))),
+    ("Afon Siddi", 2, ((3420.0, -400.0), (3560.0, -720.0), (3790.0, -1050.0), (3700.0, -1450.0), (3850.0, -1850.0), (3760.0, -2250.0), (3950.0, -2600.0), (3980.0, -3300.0))),
+    ("Afon Wylan", 3, ((2110.0, 2460.0), (2380.0, 2640.0), (2480.0, 2900.0), (2660.0, 3150.0), (2700.0, 3750.0))),
+)
+RUNWAY = ((-4350.0, -2050.0), (-3000.0, -2050.0))
+AIRFIELD_LEVEL = 13.0
+CASTLE = (5560.0, -1280.0, 30.0)  # x, y, the crag's height over the land round it
+RAIL_GRADE = 0.018
+RAIL_BACK = 62.0  # how far behind a town's last street the railway runs
+
+
+class Town:
+    """A town of straight streets on ground evened out for it: `u` metres along its long streets, `v` across them, away from
+    the sea (or, inland, uphill)."""
+
+    def __init__(self, name, x, y, turn, half, streets, bow=0.0, shore=None, level=None):
+        self.name, self.x, self.y, self.turn, self.half = name, x, y, math.radians(turn), half
+        self.streets, self.bow_by, self.shore, self.level = streets, bow, shore, level
+        self.low, self.high = streets[0], streets[-1]
+
+    def bow(self, u):
+        """How far the long streets are off straight, `u` metres along them: nothing at the town's ends."""
+        return self.bow_by * np.cos(np.clip(np.asarray(u, dtype=np.float64) / self.half, -1, 1) * math.pi / 2) ** 2
+
+    def angle(self, u):
+        """Which way the long streets run there."""
+        return self.turn + math.atan(float(self.bow(u + 0.5) - self.bow(u - 0.5)))
+
+    def straight(self, x, y):
+        dx, dy, c, s = np.asarray(x) - self.x, np.asarray(y) - self.y, math.cos(self.turn), math.sin(self.turn)
+        return dx * c + dy * s, dy * c - dx * s
+
+    def of(self, x, y):
+        """Metres along and across the town's own streets."""
+        u, v = self.straight(x, y)
+        return u, v - self.bow(u)
+
+    def at(self, u, v):
+        c, s = math.cos(self.turn), math.sin(self.turn)
+        v = v + float(self.bow(u))
+        return self.x + u * c - v * s, self.y + u * s + v * c
+
+    def off(self, x, y, pad=0.0):
+        """How far outside the town's ground a place is (nought: in it)."""
+        u, v = self.of(x, y)
+        return np.hypot(np.maximum(np.abs(u) - self.half - 45 - pad, 0.0), np.maximum(np.abs(v - (self.low + self.high) / 2 - 37) - (self.high - self.low) / 2 - 75 - pad, 0.0))
+
+
+PORTH = Town("Porth Afallon", 600.0, -3380.0, 5.0, 525, (-225, -150, -75, 0, 75, 150, 225, 300), -30.0, shore=-300.0, level=7.5)
+ABERWEN = Town("Aberwen", -5700.0, 330.0, -90.0, 300, (-150, -75, 0, 75, 150), 18.0, shore=-225.0, level=7.0)
+PAIR = Town("Tre'r Pair", 1560.0, 560.0, 14.0, 300, (-150, -75, 0, 75, 150), -20.0)
+SIDDI = Town("Siddi", 4720.0, -930.0, 20.0, 225, (-150, -75, 0, 75), 14.0)
+WYLAN = Town("Porth Wylan", 3300.0, 2830.0, 180.0, 150, (-75, 0, 75), -8.0, shore=-150.0, level=7.0)
+TOWNS = (PORTH, ABERWEN, PAIR, SIDDI, WYLAN)
+# stone arms out into the sea, a harbour between each two
+PIERS = tuple([town.at(u, v) for u, v in line] for town, line in (
+    (PORTH, ((-505, -262), (-505, -430), (-430, -545), (-330, -590))), (PORTH, ((-190, -262), (-190, -440), (-235, -500))),
+    (ABERWEN, ((-60, -185), (-60, -330), (-10, -420), (60, -455))), (ABERWEN, ((190, -185), (190, -330), (150, -375))), (WYLAN, ((60, -112), (60, -215), (10, -260))),
+))
+PIER_HALF, PIER_TOP = 5.0, 3.7
+
+
+def _behind(town, start, stop):
+    return [town.at(u, town.high + RAIL_BACK) for u in np.linspace(start, stop, round((stop - start) / 60) + 1)]
+
+
+# the railway: Aberwen, the airfield's halt, Porth Afallon, Siddi, the east side, Porth Wylan
+RAIL = tuple([*_behind(ABERWEN, -330, 520), (-5370.0, -560.0), (-5130.0, -960.0), (-4750.0, -1420.0), (-4300.0, -1700.0), (-3650.0, -1780.0), (-2950.0, -1760.0), (-2350.0, -2060.0), (-1750.0, -2480.0), (-1100.0, -2800.0), (-560.0, -3010.0),
+              *_behind(PORTH, -720, 740), (1780.0, -2860.0), (2350.0, -2560.0), (2950.0, -2350.0), (3500.0, -2080.0), (3860.0, -1780.0), (4060.0, -1330.0), *_behind(SIDDI, -350, 350), (5290.0, -420.0), (5340.0, -20.0), (5220.0, 480.0), (5010.0, 960.0),
+              (4860.0, 1420.0), (4660.0, 1900.0), (4440.0, 2300.0), (4080.0, 2590.0), *_behind(WYLAN, -330, 190)])
 
 
 def smooth(lo, hi, v):
@@ -60,73 +132,80 @@ def noise(x, y, size, salt):
     return np.clip((top * (1 - sv) + bottom * sv) * 1.5, -1.0, 1.0)
 
 
+def _over(x, y, cx, cy, reach):
+    """Whether any of a patch of ground is within `reach` of a place."""
+    return x.min() < cx + reach and x.max() > cx - reach and y.min() < cy + reach and y.max() > cy - reach
+
+
+def _by_town(town, x, y):
+    """How much of the coast there is the town's own, straight along its front: 1 in front of it, nought well off it."""
+    u, v = town.straight(x, y)
+    return smooth(town.half + 520, town.half + 60, np.abs(u)) * smooth(900, 450, np.abs(v - town.shore)), v - town.shore
+
+
 def inland(x, y):
     """Metres in from the coast, near enough (below nought: out to sea)."""
     x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
-    wobble = 0.17 * noise(x, y, 1100, 1) + 0.09 * noise(x, y, 460, 2) + 0.025 * noise(x, y, 140, 3)
-    head = 0.13 * np.exp(-((x - CASTLE[0] - 130.0) ** 2 + (y - CASTLE[1] + 60.0) ** 2) / 330.0**2)  # (the castle's headland, whole)
-    return (1.0 - np.hypot(x / COAST_A, y / COAST_B) + wobble + head) * 1750.0
+    d = (1.0 - np.hypot(x / COAST_A, y / COAST_B)) * 4500.0
+    d = d + 430 * noise(x, y, 2700, 1) + 230 * noise(x, y, 1050, 2) + 80 * noise(x, y, 420, 3) + 24 * noise(x, y, 140, 10)
+    d = d + 620 * np.exp(-((x - CASTLE[0] - 60.0) ** 2 + (y - CASTLE[1]) ** 2) / 480.0**2)  # (the castle's headland, whole)
+    for bx, by, wide, deep in BAYS:
+        d = d - deep * np.exp(-((x - bx) ** 2 + (y - by) ** 2) / wide**2)
+    for town in TOWNS:
+        if town.shore is not None:
+            share, own = _by_town(town, x, y)
+            d = d + (own + 6 * noise(x, y, 120, 11) - d) * share
+    for _, ix, iy, r, _ in ISLETS:
+        d = np.maximum(d, r - np.hypot(x - ix, y - iy) + 0.32 * r * noise(x, y, r * 1.1, 12) + 14 * noise(x, y, 90, 13))
+    return d
 
 
 def cliffs(x, y):
-    """How much of a cliff the coast is, 0 (a beach) to 1: the north, and the headland under the castle."""
-    north = smooth(350.0, 950.0, np.asarray(y) + 0.18 * np.abs(x))
-    head = 1.0 - smooth(260.0, 520.0, np.hypot(np.asarray(x) - CASTLE[0] - 160.0, np.asarray(y) - CASTLE[1]))
-    return np.maximum(north, head)
-
-
-TOWN_BOW = -24.0  # metres the town's long streets bow towards the sea at their middle
-
-
-def bow(u):
-    """How far the long streets are off straight, `u` metres along them: nothing at the town's ends."""
-    return TOWN_BOW * np.cos(np.clip(np.asarray(u, dtype=np.float64) / 300.0, -1, 1) * math.pi / 2) ** 2
-
-
-def town_angle(u):
-    """Which way the long streets run there."""
-    return TOWN[2] + math.atan(float(bow(u + 0.5) - bow(u - 0.5)))
-
-
-def to_town(x, y):
-    """Metres along and across the town's own streets."""
-    dx, dy, c, s = np.asarray(x) - TOWN[0], np.asarray(y) - TOWN[1], math.cos(TOWN[2]), math.sin(TOWN[2])
-    u = dx * c + dy * s
-    return u, -dx * s + dy * c - bow(u)
-
-
-def from_town(u, v):
-    c, s = math.cos(TOWN[2]), math.sin(TOWN[2])
-    v = v + float(bow(u))
-    return TOWN[0] + u * c - v * s, TOWN[1] + u * s + v * c
-
-
-def _box_distance(u, v, half_u, half_v):
-    return np.hypot(np.maximum(np.abs(u) - half_u, 0.0), np.maximum(np.abs(v) - half_v, 0.0))
+    """How much of a cliff the coast is, 0 (a beach) to 1: the north, the headland under the castle, the small islands' backs."""
+    x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+    c = smooth(900.0, 2100.0, y + 0.18 * np.abs(x) + 500 * noise(x, y, 1500, 14))
+    c = np.maximum(c, 1.0 - smooth(420.0, 820.0, np.hypot(x - CASTLE[0] - 160.0, y - CASTLE[1])))
+    c = np.maximum(c, 0.9 * smooth(2600, 3200, -y - 0.55 * x) * smooth(-900, -1500, x) * smooth(0.0, 0.5, noise(x, y, 900, 15) + 0.2))
+    for town in TOWNS:
+        if town.shore is not None:
+            c = c * (1 - _by_town(town, x, y)[0])
+    for _, ix, iy, r, _ in ISLETS:
+        c = np.where(np.hypot(x - ix, y - iy) < 1.6 * r, smooth(-0.3 * r, 0.3 * r, y - iy) * 0.8, c)
+    return c
 
 
 def _raw(x, y):
-    """The land before the lake, the river, the railway and the flat places are cut into it."""
+    """The land before the lakes, the rivers, the railway and the flat places are cut into it."""
     d = inland(x, y)
     c = cliffs(x, y)
-    low = 2.6 + 9.0 * smooth(20, 260, d) + 0.012 * np.maximum(d - 200, 0)
-    low = low + (5.5 * noise(x, y, 340, 4) + 2.2 * noise(x, y, 120, 5)) * smooth(60, 320, d)
+    low = 2.6 + 9.0 * smooth(20, 260, d) + 0.012 * np.clip(d - 200, 0, 3200)
+    low = low + (5.5 * noise(x, y, 340, 4) + 2.2 * noise(x, y, 120, 5)) * smooth(60, 320, d) + 15 * noise(x, y, 1250, 16) * smooth(250, 1100, d)
     beach = np.where(d < 60, 0.055 * d, 3.3)
-    shore = np.where(d < 60, beach, beach + (low - beach) * smooth(60, 160, d))
-    high = low + 30.0 + 8.0 * noise(x, y, 260, 6)
+    shore = np.where(d < 60, beach, beach + (np.maximum(low, 3.6) - beach) * smooth(60, 160, d))
+    high = low + (30.0 + 8.0 * noise(x, y, 260, 6) + 14.0 * noise(x, y, 900, 17)) * smooth(1500, 500, d)
     face = np.where(d < 0, 0.12 * d, high * smooth(-4, 22, d))
     h = shore * (1 - c) + face * c
-    mx, my, reach, top = MOUNTAIN
-    r = np.hypot(x - mx, (y - my) * 1.12) / reach
-    ridges = 1.0 - 1.6 * np.abs(noise(x, y, 520, 7))
-    crag = 1.0 - 1.6 * np.abs(noise(x, y, 170, 8))
-    body = np.maximum(1.0 - r, 0.0)
-    h = h + smooth(0, 160, d) * top * body**1.55 * (0.72 + 0.26 * ridges * smooth(1.0, 0.82, body) + 0.26 * smooth(0.82, 1.0, body) + 0.05 * crag * smooth(0.2, 0.5, body) * smooth(1.0, 0.8, body))
-    for hx, hy, hr, ht in HILLS:
-        h = h + smooth(0, 160, d) * ht * smooth(1.0, 0.0, np.hypot(x - hx, y - hy) / hr) * (0.9 + 0.1 * noise(x, y, 180, 9))
+    # (the mountains joined by ridges: high where any is, and higher where two are)
+    tops = np.zeros(np.broadcast(x, y).shape)
+    body = np.zeros(tops.shape)
+    for _, mx, my, reach, top in MOUNTAINS:
+        if _over(x, y, mx, my, reach):
+            one = np.maximum(1.0 - np.hypot(x - mx, (y - my) * 1.1) / reach, 0.0)
+            tops += (top * one**1.5) ** 2.6
+            body = np.maximum(body, one)
+    if body.any():
+        ridges = 1.0 - 1.6 * np.abs(noise(x, y, 620, 7))
+        crag = 1.0 - 1.6 * np.abs(noise(x, y, 170, 8))
+        peak = smooth(0.82, 1.0, body)
+        h = h + smooth(0, 160, d) * tops ** (1 / 2.6) * (0.74 + 0.27 * ridges * (1 - peak) + 0.09 * (1.0 - 1.6 * np.abs(noise(x, y, 290, 18))) * smooth(0.08, 0.4, body) * (1 - peak) + 0.26 * peak + 0.055 * crag * smooth(0.2, 0.5, body) * (1 - peak))
+    for _, hx, hy, hr, ht in HILLS:
+        if _over(x, y, hx, hy, hr):
+            h = h + smooth(0, 160, d) * ht * smooth(1.0, 0.0, np.hypot(x - hx, y - hy) / hr) * (0.88 + 0.16 * noise(x, y, 230, 9))
+    for _, ix, iy, r, top in ISLETS:
+        if _over(x, y, ix, iy, 1.6 * r):
+            h = h + (top - 8) * smooth(20, 0.8 * r, d) * (np.hypot(x - ix, y - iy) < 1.6 * r) * (1 - 0.6 * c)
     cr = np.hypot(x - CASTLE[0], y - CASTLE[1])
-    h = h + CASTLE[2] * smooth(150, 62, cr) * smooth(0, 60, d)
-    return h
+    return h + CASTLE[2] * smooth(150, 62, cr) * smooth(0, 60, d)
 
 
 def points_along(line, step):
@@ -152,17 +231,85 @@ def curved(line, times=3):
     return p
 
 
-RAIL_LINE = curved(RAIL)
-RIVER_LINE = curved(RIVER)
+def lake_reach(x, y, which=None):
+    """1 at a lake's edge, less inside it, more outside: of the nearest lake, or of one of them."""
+    out = None
+    for k, (_, lx, ly, a, b) in enumerate(LAKES):
+        if which is not None and k != which:
+            continue
+        dx, dy = np.asarray(x) - lx, np.asarray(y) - ly
+        angle = np.arctan2(dy / b, dx / a)
+        q = np.hypot(dx / a, dy / b) / (1.0 + 0.10 * np.sin(3 * angle + 0.7 + k) + 0.05 * np.sin(5 * angle))
+        out = q if out is None else np.minimum(out, q)
+    return out
 
 
-def distance_to(line, values, x, y, reach):
+def _lake_level(k):
+    """A lake's level: the lowest land a little back from its shore, so none stands proud of what's round it."""
+    _, lx, ly, a, b = LAKES[k]
+    t = np.linspace(0, 2 * math.pi, 48, endpoint=False)
+    ring = _raw(lx + 1.45 * a * np.cos(t), ly + 1.45 * b * np.sin(t))
+    return round(float(np.percentile(ring, 6)) - 1.0, 1)
+
+
+LEVELS = tuple(_lake_level(k) for k in range(len(LAKES)))
+
+
+def _lay_lakes(h, x, y):
+    for k, (_, lx, ly, a, _b) in enumerate(LAKES):
+        if _over(x, y, lx, ly, 2.4 * a):
+            q = lake_reach(x, y, k)
+            basin = np.where(q < 1, LEVELS[k] - 7.0 * (1 - q * q), LEVELS[k] + 6.0 * (q - 1))
+            h = basin + (h - basin) * smooth(1.12, 2.0, q)
+    return h
+
+
+for _town in TOWNS:
+    if _town.level is None:
+        _town.level = round(float(np.median(_lay_lakes(_raw(*(_p := np.array([_town.at(u, v) for u in (-150, 0, 150) for v in _town.streets]).T)), *_p))), 1)
+
+
+def _shaped(x, y):
+    """The land with its flat places: the lakes' basins, the towns' ground, the airfield."""
+    x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+    h = _lay_lakes(_raw(x, y), x, y)
+    for town in TOWNS:
+        if _over(x, y, town.x, town.y, town.half + 700):
+            v = town.of(x, y)[1]
+            ground = town.level + 0.018 * (np.clip(v, town.low - 40, town.high + 120) - (town.low if town.shore is not None else 0))
+            # (down to the sea quicker than up to the hills: a sea wall, not a slope)
+            down = 38.0 if town.shore is not None else 150.0
+            h = ground + (h - ground) * np.where(v < town.low, smooth(0, down, town.off(x, y)), smooth(0, 150, town.off(x, y)))
+    (ax, ay), (bx, _) = RUNWAY
+    if _over(x, y, (ax + bx) / 2, ay, 1100):
+        off = np.hypot(np.maximum(np.abs(x - (ax + bx) / 2) - (bx - ax) / 2 - 40, 0.0), np.maximum(np.abs(y - ay + 55) - 125, 0.0))
+        h = AIRFIELD_LEVEL + (h - AIRFIELD_LEVEL) * smooth(0, 170, off)
+    return h
+
+
+def _swept(line, reach):
+    """A line's bends eased as a train needs them: each point the middle of the line `reach` metres either side of it."""
+    p, along = points_along(line, 10)
+    even = np.linspace(0, along[-1], round(along[-1] / 10) + 1)
+    p = np.stack([np.interp(even, along, p[:, k]) for k in (0, 1)], axis=1)
+    n = round(reach / 10)
+    # (past its ends it runs straight on, so they stay where they are)
+    padded = np.concatenate([p[0] + (p[0] - p[n:0:-1]), p, p[-1] + (p[-1] - p[-2 : -n - 2 : -1])])
+    return [(float(np.mean(padded[k : k + 2 * n + 1, 0])), float(np.mean(padded[k : k + 2 * n + 1, 1]))) for k in range(0, len(p), 2)]
+
+
+RAIL_LINE = _swept(curved(RAIL), 90)
+RIVER_LINES = tuple(curved(course) for _, _, course in RIVERS)
+
+
+def distance_to(line, values, x, y, reach, pieces=None):
     """How far each point of a grid (its columns `x`, its rows `y`) is from a line, and the line's value there
     (`values`: one for each of its points); infinite past `reach`."""
     far = np.full((y.size, x.size), np.inf)
     val = np.zeros((y.size, x.size))
     up = y.size > 1 and y[1] > y[0]
-    for (a, b), va, vb in zip(zip(line, line[1:]), values, values[1:]):
+    for k in range(len(line) - 1) if pieces is None else pieces:
+        a, b, va, vb = line[k], line[k + 1], values[k], values[k + 1]
         i0, i1 = np.searchsorted(x, [min(a[0], b[0]) - reach, max(a[0], b[0]) + reach])
         lo, hi = min(a[1], b[1]) - reach, max(a[1], b[1]) + reach
         j0, j1 = np.searchsorted(y, [lo, hi]) if up else y.size - np.searchsorted(y[::-1], [hi, lo])
@@ -180,11 +327,25 @@ def distance_to(line, values, x, y, reach):
     return far, val
 
 
-def river_bed():
-    """The river's points every 10 m, and the water's height at each: falling all the way, lake to sea."""
-    p, along = points_along(RIVER_LINE, 10)
-    t = along / along[-1]
-    return p, LAKE[4] - 0.2 - (LAKE[4] - 0.1) * (0.55 * t + 0.45 * smooth(0, 1, t))
+def _river_bed(k):
+    """A river's points every 10 m, and the water's height at each: falling all the way, lake to sea, a little below the
+    land it goes through."""
+    p, along = points_along(RIVER_LINES[k], 10)
+    h = _shaped(p[:, 0], p[:, 1]) - 2.4
+    n = 12
+    padded = np.concatenate([np.full(n, h[0]), h, np.full(n, h[-1])])
+    h = np.convolve(padded, np.ones(2 * n + 1) / (2 * n + 1), "valid")
+    lake = LEVELS[RIVERS[k][1]]
+    h[lake_reach(p[:, 0], p[:, 1], RIVERS[k][1]) < 1.15] = lake - 0.2
+    h = np.maximum(np.minimum.accumulate(np.minimum(h, lake - 0.2)), 0.0)
+    padded = np.concatenate([np.full(n, h[0]), h, np.full(n, h[-1])])
+    h = np.convolve(padded, np.ones(2 * n + 1) / (2 * n + 1), "valid")
+    # (steep below a lake, the average runs out above the hillside: never higher than the land it's in)
+    land_there = np.where(lake_reach(p[:, 0], p[:, 1], RIVERS[k][1]) < 1.15, lake - 0.2, np.maximum(_shaped(p[:, 0], p[:, 1]) - 0.8, 0.0))
+    return p, np.minimum.accumulate(np.minimum(h, land_there)) - 0.0003 * along
+
+
+BEDS = tuple(_river_bed(k) for k in range(len(RIVERS)))
 
 
 def _graded(h, along):
@@ -197,66 +358,92 @@ def _graded(h, along):
     return h
 
 
-def rail_level():
+def _rail_level():
     """The railway's points every 10 m, and the height of the ground it's laid on: the land's, evened out, no steeper
-    than a train climbs, and clear over the river."""
+    than a train climbs, clear over the rivers, and easing from one slope to the next."""
     p, along = points_along(RAIL_LINE, 10)
     h = _shaped(p[:, 0], p[:, 1])
-    n = 25
-    padded = np.concatenate([np.full(n, h[0]), h, np.full(n, h[-1])])
-    h = np.maximum(np.convolve(padded, np.ones(2 * n + 1) / (2 * n + 1), "valid"), 5.0)
-    bed, level = river_bed()
-    gap = np.hypot(p[:, None, 0] - bed[None, :, 0], p[:, None, 1] - bed[None, :, 1])
-    over = gap.min(axis=1) < 45
-    # (half as bank and half as cutting, then raised where the river has to go under)
+
+    def eased(v, n):
+        padded = np.concatenate([np.full(n, v[0]), v, np.full(n, v[-1])])
+        return np.convolve(padded, np.ones(2 * n + 1) / (2 * n + 1), "valid")
+
+    h = np.maximum(eased(h, 25), 5.0)
+    # (half as bank and half as cutting, then raised where a river has to go under)
     h = (_graded(h, along) - _graded(-h, along)) / 2
-    h[over] = np.maximum(h[over], level[gap.argmin(axis=1)][over] + 5.0)
-    return p, _graded(h, along)
+    for town in TOWNS:
+        if town is not PAIR:
+            # (level with the platform at each town's station, whatever it has to climb either side)
+            x, y = town.at(0, town.high + RAIL_BACK)
+            k = int(np.argmin(np.hypot(p[:, 0] - x, p[:, 1] - y)))
+            there, free = float(_shaped(np.array([x]), np.array([y]))[0]), RAIL_GRADE * 0.9 * np.maximum(np.abs(along - along[k]) - 160, 0)
+            h = np.clip(h, there - free, there + free)
+    for bed, level in BEDS:
+        gap = np.hypot(p[:, None, 0] - bed[None, :, 0], p[:, None, 1] - bed[None, :, 1])
+        over = gap.min(axis=1) < 45
+        h[over] = np.maximum(h[over], level[gap.argmin(axis=1)][over] + 6.0)
+    return p, eased(_graded(h, along), 9)
 
 
-def lake_reach(x, y):
-    """1 at the lake's edge, less inside it, more outside."""
-    lx, ly, a, b, _ = LAKE
-    dx, dy = np.asarray(x) - lx, np.asarray(y) - ly
-    angle = np.arctan2(dy / b, dx / a)
-    return np.hypot(dx / a, dy / b) / (1.0 + 0.10 * np.sin(3 * angle + 0.7) + 0.05 * np.sin(5 * angle))
+RAIL_BED = _rail_level()
 
 
-def _shaped(x, y):
-    """The land with its flat places: the lake's basin, the town's ground, the airfield, the castle's top."""
-    x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
-    h = _raw(x, y)
-    q = lake_reach(x, y)
-    basin = np.where(q < 1, LAKE[4] - 7.0 * (1 - q * q), LAKE[4] + 6.0 * (q - 1))
-    h = basin + (h - basin) * smooth(1.12, 1.9, q)
-    u, v = to_town(x, y)
-    ground = 7.5 + 0.018 * (v + 225.0)
-    h = ground + (h - ground) * smooth(0, 130, _box_distance(u, v, 345, 262))
-    (ax, ay), (bx, _) = RUNWAY
-    off = _box_distance(x - (ax + bx) / 2, y - (ay - 55), (bx - ax) / 2 + 40, 125)
-    h = AIRFIELD_LEVEL + (h - AIRFIELD_LEVEL) * smooth(0, 150, off)
-    return h
+class _Laid:
+    """Something laid along a line, and which of its stretches come near a patch of ground."""
+
+    def __init__(self, line, values, reach):
+        self.line, self.values, self.reach = [tuple(map(float, p)) for p in line], [float(v) for v in values], reach
+        a, b = np.array(self.line[:-1]), np.array(self.line[1:])
+        self.low, self.high = np.minimum(a, b) - reach, np.maximum(a, b) + reach
+
+    def near(self, x, y):
+        """How far each cell is from it and its value there, or None if it's nowhere near."""
+        pieces = np.nonzero((self.high[:, 0] >= x.min()) & (self.low[:, 0] <= x.max()) & (self.high[:, 1] >= y.min()) & (self.low[:, 1] <= y.max()))[0]
+        return distance_to(self.line, self.values, x, y, self.reach, pieces) if pieces.size else None
+
+
+_RAIL = _Laid(*RAIL_BED, 64.0)
+_BEDS = tuple(_Laid(p, level, 130.0) for p, level in BEDS)
+_PIERS = tuple(_Laid(line, [0.0] * len(line), 14.0) for line in PIERS)
+
+
+def _patch(x, y):
+    """The ground over a small grid."""
+    out = _shaped(*np.meshgrid(x, y))
+    if laid := _RAIL.near(x, y):
+        d, bed = laid
+        near = np.isfinite(d)
+        out[near] = (bed + (out - bed) * smooth(5, 46, d))[near]
+    for river in _BEDS:
+        if laid := river.near(x, y):
+            d, bed = laid
+            near = np.isfinite(d)
+            d, bed, was = d[near], bed[near], out[near]
+            bank = bed + 1.3 * smooth(RIVER_HALF + 1.5, RIVER_HALF + 5, d)
+            # (the deeper it's cut the wider its valley)
+            wide = np.clip(30 + 4.0 * np.maximum(was - bank, 0), 30, 100)
+            cut = np.where(d < 24, bank, bank + (was - bank) * smooth(24, 24 + wide, d))
+            out[near] = np.where(was < bed, was, cut)  # (past the shore it's the sea's bed already: no banks built out over it)
+    for pier in _PIERS:
+        if laid := pier.near(x, y):
+            end = pier.line[-1]
+            d = np.minimum(laid[0], np.hypot(x[None, :] - end[0], y[:, None] - end[1]) - 4.0)  # (rounder at its end, for the light)
+            near = d < 12
+            out[near] = np.maximum(out, PIER_TOP - 2.2 * np.maximum(d - PIER_HALF, 0))[near]
+    return np.maximum(out, SEA_BED)
 
 
 def land(x, y):
     """The ground's height over a grid: its columns `x` (rising), its rows `y` (rising or falling)."""
     x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
-    out = np.empty((y.size, x.size))
-    for k in range(0, y.size, 256):  # (a strip at a time: the whole at 1 m is 21 million cells, many times over)
-        xx, yy = np.meshgrid(x, y[k : k + 256])
-        out[k : k + 256] = _shaped(xx, yy)
-    p, level = rail_level()
-    d, bed = distance_to(p, level, x, y, 60.0)
-    near = np.isfinite(d)
-    out[near] = (bed + (out - bed) * smooth(5, 42, d))[near]
-    p, level = river_bed()
-    d, bed = distance_to(p, level, x, y, 60.0)
-    near = np.isfinite(d)
-    bank = bed + 1.3 * smooth(RIVER_HALF + 1.5, RIVER_HALF + 5, d)
-    cut = np.where(d < 24, bank, bank + (out - bank) * smooth(24, 52, d))
-    cut = np.where(out < bed, out, cut)  # (past the shore it's the sea's bed already: no banks built out over it)
-    out[near] = cut[near]
-    return np.maximum(out, SEA_BED)
+    out = np.full((y.size, x.size), SEA_BED, dtype=np.float32)
+    few = lambda v: v[np.unique(np.linspace(0, v.size - 1, 9).astype(int))]
+    for j in range(0, y.size, 256):  # (a square at a time, the open sea left as it is: at 1 m the whole is 150 million cells)
+        for i in range(0, x.size, 256):
+            xs, ys = x[i : i + 256], y[j : j + 256]
+            if inland(*np.meshgrid(few(xs), few(ys))).max() > -420:
+                out[j : j + 256, i : i + 256] = _patch(xs, ys)
+    return out
 
 
 class Ground:

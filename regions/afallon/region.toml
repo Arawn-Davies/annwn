@@ -3,12 +3,12 @@
 origin_e = 200000
 origin_n = 320000
 tile_size = 256
-bounds_e = [197440, 202560]
-bounds_n = [317952, 322048]
+bounds_e = [192576, 207424]
+bounds_n = [314880, 325120]
 backdrop_spacing = 100
 backdrop_samples = 801
 areas = [
-  [197440, 317952, 202560, 322048],
+  [192576, 314880, 207424, 325120],
 ]
 
 [region]

@@ -46,7 +46,7 @@ test("the island's High Street is painted, each front its own, where a town's es
   const { ynysAfallon } = await import("../../regions/afallon");
   const { styleOf } = await import("../world/houseStyle");
   const fronts = Array.from({ length: 24 }, (_, k) => {
-    const x = 100 + k * 11, z = 1185;
+    const x = 240 + k * 11, z = 3390;
     return styleOf({ id: 900000000300 + k, kind: "retail", base: 8, top: 17, points: [x, z, x + 10.9, z, x + 10.9, z + 13, x, z + 13] } as never, ynysAfallon.look!.building);
   });
   expect(fronts.filter((f) => /Render$|^whitewash$/.test(f.name)).length).toBeGreaterThan(14);
