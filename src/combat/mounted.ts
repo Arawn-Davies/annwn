@@ -5,7 +5,7 @@ import { type Aircraft, attitude } from "../air/flight";
 import { AIRCRAFT, type AircraftKind } from "../air/types";
 import type { ObstacleIndex, Spans } from "../world/obstacles";
 import type { Sight } from "../ui/sights";
-import { type ShotGround, solidAhead } from "./rays";
+import { type ShotGround, type ShotInside, solidAhead } from "./rays";
 import { buildWeaponMesh } from "./weaponMesh";
 import type { HandRound } from "./weapons";
 
@@ -72,6 +72,8 @@ export type Mount = {
 export function createMounted(o: {
   add: (m: THREE.Object3D) => void;
   ground: ShotGround;
+  /** What a round does down in an underpass (rays.ts). */
+  inside?: ShotInside;
   solids: () => { index: ObstacleIndex; spans: Spans } | undefined;
   /** The traffic, and one of it wrecked (gone, its fire left burning). */
   cars: () => readonly V3[];
@@ -219,7 +221,7 @@ export function createMounted(o: {
       const far = local.length(), most = q.sky ? HAND_LOCK.sky : HAND_LOCK.road, off = local.angleTo(dir) / most;
       return far > HAND_LOCK.near && far < HAND_LOCK.far && off < 1 ? [{ q, far, off: q.sky ? off * 0.5 : off }] : [];
     });
-    mark = near.sort((a, b) => a.off - b.off).slice(0, 3).find(({ q, far }) => (solidAhead(eye, local.set(q.x - eye.x, q.y - eye.y, q.z - eye.z).normalize(), far - 3, o.solids(), o.ground) ?? Infinity) >= far - 3)?.q;
+    mark = near.sort((a, b) => a.off - b.off).slice(0, 3).find(({ q, far }) => (solidAhead(eye, local.set(q.x - eye.x, q.y - eye.y, q.z - eye.z).normalize(), far - 3, o.solids(), o.ground, o.inside) ?? Infinity) >= far - 3)?.q;
   };
   const turn = new THREE.Vector3(), dir = new THREE.Vector3(), eye = new THREE.Vector3(), local = new THREE.Vector3();
   const stepRounds = (dt: number, now: number) => {
@@ -255,7 +257,7 @@ export function createMounted(o: {
         r.dir.divideScalar(r.speed || 1);
       }
       const len = r.speed * dt;
-      let hit = !r.speed ? Infinity : solidAhead(r.at, r.dir, len, o.solids(), o.ground) ?? Infinity;
+      let hit = !r.speed ? Infinity : solidAhead(r.at, r.dir, len, o.solids(), o.ground, o.inside) ?? Infinity;
       let met: "vehicle" | "person" | undefined;
       const meet = (p: V3, up: number, within: number, is: "vehicle" | "person" = "vehicle") => {
         if (!r.speed || Math.abs(p.x - r.at.x) >= len + within || // (lying still: it meets nothing)
@@ -344,7 +346,7 @@ export function createMounted(o: {
 
   let looks = 0, seen = AIM_FAR;
   /** How far off what you're aiming at is: looked up every third frame (it's a long way to look). */
-  const range = (from: THREE.Vector3, along: THREE.Vector3) => (looks++ % 3 ? seen : (seen = solidAhead(from, along, AIM_FAR, o.solids(), o.ground) ?? AIM_FAR));
+  const range = (from: THREE.Vector3, along: THREE.Vector3) => (looks++ % 3 ? seen : (seen = solidAhead(from, along, AIM_FAR, o.solids(), o.ground, o.inside) ?? AIM_FAR));
 
   /** The tank's gun, laid on what's in the middle of the screen; its mark is where it points now. */
   const stepTank = (mesh: THREE.Object3D, m: Mount, dt: number, now: number) => {
@@ -429,7 +431,7 @@ export function createMounted(o: {
       eye.set(eyeAt.x, eyeAt.y, eyeAt.z);
       // (from level with you on: the camera's behind you)
       eye.addScaledVector(way, Math.max(0, local.copy(from).sub(eye).dot(way)) + 0.5);
-      const far = solidAhead(eye, way, AIM_FAR, o.solids(), o.ground) ?? AIM_FAR;
+      const far = solidAhead(eye, way, AIM_FAR, o.solids(), o.ground, o.inside) ?? AIM_FAR;
       const to = hr.fall ? way.clone() : eye.clone().addScaledVector(way, Math.max(4, far)).sub(from).normalize();
       to.y += hr.up ?? 0;
       const mesh = model(is), rocket = is === "rocket" || is === "missile";

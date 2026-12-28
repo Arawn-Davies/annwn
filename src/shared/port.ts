@@ -18,7 +18,7 @@ import { type HearState, createHearing, packVoices } from "../audio/hear";
 import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
-import { floorOr, floorUnder as underpassAt, groundOver, keptIn, underCeiling, underpassFloor, underpassGroup, viewIn } from "../world/underpass";
+import { createLevels, floorOr, flyIn, floorUnder as underpassAt, groundOver, keptIn, underCeiling, underpassFloor, underpassGroup, viewIn } from "../world/underpass";
 import { underNumbers } from "../world/underLight";
 import { notStructure, withoutThem } from "../world/notStructures";
 import { type RoomLight, roomNumbers } from "../world/roomLight";
@@ -246,6 +246,8 @@ export function setDecks(json: unknown): void {
 const atBridge = (x: number, z: number) => !!decks && bridgeAt(decks, x, z);
 /** The underpasses (world/underpass.ts): their floors for who's down in them. */
 let unders = region().underpasses ?? [];
+/** Which of the people about are down in one. */
+const levels = createLevels(() => unders);
 const onDecks = (floor: FloorAt): FloorAt => (x, z, y) => {
   const f = floorOr(unders, x, z, y, floor(x, z));
   const d = decks ? deckFloor(decks, x, z, y, f) : undefined;
@@ -2896,8 +2898,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // the free camera, as the web game's: the left stick moves, A rises and B sinks, L3 is fast
         yaw -= lx * speed * dt;
         pitch = Math.max(-1.5, Math.min(1.5, pitch - ly * speed * dt));
+        const was = { x: flyAt.x, y: flyAt.y, z: flyAt.z };
         stepFly(flyAt, yaw, pitch, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), up: (pad.jump ? 1 : 0) - (pad.sink ? 1 : 0), boost: pad.run, pace: god.on ? god.flySpeed : 1 }, dt, flyVelocity);
-        keepAboveGround(flyAt, floorAt(flyAt.x, flyAt.z), EYE_CLEARANCE);
+        // (into an underpass by its mouth, and under a bridge: the ground there, not what's on top)
+        if (!flyIn(unders, was, flyAt, EYE_CLEARANCE)) keepAboveGround(flyAt, floorAt(flyAt.x, flyAt.z, Math.max(was.y, flyAt.y)), EYE_CLEARANCE);
         cam = { x: flyAt.x, y: flyAt.y, z: flyAt.z };
         const dir = lookDirection(yaw, pitch);
         target = { x: flyAt.x + dir.x, y: flyAt.y + dir.y, z: flyAt.z + dir.z };
@@ -3893,6 +3897,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       graph: people.graph,
       crowd: people.crowdHook,
       groundHeight: shotGround,
+      under: levels,
       obstacles: () => obstacles,
       tops: () => spans,
       wounds: blood.wounds,
@@ -4039,6 +4044,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     mounted = createMounted({
       add: (m) => movers.add(m),
       ground: shotGround,
+      inside: levels.inside,
       solids: () => (obstacles ? { index: obstacles, spans } : undefined),
       cars: carsNow,
       wreckCar,
@@ -4070,7 +4076,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   officers = () => people.peds.flatMap((p) => {
     if (!(p as Actor).police || p.down) return [];
     const at = pedestrianPose(p, people.graph);
-    return [{ x: at.x, y: ground(at.x, at.z), z: at.z }];
+    return [{ x: at.x, y: levels.floor(p, at.x, at.z, ground(at.x, at.z)), z: at.z }];
   });
   // the petrol stations' canopies and pumps (world/forecourts.ts, the web game's)
   const drawnGround = (x: number, z: number) => { const y = ground(x, z); return y + underfoot(x, z, y); };
@@ -4409,7 +4415,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
   throng = crowd.throng;
   const parts = crowd.group.children as THREE.InstancedMesh[];
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
-  const drawn = (x: number, z: number) => { const y = ground(x, z); return y + underfoot(x, z, y); }; // (what's to be seen of it: they stand and lie on that)
+  const drawn = (x: number, z: number, who?: Pedestrian) => { if (who && levels.below(who, x, z)) return levels.floor(who, x, z, 0); const y = ground(x, z); return y + underfoot(x, z, y); }; // (what's to be seen of it: they stand and lie on that)
   const pose = { x: 0, z: 0, heading: 0, fallen: 0 } as PedestrianPose;
   let near: Pedestrian[] = [];
   const slotPolice: boolean[] = [];
@@ -4475,10 +4481,10 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
         near = next.map((i) => peds[i]);
         nearPeople = near;
       }
-      stepPedestrians(near, graph, dt, drawn, (px, pz) => clearOf(px, pz, 0.3));
+      stepPedestrians(near, graph, dt, drawn, (px, pz, who) => (who && levels.kept(who, px, pz, 0.3)) || clearOf(px, pz, 0.3));
       // anyone knocked down further off still gets up in time (a knocked-out officer otherwise held his place
       // in the chase for ever, and no fresh police came)
-      for (const p of peds) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, drawn, (px, pz) => clearOf(px, pz, 0.3));
+      for (const p of peds) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, drawn, (px, pz, who) => (who && levels.kept(who, px, pz, 0.3)) || clearOf(px, pz, 0.3));
       // the named characters run their haunts wherever you are (they're on the map), not only when they're near
       for (const i of named.keys()) if (!peds[i].down && near.indexOf(peds[i]) < 0) stepPedestrians([peds[i]], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
       const t = Date.now();

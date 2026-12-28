@@ -852,7 +852,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
     return body.compose(pos, quat, sized.copy(one).multiplyScalar(scale)).multiply(centre);
   };
   /** Somebody drawn as they are, in one piece or several: false if there's no room for them. */
-  const asThemselves = (i: number, id: number, who: Pedestrian, pose: PedestrianPose, away: number, groundHeight: (x: number, z: number) => number, dt: number): boolean => {
+  const asThemselves = (i: number, id: number, who: Pedestrian, pose: PedestrianPose, away: number, groundHeight: (x: number, z: number, who?: Pedestrian) => number, dt: number): boolean => {
     const cloth = own.subarray(4 * i, 4 * i + 4), scale = (who.scale ?? 1) * sizes[3 * i + 1], { rag } = pose;
     let walk = walks.get(who);
     if (!walk) walks.set(who, (walk = { x: pose.x, z: pose.z, speed: 0, cycle: (i * 0.37) % 1, gx: NaN, gz: NaN, gy: 0, looks: i % FOOTING_KEPT }));
@@ -897,7 +897,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
       if (walk.looks >= FOOTING_KEPT) walk.looks = 0;
       walk.gx = pose.x;
       walk.gz = pose.z;
-      walk.gy = groundHeight(pose.x, pose.z);
+      walk.gy = groundHeight(pose.x, pose.z, who);
     }
     if (pose.fallen) {
       pos.set(pose.x, walk.gy + LIE_LIFT * pose.fallen, pose.z);
@@ -922,7 +922,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
     update(
       peds: Pedestrian[],
       graph: WalkGraph,
-      groundHeight: (x: number, z: number) => number,
+      groundHeight: (x: number, z: number, who?: Pedestrian) => number,
       viewerX: number,
       viewerZ: number,
       range: number,
@@ -954,7 +954,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
           const away = Math.hypot(pose.x - viewerX, pose.z - viewerZ);
           if (!great && away < SHAGGY_MAKE) grow();
           if (great && !great.figure.group.visible && away < SHAGGY_NEAR && whole(pose)) {
-            const f = great.figure.group, size = peds[i].scale ?? 1, floor = groundHeight(pose.x, pose.z);
+            const f = great.figure.group, size = peds[i].scale ?? 1, floor = groundHeight(pose.x, pose.z, peds[i]);
             const dx = (pose.x - f.position.x) / size, dz = (pose.z - f.position.z) / size;
             f.visible = true;
             themselves++;
@@ -983,7 +983,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
         if (rag) {
           thrown(rag, peds[i].scale ?? 1);
         } else {
-          pos.set(pose.x, groundHeight(pose.x, pose.z) + LIE_LIFT * pose.fallen, pose.z);
+          pos.set(pose.x, groundHeight(pose.x, pose.z, peds[i]) + LIE_LIFT * pose.fallen, pose.z);
           quat.copy(turn.setFromAxisAngle(up, pose.heading)).multiply(tip.setFromAxisAngle(across, (-Math.PI / 2) * pose.fallen));
           body.compose(pos, quat, sized.copy(one).multiplyScalar(peds[i].scale ?? 1));
         }

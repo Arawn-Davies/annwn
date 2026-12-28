@@ -22,7 +22,12 @@ export type Actor = Pedestrian & {
 /** The person being chased, punched and shot at. */
 export type Player = { x: number; z: number; health: number; wantedLevel: number };
 
-export type CombatEvent = { kind: "punch" | "shot"; x: number; z: number; toX: number; toZ: number; hit: boolean };
+export type CombatEvent = { kind: "punch" | "shot"; x: number; z: number; toX: number; toZ: number; hit: boolean; /** Who did it. */ who?: Actor };
+
+/** Where somebody can be, if not quite at (x, z). */
+type Clear = (x: number, z: number, who: Actor) => { x: number; z: number };
+/** Where somebody makes for, to get to you: you, or the way round to you first (an underpass's mouth). */
+type Way = (who: Actor, x: number, z: number) => { x: number; z: number } | undefined;
 
 const RUN = 4.5; // m/s, fleeing
 const CHARGE = 4; // m/s, coming at you
@@ -138,7 +143,7 @@ export function spawnPolice(graph: WalkGraph, x: number, z: number, count: numbe
   return out;
 }
 
-function moveTowards(p: Actor, x: number, z: number, speed: number, stopAt: number, dt: number, clear: (x: number, z: number) => { x: number; z: number }) {
+function moveTowards(p: Actor, x: number, z: number, speed: number, stopAt: number, dt: number, clear: Clear) {
   const f = p.free!;
   const dx = x - f.x;
   const dz = z - f.z;
@@ -146,7 +151,7 @@ function moveTowards(p: Actor, x: number, z: number, speed: number, stopAt: numb
   f.heading = Math.atan2(-dx, -dz);
   if (d <= stopAt) return d;
   const step = Math.min(speed * dt, d - stopAt);
-  const to = clear(f.x + (dx / d) * step, f.z + (dz / d) * step);
+  const to = clear(f.x + (dx / d) * step, f.z + (dz / d) * step, p);
   f.x = to.x;
   f.z = to.z;
   return d - step;
@@ -164,9 +169,10 @@ export function stepBehaviour(
   player: Player,
   dt: number,
   now: number,
-  clear: (x: number, z: number) => { x: number; z: number },
-  canSee: (x0: number, z0: number, x1: number, z1: number) => boolean,
+  clear: Clear,
+  canSee: (x0: number, z0: number, x1: number, z1: number, who: Actor) => boolean,
   emit: (e: CombatEvent) => void,
+  way?: Way,
 ): void {
   for (const p of actors) {
     if (p.down) {
@@ -174,7 +180,7 @@ export function stepBehaviour(
       continue;
     }
     if (p.police) {
-      stepPolice(p, player, dt, now, clear, canSee, emit);
+      stepPolice(p, player, dt, now, clear, canSee, emit, way);
       continue;
     }
     if (!p.mood || !p.free) continue;
@@ -191,8 +197,9 @@ export function stepBehaviour(
       const d = Math.hypot(dx, dz) || 1;
       moveTowards(p, f.x + (dx / d) * 10, f.z + (dz / d) * 10, RUN, 0, dt, clear);
     } else {
-      const d = moveTowards(p, player.x, player.z, CHARGE, PUNCH_REACH * 0.8, dt, clear);
-      if (d <= PUNCH_REACH && now >= (p.readyAt ?? 0)) {
+      const round = way?.(p, f.x, f.z);
+      const d = round ? moveTowards(p, round.x, round.z, CHARGE, 0, dt, clear) : moveTowards(p, player.x, player.z, CHARGE, PUNCH_REACH * 0.8, dt, clear);
+      if (!round && d <= PUNCH_REACH && now >= (p.readyAt ?? 0)) {
         p.readyAt = now + PUNCH_EVERY;
         player.health = Math.max(0, player.health - PUNCH_DAMAGE);
         emit({ kind: "punch", x: f.x, z: f.z, toX: player.x, toZ: player.z, hit: true });
@@ -208,9 +215,10 @@ function stepPolice(
   player: Player,
   dt: number,
   now: number,
-  clear: (x: number, z: number) => { x: number; z: number },
-  canSee: (x0: number, z0: number, x1: number, z1: number) => boolean,
+  clear: Clear,
+  canSee: (x0: number, z0: number, x1: number, z1: number, who: Actor) => boolean,
   emit: (e: CombatEvent) => void,
+  way?: Way,
 ): void {
   const f = p.free!;
   const soldier = p.service === "army" || p.service === "raf";
@@ -234,8 +242,9 @@ function stepPolice(
   // up to SHOOT stars they want you alive: up to you, to stop you or take you in (combat/session.ts)
   const armed = player.wantedLevel >= SHOOT, arms = ARMS[soldier ? "soldier" : p.service === "swat" ? "swat" : "police"];
   // only near enough to see you is worth the (costly) line-of-sight check
-  const sees = armed && Math.hypot(f.x - player.x, f.z - player.z) <= SIGHT_RANGE && canSee(f.x, f.z, player.x, player.z);
-  const d = moveTowards(p, player.x, player.z, POLICE_RUN, sees ? arms.keep : HOLD * 0.6, dt, clear);
+  const sees = armed && Math.hypot(f.x - player.x, f.z - player.z) <= SIGHT_RANGE && canSee(f.x, f.z, player.x, player.z, p);
+  const round = sees ? undefined : way?.(p, f.x, f.z);
+  const d = round ? moveTowards(p, round.x, round.z, POLICE_RUN, 0, dt, clear) : moveTowards(p, player.x, player.z, POLICE_RUN, sees ? arms.keep : HOLD * 0.6, dt, clear);
   p.aims = sees && d <= arms.range;
   if (!sees || d > arms.range || now < (p.readyAt ?? 0)) return;
   p.readyAt = now + arms.every;
@@ -243,7 +252,7 @@ function stepPolice(
   [r, p.seed] = draw(p.seed);
   const hit = r < arms.hits;
   if (hit) player.health = Math.max(0, player.health - arms.damage);
-  emit({ kind: "shot", x: f.x, z: f.z, toX: player.x, toZ: player.z, hit });
+  emit({ kind: "shot", x: f.x, z: f.z, toX: player.x, toZ: player.z, hit, who: p });
 }
 
 function calmDown(p: Actor, graph: WalkGraph): void {

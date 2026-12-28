@@ -1,4 +1,5 @@
 import { createBulletFlight } from "./bulletFlight";
+import type { Levels } from "../world/underpass";
 import type { By, createWounds } from "./wounds";
 import * as THREE from "three";
 import type { DriveGraph } from "../npc/traffic";
@@ -89,6 +90,8 @@ export function createCombat(opts: {
   aircraft?: () => {x:number;y:number;z:number;grounded:boolean} | undefined;
   /** (With a height: the ground to a shot that's there, an underpass's floor and not what's on top.) */
   groundHeight: (x: number, z: number, y?: number) => number;
+  /** The underpasses: who's down in one, and what a shot does in there (world/underpass.ts). */
+  under?: Levels;
   obstacles: () => ObstacleIndex | undefined;
   /** How high the buildings are: what an aircraft sees you over. */
   tops?: () => Spans | undefined;
@@ -157,7 +160,12 @@ export function createCombat(opts: {
   const bullets = createBulletFlight(scene);
 
   let vehicles: Body[] = []; // what's pulled up by you: solid to people too
-  const clear = (x: number, z: number) => {
+  /** Where somebody's feet are: an underpass's floor, if they're down in one. */
+  const footing = (a: Actor, x: number, z: number) => (opts.under ? opts.under.floor(a, x, z, groundHeight(x, z)) : groundHeight(x, z));
+  let youBelow = false; // (you, down in one, as of this step)
+  const clear = (x: number, z: number, who?: Actor) => {
+    const kept = who && opts.under?.kept(who, x, z, BODY_RADIUS); // (its walls, not what's built on top)
+    if (kept) return vehicles.length ? clearOfBodies(kept, BODY_RADIUS, -Infinity, vehicles) : kept;
     const o = opts.obstacles(), at = o ? resolve(x, z, BODY_RADIUS, o) : { x, z };
     return vehicles.length ? clearOfBodies(at, BODY_RADIUS, -Infinity, vehicles) : at;
   };
@@ -165,6 +173,15 @@ export function createCombat(opts: {
   let askedAt: { x: number; z: number } | undefined, askAt = -Infinity, held = 0; // stopped by an officer, and where; the hold they have on you
   const waited = new Map<Crew, number>();
   const canSee = (x0: number, z0: number, x1: number, z1: number) => lineOfSight(x0, z0, x1, z1, opts.obstacles());
+  /** Whether `a`, at (x, z), can see you: not through an underpass's lid or its walls, if either of you is down in one. */
+  const seesYou = (a: Actor, x: number, z: number, youX: number, youZ: number) => {
+    const below = !!opts.under?.below(a, x, z);
+    if (!below && !youBelow) return canSee(x, z, youX, youZ);
+    const from = new THREE.Vector3(x, footing(a, x, z) + 1.5, z), way = new THREE.Vector3(youX, controls.player().y + 1.2, youZ).sub(from), far = way.length();
+    if (far < 0.1) return below === youBelow;
+    const inner = opts.under!.inside(from, way.divideScalar(far), far);
+    return !!inner && inner.distance >= far; // (none: over the top of it, from one to the other)
+  };
 
   const tracer = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, now: number) => bullets.fire({ x: x0, y: y0, z: z0 }, { x: x1, y: y1, z: z1 }, now);
 
@@ -176,7 +193,7 @@ export function createCombat(opts: {
       if (a.down) return false;
       const at = pedestrianPose(a, graph);
       const d = Math.hypot(at.x - x, at.z - z);
-      if (a.police) return d <= POLICE_SIGHT && canSee(at.x, at.z, x, z);
+      if (a.police) return d <= POLICE_SIGHT && seesYou(a, at.x, at.z, x, z);
       return d <= (loud ? HEARD : WITNESS);
     });
 
@@ -218,7 +235,7 @@ export function createCombat(opts: {
       if (a.down) return [];
       const at = pedestrianPose(a, graph);
       standing.push(i);
-      return [{ x: at.x, z: at.z, y: groundHeight(at.x, at.z) }];
+      return [{ x: at.x, z: at.z, y: footing(a, at.x, at.z) }];
     });
     const up = support.meets(origin, dir, w.loud && w.slot !== "shotgun" ? Math.max(w.range, SKY_RANGE) : w.range);
     const about = opts.vehicles?.(), bore = boreOf(w);
@@ -231,6 +248,7 @@ export function createCombat(opts: {
       opts.obstacles(),
       opts.tops?.(),
       about,
+      opts.under?.inside,
     );
     const end = origin.clone().addScaledVector(dir, hit.distance);
     if (up && hit.kind === "nothing") {
@@ -301,7 +319,7 @@ export function createCombat(opts: {
       return;
     }
     const reach = HOLD + (controls.mode() === "drive" ? IN_CAR + (controls.car()?.ends ?? 0) : 0);
-    const by = actors.findIndex((a) => a.police && !a.down && a.free && (!a.service || a.service === "swat") && Math.hypot(a.free.x - player.x, a.free.z - player.z) <= reach);
+    const by = actors.findIndex((a) => a.police && !a.down && a.free && (!a.service || a.service === "swat") && Math.hypot(a.free.x - player.x, a.free.z - player.z) <= reach && !!opts.under?.below(a, a.free.x, a.free.z) === youBelow);
     if (stars === ARREST) {
       askedAt = undefined;
       held = by >= 0 && speed < STOP_AT / 2 ? held + dt : Math.max(0, held - dt * 2);
@@ -408,7 +426,7 @@ export function createCombat(opts: {
       actors.flatMap((a) => {
         if (a.down) return [];
         const at = pedestrianPose(a, graph);
-        return [{ x: at.x, y: groundHeight(at.x, at.z), z: at.z }];
+        return [{ x: at.x, y: footing(a, at.x, at.z), z: at.z }];
       }),
     /** A shell or a rocket going off at `at`: `amount` of harm in the middle of it, none past `radius`. With a `cause`
      * it's nobody's doing (an earthquake's), and no crime. How many people went down. */
@@ -426,7 +444,7 @@ export function createCombat(opts: {
       }
       const harm = (x: number, y: number, z: number) => amount * (1 - Math.hypot(x - at.x, y - at.y, z - at.z) / radius);
       for (const a of actors) {
-        const p = pedestrianPose(a, graph), y = groundHeight(p.x, p.z), h = harm(p.x, y, p.z);
+        const p = pedestrianPose(a, graph), y = footing(a, p.x, p.z), h = harm(p.x, y, p.z);
         if (h <= 0) continue;
         if (a.down) {
           opts.wounds?.blown(a, p, at, h); // (dead already, or knocked down: blown up all the same)
@@ -570,7 +588,7 @@ export function createCombat(opts: {
       const seenByPolice = actors.some((a) => {
         if (!a.police || a.down) return false;
         const at = pedestrianPose(a, graph);
-        return Math.hypot(at.x - me.x, at.z - me.z) <= 40 && canSee(at.x, at.z, me.x, me.z);
+        return Math.hypot(at.x - me.x, at.z - me.z) <= 40 && seesYou(a, at.x, at.z, me.x, me.z);
       });
       crime(wanted, CRIME.possession, seenByPolice);
     },
@@ -798,15 +816,19 @@ export function createCombat(opts: {
 
       const before = player.health;
       let shotAt = false;
-      stepBehaviour(actors, graph, player, dt, now, clear, airborne ? () => false : canSee, (e: CombatEvent) => {
+      youBelow = !!opts.under?.holds(me.x, me.z, me.y);
+      stepBehaviour(actors, graph, player, dt, now, clear, airborne ? () => false : (x, z, youX, youZ, a) => seesYou(a, x, z, youX, youZ), (e: CombatEvent) => {
         if (e.kind === "shot") {
           if (e.hit) shotAt = true;
-          const y0 = groundHeight(e.x, e.z) + 1.4;
-          const y1 = groundHeight(e.toX, e.toZ) + 1.2;
+          const y0 = (e.who ? footing(e.who, e.x, e.z) : groundHeight(e.x, e.z)) + 1.4;
+          const y1 = me.y + 1.2;
           opts.sound?.("pistol", { x: e.x, y: y0, z: e.z });
           tracer(e.x, y0, e.z, e.toX + (e.hit ? 0 : 1.5), y1, e.toZ, now);
         }
-      });
+      }, opts.under && ((a, x, z) => {
+        const to = opts.under!.way(a, x, z, player, youBelow);
+        return to === player ? undefined : to; // (nothing between: straight at you)
+      }));
       if (player.health < before) {
         player.health = Math.max(0, before - (before - player.health) * mods.resist);
         lastHurt = now;
@@ -816,7 +838,7 @@ export function createCombat(opts: {
       const seen = !airborne && actors.some((a) => {
         if (!a.police || a.down) return false;
         const at = pedestrianPose(a, graph);
-        return Math.hypot(at.x - player.x, at.z - player.z) <= POLICE_SIGHT && canSee(at.x, at.z, player.x, player.z);
+        return Math.hypot(at.x - player.x, at.z - player.z) <= POLICE_SIGHT && seesYou(a, at.x, at.z, player.x, player.z);
       });
       const tracked = support.update(player.wantedLevel, me, airborne, seen, now, dt, (from, to) => clearAbove(from, to, opts.obstacles(), opts.tops?.(), groundHeight), (from, amount) => {
         tracer(from.x,from.y,from.z,me.x,me.y+1,me.z,now);

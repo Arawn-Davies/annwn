@@ -1,5 +1,5 @@
 import { KEY_ORBIT, KEY_ORBIT_TILT, KEY_TILT, KEY_TURN, MOUSE_LOOK } from "../input/gamepad";
-import { underCeiling } from "../world/underpass";
+import { flyIn, underCeiling } from "../world/underpass";
 import { region } from "../region/active";
 import * as THREE from "three";
 import type { FlightInput } from "../air/flight";
@@ -703,6 +703,7 @@ export function attachControls(
           yaw -= turnX * KEY_TURN * dt;
           pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch + tiltY * KEY_TILT * dt));
         }
+        const was = { x: p.x, y: p.y, z: p.z };
         stepFly(
           p,
           yaw,
@@ -711,7 +712,8 @@ export function attachControls(
           dt,
           flyVelocity,
         );
-        keepAboveGround(p, floorAt(p.x, p.z, p.y), EYE_CLEARANCE);
+        // (into an underpass by its mouth, and under a bridge: the ground there, not what's on top)
+        if (!flyIn(unders, was, p, EYE_CLEARANCE)) keepAboveGround(p, floorAt(p.x, p.z, Math.max(was.y, p.y)), EYE_CLEARANCE);
       } else {
         // on foot, the arrow keys turn and tilt the view too (for when the mouse can't: a mouse shared
         // from another computer stops at the screen's edge)

@@ -245,23 +245,23 @@ export function stepPedestrians(
   peds: Pedestrian[],
   graph: WalkGraph,
   dt: number,
-  ground: (x: number, z: number) => number = () => 0,
-  clear: (x: number, z: number) => { x: number; z: number } = (x, z) => ({ x, z }),
+  ground: (x: number, z: number, who?: Pedestrian) => number = () => 0,
+  clear: (x: number, z: number, who?: Pedestrian) => { x: number; z: number } = (x, z) => ({ x, z }),
 ): void {
   for (const p of peds) {
     if (stranded(p, graph)) continue;
     if (p.down) {
-      const rag = p.down.rag;
-      if (rag?.off) stepSevered(rag, dt, ground, clear);
+      const rag = p.down.rag, lies = (x: number, z: number) => ground(x, z, p); // (what's under them: an underpass's floor, or what's on top)
+      if (rag?.off) stepSevered(rag, dt, lies, (x, z) => clear(x, z, p));
       if (rag && !rag.settled) {
         // thrown: flying, tumbling and sliding, stopped by walls. A body's made at height 0 (above the
         // ground where it was hit, here): off the ground at Harlech's height, not under it and sliding at once
         if (!rag.lifted) {
-          rag.y += ground(rag.x, rag.z);
+          rag.y += lies(rag.x, rag.z);
           rag.lifted = true; // (by a flag: paused, elapsed stays 0 and it climbed every frame)
         }
-        stepRagdoll(rag, dt, ground);
-        const free = clear(rag.x, rag.z);
+        stepRagdoll(rag, dt, lies);
+        const free = clear(rag.x, rag.z, p);
         if (free.x !== rag.x || free.z !== rag.z) {
           rag.x = free.x;
           rag.z = free.z;

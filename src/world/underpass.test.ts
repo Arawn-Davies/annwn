@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import * as THREE from "three";
 import { clearView } from "../camera/clearView";
+import { firstHit } from "../combat/rays";
 import { buildTerrainGeometry } from "./terrainMesh";
-import { closesMouth, floorOr, floorUnder, goesUnder, groundOver, keptIn, openMouths, viewIn, underCeiling, underpassFloor, underpassGroup, underpassLamps, underpassParts, within, type Underpass } from "./underpass";
+import { closesMouth, createLevels, insideHit, floorOr, flyIn, floorUnder, goesUnder, groundOver, keptIn, openMouths, viewIn, underCeiling, underpassFloor, underpassGroup, underpassLamps, underpassParts, within, type Underpass } from "./underpass";
 
 // 100 m along +x, climbing a metre, the ground 5.6 m over its floor
 const U: Underpass = { from: [10, 20, 50], to: [110, 20, 51], half: 8, headroom: 5, divided: true, ways: [7, 8].map((id) => ({ id, points: [10, 20, 110, 20], width: 6.5 })) };
@@ -199,4 +200,106 @@ test("it's faced, lined and lit, not bare: its scans, its lines, and lighter und
     for (const part of group.children) ((part as THREE.Mesh).material as THREE.Material).side = THREE.FrontSide;
     expect(front?.distance, `ray ${k}`).toBeCloseTo(any?.distance ?? NaN, 4);
   }
+});
+
+const unit = (x: number, y: number, z: number) => { const l = Math.hypot(x, y, z); return { x: x / l, y: y / l, z: z / l }; };
+
+test("a shot down there stops at its walls, the one down the middle and its ceiling, and goes out of either end", () => {
+  const from = { x: 60, y: 52, z: 24 };
+  const wall = insideHit(all, from, unit(0, 0, 1), 100)!;
+  expect(wall.distance).toBeCloseTo(4);
+  expect(wall.facing!.z).toBeCloseTo(-1);
+  const middle = insideHit(all, from, unit(0, 0, -1), 100)!;
+  expect(middle.distance).toBeCloseTo(3.8);
+  expect(middle.facing!.z).toBeCloseTo(1);
+  const over = insideHit(all, from, unit(0, 1, 0), 100)!;
+  expect(over.distance).toBeCloseTo(3.5);
+  expect(over.facing!.y).toBeCloseTo(-1);
+  const along = insideHit(all, from, unit(1, 0.01, 0), 200)!;
+  expect(along.distance).toBe(Infinity);
+  expect(along.to).toBeCloseTo(50, 0);
+  // from outside: in at a mouth, or into the end of the wall between; or nowhere near it
+  expect(insideHit(all, { x: 0, y: 51.5, z: 24 }, unit(1, 0, 0.2), 100)!.distance).toBeCloseTo(20 * Math.hypot(1, 0.2));
+  expect(insideHit(all, { x: 0, y: 51.5, z: 20 }, unit(1, 0, 0), 100)!.distance).toBeCloseTo(10);
+  expect(insideHit(all, { x: 60, y: 60, z: 24 }, unit(0, -1, 0), 100)).toBeUndefined(); // (from on top: the lid)
+  expect(insideHit(all, { x: 0, y: 60, z: 24 }, unit(1, 0, 0), 100)).toBeUndefined(); // (over it)
+  expect(insideHit(all, { x: 60, y: 51, z: 60 }, unit(0, 0, -1), 100)).toBeUndefined(); // (into the bank)
+});
+
+test("a bullet in there makes its hole in the wall or the floor, whatever's on top", () => {
+  const ground = (x: number, z: number, y?: number) => floorOr(all, x, z, y, 57), inside = createLevels(() => all).inside;
+  const fired = (dir: ReturnType<typeof unit>) => firstHit({ x: 60, y: 52, z: 24 }, dir, 200, [], ground, undefined, undefined, undefined, inside);
+  expect(fired(unit(0, 0, 1))).toMatchObject({ kind: "wall", facing: { z: -1 } });
+  expect(fired(unit(0, 1, 0.1)).kind).toBe("wall");
+  expect(fired(unit(0, 1, 0.1)).distance).toBeCloseTo(3.5 * Math.hypot(1, 0.1), 1); // (the ceiling itself, not short of it)
+  const floor = fired(unit(0.5, -1, 0));
+  expect(floor.kind).toBe("ground");
+  expect(52 - floor.distance * -unit(0.5, -1, 0).y).toBeCloseTo(50.5, 1);
+  expect(firstHit({ x: 60, y: 62, z: 24 }, unit(0, -1, 0), 200, [], ground, undefined, undefined, undefined, inside).distance).toBeCloseTo(5, 1); // (from above, the road on top)
+  // somebody on the far side of the wall between is safe
+  expect(firstHit({ x: 60, y: 51.5, z: 24 }, unit(0, 0, -1), 200, [{ x: 60, y: 50.5, z: 16 }], ground, undefined, undefined, undefined, inside).kind).toBe("wall");
+});
+
+test("who came in at a mouth is down in it, and who came over from the side is on top", () => {
+  const l = createLevels(() => all), a = {}, b = {}, c = {};
+  for (let x = 5; x < 60; x += 0.2) l.below(a, x, 24);
+  expect(l.below(a, 60, 24)).toBe(true);
+  expect(l.floor(a, 60, 24, 57)).toBeCloseTo(50.5);
+  for (let z = 35; z > 24; z -= 0.2) l.below(b, 60, z);
+  expect(l.below(b, 60, 24)).toBe(false);
+  expect(l.floor(b, 60, 24, 57)).toBe(57);
+  expect(l.below(c, 60, 24)).toBe(false); // (put there)
+  for (let x = 60; x < 120; x += 0.2) l.below(a, x, 24);
+  expect(l.below(a, 120, 24)).toBe(false);
+});
+
+test("whoever's after you comes round by a mouth: down to you, out after you, and round the wall between", () => {
+  const go = (from: [number, number], start: boolean, to: { x: number; z: number }, toBelow: boolean) => {
+    const l = createLevels(() => all), who = {}, at = { x: from[0], z: from[1] };
+    if (start) for (let x = 5; x < from[0]; x += 0.2) l.below(who, x, from[1]);
+    expect(l.below(who, at.x, at.z)).toBe(start);
+    for (let n = 0; n < 4000; n++) {
+      if (Math.hypot(at.x - to.x, at.z - to.z) < 1 && l.below(who, at.x, at.z) === toBelow) return n / 20;
+      const w = l.way(who, at.x, at.z, to, toBelow), d = Math.hypot(w.x - at.x, w.z - at.z), s = Math.min(0.25, d);
+      if (d < 1e-6) return Infinity;
+      const next = { x: at.x + ((w.x - at.x) / d) * s, z: at.z + ((w.z - at.z) / d) * s };
+      Object.assign(at, l.kept(who, next.x, next.z, 0.5) ?? next);
+    }
+    return Infinity;
+  };
+  const you = { x: 40, z: 24 };
+  expect(go([60, 40], false, you, true)).toBeLessThan(60); // from the bank
+  expect(go([40, 24], false, you, true)).toBeLessThan(60); // from right on top of you
+  expect(go([60, 16], true, you, true)).toBeLessThan(80); // from the other side of the wall
+  expect(go([60, 24], true, { x: 60, z: 45 }, false)).toBeLessThan(80); // out after you
+  expect(go([60, 24], true, { x: 50, z: 22 }, false)).toBeLessThan(80); // and up on top
+  expect(go([-20, 21], false, you, true)).toBeLessThan(60);
+});
+
+test("the free camera flies in at a mouth, stays in there however it's steered, and out of the far end", () => {
+  for (const step of [0.3, 3]) for (const [side, vy] of [[0, 0], [0.4, 0.5], [-0.4, -0.5]]) {
+    const p = { x: -10, y: 53, z: 24 };
+    let inside = 0;
+    for (let n = 0; n < 600 && p.x < 125; n++) {
+      const was = { ...p };
+      p.x += step;
+      p.z += p.x > 12 && p.x < 100 ? side * step : 0;
+      p.y += p.x > 12 && p.x < 100 ? vy * step : 0;
+      if (!flyIn(all, was, p, 1.7)) p.y = Math.max(p.y, floorOr(all, p.x, p.z, Math.max(was.y, p.y), p.x < 10 ? 50 : p.x > 110 ? 51 : 57) + 1.7);
+      else {
+        inside++;
+        const { floor, ceiling } = floorUnder(all, p.x, p.z)!;
+        expect(p.y).toBeGreaterThan(floor + 1.6);
+        expect(p.y).toBeLessThan(ceiling - 0.4);
+        expect(p.z).toBeGreaterThan(20.4); // (its own side of the wall between)
+        expect(p.z).toBeLessThan(27.8);
+      }
+    }
+    expect(inside).toBeGreaterThan(90 / step);
+    expect(p.y).toBeLessThan(57);
+  }
+  // over the top, or down onto the road above, it's not in it
+  expect(flyIn(all, { x: 0, y: 60, z: 24 }, { x: 20, y: 60, z: 24 }, 1.7)).toBe(false);
+  expect(flyIn(all, { x: 60, y: 59, z: 24 }, { x: 60, y: 54, z: 24 }, 1.7)).toBe(false);
+  expect(flyIn(all, { x: 60, y: 57, z: 40 }, { x: 60, y: 53, z: 26 }, 1.7)).toBe(false); // (nor through its side)
 });

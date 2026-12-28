@@ -108,7 +108,7 @@ import { fogModel } from "./world/fog";
 import { installFog, setFog } from "./world/fogChunks";
 import { roadSpots } from "./player/parking";
 import { type ObstacleIndex, type Spans, type TopIndex, SOLID_CHUNK, addToIndex, buildObstacleIndex, addTops, buildTopIndex, insideAny, moveBody, resolve, topUnder, lowerBlock } from "./world/obstacles";
-import { floorUnder as underpassAt, keptIn, underpassFloor, viewIn } from "./world/underpass";
+import { createLevels, floorUnder as underpassAt, keptIn, underpassFloor, viewIn } from "./world/underpass";
 import { createRobberies } from "./game/robbery";
 import { useOf } from "./world/usage";
 import { buildInterior, doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "./world/interiors";
@@ -425,7 +425,7 @@ async function start(): Promise<void> {
   const camera = new THREE.PerspectiveCamera(60, 1, 1, 80000);
   // The floor is solid: the terrain, or the sea where the terrain is under water.
   let floorAt = (_x: number, _z: number, _y?: number) => SEA_LEVEL;
-  const unders = region().underpasses ?? []; // (world/underpass.ts)
+  const unders = region().underpasses ?? [], levels = createLevels(() => unders); // (world/underpass.ts)
   // The player is a figure like everyone else, in clothes of their own.
   const player = buildHumanFigure(4242, true, true);
   const figure = player.group;
@@ -518,7 +518,7 @@ async function start(): Promise<void> {
   let groundTop: ReturnType<typeof withAirfields>;
   const underfoot = (x: number, z: number, floor: number) => liftOnto((groundTop ??= withAirfields(world.drawnTop, world.airfield, (px, pz) => Math.max(world.groundHeight(px, pz), SEA_LEVEL))), x, z, floor);
   /** What's to be seen of the ground: people stand and lie on that. */
-  const drawnFloor = (x: number, z: number) => { const y = Math.max(world.groundHeight(x, z), SEA_LEVEL); return y + underfoot(x, z, y); };
+  const drawnFloor = (x: number, z: number, who?: object) => { if (who && levels.below(who, x, z)) return levels.floor(who, x, z, 0); const y = Math.max(world.groundHeight(x, z), SEA_LEVEL); return y + underfoot(x, z, y); };
   let crowd: { pedestrians: Pedestrian[]; graph: WalkGraph } | undefined;
   let pedGrid: PoseGrid | undefined;
   const ON_FOOT = 0.5; // metres: bodies narrower than this are people (the car is wider)
@@ -860,6 +860,7 @@ async function start(): Promise<void> {
     graph: walkGraph,
     crowd: figures,
     groundHeight: shotGround,
+    under: levels,
     obstacles: () => obstacles,
     tops: () => spans,
     wounds: blood.wounds,
@@ -1825,6 +1826,7 @@ async function start(): Promise<void> {
   const mounted = createMounted({
     add: (m) => scene.add(m),
     ground: shotGround,
+    inside: levels.inside,
     solids: () => (obstacles ? { index: obstacles, spans } : undefined),
     cars: carsNow,
     wreckCar,
@@ -4460,7 +4462,7 @@ async function start(): Promise<void> {
     for (const [i, c] of NAMED) steerCharacter(c, pedestrians[i], combatClock); // (each haunt for a while, in turn)
     if (gettingIn > 0 && (gettingIn -= dt) <= 0 && !wastedScreen.active()) controls.enterCar();
     if (controls.mode() !== "fly" && controls.mode() !== "pilot") bustle(camera.position.x,camera.position.z,dt);
-    stepPedestrians(pedestrians, walkGraph, dt, drawnFloor, (x, z) => (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
+    stepPedestrians(pedestrians, walkGraph, dt, drawnFloor, (x, z, who) => (who && levels.kept(who, x, z, 0.3)) || (obstacles ? resolve(x, z, 0.3, obstacles) : { x, z }));
     pedGrid = poseGrid(pedestrians, walkGraph, pedGrid); // where everyone is, once a frame (its arrays reused)
     const dx = figure.position.x-lastFigure.x, dz = figure.position.z-lastFigure.z;
     const moved = Number.isNaN(lastFigure.x) ? 0 : Math.hypot(dx,dz);

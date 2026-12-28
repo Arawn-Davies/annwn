@@ -108,6 +108,130 @@ export function keptIn(list: readonly Underpass[], x: number, z: number, y: numb
 /** How tall somebody on foot is, and how far the beams hang under the ceiling. */
 const TALL = 1.85, BEAM = 0.3;
 
+export type Way3 = { x: number; y: number; z: number };
+/** What a straight line does in an underpass: from `from` metres along it to `to` it's down inside, and `distance` is where it
+ * meets a wall, the wall between or the ceiling (`facing`: out of it), Infinity if it goes right through. */
+export type Inside = { from: number; to: number; distance: number; facing?: Way3 };
+/** That, for the line from `o` along `dir` (a unit vector): undefined for one that's never down in one. The floor's the ground's
+ * business, and so is the lid to what comes down on it from above. */
+export function insideHit(list: readonly Underpass[], o: Way3, dir: Way3, range: number): Inside | undefined {
+  for (const u of list) {
+    const { along, across, length } = within(u, o.x, o.z), ux = (u.to[0] - u.from[0]) / length, uz = (u.to[1] - u.from[1]) / length;
+    if (along < -range || along > length + range || Math.abs(across) > u.half + range) continue;
+    const slope = (u.to[2] - u.from[2]) / length, da = dir.x * ux + dir.z * uz, dc = dir.z * ux - dir.x * uz, dh = dir.y - slope * da;
+    const up = o.y - u.from[2] - slope * along;
+    const open = (t: number) => Math.abs(across + dc * t) <= u.half && up + dh * t > -0.5 && up + dh * t < u.headroom;
+    // in it already, or in by the mouth it comes to
+    const from = along >= 0 && along <= length ? 0 : (along < 0 ? -along : length - along) / da;
+    if (!(from >= 0 && from < range) || !open(from)) continue;
+    const to = Math.min(range, da > 1e-9 ? (length - along) / da : da < -1e-9 ? -along / da : Infinity);
+    let distance = Infinity, face: [number, number, number] | undefined; // (along, up, across)
+    const meets = (t: number, way: [number, number, number]) => {
+      if (t >= from - 1e-6 && t <= to && t < distance) (distance = Math.max(0, t)), (face = way);
+    };
+    const side = Math.sign(dc);
+    if (side) meets((side * u.half - across) / dc, [0, 0, -side]);
+    if (dh > 0) meets((u.headroom - up) / dh, [0, -1, 0]);
+    if (u.divided) {
+      if (from > 0 && Math.abs(across + dc * from) <= WALL / 2) meets(from, [-Math.sign(da), 0, 0]); // (its end, at the mouth)
+      if (side && (across + dc * from) * side < 0) meets(((-side * WALL) / 2 - across) / dc, [0, 0, -side]);
+    }
+    return { from, to, distance, facing: face && { x: ux * face[0] - uz * face[2], y: face[1], z: uz * face[0] + ux * face[2] } };
+  }
+  return undefined;
+}
+
+/** The free camera, flown from `was` to `p`: in at a mouth, or down in one already, it's kept between the walls, the floor (by
+ * `clearance`) and the beams, and true. False if it isn't in one: the ground's what it keeps over. */
+export function flyIn(list: readonly Underpass[], was: Way3, p: Way3, clearance: number): boolean {
+  const OFF = 0.35; // (from a wall: nearer, it'd be seen through)
+  for (const u of list) {
+    const a = within(u, was.x, was.z), b = within(u, p.x, p.z), { length } = a;
+    const open = (along: number, across: number, y: number) => {
+      const up = y - floorAlong(u, along, length);
+      return Math.abs(across) <= u.half && up > -0.5 && up < u.headroom;
+    };
+    let across = a.across;
+    if (!(a.along >= 0 && a.along <= length && open(a.along, a.across, was.y))) {
+      // (which mouth it came to on the way, and whether that was through the opening)
+      const end = a.along < 0 && b.along >= 0 ? 0 : a.along > length && b.along <= length ? length : undefined;
+      if (end === undefined) continue;
+      const t = (end - a.along) / (b.along - a.along);
+      across = a.across + (b.across - a.across) * t;
+      if (!open(end, across, was.y + (p.y - was.y) * t)) continue;
+    }
+    if (b.along < 0 || b.along > length) return false; // out of the far end
+    const side = across < 0 ? -1 : 1, most = u.half - OFF;
+    const to = u.divided ? side * Math.min(most, Math.max(WALL / 2 + OFF, b.across * side)) : Math.min(most, Math.max(-most, b.across));
+    const by = to - b.across, ux = (u.to[0] - u.from[0]) / length, uz = (u.to[1] - u.from[1]) / length, floor = floorAlong(u, b.along, length);
+    p.x -= uz * by;
+    p.z += ux * by;
+    p.y = Math.min(floor + u.headroom - BEAM - 0.2, Math.max(floor + clearance, p.y));
+    return true;
+  }
+  return false;
+}
+
+/** The underpass that (x, z) is over or in, if there's one. */
+const coveredBy = (list: readonly Underpass[], x: number, z: number): Underpass | undefined =>
+  list.find((u) => {
+    const { along, across, length } = within(u, x, z);
+    return along >= 0 && along <= length && Math.abs(across) <= u.half;
+  });
+
+/**
+ * Who's down in an underpass and who's on top of it, of the people who've no height of their own (npc/pedestrians.ts): by
+ * how they came. In at a mouth, they're down there till they're out again; from the side, or put there, they're on top.
+ */
+export function createLevels(list: () => readonly Underpass[]) {
+  const down = new WeakMap<object, boolean>();
+  const below = (who: object, x: number, z: number): boolean => {
+    const all = list();
+    if (!all.length) return false;
+    const u = coveredBy(all, x, z);
+    if (!u) return down.delete(who), false;
+    let is = down.get(who);
+    if (is === undefined) {
+      const { along, across, length } = within(u, x, z), end = Math.min(along, length - along);
+      down.set(who, (is = end < 2 && end < u.half - Math.abs(across)));
+    }
+    return is;
+  };
+  return {
+    below,
+    /** The floor under `who` at (x, z), `top` being what's on top there. */
+    floor: (who: object, x: number, z: number, top: number): number => (below(who, x, z) ? floorUnder(list(), x, z)!.floor : top),
+    /** Whether what's at (x, z, y) is down in one. */
+    holds: (x: number, z: number, y: number): boolean => underpassFloor(list(), x, z, y) !== undefined,
+    /** What a shot does down in one (insideHit). */
+    inside: (o: Way3, dir: Way3, range: number) => (list().length ? insideHit(list(), o, dir, range) : undefined),
+    /** `who`, down in one, kept off its walls at (x, z); undefined if they're not down there. */
+    kept(who: object, x: number, z: number, radius: number): { x: number; z: number } | undefined {
+      if (!below(who, x, z)) return undefined;
+      return keptIn(list(), x, z, floorUnder(list(), x, z)!.floor, radius);
+    },
+    /** Where `who`, at (x, z), should make for to get to `to`, which is down in one or not (`toBelow`): there, or a mouth first. */
+    way(who: object, x: number, z: number, to: { x: number; z: number }, toBelow: boolean): { x: number; z: number } {
+      const all = list();
+      if (!all.length) return to;
+      const here = below(who, x, z), u = here ? coveredBy(all, x, z) : coveredBy(all, to.x, to.z);
+      if (!u) return to;
+      const me = within(u, x, z), you = within(u, to.x, to.z), { length } = me, ux = (u.to[0] - u.from[0]) / length, uz = (u.to[1] - u.from[1]) / length;
+      const at = (d: number, c: number) => ({ x: u.from[0] + ux * d - uz * c, z: u.from[1] + uz * d + ux * c });
+      const lane = (c: number) => (u.divided ? (c < 0 ? -1 : 1) * (u.half / 2) : Math.max(-u.half + 1.5, Math.min(u.half - 1.5, c)));
+      // (whichever mouth's the shorter way round)
+      const first = Math.abs(me.along) + Math.abs(you.along) <= Math.abs(length - me.along) + Math.abs(length - you.along);
+      const outside = (d: number) => (first ? -d : length + d), out = first ? -me.along : me.along - length;
+      if (here) return toBelow && (!u.divided || me.across < 0 === you.across < 0) ? to : at(outside(5), lane(me.across));
+      if (toBelow) return out > 0 && out < 9 && Math.abs(me.across - lane(you.across)) < 1.5 ? at(outside(-3), lane(you.across)) : at(outside(5), lane(you.across));
+      // (up on top, from in front of a mouth: round the end of its wall, not in)
+      const front = Math.min(Math.abs(me.along), Math.abs(me.along - length)) < 9 && (me.along < 0 || me.along > length) && Math.abs(me.across) < u.half + 1;
+      return front ? at(me.along, (me.across < 0 ? -1 : 1) * (u.half + 3)) : to;
+    },
+  };
+}
+export type Levels = ReturnType<typeof createLevels>;
+
 /** The covered way as the camera's room (camera/clearView.ts Probe) for who's down in it at (x, z, y): its walls, the wall
  * between and the underside of its beams. It goes on past the mouths, open as they are, so it can look in from behind you. */
 export function viewIn(list: readonly Underpass[], x: number, z: number, y: number): { points: number[]; ceiling: number } | undefined {
