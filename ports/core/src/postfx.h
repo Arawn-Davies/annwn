@@ -8,6 +8,8 @@ class PostFX {
   ~PostFX();
   /** Draw the scene into the texture from here (sized to the screen). */
   void begin(int width, int height);
+  /** The scene's depth, in the texture. */
+  unsigned depth() const { return depth_; }
   /** Onto the screen: rgb' = matrix · rgb + offset (row by row), blurred by `blur` pixels. */
   void end(const float matrix[9], const float offset[3], float blur, int width, int height);
   /** Onto the screen out of focus and a little darker, for the title to be read over. */

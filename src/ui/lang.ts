@@ -111,6 +111,7 @@ const ENGINE_CY: Record<string, string> = {
   "Rendering Engine": "Peiriant Rendro",
   "Texture quality (ERYRI, after a reload)": "Ansawdd gweadau (ERYRI, ar ôl ail-lwytho)",
   "Texture quality (ERYRI)": "Ansawdd gweadau (ERYRI)",
+  "3D clouds (ERYRI)": "Cymylau 3D (ERYRI)",
   "Ground cover (ERYRI, after a reload)": "Gorchudd tir (ERYRI, ar ôl ail-lwytho)",
   "Detailed trees (ERYRI, after a reload)": "Coed manwl (ERYRI, ar ôl ail-lwytho)",
   full: "llawn",

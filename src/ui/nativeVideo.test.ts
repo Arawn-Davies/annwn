@@ -52,6 +52,14 @@ it("draws everything in view only if asked, kept across renderer changes, and te
   expect(hostVideo(on)).toMatchObject({ everything: true, ...FAR_REACH });
 });
 
+it("ERYRI's clouds have depth unless they're turned off, kept across renderer changes, and the host's told", () => {
+  expect(hostVideo(parseNativeVideo(null)).clouds).toBe(true);
+  expect(parseNativeVideo('{"clouds":"no"}')).toEqual(DEFAULT_NATIVE_VIDEO);
+  const off = parseNativeVideo('{"clouds":false}');
+  expect(nativeVideoFailed(off, "fallback").video.clouds).toBe(false);
+  expect(hostVideo(off).clouds).toBe(false);
+});
+
 it("ERYRI is held at 30 frames a second: adaptive resolution never blurs it chasing 60", () => {
   expect(resolutionTarget({ engine: "eryri", textures: 1, target: 60 })).toBe(30);
   expect(resolutionTarget({ engine: "eryri", textures: 1, target: 30 })).toBe(30);

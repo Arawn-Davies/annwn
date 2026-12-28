@@ -1,6 +1,7 @@
 // Drawing: one shader (sun, sky light, fog, vertex colours) and meshes built on the CPU, uploaded once.
 #pragma once
 
+#include "clouds.h"
 #include <array>
 #include <cstdint>
 #include <string>
@@ -146,6 +147,12 @@ class Renderer {
   void setLamps(const std::vector<float>& matrices, float x, float z);
   /** What's been queued of the far ground (GroundPages). */
   void drawGround();
+  /** ERYRI's clouds for this frame (clouds.h), before `begin`: whether they need the scene drawn in a texture, to go in
+   * front of what's in it (`cloudsOver`, once it's all drawn). */
+  bool marchClouds(const Frame& f, int width, int height);
+  void cloudsOver(unsigned depth) { clouds_.over(frame_, depth); }
+  /** Whether ERYRI's clouds have depth to them, or are painted flat. */
+  void useClouds(bool deep) { deepClouds_ = deep; }
   void drawSky();
   void begin(const Frame& f, int width, int height);
   /** Draw calls and triangles since begin(): the stats box. */
@@ -229,6 +236,8 @@ class Renderer {
   Program plainE_, instancedE_, bentE_, throngE_;  // ERYRI's (docs/eryri.md), once chosen
   unsigned skyProgram_ = 0, cloud_ = 0, skyVao_ = 0;
   void makeSky();
+  Clouds clouds_;
+  bool deepClouds_ = true, cloudsReady_ = false, cloudy_ = false;  // (they can be drawn here; they have been this frame)
   bool eryriReady_ = false;
   const Program* plainP_ = &plain_;  // the programs drawing now: Classic's or ERYRI's
   const Program* instancedP_ = &instanced_;

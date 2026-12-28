@@ -208,6 +208,7 @@ class Script {
   std::string travelPending();
   /** The renderer chosen in the menu (port.ts nativeVideo): ERYRI or not, and its texture quality (1, 2 or 4). */
   struct FarReach {
+    bool clouds = true;  // ERYRI's with depth to them, not painted flat
     bool everything = false;  // nothing cut back for the frame rate, or in the air
     float wide = 1, blocks = 1;  // times the usual range: trees and roads; the buildings' plain blocks
   };

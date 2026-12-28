@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <stdexcept>
 #include <string>
@@ -751,6 +752,8 @@ uniform vec3 uSolar;
 uniform vec4 uAir; // night, cover, low mist, lightning
 uniform vec2 uWind;
 uniform sampler2D uCloud;
+uniform int uDeep; // the clouds: 0 painted on here, 1 clouds.h's in uCloud, 2 clouds.h's to come over it all
+uniform vec2 uScreen;
 void main() {
   vec3 d = normalize(ray);
   float y = max(d.y, 0.0);
@@ -763,6 +766,12 @@ void main() {
   vec3 sky = mix(uHorizon, top, 1.0 - exp(-3.6 * y));
   sky += vec3(0.76, 0.28, 0.07) * sunset * (0.15 + toward * toward) * exp(-6.0 * y) * (1.0 - overcast);
 
+  float cloud = 0.0;
+  if (uDeep == 1) {
+    vec4 deep = texture(uCloud, gl_FragCoord.xy / uScreen);
+    cloud = 1.0 - deep.a;
+    sky = sky * deep.a + deep.rgb;
+  } else if (uDeep == 0) {
   // Two scales of wind-sheared cloud. A second sample towards the light
   // gives the sun-facing edges a bright lining and the undersides depth.
   vec2 uv = d.xz * (0.31 / (y + 0.085)) + uWind;
@@ -774,7 +783,7 @@ void main() {
   // transmit sunlight while the denser core shades the lower deck.
   float upper = texture(uCloud, uv - d.xz * 0.023 + uWind * 0.14).r;
   float depth = max(0.0, density - edge + 0.035) + 0.58 * max(0.0, upper - edge);
-  float cloud = 1.0 - exp(-15.0 * depth);
+  cloud = 1.0 - exp(-15.0 * depth);
   float light = clamp(0.54 + 3.1 * (body - texture(uCloud, uv + uSolar.xz * 0.014).r)
                       - 1.45 * (density - edge) + uSolar.y * 0.36, 0.0, 1.0);
   vec3 cloudColour = mix(vec3(0.24, 0.31, 0.40), vec3(1.02, 1.0, 0.974), light);
@@ -784,6 +793,7 @@ void main() {
   cloudColour = mix(cloudColour, cloudColour * vec3(1.21, 0.69, 0.48), sunset);
   cloudColour = mix(vec3(0.007, 0.011, 0.024) * (0.5 + light), cloudColour, day);
   sky = mix(sky, cloudColour, cloud * smoothstep(0.0, 0.16, y));
+  }
 
   float angle = length(d - uSolar);
   float disc = 1.0 - smoothstep(0.0037, 0.0058, angle);
@@ -967,6 +977,12 @@ void Renderer::makeSky() {
   glGenerateMipmap(GL_TEXTURE_2D);
 }
 
+bool Renderer::marchClouds(const Frame& f, int width, int height) {
+  cloudy_ = cloudsReady_ && deepClouds_ && plainP_ == &plainE_;
+  if (cloudy_) clouds_.march(f, cloud_, width, height);
+  return cloudy_ && clouds_.inFront();
+}
+
 void Renderer::drawSky() {
   if (plainP_ != &plainE_) return;
   glUseProgram(skyProgram_);
@@ -979,8 +995,12 @@ void Renderer::drawSky() {
   glUniform4f(loc("uAir"), frame_.night, frame_.cover, frame_.mist, frame_.flash);
   glUniform2f(loc("uWind"), frame_.time * 0.0017f, frame_.time * 0.00064f);
   glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, cloud_);
+  glBindTexture(GL_TEXTURE_2D, cloudy_ ? clouds_.colour() : cloud_);
   glUniform1i(loc("uCloud"), 0);
+  glUniform1i(loc("uDeep"), !cloudy_ ? 0 : clouds_.inFront() ? 2 : 1);
+  int view[4];
+  glGetIntegerv(GL_VIEWPORT, view);
+  glUniform2f(loc("uScreen"), float(view[2]), float(view[3]));
   glBindVertexArray(skyVao_);
   glDepthFunc(GL_LEQUAL);
   glDepthMask(GL_FALSE);
@@ -1001,6 +1021,9 @@ bool Renderer::useEryri(bool on, std::string& why) {
       throngE_ = make(true, true, 2);
       makeSky();
       eryriReady_ = true;
+      std::string cloudless;
+      cloudsReady_ = !std::getenv("ARDUDWY_FLAT_CLOUDS") && clouds_.make(cloudless);
+      if (!cloudless.empty()) std::printf("%s\n", cloudless.c_str());  // (the painted ones, then)
     } catch (const std::exception& e) {
       why = e.what();
       on = false;

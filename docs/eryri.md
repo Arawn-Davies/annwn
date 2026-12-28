@@ -19,6 +19,7 @@ The fork changed 71 files (+1396/−225). Only its rendering was ported, and Ard
 | Near trees in branches and leaf sprays, swaying | yes | `src/world/grove.ts` |
 | Grass and flowers round the camera, swaying | yes | `src/world/meadow.ts` |
 | Clouds driven by the weather, drifting | yes | `src/render/atmosphere.ts`, `src/main.ts` |
+| Clouds with depth, to fly up through ("3D clouds" in Video Settings) | native only so far | `ports/core/src/clouds.h`, `clouds.cpp`, `cloudnoise.cpp` |
 | PCF shadows with a radius, smaller normal bias; sky fill balance | yes | `src/render/atmosphere.ts` |
 | Wet roads in rain | yes | `world.setRoadWetness` |
 | Shaped people: lathe limbs and jacket, face, hair, shoes, hands, crowd details | yes, for the crowd. The player now has a body of their own in both renderers (`src/npc/body.ts`) | `src/npc/human.ts`, `src/npc/wardrobe.ts` |
@@ -59,7 +60,7 @@ On the next start the player is told that ERYRI couldn't start. The reason is wr
 ## Natively
 
 Phases 1 and 2 are ported, the switch and the scanned surfaces, and from phase 4 the leafy trees, bushes and
-hedges. Shadow maps, clouds and wet roads (phase 3), ERYRI's people (phase 4) and the GPU ground cover (phase 5) aren't.
+hedges. Clouds are its own, with depth (`ports/core/src/clouds.h`). Shadow maps and wet roads (phase 3), ERYRI's people (phase 4) and the GPU ground cover (phase 5) aren't.
 
 - **The bake** writes `looks-eryri.json` and the six scan sets (colour, normal, packed AO/roughness) into
   `textures/` beside the world, plus `rock_face_03` for the cliffs. `ARDUDWY_BAKE_LOOKS_ONLY=1` adds them to a world

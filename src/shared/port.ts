@@ -3662,6 +3662,10 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
       video = { ...video, target };
       keepVideo();
     });
+    ui.toggle("3D clouds (ERYRI)", () => video.clouds !== false, (clouds) => {
+      video = { ...video, clouds };
+      keepVideo();
+    });
     ui.cycle<1 | 2 | 4>("Texture quality (ERYRI)", [1, 2, 4], (v) => ({ 1: "full", 2: "half", 4: "quarter" })[v], () => video.textures, (v) => ((video = { ...video, textures: v }), keepVideo()));
   }, { under: "options", label: "Video Settings…" });
   model.addSection("Debug", (ui) =>

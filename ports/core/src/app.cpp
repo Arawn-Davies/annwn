@@ -343,6 +343,7 @@ void App::applyVideo() {
   float distance = 1.f;
   Script::FarReach reach;
   script_->nativeVideo(want, textures, distance, reach);
+  renderer_->useClouds(reach.clouds);
   const bool further = reach.wide != farReach_.wide || reach.blocks != farReach_.blocks;
   farReach_ = reach;
   if (distance != renderDistance_ || further) {
@@ -1188,7 +1189,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   }
   std::vector<float> room = preview || title ? std::vector<float>() : script_->roomLight(eye.x, eye.y, eye.z);
   const bool inRoom = !room.empty();
-  const bool filtered = !preview && (title || view_.filtered() || scale < 1 || inRoom);
+  const bool inClouds = !preview && !inRoom && renderer_->marchClouds(f, rw, rh);
+  const bool filtered = !preview && (title || view_.filtered() || scale < 1 || inRoom || inClouds);
   renderer_->setRoom(std::move(room));
   if (filtered) post_.begin(rw, rh);
   renderer_->begin(f, preview ? width : rw, preview ? height : rh);
@@ -1381,6 +1383,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   const auto f5 = Clock::now();
   perf_.draws += renderer_->draws;
   perf_.triangles += renderer_->triangles;
+  if (inClouds) renderer_->cloudsOver(post_.depth());
   if (inRoom) {
     const glm::mat4 back = glm::inverse(f.viewProjRel);
     post_.shadeRoom(&back[0][0]);
