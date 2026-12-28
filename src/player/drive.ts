@@ -29,6 +29,8 @@ export function driveStep(
   for (let s = 0; s < steps; s++) {
     stepCar(car, input, h, floorAt, surfaceAt);
     const clear = { ...solidAt(car.x, car.z, radius) };
+    // (which part of it was pushed hardest, metres ahead of its middle: that's where it was hit)
+    let part = 0, most = Math.hypot(clear.x - car.x, clear.z - car.z);
     // a long vehicle's nose and tail too (only asked about: the movement's own answer is its middle's)
     if (car.ends) for (const end of [car.ends, -car.ends]) {
       const x = clear.x - Math.sin(car.heading) * end, z = clear.z - Math.cos(car.heading) * end;
@@ -36,6 +38,8 @@ export function driveStep(
       if (!Number.isFinite(c.x) || !Number.isFinite(c.z)) continue;
       clear.x += c.x - x;
       clear.z += c.z - z;
+      const push = Math.hypot(c.x - x, c.z - z);
+      if (push > most + CONTACT) (part = end), (most = push);
     }
     const dx = clear.x - car.x;
     const dz = clear.z - car.z;
@@ -50,7 +54,8 @@ export function driveStep(
       const into = Math.abs(car.speed * along);
       if (into>car.crash) {
         car.crash = into;
-        car.contact = {x:car.x-radius*dx/d, y:car.y+1, z:car.z-radius*dz/d};
+        const x = car.x - Math.sin(car.heading) * part, z = car.z - Math.cos(car.heading) * part;
+        car.contact = { x: x - (radius * dx) / d, y: car.y + 1, z: z - (radius * dz) / d };
         car.struck = { x: dx / d, z: dz / d, speed: into };
       }
       car.damage = Math.min(100, car.damage + crashDamage(into) * (car.armour ?? 1));

@@ -110,3 +110,15 @@ test("a badly damaged car loses power; a wrecked one won't go at all", () => {
   expect(go(30)).toBeCloseTo(go(0), 1);
   expect(go(100)).toBe(0);
 });
+
+test("a car that hits a wall nose first hit it there, on the wall: so the window it went into is the one that breaks", () => {
+  for (const way of [1, -1]) {
+    const face = -8 * way, wall = [-20, face, 20, face, 20, face - way, -20, face - way], car = newCar(0, 0, 0);
+    car.ends = 1.1;
+    car.speed = 12 * way;
+    for (let i = 0; i < 90 && !car.contact; i++) driveStep(car, { ...full, throttle: 0 }, 1 / 60, flat, solidIn(wall), 0.9);
+    expect(car.contact, String(way)).toBeDefined();
+    expect(Math.abs(car.contact!.z - face), String(way)).toBeLessThan(0.05);
+    expect(car.contact!.x).toBeCloseTo(0);
+  }
+});
