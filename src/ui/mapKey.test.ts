@@ -101,6 +101,11 @@ test("every marker's of a kind the key has", () => {
   for (const m of marks) if (m.shape !== "search") expect(ids.has(m.kind!), JSON.stringify(m)).toBe(true);
 });
 
+test("an island with shops has them on the map's key too", () => {
+  const list = shopList("avalon", []), n = (t: string) => list.filter((s) => s.trade === t).length;
+  for (const t of ["bank", "petrol", "jeweller", "pub"]) expect(n(t), t).toBeGreaterThan(3);
+});
+
 test("the whole map's shops: every trade in each region on it, those joined on where they stand", () => {
   const joins = [{ region: "y-gororau", x: 0, z: 0 }, { region: "leicestershire", x: 131072, z: 8192 }];
   const alone = ["gogledd-cymru", "y-gororau", "leicestershire"].map((r) => shopList(r, []));
