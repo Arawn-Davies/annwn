@@ -241,7 +241,7 @@ export function setDecks(json: unknown): void {
 /** A bridge over (x, z), or under your feet there: the step at its end can be climbed. */
 const atBridge = (x: number, z: number) => !!decks && bridgeAt(decks, x, z);
 /** The underpasses (world/underpass.ts): their floors for who's down in them. */
-const unders = region().underpasses ?? [];
+let unders = region().underpasses ?? [];
 const onDecks = (floor: FloorAt): FloorAt => (x, z, y) => {
   const f = floorOr(unders, x, z, y, floor(x, z));
   const d = decks ? deckFloor(decks, x, z, y, f) : undefined;
@@ -385,7 +385,8 @@ const pack = () => joinedMap;
 export function setJoins(json: string): number {
   joins = JSON.parse(json) as Join[];
   joinedMap = joinedPack(region(), joins, PACKS);
-  UNDERPASSES = JSON.stringify(pack().underpasses ?? []);
+  unders = pack().underpasses ?? [];
+  UNDERPASSES = JSON.stringify(unders);
   NOT_STRUCTURES = JSON.stringify(pack().notStructures ?? []);
   return joins.length;
 }

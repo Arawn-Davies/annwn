@@ -164,17 +164,16 @@ test("a building the edge of a bomb's stopped halfway along: up the slope of it 
 });
 
 test("a slope too steep to walk up stops you: you're never let down through it, at a run or on a slow frame", () => {
-  // 20 m high and down over a couple of metres: a cliff of a roof
-  const b = made([0, 0, 24, 0, 24, 8, 0, 8], { id: 93, top: 30, kind: "apartments" }), p = b.points;
-  const cut = [p[0] + (p[2] - p[0]) * 0.5, p[1] + (p[3] - p[1]) * 0.5];
+  // 20 m high, and down to nothing across its eight metres
+  const b = made([0, 0, 8, 0, 8, 24, 0, 24], { id: 93, top: 30, kind: "apartments" }), p = b.points, [mx, mz] = placed([-100, 12]);
   setRoof(p, b);
   setWasteGround(() => b.base);
-  devastate(p[0], p[1], 12);
+  devastate(mx, mz, 104);
   stepDevastation(10);
   try {
     const index = buildObstacleIndex([p], SOLID_CHUNK), tops = buildTopIndex([p], [b.top], SOLID_CHUNK), spans: Spans = new Map([[p, { bottom: -Infinity, top: b.top }]]);
     for (const jump of [false, true]) for (const dt of [1 / 60, 1 / 30, 0.1]) for (let turn = 0; turn < 8; turn++) {
-      const x = cut[0] * 0.6 + (p[0] + p[4]) * 0.2, z = cut[1] * 0.6 + (p[1] + p[5]) * 0.2;
+      const [x, z] = placed([1, 12]);
       const w = { pos: new THREE.Vector3(x, heightOn(p, x, z, b.top), z), vy: 0, grounded: true };
       for (let i = 0; i < 90; i++) {
         const was = { x: w.pos.x, z: w.pos.z };
@@ -182,6 +181,8 @@ test("a slope too steep to walk up stops you: you're never let down through it, 
         const q = moveBody(was, w.pos, WALKER_RADIUS, index, spans, w.pos.y);
         w.pos.x = q.x;
         w.pos.z = q.z;
+        // (nor thrown out sideways through it)
+        if (inside(b, was.x, was.z)) expect(Math.hypot(w.pos.x - was.x, w.pos.z - was.z), `${turn} ${dt} ${jump} step ${i}`).toBeLessThan(6 * dt + 0.3);
         if (inside(b, w.pos.x, w.pos.z)) expect(heightOn(p, w.pos.x, w.pos.z, b.top) - w.pos.y, `${turn} ${dt} ${jump} step ${i}`).toBeLessThan(1.2);
       }
     }

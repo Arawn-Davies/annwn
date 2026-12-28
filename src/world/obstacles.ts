@@ -298,14 +298,15 @@ export function topUnder(x: number, z: number, feet: number, tops: TopIndex | un
     }
   return best;
 }
-const STEEP = 1; // metres over your feet at most that a slope too steep to step up is said to be: enough to stop you (walker.ts)
+const SUNK = 1.2; // metres into a slope that a jump or a slow frame can put your feet, and still be on it
+const STEEP = 0.7; // metres over your feet at most that a slope too steep to step up is said to be: enough to stop you (walker.ts)
 /** Whether you're on the slope of `f` just beside (x, z), where it's too far up to step to: it's a steep bit ahead of
  * you, not something over your head (that was no floor at all, and down through it you went). */
 function onSlope(f: number[], x: number, z: number, feet: number, top: number): boolean {
   if (!hasRoof(f)) return false;
   for (let k = 0; k < 8; k++) {
     const px = x + 0.6 * Math.cos((k * Math.PI) / 4), pz = z + 0.6 * Math.sin((k * Math.PI) / 4);
-    if (insideOrNear(f, px, pz, 0) && Math.abs(heightOn(f, px, pz, top) - feet) <= STEP_UP) return true;
+    if (insideOrNear(f, px, pz, 0) && heightOn(f, px, pz, top) <= feet + SUNK) return true;
   }
   return false;
 }
@@ -353,9 +354,25 @@ export function moveBody(from: { x: number; z: number } | undefined, to: { x: nu
   const pass = (f: number[], x: number, z: number) => !blocks(f, x, z);
   const clear = (p: { x: number; z: number }) => !overlapsAny(p.x, p.z, radius * 0.98, index, blocks);
   const p = resolve(to.x, to.z, radius, index, pass);
-  if (!from || clear(p)) return p;
-  for (const q of [resolve(to.x, from.z, radius, index, pass), resolve(from.x, to.z, radius, index, pass)]) if (clear(q)) return q;
-  return clear(from) ? { ...from } : p;
+  // (up on a roof or a fallen side, a bit of it too steep ahead: you stop there, not out through its nearest wall)
+  const far = (q: { x: number; z: number }, x: number, z: number) => Math.hypot(q.x - x, q.z - z) > radius + 0.1;
+  const roof = from && !clear(to) && onRoof(from.x, from.z, feet, index, spans);
+  if (!from || (clear(p) && !(roof && far(p, to.x, to.z)))) return p;
+  for (const [x, z] of [[to.x, from.z], [from.x, to.z]]) {
+    const q = resolve(x, z, radius, index, pass);
+    if (clear(q) && !(roof && far(q, x, z))) return q;
+  }
+  return roof || clear(from) ? { ...from } : p;
+}
+
+/** Whether (x, z) is on a roof or a slope, or over one, your feet at `feet` (or a little way into it). */
+function onRoof(x: number, z: number, feet: number, index: ObstacleIndex, spans: Spans): boolean {
+  let on = false;
+  eachNear(index, x, z, x, z, new Set(), (f) => {
+    const s = on || !hasRoof(f) ? undefined : spans.get(f);
+    if (s && insideOrNear(f, x, z, 0) && heightOn(f, x, z, s.top) <= feet + SUNK) on = true;
+  });
+  return on;
 }
 
 export function topNear(x: number, z: number, radius: number, index: TopIndex): number {
