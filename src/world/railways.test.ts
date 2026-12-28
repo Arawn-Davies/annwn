@@ -76,3 +76,23 @@ test("both cars of every train are lit when the lamps come on, one that comes in
   r.step(0.1, false, () => false, at());
   expect(glow()).toEqual([false, false]);
 });
+
+test("the trains too far off to see are run on a few times a second, no slower for it; those in sight every frame", () => {
+  const make = () => {
+    const r = createRailways(() => {});
+    r.add(parseRailway({ line: [0, 0, 0, 60000], stations: Array.from({ length: 7 }, (_, k) => ({ name: `Halt ${k}`, x: 0, z: 200 + k * 9900 })) }), () => 5);
+    for (let m = 6 * 60; m < 9 * 60; m += 0.5) r.dispatch(1, m, me), r.step(1, false, () => false, me);
+    return r;
+  };
+  const me = { x: 50, z: 30000 };
+  const often = make(), seldom = make();
+  let still = 0, moved = 0;
+  for (let k = 0; k < 300; k++) {
+    const before = often.trains.map((t) => t.t.along);
+    often.step(1 / 30, false, () => false, me);
+    often.trains.forEach((t, i) => !t.done && t.t.speed > 5 && (t.t.along === before[i] ? still++ : moved++, t.near && expect(t.t.along).not.toBe(before[i])));
+  }
+  for (let k = 0; k < 10; k++) seldom.step(1, false, () => false, me);
+  expect(still).toBeGreaterThan(moved);
+  often.trains.forEach((t, i) => !t.done && expect(Math.abs(t.t.along - seldom.trains[i].t.along)).toBeLessThan(40));
+});

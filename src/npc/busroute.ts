@@ -4,10 +4,40 @@ import { type Job, finish } from "../shared/slices";
 import type { DriveGraph } from "./traffic";
 
 export const nearestNode = (g: DriveGraph, x: number, z: number): number | undefined => finish(nearestJob(g, x, z));
+const CELL = 250; // metres
+/** Each network's road points by the square of ground they're in: made the first time a way's looked for on it. */
+const squares = new WeakMap<DriveGraph, Map<string, number[]>>();
+function* squaresJob(g: DriveGraph): Job<Map<string, number[]>> {
+  const made = squares.get(g);
+  if (made) return made;
+  const out = new Map<string, number[]>();
+  for (let n = 0; n < g.count; n++) {
+    if (n && n % 500 === 0) yield;
+    if (g.neighbours(n).length === 0) continue;
+    const key = `${Math.floor(g.x(n) / CELL)}_${Math.floor(g.z(n) / CELL)}`;
+    const list = out.get(key);
+    if (list) list.push(n);
+    else out.set(key, [n]);
+  }
+  squares.set(g, out);
+  return out;
+}
+
 /** The road point nearest (x, z), if there's one within `within` metres. */
 function* nearestJob(g: DriveGraph, x: number, z: number, within = Infinity): Job<number | undefined> {
   let best: number | undefined;
   let bestD = within ** 2;
+  if (within < Infinity) {
+    const by = yield* squaresJob(g);
+    // (the lowest-numbered of two as near, as when they're all gone through)
+    for (let i = Math.floor((x - within) / CELL); i <= Math.floor((x + within) / CELL); i++)
+      for (let j = Math.floor((z - within) / CELL); j <= Math.floor((z + within) / CELL); j++)
+        for (const n of by.get(`${i}_${j}`) ?? []) {
+          const d = (g.x(n) - x) ** 2 + (g.z(n) - z) ** 2;
+          if (d < bestD || (d === bestD && best !== undefined && n < best)) (bestD = d), (best = n);
+        }
+    return best;
+  }
   for (let n = 0; n < g.count; n++) {
     if (n && n % 1500 === 0) yield;
     if (g.neighbours(n).length === 0) continue;

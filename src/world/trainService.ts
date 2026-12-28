@@ -191,6 +191,11 @@ export type RunningTrain = {
   order: number;
   /** Seconds it's stood held at a signal out of sight: at JUMP_AFTER it goes on past what you can see. */
   held?: number;
+  /** Whether it was near enough to be seen when last stepped, the signal it may run to, and the seconds it's owed since
+   * (one too far off is run on a few times a second: LOOK_EVERY). */
+  near?: boolean;
+  limit?: number;
+  owed?: number;
 };
 
 /**
@@ -229,6 +234,10 @@ const JUMP_CLEAR = 100;
 
 /** Metres from you a train's drawn at all (as railways.ts RUN_NEAR has a line run at all). */
 const SEEN = 4000;
+/** Seconds between looks at the signals and at the trains too far off to see (thirty of them on a long line). */
+const LOOK_EVERY = 0.25;
+/** Metres you move (a jump, a fast plane) that has them looked at now. */
+const LOOK_MOVED = 50;
 
 /** Whether each of the moulds is lit: every car shares its mould's paint, so it's painted when the lamps change, once. */
 const lit: (boolean | undefined)[] = [];
@@ -248,6 +257,9 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
   let timetableDay: number | undefined;
   let timetable: { svc: ReturnType<typeof servicesFor>[number]; leaves: number; ends: number }[] = [];
   const sent = new Set<string>(); // services already under way today
+  let since = Infinity; // seconds since the signals were looked at (Infinity: look now, a train's come or gone)
+  let window: ReturnType<typeof sightWindow>;
+  let from: { x: number; z: number } | undefined; // where you were then
   const pose = (k: number, car: number) => {
     const t = trains[k].t;
     // the front car leads in the direction of travel
@@ -307,6 +319,7 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
           while (meets(along) && along >= 0 && along <= rail.length) along -= svc.dir * BACK_OFF;
           if (along < 0 || along > rail.length) continue;
           sent.add(svc.id);
+          since = Infinity;
           // stood at a station, as the timetable has it: stopped there (boardable, as the board says), not
           // passing through from rest; between stations, at speed (from rest it fell ten minutes behind)
           const placed = (): Train => {
@@ -331,6 +344,8 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
             slot.done = false;
             slot.service = svc.id;
             slot.order = leaves;
+            slot.near = slot.limit = undefined;
+            slot.owed = 0;
             slot.cars.forEach((c) => (c.visible = true));
           } else {
             const cars = [buildTrainCar(true), buildTrainCar(false)];
@@ -350,25 +365,38 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
      */
     step(dt: number, lampsOn: boolean, keep: (k: number) => boolean = () => false, viewer?: { x: number; z: number }) {
       // the signals (signalling.ts), from where you are: a meeting in sight resolved (the later service moved
-      // back out of sight, or its run over), then how far each may go
-      const window = sightWindow(rail, viewer);
-      const live = trains.map((tr, k) => ({ tr, k })).filter(({ tr }) => !tr.done);
-      for (const g of resolve(rail, live.map(({ tr }) => tr), window)) {
-        const { tr, k } = live[g];
-        if (keep(k)) continue;
-        tr.done = true;
-        tr.cars.forEach((c) => (c.visible = false));
+      // back out of sight, or its run over), then how far each may go. A few times a second, or as you jump
+      since += dt;
+      const look = !viewer || !from || since >= LOOK_EVERY || Math.hypot(viewer.x - from.x, viewer.z - from.z) > LOOK_MOVED;
+      if (look) {
+        since = 0;
+        from = viewer && { x: viewer.x, z: viewer.z };
+        window = sightWindow(rail, viewer);
+        const live = trains.map((tr, k) => ({ tr, k })).filter(({ tr }) => !tr.done);
+        for (const g of resolve(rail, live.map(({ tr }) => tr), window)) {
+          const { tr, k } = live[g];
+          if (keep(k)) continue;
+          tr.done = true;
+          tr.cars.forEach((c) => (c.visible = false));
+        }
+        const running = live.filter(({ tr }) => !tr.done);
+        limits(rail, running.map(({ tr }) => tr), window).forEach((l, i) => (running[i].tr.limit = l));
       }
-      const running = live.filter(({ tr }) => !tr.done);
-      const limit = new Map<number, number | undefined>();
-      limits(rail, running.map(({ tr }) => tr), window).forEach((l, i) => limit.set(running[i].k, l));
+      const step = dt;
       return trains.map((tr, k) => {
         const { t, cars } = tr;
         if (tr.done) return undefined;
-        const ev = stepTrain(t, rail, dt, limit.get(k));
+        const dt = step + (tr.owed ?? 0);
+        // (too far off to see: run on at the next look)
+        if (!look && tr.near === false && !keep(k)) {
+          tr.owed = dt;
+          return undefined;
+        }
+        tr.owed = 0;
+        const ev = stepTrain(t, rail, dt, tr.limit);
         // held out of sight a while: it goes on, out of sight the far side of what you can see (the line can't
         // pass a train each way every hour through two loops; what isn't seen can't be seen to skip)
-        const l = limit.get(k);
+        const l = tr.limit;
         const out = window && (t.along < window[0] || t.along > window[1]);
         const heldHere = l !== undefined && t.speed === 0 && t.waiting <= 0 && !t.at && out && !keep(k);
         tr.held = heldHere ? (tr.held ?? 0) + dt : 0;
@@ -398,6 +426,7 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
           g.position.z = p.z;
           // (too far off to be seen, on a line forty kilometres long: run on, but not stood on its rails nor drawn)
           g.visible = !viewer || keep(k) || Math.hypot(p.x - viewer.x, p.z - viewer.z) < SEEN;
+          tr.near = c === 0 ? g.visible : tr.near || g.visible;
           if (!g.visible) return;
           g.position.y = Math.max(railHeight(p.x, p.z), SEA_LEVEL) + 0.3;
           g.rotation.y = p.heading;
