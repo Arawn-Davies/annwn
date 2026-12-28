@@ -104,19 +104,19 @@ function nearest<P extends Point>(all: P[], eye: Point, most: number): { one: P;
 }
 
 const c = new THREE.Color();
-/** The room as the shader takes it, seen from `eye`. */
-export function roomNumbers(light: RoomLight, eye: Point, into = new Float32Array(ROOM_NUMBERS)): Float32Array {
+/** The room as the shader takes it, seen from `eye`; its places measured from `from`. */
+export function roomNumbers(light: RoomLight, eye: Point, into = new Float32Array(ROOM_NUMBERS), from: Point = { x: 0, y: 0, z: 0 }): Float32Array {
   const { box, mean } = light, storey = (y: number) => Math.floor((y - box.floor + 0.05) / STOREY), k = storey(eye.y);
   const lamps = nearest(light.lamps.filter((p) => storey(p.y) === k), eye, ROOM_LAMPS);
   const windows = nearest(light.windows.filter((w) => storey(w.y) === k), eye, ROOM_WINDOWS);
   const far = light.lamps.length > ROOM_LAMPS && lamps.length ? Math.hypot(lamps[lamps.length - 1].one.x - eye.x, lamps[lamps.length - 1].one.z - eye.z) : 1e4;
   into.fill(0);
-  into.set([lamps.length, windows.length, far, STOREY, box.cx, box.cz, box.ux, box.uz, box.hu, box.hv, box.floor, light.top, ...mean, light.day]);
+  into.set([lamps.length, windows.length, far, STOREY, box.cx - from.x, box.cz - from.z, box.ux, box.uz, box.hu, box.hv, box.floor - from.y, light.top - from.y, ...mean, light.day]);
   lamps.forEach(({ one, much }, i) => {
     c.setHex(one.colour).multiplyScalar(one.power * much);
-    into.set([one.x, one.y, one.z, one.reach, c.r, c.g, c.b, one.kind === "spot" ? 2 : one.kind === "strip" ? 1 : 0], HEAD + i * EACH);
+    into.set([one.x - from.x, one.y - from.y, one.z - from.z, one.reach, c.r, c.g, c.b, one.kind === "spot" ? 2 : one.kind === "strip" ? 1 : 0], HEAD + i * EACH);
   });
-  windows.forEach(({ one, much }, i) => into.set([one.x, one.y, one.z, one.w / 2, one.nx, one.nz, one.h / 2, much], HEAD + (ROOM_LAMPS + i) * EACH));
+  windows.forEach(({ one, much }, i) => into.set([one.x - from.x, one.y - from.y, one.z - from.z, one.w / 2, one.nx, one.nz, one.h / 2, much], HEAD + (ROOM_LAMPS + i) * EACH));
   return into;
 }
 

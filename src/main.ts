@@ -127,6 +127,9 @@ import { createWheel } from "./ui/wheel";
 import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad, uiTriggers } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
 import { eryri, eryriFailed } from "./render/eryri";
+import { RoomCorners } from "./render/roomCorners";
+import { litByRoom, showRoom } from "./render/roomLit";
+import type { RoomLight } from "./world/roomLight";
 import { ERYRI_SHADOW, cloudsFor, skyLightScale } from "./render/atmosphere";
 import { meadow } from "./world/meadow";
 import { photoMemory } from "./world/photo";
@@ -501,7 +504,7 @@ async function start(): Promise<void> {
   let groundAt: ((x: number, z: number) => number) | undefined;
   let floodRise = 0; // metres the sea stands above its usual level in a storm surge
   let onDeck: (x: number, z: number) => boolean = () => false;
-  let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit; people: Occupant[] } | undefined;
+  let indoors: { building: Building; room: THREE.Object3D; plan: Plan; pub?: PubVisit; people: Occupant[]; light: RoomLight } | undefined;
   /**
    * Free what a room (or glimpse) held on the graphics card: its shapes. Not its materials: freeing those
    * lets their compiled shaders go too, and the next room would stall compiling them all over again.
@@ -639,6 +642,8 @@ async function start(): Promise<void> {
   const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.45, 0.92);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  const cornerShade = new RoomCorners(camera); // (last: over the finished picture, and only in a room)
+  composer.addPass(cornerShade);
   renderer.info.autoReset = false; // count the whole frame, not just the last pass
   const budget = adaptiveScale();
   let scaleFactor = 1;
@@ -1119,6 +1124,7 @@ async function start(): Promise<void> {
     const furnished = furnishRoom(b, world.groundHeight, pubNames.get(b.id), combatClock, folk);
     hearing.play("door", { x: me.x, y: me.y + 1, z: me.z });
     const room = furnished.room;
+    litByRoom(room);
     scene.add(room);
     // its shaders compiled in the background (no stall), on a layer the camera doesn't draw till they're
     // ready: a frame or two. (Deferred to the end of this handler, once the people are in it too.)
@@ -1139,7 +1145,7 @@ async function start(): Promise<void> {
       roomLights[0].intensity = 18;
     }
     const plan = furnished.plan;
-    indoors = { building: b, room, plan, people: furnished.people, pub: furnished.pub };
+    indoors = { building: b, room, plan, people: furnished.people, pub: furnished.pub, light: furnished.light };
     controls.setIndoors(b.points, plan.walls);
     // (the hill a house on a steep plot holds back: not drawn up through its rooms)
     world.setGroundCut({ points: b.points, floor: plan?.floor0 ?? (b as { floor?: number }).floor ?? b.base });
@@ -2173,6 +2179,7 @@ async function start(): Promise<void> {
   const redrawOutfit = () => {
     layer = weatherLayer(appearance,weather.kind);
     dressForWeather(appearance,weather.kind,player.group,driver.group,mannequin);
+    litByRoom(player.group);
     showCabin = driverDetail(driver.group,appearance);
   };
   redrawOutfit();
@@ -3411,6 +3418,7 @@ async function start(): Promise<void> {
     if (sample) {
       const room = buildInterior(sample, world.groundHeight, { lights: false });
       room.add(buildHumanFigure(1).group);
+      litByRoom(room);
       scene.add(room);
       // and the lamps' pools and glows, which only show after dark (compiled now, not at dusk)
       if (pools) pools.ground.mesh.visible = pools.glow.mesh.visible = true;
@@ -4492,6 +4500,10 @@ async function start(): Promise<void> {
     if (inYou) figure.visible = false;
     titleCamera(now); // (whatever's had it since)
     const preview = portrait();
+    // indoors, lit by the room (and whoever's just been dressed with it)
+    cornerShade.enabled = !!indoors && !preview;
+    if (indoors) for (const o of [indoors.room, figure]) litByRoom(o);
+    showRoom(cornerShade.enabled ? indoors?.light : undefined, camera.position, SUN_DIR, fogColour, light, renderer.toneMappingExposure);
     if (preview) previewHead.rotation.y = preview.headYaw;
     for (const g of [player.group, driver.group, mannequin]) (g.userData.drape as (() => boolean) | undefined)?.();
     if (preview) {
