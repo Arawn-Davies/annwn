@@ -28,10 +28,10 @@ class MapView {
   bool ready() const { return texture_ != 0; }
   /** How far across a view must be to have the whole map in it, metres, `tall` as high as it's wide: how far the large
    * map zooms out. 0 with no map. */
-  float extent(float tall) const { return scale_ > 0 ? std::max(float(w_), float(h_) / tall) / scale_ : 0; }
-  /** The middle of a view `across` by `down` metres at (x, z), kept on the map (channel.h). */
+  float extent(float tall) const { return scale_ > 0 ? std::max(float(w_) / scale_ + 2 * MAP_MARGIN, (float(h_) / scale_ + 2 * MAP_MARGIN) / tall) : 0; }
+  /** The middle of a view `across` by `down` metres at (x, z), kept on the map and the sea round it (channel.h). */
   glm::vec2 keptOn(float x, float z, float across, float down) const {
-    return texture_ ? glm::vec2(::keptOn(x, x0_, x0_ + float(w_) / scale_, across), ::keptOn(z, z0_, z0_ + float(h_) / scale_, down)) : glm::vec2(x, z);
+    return texture_ ? glm::vec2(::keptOn(x, x0_ - MAP_MARGIN, x0_ + float(w_) / scale_ + MAP_MARGIN, across), ::keptOn(z, z0_ - MAP_MARGIN, z0_ + float(h_) / scale_ + MAP_MARGIN, down)) : glm::vec2(x, z);
   }
 
  private:

@@ -24,3 +24,24 @@ inline float thinned(float now, float dt, float busy, float budget) {
   if (dt < budget * 1.05f && busy < budget * 0.8f) return std::max(0.f, now - dt * 0.15f);
   return now;
 }
+
+/** What a frame may spend taking in the world as you go: milliseconds, and pieces of it at most. */
+struct Loading {
+  double ms;
+  int pieces;
+};
+
+/** That for the next frame, after one `dt` seconds long of which `work` was the game's own (without the loading). `held`:
+ * frames held to ERYRI_FPS, with whatever's left of each idle. `near`: what's round you isn't in yet. By the clock, not
+ * the frame: at 30 a second, a piece a frame was half what it was at 60, and an island flown to came in after you'd landed. */
+inline Loading loading(float dt, float work, bool held, bool flying, bool near) {
+  const double sixtieths = std::clamp(double(dt) * 60, 1.0, 3.0);
+  Loading out{(near ? (flying ? 4 : 8) : flying ? 1.5 : 2) * sixtieths, int((near ? 32 : flying ? 1 : 2) * sixtieths + 0.5)};
+  const double budget = 1.0 / ERYRI_FPS;
+  if (held && dt < budget * 1.14) {
+    // (most of what's idle: the rest is the graphics card's, and for a frame heavier than the last)
+    const double idle = std::min(12.0, (budget - double(work)) * 1000 * 0.6 - 3);
+    if (idle > out.ms) out = {idle, 64};
+  }
+  return out;
+}

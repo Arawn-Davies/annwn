@@ -44,7 +44,9 @@ out vec4 outColour;
 uniform vec4 uWaste[8];   // where a bomb's been (wastedMap.ts), from the middle of the map, metres: x, z, how far its front is
 uniform int uWasteCount;
 uniform vec2 uHalf;     // metres from the middle to its edges
-uniform vec4 uEdges;    // the whole map's edges from the middle, metres: west, north, east, south
+uniform vec4 uEdges;    // the ground's edges from the middle, metres: west, north, east, south
+uniform float uMargin;  // metres of open sea shown past them
+uniform vec3 uSea;
 // how far inside a triangle, from its nearest edge (less than 0: outside it)
 float inside(vec2 p, vec2 a, vec2 b, vec2 c) {
   vec2 ab = normalize(b - a), bc = normalize(c - b), ca = normalize(a - c);
@@ -55,7 +57,9 @@ void main() {
   float cover = uRound > 0.5 ? clamp((1.0 - r) / pixel + 0.5, 0.0, 1.0) : 1.0;
   if (cover <= 0.0) discard;
   vec2 px = uCentre + vec2(vLocal.x, vLocal.y * uAspect) * uSpan * 0.5;
-  vec3 c = (px.x < 0.0 || px.y < 0.0 || px.x > uSize.x || px.y > uSize.y) ? vec3(0.184, 0.29, 0.165) : texture(uMap, px / uSize).rgb;
+  vec2 at = vLocal * uHalf;
+  float past = max(max(uEdges.x - at.x, at.x - uEdges.z), max(uEdges.y - at.y, at.y - uEdges.w));
+  vec3 c = past > 0.0 ? uSea : texture(uMap, clamp(px / uSize, 0.0, 1.0)).rgb;
   // burnt where a bomb's been, and a glowing line round the edge of it
   // (being put back, its last number's less than nought: how much is left to go)
   float within = -1e9, burnt = 0.0, edge = 0.0;
@@ -67,9 +71,8 @@ void main() {
   }
   c = mix(c, wastedMap(c), burnt);
   if (uWasteCount > 0) c = mix(c, vec3(0.878, 0.337, 0.11), edge * (1.0 - smoothstep(1.0, 2.0, abs(within) / (pixel * uHalf.x))));
-  // (the large map ends at its edges, in a plain frame: no country made up past them)
-  vec2 at = vLocal * uHalf;
-  if (uRound < 0.5 && (at.x < uEdges.x || at.y < uEdges.y || at.x > uEdges.z || at.y > uEdges.w)) c = vec3(0.086, 0.141, 0.173);
+  // (the large map ends with that sea, in a plain frame)
+  if (uRound < 0.5 && past > uMargin) c = vec3(0.086, 0.141, 0.173);
   // you: an arrow pointing the way you face (north up), white with a dark edge
   float s = sin(uHeading), co = cos(uHeading);
   vec2 l = vec2(vLocal.x - uYou.x, (vLocal.y - uYou.y) * uAspect);
@@ -123,8 +126,8 @@ MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int
   for (const Pack::Place& w : worlds) {
     const Channel& c = w.sea;
     if (c.x1 <= c.x0) continue;
-    const int px0 = std::max(1, int((c.x0 - x0_) * scale_)), px1 = std::min(w_ - 1, int((c.x1 - x0_) * scale_));
-    const int py0 = std::max(1, int((c.z0 - z0_) * scale_)), py1 = std::min(h_ - 1, int((c.z1 - z0_) * scale_));
+    const int px0 = std::max(0, int((c.x0 - x0_) * scale_)), px1 = std::min(w_, int((c.x1 - x0_) * scale_));
+    const int py0 = std::max(0, int((c.z0 - z0_) * scale_)), py1 = std::min(h_, int((c.z1 - z0_) * scale_));
     const int across = px1 - px0 + 2;
     if (px1 <= px0 || py1 <= py0) continue;
     std::vector<char> sea(size_t(across) * size_t(py1 - py0 + 2));  // (a pixel over, all round)
@@ -281,6 +284,8 @@ void MapView::drawRect(int width, int height, float x0, float y0, float w, float
   if (count) glUniform4fv(glGetUniformLocation(program_, "uWaste[0]"), count, rings);
   glUniform2f(glGetUniformLocation(program_, "uHalf"), range / 2, range / 2 * h / w);
   glUniform4f(glGetUniformLocation(program_, "uEdges"), x0_ - cx, z0_ - cz, x0_ + float(w_) / scale_ - cx, z0_ + float(h_) / scale_ - cz);
+  glUniform1f(glGetUniformLocation(program_, "uMargin"), MAP_MARGIN);
+  glUniform3f(glGetUniformLocation(program_, "uSea"), float(SEA[0]) / 255, float(SEA[1]) / 255, float(SEA[2]) / 255);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, texture);
   glBindVertexArray(vao_);
