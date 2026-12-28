@@ -119,6 +119,8 @@ class App {
   void upload(LoadedUnit& u);
   void stream(float x, float z, float dt);
   std::vector<glm::vec3> railProfile_;
+  /** Where the map has a structure that isn't there (world/notStructures.ts): x and z from, x and z to. */
+  std::vector<glm::vec4> notStructures_;
   float cutBed(float x, float z, float terrain) const;
   /** The tiles with ground under a bridge: their roads laid on it as they come in (underfoot.h layUnderBridges). */
   std::set<std::pair<int, int>> bridged_;

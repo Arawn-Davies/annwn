@@ -108,6 +108,8 @@ App::App(const AppConfig& cfg) {
   const auto profile = nlohmann::json::parse(script_->text("RAIL_PROFILE"), nullptr, false);
   if (profile.is_array()) for (const auto& p : profile)
     railProfile_.emplace_back(p.at(0).get<float>(),p.at(2).get<float>(),p.at(1).get<float>());
+  const auto none = nlohmann::json::parse(script_->text("NOT_STRUCTURES"), nullptr, false);
+  if (none.is_array()) for (const auto& r : none) notStructures_.emplace_back(r.at("x0"), r.at("z0"), r.at("x1"), r.at("z1"));
   sectored_ = pack_->sectored();
   if (sectored_) {
     // (named as src/world/joined.ts names them: a square an earlier world has too, with this world's number after)
@@ -559,6 +561,12 @@ void App::upload(LoadedUnit& l) {
     // Legacy bridge batches store each slab or pier as 12 consecutive
     // triangles. Collapse only narrow vertical boxes inside a clear span.
     const auto& mesh = pu.meshes[k];
+    if (mesh.name.rfind("structure", 0) == 0) {
+      // (treetops the map took for a castle: with nothing in it, it's never drawn, nor lit)
+      const float x = (mesh.lo.x + mesh.hi.x) / 2, z = (mesh.lo.z + mesh.hi.z) / 2;
+      for (const glm::vec4& r : notStructures_)
+        if (x >= r.x && x <= r.z && z >= r.y && z <= r.w) l.geometry[k] = {};
+    }
     auto& vertices = l.geometry[k].v;
     if (mesh.lod && !railProfile_.empty() && mesh.hi.z >= railProfile_.front().z && mesh.lo.z <= railProfile_.back().z) {
       for (size_t i=1; i<railProfile_.size(); ++i) {
