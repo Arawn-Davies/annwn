@@ -95,6 +95,7 @@ from them: what was taken and how is in [LICENSES/OS-OpenMap-Local.md](../LICENS
 - Scanned and photographed surfaces: ambientCG and Poly Haven, CC0. Each is credited in
   [public/textures/README.md](../public/textures/README.md).
 - The player's body, head and hands: MakeHuman's HM08 mesh, CC0. See [LICENSES/MakeHuman.md](../LICENSES/MakeHuman.md).
+- The skin of the hands (nails, folds, palm lines): Godot XR Tools' hands, CC0. See [LICENSES/godot-xr-hands.md](../LICENSES/godot-xr-hands.md).
 - Harlech castle's plan: published measurements and public-domain plans. See [castle-reference.md](castle-reference.md).
 
 - Avalon Island (`regions/avalon`): made up. Its ground, roads, houses, fields and railway are worked out by

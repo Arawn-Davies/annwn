@@ -128,7 +128,8 @@ The code is MIT licensed (see [LICENSE](LICENSE)). The data keeps its own licenc
   snapshots in `regions/*/osm/` and the roads, buildings, water and vegetation generated from them are
   ODbL data.
 - Photographed surfaces are CC0, from ambientCG and Poly Haven (see `public/textures/README.md`).
-- The player's body, head and hands are derived from MakeHuman's CC0 mesh (see `LICENSES/MakeHuman.md`).
+- The player's body, head and hands are derived from MakeHuman's CC0 mesh (see `LICENSES/MakeHuman.md`), and the
+  hands' skin from Godot XR Tools' CC0 hands (see `LICENSES/godot-xr-hands.md`).
 
 Sources, licences and checksums for every dataset are in each region's `sources.toml`. A few of the
 pubs have made-up names.

@@ -1,6 +1,7 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { fabric, tones, weatherLayer, type Appearance } from "./appearance";
+import { handColours, handsJob } from "./handSkin";
 import { BONES, HIP, ROUND, bare, bodyFormJob, clothJob, cut, cutJob, handsApart, isoline, outline, reachAlong, reachOf, rim, rimJob, stripes, turnedIn, type Box, type Field, type Form, type Part, type Pool } from "./body";
 import type { Outline, SkirtCut } from "./skirt";
 import { type Job, finish } from "../shared/slices";
@@ -107,9 +108,10 @@ function refineFront(pool: Pool, faces: Uint32Array) {
 
 class Tailor {
   constructor(private readonly refine: boolean) {}
-  private pieces: { kind: Kind; pool: Pool; faces: Uint32Array; colour: T.Color; weave: number }[] = [];
-  put(kind: Kind, pool: Pool, faces: Uint32Array, hex: number, weave = 0) {
-    if (faces.length) this.pieces.push({ kind, pool, faces, colour: new T.Color(hex), weave });
+  private pieces: { kind: Kind; pool: Pool; faces: Uint32Array; colour: T.Color; weave: number; painted?: Float32Array }[] = [];
+  /** `painted`: a colour for each of the pool's points, instead of the one. */
+  put(kind: Kind, pool: Pool, faces: Uint32Array, hex: number, weave = 0, painted?: Float32Array) {
+    if (faces.length) this.pieces.push({ kind, pool, faces, colour: new T.Color(hex), weave, painted });
   }
   /** Something solid, made where it goes (its heights above the hips), that keeps with one bone. */
   pin(pool: Pool, g: G, hex: number, bone = 0, kind: Kind = "cloth") {
@@ -141,13 +143,14 @@ class Tailor {
     }
     const p = new Float32Array(3 * points), n = new Float32Array(3 * points), rgb = new Float32Array(3 * points), bone = new Uint16Array(4 * points), share = new Float32Array(4 * points);
     let i = 0;
-    for (const [j, { pool, colour: { r, g, b }, weave }] of pieces.entries()) {
+    for (const [j, { pool, colour: { r, g, b }, weave, painted }] of pieces.entries()) {
       const { at, normal } = pool;
       for (const k of froms[j]) {
         const x = at[3 * k], y = at[3 * k + 1], z = at[3 * k + 2], shade = weave ? 1 + weave * Math.sin(x * 62 + y * 85 + z * 54) : 1, q = 3 * i, s = 4 * i++;
         p[q] = x; p[q + 1] = y; p[q + 2] = z;
         n[q] = normal[3 * k]; n[q + 1] = normal[3 * k + 1]; n[q + 2] = normal[3 * k + 2];
-        rgb[q] = r * shade; rgb[q + 1] = g * shade; rgb[q + 2] = b * shade;
+        if (painted) { rgb[q] = painted[3 * k]; rgb[q + 1] = painted[3 * k + 1]; rgb[q + 2] = painted[3 * k + 2]; }
+        else { rgb[q] = r * shade; rgb[q + 1] = g * shade; rgb[q + 2] = b * shade; }
         for (let c = 0; c < 4; c++) { bone[s + c] = pool.bone[4 * k + c]; share[s + c] = pool.share[4 * k + c]; }
       }
       if (froms[j].length > 1000) yield;
@@ -492,9 +495,9 @@ export const chestEase = (a: Appearance, weather: string): number => {
   return (TOPS[layer === "None" ? a.top : layer] ?? TEE).ease;
 };
 /** `wearJob`, all at once. */
-export const wear = (base: Appearance, weather: string): Worn => finish(wearJob(base, weather));
-/** What someone's wearing, made a piece at a time (slices.ts). */
-export function* wearJob(base: Appearance, weather: string): Job<Worn> {
+export const wear = (base: Appearance, weather: string, fineHands = false): Worn => finish(wearJob(base, weather, fineHands));
+/** What someone's wearing, made a piece at a time (slices.ts); `fineHands` for who's seen closest: you (handSkin.ts). */
+export function* wearJob(base: Appearance, weather: string, fineHands = false): Job<Worn> {
   const layer = weatherLayer(base, weather);
   const a = { ...base, top: (layer === "None" ? base.top : layer) as string };
   const female = a.sex === "Female", skin = tones[a.skin], accent = fabric[a.accent];
@@ -786,7 +789,7 @@ export function* wearJob(base: Appearance, weather: string): Job<Worn> {
 
   // ---- the skin that shows, and tights
   // (not under what's worn, by more than a little; the foot's in the shoe; and the neck stops where the painted head begins)
-  const { hands, rest } = handsApart(), covered = hidden.length; yield;
+  const { rest } = handsApart(), covered = hidden.length; yield;
   let shown = (yield* cutJob(skinPool, rest, (x, y, z, r, down) => {
     let least = y + HIP - 0.045;
     for (let i = 0; i < covered && least > 0; i++) least = Math.min(least, 0.014 - hidden[i](x, y, z, r, down));
@@ -798,7 +801,8 @@ export function* wearJob(base: Appearance, weather: string): Job<Worn> {
     shown = leg.outside;
   }
   tailor.put("skin", skinPool, shown, skin); yield;
-  tailor.put("skin", skinPool, hands, skin); yield;
+  const hands = yield* handsJob(form, fineHands); yield;
+  tailor.put("skin", hands.pool, hands.faces, skin, 0, handColours(skin, female, fineHands)); yield;
   if (exposed && a.hosiery === "Knee socks") (yield* Garment.make(tailor, form, { part: "lower", cover: (_x, y, _z, r) => (r > 0.4 ? -1 : Math.min(-0.49 - y, y + 0.84)), ease: () => 0.003, kind: "cloth", colour: accent, weave: 0.03, hem: 0.003 })).done(); yield;
 
   const shoe = footwear(a, female, stocking); yield;

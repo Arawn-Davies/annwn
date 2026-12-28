@@ -507,9 +507,9 @@ const headKeyOf = (a: Appearance, weather: string) => [a.sex,a.build,a.skin,a.fa
 
 /** Someone's clothes, head and hair, made and not yet on anyone. The slow part of dressing them: `putOn` is the rest. */
 export type Made = { worn?: Omit<Worn,"form"> & { form: Pick<Form,"at"> }; head?: G; lengths?: G; short?: G };
-/** What `putOn` puts on, a piece at a time (slices.ts): their clothes, their head, or both. */
-export function* makeJob(a: Appearance, weather: string, body = true, portrait = true): Job<Made> {
-  const worn = body ? yield* wearJob(a,weather) : undefined;
+/** What `putOn` puts on, a piece at a time (slices.ts): their clothes, their head, or both. `fineHands`: handSkin.ts. */
+export function* makeJob(a: Appearance, weather: string, body = true, portrait = true, fineHands = false): Job<Made> {
+  const worn = body ? yield* wearJob(a,weather,fineHands) : undefined;
   if (!portrait) return { worn };
   yield;
   const tied = tiedStyle(a.hair);
@@ -533,7 +533,7 @@ export function* dressJob(a: Appearance, weather: string, ...groups: T.Group[]):
   const keepBody = groups.every(group => group.userData.bodyKey === bodyKey);
   const keepHead = groups.every(group => group.getObjectByName("head")?.userData.headKey === headKey);
   if (keepBody && keepHead) return;
-  putOn(a,weather,yield* makeJob(a,weather,!keepBody,!keepHead),...groups);
+  putOn(a,weather,yield* makeJob(a,weather,!keepBody,!keepHead,true),...groups);
 }
 /** Dress `groups` in what's been made for them (makeJob, or tailor.ts). */
 export function putOn(a: Appearance, weather: string, { worn, head, lengths, short }: Made, ...groups: T.Group[]) {

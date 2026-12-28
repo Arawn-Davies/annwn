@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import * as THREE from "three";
-import { dressFigures, putOn } from "./avatar";
+import { makeJob, putOn } from "./avatar";
 import { buildHumanFigure, createCrowd, pedestrianLook } from "./human";
 import { likenessJob } from "./likeness";
 import { CROWD, crowdLook } from "./looks";
@@ -25,7 +25,7 @@ test("someone dressed in clothes made elsewhere is the same as one dressed here"
   // short hair, hair that hangs, and hair tied back
   for (const id of [0, 1, 9]) {
     const here = buildHumanFigure(id, true, true), sent = buildHumanFigure(id, true, true), look = pedestrianLook(id);
-    dressFigures(look, here.group);
+    putOn(look, "clear", finish(makeJob(look, "clear")), here.group);
     putOn(look, "clear", madeFrom(across(tailorFor(id))), sent.group);
     const a = shapes(here.group), b = shapes(sent.group);
     expect(b.map((m) => m.name)).toEqual(a.map((m) => m.name));

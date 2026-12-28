@@ -390,10 +390,10 @@ let apart: { hands: Uint32Array; rest: Uint32Array } | undefined;
 export function handsApart() {
   if (apart) return apart;
   const { arm, reach, at, index } = bodyForm("Female", "Regular"), hand = reachOf(at) + 0.02, hands: number[] = [], rest: number[] = [];
-  for (let i = 0; i < index.length; i += 3) {
-    let own = rest;
-    if ([0, 1, 2].every((k) => arm[index[i + k]] > 0.5 && reach[index[i + k]] > hand)) own = hands;
-    own.push(index[i], index[i + 1], index[i + 2]);
+  // (whole quads, two triangles each: the hands are smoothed again, handSkin.ts)
+  for (let i = 0; i < index.length; i += 6) {
+    const quad = index.subarray(i, i + 6), own = quad.every((p) => arm[p] > 0.5 && reach[p] > hand) ? hands : rest;
+    own.push(...quad);
   }
   return (apart = { hands: Uint32Array.from(hands), rest: Uint32Array.from(rest) });
 }
