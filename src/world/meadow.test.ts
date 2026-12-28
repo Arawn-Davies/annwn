@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { meadow } from "./meadow";
 
 const tufts = (scene: THREE.Scene) => scene.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && o.visible);
@@ -105,4 +105,35 @@ test("by a kerb no blade leans out over the pavement, and the grass still comes 
   }
   expect(over).toBeLessThan(0.03);
   expect(nearest).toBeLessThan(0.1);
+});
+
+
+test("natively, ground that's slow to ask about is planted a little a frame, and comes out the same", () => {
+  let clock = 0;
+  const time = vi.spyOn(Date, "now").mockImplementation(() => clock);
+  try {
+    const slow = new THREE.Scene(), quick = new THREE.Scene();
+    const step = meadow(slow, flat, () => ((clock += 0.1), false), 0.48, true), all = meadow(quick, flat, () => false, 0.48, true);
+    const eye = new THREE.Vector3(4, 6, 4);
+    for (let i = 0; i < 900; i++) {
+      const from = clock;
+      step(eye, true);
+      expect(clock - from).toBeLessThan(6); // (a patch of it takes about 30)
+    }
+    for (let i = 0; i < 60; i++) all(eye, true);
+    const placed = (s: THREE.Scene) => tufts(s).map((m) => [...m.instanceMatrix.array.slice(12, 15), m.count].join()).sort();
+    expect(placed(slow).length).toBeGreaterThan(20);
+    expect(placed(slow)).toEqual(placed(quick));
+    // running: a patch half planted that's been left behind is dropped, and nothing's shown where you aren't
+    for (let i = 0; i < 300; i++) step(eye.set(4 + i * 3, 6, 4), true);
+    for (let i = 0; i < 900; i++) step(eye, true);
+    const m = new THREE.Matrix4();
+    for (const mesh of tufts(slow)) {
+      mesh.getMatrixAt(0, m);
+      expect(Math.hypot(m.elements[12] - eye.x, m.elements[14] - eye.z)).toBeLessThan(40);
+    }
+    expect(tufts(slow).length).toBeGreaterThan(20);
+  } finally {
+    time.mockRestore();
+  }
 });

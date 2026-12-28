@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { seeded, windTime } from "./grove";
 
 const CELL = 8;
+const PLANTING_MS = 2; // a frame, natively
 const REACH = 0.36; // metres a tuft its full size leans out from its root, its longest blades in a breeze
 const density: Record<string, number> = {
   field: 1, grass: 0.62, gardens: 0.2, fairway: 0.14, heath: 1.3, woodland: 0.65, marsh: 1.6,
@@ -89,16 +90,21 @@ export function meadow(scene: THREE.Object3D, world: Ground, blocked: (x: number
     cell.grass.visible = cell.grass.count>0;
     cell.plants.visible = cell.plants.count>0;
   }
-  function populate(cx: number, cz: number, dx:number, dz:number) {
-    const cell = pool.pop() ?? patch();
+  /** Plants a patch, stopping between tufts for the caller to go on with next frame if it's had its time. */
+  function* populate(cell: ReturnType<typeof patch>, cx: number, cz: number) {
     const rand = seeded(Math.imul(cx, 19349663) ^ Math.imul(cz, 73856093));
     const { grass, plants } = cell;
     grass.count = plants.count = 0;
+    grass.visible = plants.visible = false; // (till it's all there)
     // (by a kerb or a wall no tuft leans over it either; out in a field there's nothing to look for)
     let by = false;
-    for (let j = 0; j <= CELL && !by; j++) for (let i = 0; i <= CELL && !by; i++) by = blocked(cx * CELL + i, cz * CELL + j);
+    for (let j = 0; j <= CELL && !by; j++) {
+      for (let i = 0; i <= CELL && !by; i++) by = blocked(cx * CELL + i, cz * CELL + j);
+      yield;
+    }
     const over = (x: number, z: number, r: number) => blocked(x - r, z) || blocked(x + r, z) || blocked(x, z - r) || blocked(x, z + r);
     for (let i = 0; i < capacity; i++) {
+      if (i % 8 === 7) yield;
       const x = (cx + rand()) * CELL, z = (cz + rand()) * CELL;
       const cover = world.coverAt(x, z);
       const height = cover && density[cover];
@@ -126,14 +132,13 @@ export function meadow(scene: THREE.Object3D, world: Ground, blocked: (x: number
     }
     cell.blades=grass.count;
     cell.herbs=plants.count;
-    thin(cell,dx,dz);
-    cells.set(`${cx}:${cz}`, cell);
   }
   const offsets = Array.from({length:121},(_,i)=>[i%11-5,Math.floor(i/11)-5])
     .sort(([a,b], [x,z]) => a*a+b*b-x*x-z*z);
   let last = "", version = -1;
   const keep = new Set<string>();
   let queue: number[][] = [];
+  let planting: { cx: number; cz: number; cell: ReturnType<typeof patch>; job: Generator<void> } | undefined;
   return (eye: THREE.Vector3, enabled: boolean, distance = 1) => {
     const scale = THREE.MathUtils.clamp(distance,0.5,1.5);
     fadeRange.value = 26*scale;
@@ -145,6 +150,8 @@ export function meadow(scene: THREE.Object3D, world: Ground, blocked: (x: number
       queue = [];
       const radius=(compact ? 3 : 3.5)*scale;
       const nextVersion=world.layersVersion();
+      // (one half planted is finished if it's still wanted, and dropped if you've run on past it)
+      const half = planting && `${planting.cx}:${planting.cz}`;
       if (centre) for (const offset of offsets) {
         const [dx,dz]=offset;
         if (dx*dx+dz*dz>radius*radius) break;
@@ -152,7 +159,11 @@ export function meadow(scene: THREE.Object3D, world: Ground, blocked: (x: number
         keep.add(id);
         const existing=cells.get(id);
         if (existing && version===nextVersion) thin(existing,dx,dz);
-        else queue.push(offset);
+        else if (id !== half || version !== nextVersion) queue.push(offset);
+      }
+      if (planting && (!keep.has(half!) || version !== nextVersion)) {
+        pool.push(planting.cell);
+        planting = undefined;
       }
       for (const [id, cell] of cells) if (!keep.has(id) || version !== nextVersion) {
         cells.delete(id);
@@ -161,9 +172,20 @@ export function meadow(scene: THREE.Object3D, world: Ground, blocked: (x: number
       }
       version = nextVersion;
     }
-    for (let i = 0; i < (compact ? 1 : 3) && queue.length; i++) {
-      const [dx, dz] = queue.shift()!;
-      populate(x + dx, z + dz, dx, dz);
+    // natively a patch can take tens of milliseconds: it's planted over as many frames as that needs
+    const until = compact ? Date.now() + PLANTING_MS : Infinity;
+    for (let i = 0; i < (compact ? 1 : 3) && (planting || queue.length); i++) {
+      if (!planting) {
+        const [dx, dz] = queue.shift()!, cell = pool.pop() ?? patch();
+        planting = { cx: x + dx, cz: z + dz, cell, job: populate(cell, x + dx, z + dz) };
+      }
+      const { cx, cz, cell, job } = planting;
+      let done = job.next().done;
+      while (!done && Date.now() < until) done = job.next().done;
+      if (!done) return;
+      thin(cell, cx - x, cz - z);
+      cells.set(`${cx}:${cz}`, cell);
+      planting = undefined;
     }
   };
 }

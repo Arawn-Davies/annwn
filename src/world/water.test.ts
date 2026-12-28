@@ -68,3 +68,32 @@ describe("waterSurface: where the water is, the same answer in both games", () =
     expect(waterSurface(500, 500, 1.2, sea + 1.5, index)).toBe(sea + 1.5);
   });
 });
+
+
+test("a long river's outline isn't gone through corner by corner for each question, and the answers are the same", () => {
+  // a winding river, 4,000 corners, with an island in it
+  const bank = (side: number) => Array.from({ length: 2000 }, (_, i) => [i * 2, Math.sin(i / 40) * 300 + Math.sin(i / 7) * 20 + side * 15]);
+  const points = [...bank(-1), ...bank(1).reverse()].flat();
+  const island = Array.from({ length: 60 }, (_, i) => [1000 + Math.cos(i / 9.55) * 6, Math.sin(500 / 40) * 300 + Math.sin(500 / 7) * 20 + Math.sin(i / 9.55) * 6]).flat();
+  let read = 0;
+  const counted = new Proxy(points, { get: (t, k) => (typeof k === "string" && /^\d/.test(k) && read++, Reflect.get(t, k)) });
+  const index = indexWater([{ id: 1, level: 50, points: counted, holes: [island] }]);
+  const inside = (pts: number[], x: number, z: number) => {
+    let c = false;
+    for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2)
+      if (pts[i + 1] > z !== pts[j + 1] > z && x < ((pts[j] - pts[i]) * (z - pts[i + 1])) / (pts[j + 1] - pts[i + 1]) + pts[i]) c = !c;
+    return c;
+  };
+  const ask = Array.from({ length: 3000 }, (_, i) => [(i * 137.77) % 4000, ((i * 71.31) % 680) - 340]);
+  ask.push([1000, island[1]], [1000, island[1] + 9], [points[80], points[81]]);
+  waterSurface(500, 0, 49, 0, index);
+  read = 0;
+  const got = ask.map(([x, z]) => waterSurface(x, z, 49, 0, index));
+  expect(read).toBeLessThan(ask.length * 400); // (of 8,000 numbers)
+  expect(got).toEqual(ask.map(([x, z]) => (inside(points, x, z) && !inside(island, x, z) ? 50 : undefined)));
+  expect(got.filter((l) => l !== undefined).length).toBeGreaterThan(50);
+  // ground standing over the water needn't look at the outline at all
+  read = 0;
+  expect(waterSurface(500, 0, 60, 0, index)).toBeUndefined();
+  expect(read).toBe(0);
+});
