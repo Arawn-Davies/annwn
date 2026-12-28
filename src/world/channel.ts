@@ -6,7 +6,11 @@
 
 /** Where the worlds' ground is, for the coast round it: how far from the nearest of it a place is, metres, and
  * EDGE more (so EDGE on it, and by its edge); Infinity from SHELF on. */
-export type Land = { depth(x: number, z: number): number };
+export type Land = {
+  depth(x: number, z: number): number;
+  /** The place on that ground nearest to (x, z); undefined with none within SHELF or so. */
+  nearest(x: number, z: number): { x: number; z: number } | undefined;
+};
 export const EDGE = 256;
 
 /** Tiles as runs along their rows, [tz, first tx, last tx, tz, ...]: how both games are told where the ground is. */
@@ -32,7 +36,9 @@ export function landOf(runs: number[], size: number): Land {
   const reach = Math.ceil(SHELF / size) + 1;
   let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity;
   for (let k = 0; k < runs.length; k += 3) (j0 = Math.min(j0, runs[k])), (j1 = Math.max(j1, runs[k])), (i0 = Math.min(i0, runs[k + 1])), (i1 = Math.max(i1, runs[k + 2]));
-  if (!runs.length) return { depth: () => Infinity };
+  if (!runs.length) return { depth: () => Infinity, nearest: () => undefined };
+  const rows = new Map<number, number[]>(); // (each row's runs, first and last)
+  for (let k = 0; k < runs.length; k += 3) (rows.get(runs[k]) ?? rows.set(runs[k], []).get(runs[k])!).push(runs[k + 1], runs[k + 2]);
   (i0 -= reach), (j0 -= reach), (i1 += reach + 1), (j1 += reach + 1); // (the tiles' corners, and as far round as it matters)
   const wide = i1 - i0 + 1, deep = j1 - j0 + 1;
   // along each row of tiles, how many tiles from each corner to the nearest of the row's
@@ -62,6 +68,20 @@ export function landOf(runs: number[], size: number): Land {
       const s = u - i, t = v - j, a = corner(i, j), b = corner(i + 1, j), c = corner(i, j + 1), d = corner(i + 1, j + 1);
       const far = EDGE + a + (b - a) * s + (c - a) * t + (a - b - c + d) * s * t;
       return far >= SHELF ? Infinity : far;
+    },
+    nearest(x, z) {
+      const j = Math.floor(z / size), near = { x: 0, z: 0 };
+      let best = Infinity;
+      for (let r = j - reach; r <= j + reach; r++) {
+        const row = rows.get(r);
+        if (!row) continue;
+        const nz = Math.min((r + 1) * size, Math.max(r * size, z));
+        for (let k = 0; k < row.length; k += 2) {
+          const nx = Math.min((row[k + 1] + 1) * size, Math.max(row[k] * size, x)), d = (nx - x) ** 2 + (nz - z) ** 2;
+          if (d < best) (best = d), (near.x = nx), (near.z = nz);
+        }
+      }
+      return best < Infinity ? near : undefined;
     },
   };
 }

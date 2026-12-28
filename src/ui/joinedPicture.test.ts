@@ -61,3 +61,12 @@ test("the first region's sea stops at another's ground, and at the pixel beside 
   ownGround(e, at, 0, 1, worldAt, true);
   expect(pixels(e).slice(3)).toEqual([LAND, SEA]);
 });
+
+test("no line at a region's edge where the land's carried on past it to the shore; by the sea it's kept", () => {
+  const d = row(LAND, ROAD, COAST, LAND, LAND), e = d.slice();
+  const place = { ...at, x0: 700 }; // (the last pixels by x 1000, where the ground stops)
+  ownGround(d, place, 0, 1, worldAt, true, () => true);
+  expect(pixels(d)[2]).toEqual(LAND);
+  ownGround(e, place, 0, 1, worldAt, true, () => false);
+  expect(pixels(e)[2]).toEqual(COAST);
+});

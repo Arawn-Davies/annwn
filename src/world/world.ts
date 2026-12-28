@@ -38,7 +38,8 @@ import { mergePlantsJob } from "./mergePlants";
 import { CellMarks } from "./cellMarks";
 import { type Sector, SectorSet, farStride, groundStride, sectorKey } from "./sectors";
 import { type WorldFiles, plainFiles } from "./joinedFiles";
-import { EDGE, channelFields, cutChannels } from "./channel";
+import { EDGE, SHELF, channelBed, channelFields, cutChannels } from "./channel";
+import { gapGround } from "./gapGround";
 import { type Shore, shoreCells, shoreSurface, withShore } from "./shoreMesh";
 import { sinkUnder } from "./sinkBackdrop";
 import { splitTerracesJob } from "./terraces";
@@ -507,7 +508,7 @@ export async function loadWorld(
   const b = manifest.backdrop;
   /** A world's distant ground as drawn and stood on: its grid, its corner in the world's metres, and whose it is
    * (its world's place among the far level's parts). */
-  type Backdrop = { heights: Float32Array; samples: number; spacing: number; x0: number; z0: number; half: number; part: number; mesh: THREE.Group; /** Where a channel's coast runs, finer. */ shore?: Shore };
+  type Backdrop = { heights: Float32Array; samples: number; spacing: number; x0: number; z0: number; half: number; part: number; mesh: THREE.Group; /** Where a channel's coast runs, finer. */ shore?: Shore; /** Its height at its rim, before the sea. */ rim?: (x: number, z: number) => number };
   // Split into pieces so the renderer can skip the ones out of view.
   const piecesOf = (d: Backdrop) => {
     const cells = d.samples - 1;
@@ -542,14 +543,23 @@ export async function loadWorld(
     piece.name = `backdrop:${pi}_${pj}`;
     d.mesh.add(piece);
   };
+  /** Let down to the sea past the worlds' ground, on a map of several. */
+  const letDown = (d: Backdrop) => {
+    const { land } = manifest, n = d.samples;
+    if (!land) return;
+    const before = d.heights.slice();
+    cutChannels(d.heights, d, land);
+    d.shore = shoreCells(d, before, land);
+    const sides = [0, n - 1].map((k) => [Float32Array.from({ length: n }, (_, i) => before[k * n + i]), Float32Array.from({ length: n }, (_, j) => before[j * n + k])]);
+    d.rim = (x, z) => {
+      const i = Math.min(n - 1, Math.max(0, Math.round((x - d.x0) / d.spacing))), j = Math.min(n - 1, Math.max(0, Math.round((z - d.z0) / d.spacing)));
+      return j === 0 || j === n - 1 ? sides[j ? 1 : 0][0][i] : sides[i ? 1 : 0][1][j];
+    };
+  };
   const fetchBackdrop = async ({ file, samples: n, spacing: step }: { file: string; samples: number; spacing: number }, x: number, z: number, part: number): Promise<Backdrop> => {
     const half = ((n - 1) / 2) * step;
     const d: Backdrop = { heights: decodeHeights(await files.buf(file), n, height), samples: n, spacing: step, x0: x - half, z0: z - half, half, part, mesh: new THREE.Group() };
-    if (manifest.land) {
-      const before = d.heights.slice();
-      cutChannels(d.heights, d, manifest.land);
-      d.shore = shoreCells(d, before, manifest.land);
-    }
+    letDown(d);
     d.mesh.name = "backdrop";
     d.mesh.position.set(d.x0, 0, d.z0);
     return d;
@@ -758,6 +768,31 @@ export async function loadWorld(
   // (the other worlds', seen from afar: not waited for)
   const distantIn = Promise.all((manifest.backdrops ?? []).map((d) => fetchBackdrop(d, d.x, d.z, d.part).then(addBackdrop, (e) => failed.push({ key: "backdrop", reason: reasonOf(e) }))));
 
+  /** A world's ground has been read: the places past its tiles that no distant ground reaches get theirs. */
+  const fillGap = async (q: FarPart) => {
+    const { land } = manifest;
+    if (!land) return;
+    await distantIn;
+    const own = new Set<string>();
+    for (let k = q.from; k < q.from + q.count; k++) own.add(tileKey(manifest.tiles[k].tx, manifest.tiles[k].tz));
+    const others = backdrops.filter((d) => d.part >= 0).map((d) => ({ x0: d.x0, z0: d.z0, x1: d.x0 + 2 * d.half, z1: d.z0 + 2 * d.half, rim: d.rim! }));
+    // (just inside the tile whose edge it is; another world's are its own)
+    const edge = (x: number, z: number) => {
+      for (const [a, b] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        const { tx, tz } = tileOf(x + a, z + b, tileSize);
+        if (own.has(tileKey(tx, tz))) return tileSurface(x + a, z + b);
+      }
+      return undefined;
+    };
+    const grid = gapGround({ land, within: { x0: q.x0 - SHELF, z0: q.z0 - SHELF, x1: q.x1 + SHELF, z1: q.z1 + SHELF }, others, spacing: b.spacing, edge });
+    if (!grid) return;
+    const d: Backdrop = { ...grid, half: ((grid.samples - 1) / 2) * grid.spacing, part: -1, mesh: new THREE.Group() };
+    letDown(d);
+    d.mesh.name = "backdrop";
+    d.mesh.position.set(d.x0, 0, d.z0);
+    addBackdrop(d);
+  };
+
   let fineNow: ((key: string) => Float32Array | undefined) | undefined;
   /** From here on, the ground's detailed heights wherever they're asked for, a tile not held read there and then (the
    * native bake, its files at hand: a road miles long is drawn whole, and its far end lay on the 4 m heights of tiles
@@ -949,6 +984,7 @@ export async function loadWorld(
     for (const sk of farHeld.keys())
       if ((tilesOfSector.get(sk) ?? []).some((t) => farPartOf(tileNo.get(tileKey(t.tx, t.tz))!) === q)) (stale.add(sk), resample.add(sk));
     for (const d of backdrops) sink(d, q);
+    void fillGap(q);
   };
   /** Read the far ground of the worlds near (x, z) that isn't held. */
   const nearFar = (x: number, z: number) => {
@@ -1126,7 +1162,8 @@ export async function loadWorld(
     for (const d of backdrops)
       if (Math.abs(x - d.x0 - d.half) <= d.half && Math.abs(z - d.z0 - d.half) <= d.half)
         return (d.shore && shoreSurface(d.shore, d.spacing, x - d.x0, z - d.z0)) ?? sampleSurface(d.heights, d.samples, d.spacing, BACKDROP_STRIDE, x - d.x0, z - d.z0);
-    return 0;
+    // (no distant ground there, or not yet: low land down to its shore, for the maps)
+    return manifest.land && manifest.land.depth(x, z) < Infinity ? channelBed(20, x, z, manifest.land) : 0;
   };
   const terrainHeight = (x: number, z: number) => tileSurface(x, z) ?? backdropSurface(x, z);
   // Bridges: the deck, where there is one above the terrain (roads now; the railway's when it loads).

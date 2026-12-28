@@ -18,7 +18,7 @@ type Placed = { x0: number; z0: number; /** pixels a metre */ scale: number; wid
 
 /** Some rows of region `world`'s picture (from its row `row`), made ready to lie beside the others'. `clip`: only its
  * own ground kept (round it, its picture has sea or bare land where another's ground is). */
-export function ownGround(d: Uint8ClampedArray, { x0, z0, scale, width }: Placed, row: number, world: number, worldAt: WorldAt, clip: boolean): void {
+export function ownGround(d: Uint8ClampedArray, { x0, z0, scale, width }: Placed, row: number, world: number, worldAt: WorldAt, clip: boolean, pastLand?: (x: number, z: number) => boolean): void {
   for (let i = 0; i < d.length; i += 4) {
     const x = x0 + (((i / 4) % width) + 0.5) / scale, z = z0 + (row + Math.floor(i / 4 / width) + 0.5) / scale;
     if (clip && worldAt(x, z) !== world) {
@@ -31,7 +31,8 @@ export function ownGround(d: Uint8ClampedArray, { x0, z0, scale, width }: Placed
     if (!near) continue;
     for (const [dx, dz] of [[0, 0], [-near, 0], [near, 0], [0, -near], [0, near]]) {
       const there = worldAt(x + dx, z + dz);
-      if (there < 0 || there === world) continue;
+      // (where the land's carried on past every region's ground, neither: channel.ts)
+      if (there === world || (there < 0 && !(near === NEAR && pastLand?.(x + dx, z + dz)))) continue;
       [d[i], d[i + 1], d[i + 2]] = LAND;
       break;
     }
@@ -66,6 +67,7 @@ export async function drawRegion(
   extent: { x0: number; z0: number; x1: number },
   world: number,
   worldAt: WorldAt,
+  pastLand?: (x: number, z: number) => boolean,
 ): Promise<void> {
   const { width, height } = picture;
   const sheet = document.createElement("canvas");
@@ -77,7 +79,7 @@ export async function drawRegion(
   const scale = width / (extent.x1 - extent.x0);
   for (let row = 0; row < height; row += ROWS) {
     const some = g.getImageData(0, row, width, Math.min(ROWS, height - row));
-    ownGround(some.data, { x0: extent.x0, z0: extent.z0, scale, width }, row, world, worldAt, world > 0);
+    ownGround(some.data, { x0: extent.x0, z0: extent.z0, scale, width }, row, world, worldAt, world > 0, pastLand);
     g.putImageData(some, 0, row);
     await pause();
   }

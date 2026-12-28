@@ -491,16 +491,18 @@ export function createMinimap(base: {
     );
     void Promise.all(loaded).then(async (images) => {
       if (images.includes(undefined)) paintSea();
+      const { land, sea } = base;
+      if (land) await sea?.distantIn;
+      const pastLand = land && sea && ((x: number, z: number) => land.depth(x, z) < Infinity && (sea.ground(x, z) ?? -1) > sea.seaLevel);
       for (const [k, img] of images.entries())
         if (img && base.worldAt && pictures.length > 1) {
           const { extent } = pictures[k];
-          await drawRegion(b, { x0, z0, scale: BAKE }, img, extent, k, base.worldAt);
+          await drawRegion(b, { x0, z0, scale: BAKE }, img, extent, k, base.worldAt, pastLand);
         } else if (img) b.drawImage(img, 0, 0);
       plainEdges(b);
       painted++;
-      if (base.land && base.worldAt && base.sea) {
-        await base.sea.distantIn;
-        const { land, worldAt, sea } = base;
+      if (land && base.worldAt && sea) {
+        const { worldAt } = base;
         await drawPastGround(b, pastGround({ x0, z0, scale: BAKE, wide: baked.width, deep: baked.height }, { worldAt, land, height: (x, z) => sea.ground(x, z) ?? -1, seaLevel: sea.seaLevel }));
         painted++;
       }
