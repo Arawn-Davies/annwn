@@ -52,6 +52,7 @@ ports/
                      windows/build.sh is the Windows build, in Docker too
   switch/            the .nro, with devkitPro's toolchain in Docker; the debugger and the sampler
   xbox/              the plan for a UWP build in Developer Mode
+  openxr/            what PC VR on an Oculus Quest 2 would need: a note, nothing started
 ```
 
 ## One map
