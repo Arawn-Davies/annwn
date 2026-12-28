@@ -104,7 +104,7 @@ int main() {
   }
   const Geometry was = ground;
   openMouths(ground, at, p);
-  check(ground.v.size() == was.v.size() && ground.i.size() == was.i.size(), "what's drawn of it from where is as it was");
+  check(ground.i.size() == was.i.size(), "what's drawn of it from where is as it was");
   int shut = 0, holes = 0, opened = 0;
   for (size_t k = 0; k < was.i.size(); k += 3) {
     glm::vec3 m(0);
@@ -121,11 +121,89 @@ int main() {
   check(shut == 0, "with nothing left standing in it");
   check(holes == 0, "and nowhere else is");
 
+  // where something's drawn, by how far along and across it is
+  struct Spot { float along, across, y, floor; };
+  auto spots = [&](const Geometry& g) {
+    std::vector<Spot> out;
+    const size_t c = g.i.empty() ? g.v.size() : g.i.size();
+    for (size_t k = 0; k + 2 < c; k += 3) {
+      const Vertex* t[3];
+      for (size_t e = 0; e < 3; e++) t[e] = &g.v[g.i.empty() ? k + e : g.i[k + e]];
+      if ((t[0]->x == t[1]->x && t[0]->z == t[1]->z) || (t[0]->x == t[2]->x && t[0]->z == t[2]->z)) continue;
+      for (const Vertex* w : t) {
+        const glm::vec2 d = glm::vec2(w->x, w->z) - from;
+        const float along = glm::dot(d, u);
+        out.push_back({along, glm::dot(d, v), w->y, 56 + 2 * std::clamp(along / 100, 0.f, 1.f)});
+      }
+    }
+    return out;
+  };
+
+  // the ground's already climbing before the mouth: brought down there, under the road
+  Geometry early = was;
+  for (Vertex& w : early.v) {
+    const glm::vec2 d = glm::vec2(w.x, w.z) - from;
+    const float along = glm::dot(d, u), across = glm::dot(d, v);
+    if (std::abs(across) < 9 && along < 2) w.y = 56 + std::clamp((along + 8) / 8, 0.f, 1.f);
+  }
+  openMouths(early, at, p);
+  int humps = 0;
+  for (const Spot& s : spots(early)) humps += std::abs(s.across) < 8 && s.along < -0.1f && s.along > -7.9f && s.y > s.floor + 0.25f;
+  check(humps == 0, "no hump of ground on the way in");
+
+  int poking = 0;
+  for (const Spot& s : spots(early)) poking += std::abs(s.across) < 8.15f && s.along > 0.1f && s.along < 99.9f && s.y > s.floor && s.y < s.floor + 5.15f;
+  check(poking == 0, "nor any of the banks through its walls");
+
+  // a tile's skirt, hung from its edge across the middle: not seen from inside
+  Geometry skirt;
+  for (float c = -12; c < 12; c += 2) {
+    const glm::vec2 a = world(40, c), b = world(40.5f, c + 2);
+    const uint32_t n = uint32_t(skirt.v.size());
+    put(skirt, a, TOP), put(skirt, b, TOP), put(skirt, a, TOP - 6), put(skirt, b, TOP - 6);
+    for (uint32_t q : {0, 2, 1, 1, 2, 3}) skirt.i.push_back(n + q);
+  }
+  openMouths(skirt, at, p);
+  int hanging = 0;
+  for (size_t k = 0; k < skirt.i.size(); k += 3) {
+    if (skirt.i[k] == skirt.i[k + 1]) continue;
+    for (size_t e = 0; e < 3; e++) {
+      const Vertex& w = skirt.v[skirt.i[k + e]];
+      hanging += std::abs(glm::dot(glm::vec2(w.x, w.z) - from, v)) < 8.15f;
+    }
+  }
+  check(hanging == 0 && left(skirt) > 0, "nor a tile's skirt hanging into it, though it does either side");
+
+  // a side road laid on the old slope across the mouth goes on the lid; the road in goes on the floor
+  Geometry side, in;
+  const std::function<glm::vec2(float, float)> crossing = [&](float s, float o) { return world(6 + o, s - 20); }, up = [&](float s, float o) { return world(s - 31.4f, 4.5f + o); };  // (the map's ends just inside)
+  strip(side, crossing, 40, -2.5f, 2.5f);
+  strip(in, up, 32, -3.25f, 3.25f);
+  for (Geometry* g : {&side, &in}) for (Vertex& w : g->v) {
+    const glm::vec2 d = glm::vec2(w.x, w.z) - from;
+    const float along = glm::dot(d, u);
+    w.y = 0.15f + (along < 0 ? 56 + std::clamp((along + 8) / 8, 0.f, 1.f) : height(along, glm::dot(d, v)));
+  }
+  const int sides = left(side);
+  layOver(side, at, p, false);
+  check(left(side) == sides, "the side road's all there");
+  int under = 0, over = 0;
+  for (const Spot& s : spots(side)) if (std::abs(s.across) < 8.2f) under += s.y < s.floor + 5.2f, over += s.y > s.floor + 5.2f + 3;
+  check(under == 0, "and on the lid, none of it in the way through");
+  layOver(in, at, p, false);
+  int bumps = 0;
+  for (const Spot& s : spots(in)) bumps += s.along > -7.9f && s.y > s.floor + 0.3f;
+  check(bumps == 0, "the road in runs down on to the floor");
+  Geometry above = others;
+  layOver(above, at, p, false);
+  check(above.i == others.i && above.v.size() == others.v.size(), "what's up on top already is as it was");
+
   // a tile it's nowhere near is left alone, quickly; and with no underpasses there's nothing to do
   Geometry far = was;
   openMouths(far, at + glm::vec3(5000, 0, 0), p);
   dropWays(far, at + glm::vec3(5000, 0, 0), p, false);
-  check(far.i == was.i, "elsewhere's as it was");
+  layOver(far, at + glm::vec3(5000, 0, 0), p, false);
+  check(far.i == was.i && far.v.size() == was.v.size(), "elsewhere's as it was");
   std::printf(failed ? "underpass: %d failed\n" : "underpass: all good\n", failed);
   return failed ? 1 : 0;
 }

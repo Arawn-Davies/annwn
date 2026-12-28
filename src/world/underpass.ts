@@ -26,7 +26,12 @@ export type Underpass = {
 export const LID = 12;
 const SLAB = 0.6; // metres thick, the lid
 const WALL = 0.4; // metres thick, the wall between
+/** How far outside a mouth the survey's ground, already climbing, is brought down to the floor, and how much it may rise
+ * a metre over that way (the native ports draw theirs by the same: ports/core/src/underpass.cpp). */
+const APPROACH = 8, EASE = 0.03;
 const OUT = 2; // metres its walls and floor run on out of each mouth: the ground's points are 2 m apart natively, and cut there
+/** How far the ground's kept under the road that's laid on it. */
+const UNDER_ROAD = 0.1;
 /** How far under the ceiling somebody can be up to and still be on the floor, not on top. */
 const UNDER = 0.3;
 
@@ -59,10 +64,22 @@ export function underpassFloor(list: readonly Underpass[], x: number, z: number,
   return f && y < f.ceiling - UNDER ? f.floor : undefined;
 }
 
-/** The ground's height at (x, z) for what's on top: the survey's, but the lid's where that's still climbing out of the cutting. */
+/** How high the ground may be at (x, z) on the way in to a mouth, or undefined if it isn't on one. */
+function wayIn(list: readonly Underpass[], x: number, z: number): number | undefined {
+  for (const u of list) {
+    const far = u.half + APPROACH;
+    if (x < Math.min(u.from[0], u.to[0]) - far || x > Math.max(u.from[0], u.to[0]) + far || z < Math.min(u.from[1], u.to[1]) - far || z > Math.max(u.from[1], u.to[1]) + far) continue;
+    const { along, across, length } = within(u, x, z), out = Math.max(-along, along - length);
+    if (out > 0 && out < APPROACH && Math.abs(across) <= u.half) return floorAlong(u, along, length) + EASE * out;
+  }
+  return undefined;
+}
+
+/** The ground's height at (x, z) for what's on top: the survey's, but the lid's where that's still climbing out of the
+ * cutting, and no hump on the way in. */
 export function groundOver(list: readonly Underpass[], x: number, z: number, ground: number): number {
   const f = floorUnder(list, x, z);
-  return f ? Math.max(ground, f.ceiling + SLAB) : ground;
+  return f ? Math.max(ground, f.ceiling + SLAB) : Math.min(ground, wayIn(list, x, z) ?? ground);
 }
 
 /** The floor at (x, z), `ground` being the survey's: an underpass's for who's down in it at height `y`, else what's on top. */
@@ -120,7 +137,8 @@ export function underpassGroup(u: Underpass): THREE.Group {
   return out;
 }
 
-/** `g` (its points (dx, dz) from the world's) without the triangles that close a mouth; itself if there are none. */
+/** `g` (its points (dx, dz) from the world's) without the triangles that close a mouth, and brought down under the road
+ * on the way in; itself if there are none. */
 export function openMouths<G extends THREE.BufferGeometry>(list: readonly Underpass[], g: G, dx: number, dz: number): G {
   const index = g.getIndex(), p = g.getAttribute("position");
   if (!list.length || !index) return g;
@@ -128,6 +146,10 @@ export function openMouths<G extends THREE.BufferGeometry>(list: readonly Underp
   const b = g.boundingBox!;
   const near = list.filter((u) => Math.min(u.from[0], u.to[0]) - u.half <= b.max.x + dx && Math.max(u.from[0], u.to[0]) + u.half >= b.min.x + dx && Math.min(u.from[1], u.to[1]) - u.half <= b.max.z + dz && Math.max(u.from[1], u.to[1]) + u.half >= b.min.z + dz);
   if (!near.length) return g;
+  for (let i = 0; i < p.count; i++) {
+    const most = wayIn(near, p.getX(i) + dx, p.getZ(i) + dz);
+    if (most !== undefined && p.getY(i) > most - UNDER_ROAD) p.setY(i, most - UNDER_ROAD);
+  }
   const kept: number[] = [], t = new Array<number>(9);
   for (let i = 0; i < index.count; i += 3) {
     for (let k = 0; k < 3; k++) {

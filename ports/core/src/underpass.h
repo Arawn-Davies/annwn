@@ -24,5 +24,9 @@ struct Underpass {
 
 /** The ways themselves taken off the top (`street`: or their kerbs, pavements and painted lines). The mesh stands at `at`. */
 void dropWays(Geometry& g, const glm::vec3& at, const Underpass& p, bool street);
-/** The ground opened at each mouth, between the walls, up to the lid that's drawn over it. */
+/** The other roads there, laid on the old slope across a mouth: on to the lid where they're over it, and down to the
+ * floor where they come in from the cutting (`street`: or their kerbs, pavements and painted lines). */
+void layOver(Geometry& g, const glm::vec3& at, const Underpass& p, bool street);
+/** The ground opened at each mouth, between the walls, up to the lid that's drawn over it, and brought down under the road
+ * on the way in. */
 void openMouths(Geometry& g, const glm::vec3& at, const Underpass& p);

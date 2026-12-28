@@ -18,7 +18,7 @@ import { type HearState, createHearing, packVoices } from "../audio/hear";
 import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
-import { floorOr, floorUnder as underpassAt, keptIn, underpassGroup, viewIn } from "../world/underpass";
+import { floorOr, floorUnder as underpassAt, groundOver, keptIn, underpassGroup, viewIn } from "../world/underpass";
 import { notStructure, withoutThem } from "../world/notStructures";
 import { type RoomLight, roomNumbers } from "../world/roomLight";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
@@ -3803,7 +3803,9 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y), (x, z) => !!underpassAt(unders, x, z));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
   // (what's by a road that isn't a bridge's, and the grass, is on the ground, under any there is over it)
-  const laid = (x: number, z: number) => Math.max(hostFloor(x, z), look.SEA_LEVEL);
+  const laid = (x: number, z: number) => Math.max(groundOver(unders, x, z, hostFloor(x, z)), look.SEA_LEVEL);
+  /** Whether it's an underpass's lid there, or within a tuft's width of it, not ground: nothing grows on it. */
+  const onLid = (x: number, z: number) => unders.length > 0 && [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => !!underpassAt(unders, x + a, z + b) && laid(x + a, z + b) > hostFloor(x + a, z + b));
   // Runtime scenery also works with existing packs. Share the mover distance cull.
   for (const span of region().suspensionSpans ?? []) {
     const bridge = suspensionBridge(span, ground);
@@ -3823,9 +3825,9 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     coverAt: (x,z) => wooded(x,z,true) ? undefined : "grass",
     layersVersion: () => (upheaval?.version() ?? 0) + 4096 * passes(meadowEye.x, meadowEye.z),
   }, (x,z) => devastated(x,z) || !!upheaval?.split(x,z) || !!(town && onRoad(x,z,town.roadIndex)) || paved(x,z) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z)
-    || underfoot(x,z,ground(x,z)) > 0, 0.48, true); // (nor up through a pavement, where a street's ground is green)
+    || underfoot(x,z,ground(x,z)) > 0 || onLid(x,z), 0.48, true); // (nor up through a pavement, where a street's ground is green)
   const roadsideDetail = roadside(o => movers.add(o), laid,
-    (x,z) => wetAt(floorAt,x,z) || !!(obstacles && insideAny(x,z,obstacles)), () => video.engine === "eryri");
+    (x,z) => wetAt(floorAt,x,z) || !!(obstacles && insideAny(x,z,obstacles)) || onLid(x,z), () => video.engine === "eryri");
   const scenery = streetProps = streetDamage(o => movers.add(o), ground, false, at => hearing.play("timber", at));
   const pools = createLampPools((o) => movers.add(o), (x, z, up) => (up ? ground : laid)(x, z), scenery);
   function* furniture(roads: RoadIndex): Job {

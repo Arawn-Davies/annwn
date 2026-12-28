@@ -21,7 +21,7 @@ test("who's down in it is on its floor, and who's on top of it isn't", () => {
   expect(underpassFloor(all, 60, 20, 56.1)).toBeUndefined();
   expect(groundOver(all, 60, 20, 57)).toBe(57);
   expect(groundOver(all, 12, 20, 52)).toBeCloseTo(50.02 + 5.6); // (on the lid, where the survey's still climbing)
-  expect(groundOver(all, 5, 20, 52)).toBe(52);
+  expect(groundOver(all, 5, 32, 52)).toBe(52); // (the cutting's bank)
 });
 
 test("the floor by how high up you are, as everything asks for it", () => {
@@ -30,6 +30,23 @@ test("the floor by how high up you are, as everything asks for it", () => {
   expect(floorOr(all, 60, 20, undefined, 57)).toBe(57); // (nobody in particular: on top)
   expect(floorOr(all, 0, 20, 50, 50)).toBe(50);
   expect(floorOr([], 60, 20, 50, 57)).toBe(57);
+});
+
+test("the ground on the way in comes down to its floor: no hump at the mouth, whoever asks", () => {
+  // (the survey's already a metre up at the mouth)
+  for (const [x, z] of [[9.9, 20], [9.9, 27.5], [110.1, 13]]) {
+    const floor = x < 60 ? 50 : 51;
+    expect(floorOr(all, x, z, floor + 1, floor + 1)).toBeCloseTo(floor, 1);
+    expect(floorOr(all, x, z, undefined, floor + 1)).toBeCloseTo(floor, 1);
+  }
+  let was = 50.4;
+  for (let x = 0; x <= 12; x += 0.25) {
+    const now = floorOr(all, x, 24, was, 50.2 + Math.max(0, x - 2) * 0.1);
+    expect(Math.abs(now - was), `at ${x}`).toBeLessThan(0.21); // (nothing to bump over)
+    was = now;
+  }
+  expect(groundOver(all, 1, 20, 52)).toBe(52); // further off it's as it was
+  expect(groundOver(all, 5, 20, 49.9)).toBe(49.9); // and it's never put up
 });
 
 test("down in it, its walls and the one between are what's in your way", () => {
@@ -72,6 +89,10 @@ test("the ground's mesh is opened at both mouths and nowhere else", () => {
   const in1 = new THREE.Raycaster(new THREE.Vector3(5, 52.5, 24), new THREE.Vector3(1, 0, 0), 0, 110);
   expect(in1.intersectObject(mesh).length).toBe(0); // right through, a metre or two up
   expect(new THREE.Raycaster(new THREE.Vector3(60, 80, 20), new THREE.Vector3(0, -1, 0)).intersectObject(mesh)[0].point.y).toBeCloseTo(56.5);
+  // (on the way in it's under the road that's laid there, not over it)
+  const hump = buildTerrainGeometry(h.map((y) => y + 1), n, 1, 1);
+  openMouths(all, hump, 0, 0);
+  expect(new THREE.Raycaster(new THREE.Vector3(8, 80, 24), new THREE.Vector3(0, -1, 0)).intersectObject(new THREE.Mesh(hump, mesh.material))[0].point.y).toBeLessThan(groundOver(all, 8, 24, 51.5));
   const far = buildTerrainGeometry(h, n, 1, 1), index = far.getIndex();
   expect(openMouths(all, far, 5000, 0).getIndex()).toBe(index);
 });

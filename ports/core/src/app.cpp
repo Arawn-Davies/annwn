@@ -581,8 +581,13 @@ void App::upload(LoadedUnit& l) {
     for (const Underpass& p : underpasses_) {
       const glm::vec3 lo = glm::min(p.from, p.to) - 20.f, hi = glm::max(p.from, p.to) + 20.f;
       if (mesh.hi.x < lo.x || mesh.lo.x > hi.x || mesh.hi.z < lo.z || mesh.lo.z > hi.z) continue;
-      if (mesh.name.rfind("tile:", 0) == 0) openMouths(l.geometry[k], glm::vec3(mesh.matrix[3]), p);
-      else if (mesh.name.rfind("roads:", 0) == 0) dropWays(l.geometry[k], glm::vec3(mesh.matrix[3]), p, mesh.name.rfind("roads:street", 0) == 0);
+      const glm::vec3 at(mesh.matrix[3]);
+      if (mesh.name.rfind("tile:", 0) == 0) openMouths(l.geometry[k], at, p);
+      else if (mesh.name.rfind("roads:", 0) == 0) {
+        const bool street = mesh.name.rfind("roads:street", 0) == 0;
+        dropWays(l.geometry[k], at, p, street);
+        layOver(l.geometry[k], at, p, street);
+      }
     }
     if (mesh.lod && !railProfile_.empty() && mesh.hi.z >= railProfile_.front().z && mesh.lo.z <= railProfile_.back().z) {
       for (size_t i=1; i<railProfile_.size(); ++i) {
