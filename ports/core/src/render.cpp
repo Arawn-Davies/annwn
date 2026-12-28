@@ -526,8 +526,9 @@ void main() {
       if (!gl_FrontFacing) n = -n;
     }
   } else if (window) {
-    vec4 room = roomBehind(vLocal, normalize(vNormal), vWorld - uEye, vec4(vColour, (vGlow - 1.0) * 256.0 / 255.0));
-    base = room.rgb * 0.62 + vec3(0.68,0.79,0.85) * fracture(vWorld);
+    vec4 room = roomBehind(vLocal, normalize(vNormal), vFrom, vec4(vColour, (vGlow - 1.0) * 256.0 / 255.0));
+    float struck = fracture(vFrom, uEye);
+    base = room.rgb * (paneGone ? 0.35 : 0.62) + vec3(0.68,0.79,0.85) * struck;
     if (paneGone && !gl_FrontFacing) discard;
     emission = uLight.z * room.a;
     glowing *= 0.25 + 1.6 * room.rgb;

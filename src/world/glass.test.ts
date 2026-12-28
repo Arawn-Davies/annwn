@@ -4,6 +4,7 @@ import { GLASS_GLSL } from "./glass";
 test("a broken window still has the room behind it: nothing of it is left undrawn, to look through the house", () => {
   expect(GLASS_GLSL).not.toContain("discard");
   expect(GLASS_GLSL).toContain("paneGone = true");
+  expect(GLASS_GLSL).toContain("from-(a.xyz-eye)"); // (measured from the camera: 130 km out a place on the map's only good to 8 mm)
 });
 
 test("a pane lying flat, a rooflight's, has a way along it too: with none, the room behind it came out black", () => {
