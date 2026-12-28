@@ -126,7 +126,7 @@ import type { Airfield } from "../world/world";
 import { usableAirfield } from "../world/usableAirfield";
 import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pubs";
 import { CRIME } from "../combat/wanted";
-import { type Mind, treeFor } from "../npc/dialogue";
+import { type Mind, cheersAt, treeFor } from "../npc/dialogue";
 import { type Building, isCanopy, parseBuildings, parseBuildingsJob, settleCanopies } from "../world/buildings";
 import { landmarkBlocks } from "../world/landmarks";
 import { matchRoofs, setRoof } from "../world/roofs";
@@ -177,7 +177,7 @@ import { CAR_KINDS, type CarKind, carKindFor, fitCar, justACar, reachOf, sizeOf,
 import { TAKES } from "../npc/hauledOut";
 import { BOAT_SPAWNS, CAR_SPAWNS } from "../game/spawnKinds";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "../world/roadIndex";
-import { PACKS, region, walkingStart } from "../region/active";
+import { PACKS, region, setRegionAt, walkingStart } from "../region/active";
 
 export { look };
 /** The fog's GLSL (world/fog.ts): the native shader uses the very same function. */
@@ -1343,6 +1343,7 @@ function regionOfSector(key: string): string | undefined {
   const k = world !== undefined ? Number(world) : (joinedSquares?.worlds.findIndex((w) => w.has(`${a}_${b}`)) ?? 0);
   return joinedSquares && joins.length === joinedSquares.worlds.length - 1 ? joins[k - 1]?.region : undefined;
 }
+setRegionAt((x, z) => joinedSquares && regionOfSector(`${Math.floor(x / joinedSquares.size)}_${Math.floor(z / joinedSquares.size)}`));
 function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string, at?: At, from?: string): Generator<void, HeldSector> {
   const geometry = yield* solidSlices(solids);
   yield;
@@ -2597,7 +2598,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         if (pad.a) {
           const d = DRINKS[ordering.pick];
           if (!d) ordering = undefined;
-          else if (buyDrink(wallet, drunk, d) === "bought") say(t(`${d.name}, £${d.price.toFixed(2)}. Iechyd da!`));
+          else if (buyDrink(wallet, drunk, d) === "bought") say(t(`${d.name}, £${d.price.toFixed(2)}. ${cheersAt(walker.pos)}`));
           else say(t(`"That's £${d.price.toFixed(2)}, and you've not got it."`));
         } else if (pad.b) ordering = undefined;
         pad = { ...pad, b: false, jump: false };
@@ -2649,7 +2650,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           }
           if (!near) say(t("Nobody to talk to"));
           else {
-            talking = { who: -1, indoor: near, node: "start", tree: treeFor(near.speaker, near.seed, { mind: mindNow() }), pick: 0 };
+            talking = { who: -1, indoor: near, node: "start", tree: treeFor(near.speaker, near.seed, { mind: mindNow(), at: me }), pick: 0 };
             folk.spokenTo(near); // (they turn to you)
           }
         }

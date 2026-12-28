@@ -1,14 +1,15 @@
 // Terraces as houses: a row of houses mapped as one long building (OpenStreetMap often has a whole terrace as a
 // single way) split into its houses, each with its own door, floor, roof and rooms. The same in both games: the
 // world splits them as it loads, and the bake writes them so for the ports.
-import { region } from "../region/active";
+import { homeOf } from "../region/active";
 import { type Job, finish } from "../shared/slices";
 import { cellKey } from "./barriers";
 import { resolvedLook } from "../region/look";
 import { type Building, rectangleOf } from "./buildings";
 
-/** A terraced house's width (the region's; 4.5 to 6 m round Harlech), metres: a row is split into houses about this wide. */
-const HOUSE = resolvedLook(region()).terraceHouse.width;
+/** A terraced house in the region a building's in: its width (4.5 to 6 m round Harlech), metres, that a row is split into
+ * houses about as wide as; and the depths a row's taken to have (a LiDAR footprint takes in the back extensions). */
+const houseOf = (b: Building) => resolvedLook(homeOf(b.region).region).terraceHouse;
 /** What a row's mapped as: kinds of houses (not a shop, a pub or a chapel). */
 const HOMES = new Set(["terrace", "house", "residential", "semidetached_house"]);
 /** A building mapped only as a building (`yes`: most of Harlech) is taken for a row of houses only in a street of
@@ -17,14 +18,13 @@ const HOMES = new Set(["terrace", "house", "residential", "semidetached_house"])
 const STREET = 6;
 const NEIGHBOURHOOD = 35;
 const TWO_STOREYS = 5;
-const HOUSE_DEPTH: [number, number] = resolvedLook(region()).terraceHouse.depth; // (a LiDAR footprint takes in the back extensions)
 
 /**
  * `buildings` with each row of houses split into its houses: a building mapped as a terrace, or a home whose
  * footprint is a long rectangle (11 m or more, at least 1.8 times as long as it's deep, 4.5 to 12 m deep), or one
  * mapped only as a building that's such a row in a street of others (STREET: 5 to 12.5 m deep, two storeys), not
  * named (a named one is a single place: Plas Newydd, a hotel). Each house a slice of the row, as wide as the row
- * divides evenly near HOUSE; its door on the row's street side (its mapped door's), off-centre (in mirrored pairs,
+ * divides evenly near its region's (houseOf); its door on the row's street side (its mapped door's), off-centre (in mirrored pairs,
  * as terraces are built); its ridge along the row; its id the row's times 100, plus its number.
  */
 export const splitTerraces = (buildings: Building[]): Building[] => finish(splitTerracesJob(buildings));
@@ -67,7 +67,8 @@ function* streetCounterJob(buildings: Building[]): Job<(b: Building) => boolean>
       long = Math.max(long, e);
       short = Math.min(short, e);
     }
-    return n === 4 && short <= HOUSE_DEPTH[1] ? Math.max(1, Math.round(long / HOUSE)) : 1;
+    const house = houseOf(b);
+    return n === 4 && short <= house.depth[1] ? Math.max(1, Math.round(long / house.width)) : 1;
   };
   const cells = new Map<number, { b: Building; m: number[]; worth: number }[]>();
   const CELL = 100;
@@ -116,10 +117,11 @@ function split(b: Building, inStreet: boolean): Building[] | undefined {
   const r = rectangleOf(px, pz, n, area);
   const length = r.a1 - r.a0, depth = r.b1 - r.b0;
   if (r.fill < 0.92) return undefined; // (an L or a T: not a plain row)
-  const [shallow, deep] = yes ? HOUSE_DEPTH : [4.5, 12];
+  const house = houseOf(b);
+  const [shallow, deep] = yes ? house.depth : [4.5, 12];
   const row = b.kind === "terrace" ? length >= 9 : length >= 11 && length >= 1.8 * depth && depth >= shallow && depth <= deep;
   if (!row) return undefined;
-  const count = Math.max(2, Math.min(12, Math.round(length / HOUSE)));
+  const count = Math.max(2, Math.min(12, Math.round(length / house.width)));
   const w = length / count;
   // the street side: the long side its door's on (else the far side, b1)
   const front = b.door ? (Math.abs(local(r, b.door[0], b.door[1]).b - r.b0) < Math.abs(local(r, b.door[0], b.door[1]).b - r.b1) ? r.b0 : r.b1) : r.b1;

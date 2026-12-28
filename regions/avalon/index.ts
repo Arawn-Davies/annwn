@@ -1,4 +1,5 @@
 import { REGION_API, type Region } from "../../src/region/api";
+import { busEncounters, dialogue } from "./content/talk";
 
 /** Avalon Island: a made-up island with a bit of everything, small enough to come with the game (region.toml says how it's
  * made). No survey and no map's data in it: x is metres east of its middle, z metres south. */
@@ -11,6 +12,8 @@ export const avalon: Region = {
   worldPath: "regions/avalon/",
   seaLevel: 0,
   bridgeDatum: 0,
+  dialogue,
+  busEncounters,
   start: { x: 600, z: 4500, y: 190, yaw: 0, pitch: -0.1 }, // (off the south beach: the harbour, the town, and the mountains behind)
   walkStart: { x: 562.4, z: 3409.4 }, // (the High Street, its shops across the road)
   look: {

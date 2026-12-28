@@ -9,7 +9,7 @@ import type { Places } from "./districts";
 import { nearestAlong, PLATFORM_WIDTH, type Railway, type Station, stationSpot } from "./railway";
 import { signBoard } from "./signBoard";
 import { boardFor, hhmm } from "./timetable";
-import { region } from "../region/active";
+import { regionAt } from "../region/active";
 import type { BusEncounter } from "../region/api";
 
 /**
@@ -21,8 +21,8 @@ import type { BusEncounter } from "../region/api";
 
 export type BusStop = { x: number; z: number; name: string; station?: string; waiting: ReturnType<typeof buildHumanFigure>[]; spokeHour: number };
 
-/** What people waiting at a stop say or do (the region's; a plain one if it has none). */
-export const ENCOUNTERS: BusEncounter[] = region().busEncounters ?? [{ say: "Bus is late again." }];
+/** What people waiting at a stop say or do, where the region it's in gives them nothing. */
+const PLAIN: BusEncounter[] = [{ say: "Bus is late again." }];
 
 /** m/s: how fast a replacement coach goes. */
 export const COACH_SPEED = 12;
@@ -185,7 +185,8 @@ export function stopEncounter(stop: BusStop, day: number, minutes: number, walle
   const hour = Math.floor((day * 1440 + minutes) / 60);
   if (stop.spokeHour === hour) return undefined;
   stop.spokeHour = hour;
-  const e = ENCOUNTERS[(hour * 7 + Math.round(stop.x)) % ENCOUNTERS.length];
+  const all = regionAt(stop.x, stop.z).busEncounters ?? PLAIN;
+  const e = all[Math.abs(hour * 7 + Math.round(stop.x)) % all.length];
   if (e.cash && wallet.cash + e.cash >= 0) wallet.cash += e.cash;
   if (e.sanity) habit.sanity = Math.min(100, habit.sanity + e.sanity);
   return `At the bus stop: "${e.say}"${e.cash ? (e.cash > 0 ? ` (+£${e.cash})` : ` (-£${-e.cash})`) : ""}`;

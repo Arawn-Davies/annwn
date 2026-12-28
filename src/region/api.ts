@@ -14,7 +14,7 @@ import type { CastlePlan } from "../world/castlePlan";
 export const REGION_API = 1;
 
 /** The sets of lines a region's people say from (src/npc/dialogue.ts strings them into conversations). */
-export type DialogueSet = "greetings" | "tips" | "cheerio" | "startled" | "tea" | "gossip" | "home" | "shop" | "sells" | "jobs" | "craic" | "stories" | "jokes" | "banter";
+export type DialogueSet = "greetings" | "tips" | "cheerio" | "startled" | "tea" | "gossip" | "home" | "shop" | "sells" | "jobs" | "craic" | "stories" | "jokes" | "banter" | "thanks" | "cheers" | "sport";
 
 /** Something said (and given or taken) at a bus stop. */
 export type BusEncounter = { say: string; cash?: number; sanity?: number };

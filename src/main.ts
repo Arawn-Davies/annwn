@@ -50,7 +50,7 @@ import { createDryKeeper } from "./world/keepDry";
 import { stepAshore } from "./boats/boat";
 import { createBoats, launched } from "./boats/boatSystem";
 import { type GroundWindow, WATER, addWaterLook, groundWindow, setGroundWindow, windowStale } from "./world/waterLook";
-import { type Tree, choose, treeFor } from "./npc/dialogue";
+import { type Tree, cheersAt, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, blackOut, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { createConsole } from "./ui/console";
@@ -192,7 +192,7 @@ import { buildGodMode as buildGodModePage } from "./game/godMenu";
 import { type StreetTalk, buyFromDealer, endStreetTalk, nearestDealer, startStreetTalk, stopTalk, streetAct, talkOver } from "./game/talk";
 import { type WakePlace, hospitalsOf, nearbyStreet as nearbyStreetOf, nearestOf, releasedAt } from "./game/wakeUp";
 import { loadWorld } from "./world/world";
-import { PACKS, destinations, opening, region, walkingStart } from "./region/active";
+import { PACKS, destinations, opening, region, setRegionAt, walkingStart } from "./region/active";
 import { joinedSave } from "./region/joins";
 import { type OpenMap, openMap } from "./world/openMap";
 import { type Carried, type Neighbour, TRAVEL_KEY, approach, carried as carriedHere, carry, leaving } from "./region/travel";
@@ -262,6 +262,7 @@ async function start(): Promise<void> {
   // (saved in another region: all of you, but not where you were: src/save.ts)
   const { state: saved, here } = game ? savedIn(joinedSave(game, region().id, joins), region().id) : {};
   const inRegion = (x: number, z: number) => map.worlds[Math.max(0, mapGround.at(x, z))].region;
+  setRegionAt(inRegion);
   const placed = !!here && !!saved && (!/[?&]region=/.test(window.location.search) || inRegion(saved.camera.x, saved.camera.z) === opening().from);
   const START = placed && saved
     ? { ...DEFAULT_START, ...saved.camera }
@@ -2961,7 +2962,7 @@ async function start(): Promise<void> {
       }
       if (!near) return overlay.say("Nobody to talk to");
       const mind = { drunk: drunkWobble(drunk), on: habit.active.filter((h) => !h.down).map((h) => h.id) };
-      talk = { who: -1, indoor: near, node: "start", tree: treeFor(near.speaker, near.seed, { mind }) };
+      talk = { who: -1, indoor: near, node: "start", tree: treeFor(near.speaker, near.seed, { mind, at: me }) };
       folk.spokenTo(near); // (they turn to you)
       showTalk();
       return;
@@ -3153,7 +3154,7 @@ async function start(): Promise<void> {
       const n = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0"].indexOf(e.code);
       if (n >= 0 && n < DRINKS.length) {
         const d = DRINKS[n];
-        if (buyDrink(wallet, drunk, d) === "bought") overlay.say(`${d.name}, £${d.price.toFixed(2)}. Iechyd da!`);
+        if (buyDrink(wallet, drunk, d) === "bought") overlay.say(`${d.name}, £${d.price.toFixed(2)}. ${cheersAt(controls.player())}`);
         else overlay.say(`"That's £${d.price.toFixed(2)}, and you've not got it."`);
         showMenu();
       } else if (e.code === "KeyC" || e.code === "Escape") {

@@ -70,7 +70,7 @@ export function startStreetTalk(d: StreetTalk, x: number, z: number): { who: num
   const kind = p.police ? "police" : d.dealers.has(who) ? "dealer" : "local";
   const offer = dealerOffer(who);
   if (!p.police) p.free = { x: at.x, z: at.z, heading: Math.atan2(-(x - at.x), -(z - at.z)) }; // they stop and face you
-  return { who, node: "start", tree: treeFor(kind, who, { offer: substance(offer).name, price: PRICES[offer], mind: d.mind() }) };
+  return { who, node: "start", tree: treeFor(kind, who, { offer: substance(offer).name, price: PRICES[offer], mind: d.mind(), at }) };
 }
 
 /** The talk with person `who` is over: a dealer goes back to watching their corner, anyone else walks on. */

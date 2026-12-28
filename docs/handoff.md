@@ -109,8 +109,8 @@ and named residents.
 - Only the A5 is laid across the join. The other roads there (about 18 on Leicestershire's side, 49 on Y Gororau's)
   stop at it, because the places they'd lead to aren't next to each other.
 - North and south of the join, where one map reaches further than the other, only the backdrop is drawn.
-- The engine still takes its rules (pubs, looks, language) from one region at a time, not from where you are on the
-  joined map.
+- How people talk, what's said at a bus stop, and how houses are built go by where you are on the joined map
+  (`regionAt` in `src/region/active.ts`). The Welsh words for the screen are still one set for the whole map.
 - Shrewsbury's railway has one line where several meet.
 - Region packs' attribution text for buildings' heights names Welsh Government LiDAR even in Leicestershire.
 

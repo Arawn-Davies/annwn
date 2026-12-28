@@ -2,6 +2,7 @@ import { isRuined } from "./ruins";
 import type * as THREE from "three";
 import { PUBS, planVisit } from "../items/pubs";
 import type { buildHumanFigure } from "../npc/human";
+import { cheersAt } from "../npc/dialogue";
 import { customerLook, staffLook } from "../npc/looks";
 import type { RoomPeople, RoomPerson, RoomPlace } from "../npc/roomPeople";
 import { type Building, isCanopy } from "./buildings";
@@ -108,7 +109,7 @@ export function indoorAct(
       d.wallet.cash -= ROUND_COST;
       d.pub?.crowd.forEach((f) => f.cheer(true));
       d.later(() => d.pub?.crowd.forEach((f) => f.cheer(false)), 3000);
-      d.say(`Round bought · £${ROUND_COST} · "Iechyd da!"`);
+      d.say(`Round bought · £${ROUND_COST} · "${cheersAt(who.figure.group.position)}"`);
     } else d.say(`"That's £${ROUND_COST} for a round, butt. You're short."`);
   }
 }

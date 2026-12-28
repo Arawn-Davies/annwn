@@ -1,6 +1,7 @@
 import gardens from "./gardens.json";
 import infill from "./west-knighton.json";
 import { REGION_API, type Region } from "../../src/region/api";
+import { busEncounters, dialogue } from "./content/talk";
 
 /** Leicestershire: made by the starter kit, from national data alone (no content of its own yet). */
 export const leicestershire: Region = {
@@ -20,6 +21,8 @@ export const leicestershire: Region = {
   worldPath: "regions/leicestershire/",
   seaLevel: 0,
   bridgeDatum: 0,
+  dialogue,
+  busEncounters,
   start: { x: -1226, z: 5384, y: 80, yaw: 0, pitch: -0.1 }, // (Leicester's Clock Tower, Haymarket)
   // west past the map's edge (E 430000: x -30000), a kilometre on: Gogledd Cymru, on approach to Llanbedr, beside Harlech
   look: {

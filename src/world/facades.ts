@@ -5,7 +5,7 @@ import { type HouseStyle, styleOf } from "./houseStyle";
 import { paneOf } from "./glass";
 import { skinIndex } from "./skins";
 import { STOREY, floorLevel } from "./storeys";
-import { region } from "../region/active";
+import { homeOf } from "../region/active";
 import { resolvedLook } from "../region/look";
 
 /**
@@ -26,7 +26,7 @@ const BAY = { half: 1.15, front: 0.72, out: 0.6, sill: 0.7, head: 2.3 };
 const OUT = { glass: -RECESS + 0.005, frame: -RECESS + 0.03, bar: -RECESS + 0.036, door: -RECESS + 0.01 };
 
 // Front doors in the region's colours.
-const DOOR_COLOURS = resolvedLook(region()).doors;
+const DOOR_COLOURS = (b: Building) => resolvedLook(homeOf(b.region).region).doors;
 
 type Quads = { pos: number[]; nor: number[]; col: number[]; index: number[] };
 const empty = (): Quads => ({ pos: [], nor: [], col: [], index: [] });
@@ -85,7 +85,7 @@ export type Opening = {
 
 /** Where a building's windows and front door go: shared by the outside and the rooms inside. */
 /** The steps' colour: the region's. */
-const STEP_COLOUR = new THREE.Color(resolvedLook(region()).step);
+const STEP_COLOUR = new THREE.Color();
 
 /** A step up to a door: its rise and its tread, metres (walker.ts takes a 0.2 m rise as a stair, not a wall). */
 export const STEP_RISE = 0.2;
@@ -304,6 +304,8 @@ export function buildFacadeGeometries(
     const floor0 = floorLevel(b, groundHeight);
     if (door) {
       const { ux, uz, nx, nz } = door;
+      const own = DOOR_COLOURS(b);
+      STEP_COLOUR.set(resolvedLook(homeOf(b.region).region).step);
       // a flight of steps up to a door above the street: each tread a closed block (doorSteps)
       for (const st of doorSteps(b, groundHeight, onRoad)) {
         const along = (k: number) => st.points[k * 2] * ux + st.points[k * 2 + 1] * uz;
@@ -319,7 +321,7 @@ export function buildFacadeGeometries(
         upright(steps, sx1, sz1, nx, nz, ux, uz, o1 - o0, st.bottom, st.top, STEP_COLOUR);
         level(steps, [at(a0, o0), at(a1, o0), at(a1, o1), at(a0, o1)], st.top, 1, STEP_COLOUR); // its top
       }
-      colour.setHex(DOOR_COLOURS[(b.id >>> 0) % DOOR_COLOURS.length]);
+      colour.setHex(own[(b.id >>> 0) % own.length]);
     }
     for (const d of [door, rear]) {
       if (!d) continue;

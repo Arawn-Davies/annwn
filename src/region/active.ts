@@ -101,6 +101,12 @@ export function homeOf(id?: string): { region: Region; x: number; z: number } {
 }
 const homes = new Map<string | undefined, { region: Region; x: number; z: number }>();
 
+let idAt: ((x: number, z: number) => string | undefined) | undefined;
+/** Whose ground each place on the map is, by its region's id: given once the map's worlds are known. */
+export const setRegionAt = (of: typeof idAt): void => void (idAt = of);
+/** The region a place on the map is in, for what goes by where you are (how people talk): the map's own till it's known. */
+export const regionAt = (x: number, z: number): Region => homeOf(idAt?.(x, z)).region;
+
 export const destinations = Object.values(PACKS).flatMap(({id,teleportNames}) =>
   teleportNames?.length ? [{id, names:teleportNames, label:teleportNames[0], shortcut:teleportNames[teleportNames.length-1].toLowerCase()}] : []
 );
