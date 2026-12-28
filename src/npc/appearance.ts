@@ -16,6 +16,7 @@ const colours = Object.keys(fabric) as (keyof typeof fabric)[];
 export const choices = {
   sex: ["Male", "Female"], build: ["Regular", "Slim", "Athletic", "Broad", "Full"],
   skin: Object.keys(tones) as (keyof typeof tones)[], face: ["Oval", "Angular", "Round", "Long"],
+  features: ["Original", "Face 1", "Face 2", "Face 3", "Face 4", "Face 5", "Face 6", "Face 7", "Face 8", "Face 9", "Face 10"],
   eyes: ["Brown", "Blue", "Green", "Grey"], hair: ["Swept", "Crop", "Bob", "Long", "Bun", "Ponytail", "Plait", "Curls", "Afro", "Centre part", "Fade", "Bald",
     "Beach waves", "Sleek centre part", "French bob", "Angled bob", "Butterfly layers", "Deep side part",
     "Textured pixie", "Quiff", "French crop", "Slick back", "Twin braids", "Low ponytail"],
@@ -28,9 +29,22 @@ export const choices = {
   hat: ["None", "Beanie", "Baseball cap", "Brimmed hat"], glasses: ["None", "Spectacles", "Sunglasses"],
   accessory: ["None", "Chain", "Scarf", "Backpack", "Tie"], accent: colours,
 } as const;
-export type Appearance = { -readonly [K in keyof typeof choices]: typeof choices[K][number] };
+/** What's set by a slider, -1 to 1 (age from 0), over the ready-made face (`features`): faceShape.ts. */
+export const sliders = {
+  noseWidth: "Nose width", noseLength: "Nose length", noseBridge: "Nose bridge", jaw: "Jaw", chin: "Chin",
+  cheekbones: "Cheekbones", cheeks: "Cheeks", eyeSize: "Eye size", eyeSlant: "Eye slant", mouthWidth: "Mouth width",
+  lips: "Lips", earSize: "Ear size", earsOut: "Ears out", age: "Age",
+} as const;
+export type Slider = keyof typeof sliders;
+export const sliderKeys = Object.keys(sliders) as Slider[];
+export const leastOf = (k: Slider) => (k === "age" ? 0 : -1);
+export type Sliders = Record<Slider, number>;
+export const noSliders = Object.fromEntries(sliderKeys.map((k) => [k, 0])) as Sliders;
+export type Chosen = { -readonly [K in keyof typeof choices]: typeof choices[K][number] };
+export type Appearance = Chosen & Sliders;
 export const defaults: Appearance = {
-  sex: "Male", build: "Regular", skin: "Olive", face: "Oval", eyes: "Brown", hair: "Swept", dye: "Brown",
+  ...noSliders,
+  sex: "Male", build: "Regular", skin: "Olive", face: "Oval", features: "Original", eyes: "Brown", hair: "Swept", dye: "Brown",
   beard: "Clean shaven", outerwear: "Automatic", top: "T-shirt", topColour: "Navy", legs: "Jeans", legColour: "Denim",
   hosiery: "Bare legs", shoes: "Court trainers", shoeColour: "White", shoeTrim: "Original", hat: "None", glasses: "None", accessory: "None", accent: "Black",
 };
@@ -41,13 +55,13 @@ export function defaultLook(sex: Appearance["sex"]): Appearance {
     hosiery: "Bare legs", shoes: "Court trainers", shoeColour: "White", accent: "Sage",
   };
 }
-const labels: Record<keyof Appearance, string> = {
-  sex: "Character", build: "Body type", skin: "Skin tone", face: "Face shape", eyes: "Eyes", hair: "Hairstyle",
+const labels: Record<keyof Chosen, string> = {
+  sex: "Character", build: "Body type", skin: "Skin tone", face: "Face shape", features: "Ready-made face", eyes: "Eyes", hair: "Hairstyle",
   dye: "Hair colour", beard: "Facial hair", top: "Top", outerwear: "Outerwear", topColour: "Top colour", legs: "Bottoms",
   legColour: "Bottom colour", hosiery: "Hosiery", shoes: "Footwear", shoeColour: "Shoe colour", shoeTrim: "Shoe trim", hat: "Headwear",
   glasses: "Eyewear", accessory: "Accessory", accent: "Accent colour",
 };
-const keys = Object.keys(choices) as (keyof Appearance)[];
+const keys = Object.keys(choices) as (keyof Chosen)[];
 // Keep legacy values in the save schema. The editor only offers the current collection.
 const retired = new Set(["Field jacket","Day dress","Evening dress","Blazer","Oxford shirt","Henley",
   "Suit trousers","A-line skirt","Pencil skirt","Midi skirt","Cropped trousers","Dress shoes",
@@ -58,6 +72,10 @@ export function appearanceFrom(input: unknown): Appearance {
   if (input && typeof input === "object") for (const k of keys) {
     const v = (input as Record<string, unknown>)[k];
     if (typeof v === "string" && (choices[k] as readonly string[]).includes(v)) Object.assign(a, { [k]: v });
+  }
+  if (input && typeof input === "object") for (const k of sliderKeys) {
+    const v = (input as Record<string, unknown>)[k];
+    if (typeof v === "number" && Number.isFinite(v)) a[k] = Math.min(1, Math.max(leastOf(k), v));
   }
   // Move the two original starter outfits to their replacements, preserving
   // the player's face, hair, body, accessories and other individual choices.
@@ -123,6 +141,7 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
     Math.cos(angle-r) > Math.cos(angle-radians[best]) ? i : best, 0);
   ui.cycle("Rotate", angles, v => v, () => angles[nearest()], v => { angle = radians[angles.indexOf(v)]; });
   for (const key of keys) {
+    if (key === "features") continue; // (on the page of the sliders)
     if (key === "top") {
       const names = Object.keys(outfits);
       const custom = () => {
@@ -154,7 +173,7 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
         else next.legColour = next.topColour;
       }
       apply(next);
-      view = ["skin", "face", "eyes", "hair", "dye", "beard", "glasses", "hat"].includes(key) ? 1 : 0;
+      view = ["skin", "face", "features", "eyes", "hair", "dye", "beard", "glasses", "hat"].includes(key) ? 1 : 0;
       zoom = framing[view];
     });
   }

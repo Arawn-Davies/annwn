@@ -80,7 +80,7 @@ test("editor rotates, previews changes, supports undo, and saves a validated app
   expect(a).toEqual(defaults);
   menu.choose();
   expect(a.hair).toBe("Bun");
-  menu.focusAt(4+Object.keys(choices).length); menu.choose();
+  menu.focusAt(3+Object.keys(choices).length); menu.choose();
   expect(a.sex).toBe("Female");
   expect(a.hair).toBe("Long");
   const pos = {x:0,y:0,z:0};
@@ -92,7 +92,7 @@ test("editor rotates, previews changes, supports undo, and saves a validated app
   expect(a.sex).toBe("Female");
   menu.adjust(1);
   expect(a.legs).toBe("Denim shorts");
-  menu.focusAt(3+Object.keys(choices).length); menu.choose();
+  menu.focusAt(2+Object.keys(choices).length); menu.choose();
   expect(a).toEqual(defaults);
   menu.back();
   expect(preview()).toBeUndefined();
