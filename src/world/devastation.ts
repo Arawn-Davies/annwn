@@ -26,11 +26,15 @@ export type Devastation = {
 const MOST_DEAD = 200; // whose places are kept: the rest of the dead are miles off
 
 let circles: Devastation[] = [];
+let changes = 0;
+/** A number that's another whenever they've changed: one gone off, a front further out, some put back. */
+export const wasteVersion = (): number => changes;
 
 /** One goes off at (x, z): its front starts out. */
 export function devastate(x: number, z: number, r = NUKE_RADIUS): Devastation {
   const d = { x, z, r, reach: 0 };
   circles = [...circles.slice(-(MOST_DEVASTATION - 1)), d];
+  changes++;
   return d;
 }
 
@@ -48,12 +52,14 @@ export function stepDevastation(dt: number): boolean {
   if (circles.some((d) => d.left !== undefined)) {
     for (const d of circles) if (d.left !== undefined) d.left -= dt / HEALS;
     circles = circles.filter((d) => (d.left ?? 1) > 0);
+    changes++;
   }
   for (const d of circles) {
     if (d.reach >= d.r || d.left !== undefined) continue;
     going = true;
     d.reach = Math.min(d.r, d.reach + FRONT_SPEED * dt);
   }
+  if (going) changes++;
   return going;
 }
 
@@ -76,8 +82,8 @@ export function devastated(x: number, z: number): boolean {
 
 export const devastation = (): readonly Devastation[] => circles;
 /** A new game: the land as it was. */
-export const clearDevastation = (): void => void (circles = []);
-export const restoreDevastation = (all: Devastation[]): void => void (circles = all.map((d) => ({ ...d })));
+export const clearDevastation = (): void => void ((circles = []), changes++);
+export const restoreDevastation = (all: Devastation[]): void => void ((circles = all.map((d) => ({ ...d }))), changes++);
 
 /** Those in a saved game, checked one by one (an old save has none). */
 export function parseDevastation(v: unknown): Devastation[] {

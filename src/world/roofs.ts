@@ -1,5 +1,5 @@
 import { type Building, buildBuildingGeometries, roofHeight } from "./buildings";
-import { devastated, devastation, rubbleTop } from "./devastation";
+import { devastated, devastation, rubbleTop, wasteVersion } from "./devastation";
 import { rehouse } from "./ruins";
 
 /**
@@ -29,19 +29,28 @@ export function heightOn(f: number[], x: number, z: number, top: number): number
   return b ? roofHeight(b, x, z) : top;
 }
 
-/** What's left standing of the solid on `f` where bombs have been: a small one's edge can stop halfway along a building. */
+/** What's left standing of the solid on `f` where bombs have been: a small one's edge can stop halfway along a building.
+ * (Asked of everything near you, every step: worked out once, till the bombs' circles change.) */
 export function leftOf(f: number[]): "all" | "part" | "none" {
   if (!devastation().length) return "all";
+  const now = wasteVersion(), known = lefts.get(f);
+  if (known?.when === now) return known.left;
   let gone = 0;
   for (let i = 0; i < f.length; i += 2) if (devastated(f[i], f[i + 1])) gone++;
-  return !gone ? "all" : gone * 2 === f.length ? "none" : "part";
+  const left = !gone ? "all" : gone * 2 === f.length ? "none" : "part";
+  if (known) (known.when = now), (known.left = left);
+  else lefts.set(f, { when: now, left });
+  return left;
 }
+const lefts = new WeakMap<number[], { when: number; left: "all" | "part" | "none" }>();
 
 /** A half-fallen building's roof as it's drawn: each corner of it down on the rubble or up where it was, as the shaders
  * have it (devastation.ts wastePlace), so a slope from one to the other. Nine numbers a triangle. */
 const slopes = new WeakMap<number[], { when: string; at: Float32Array }>();
+let circlesAt = { version: -1, when: "" };
 function slopeOn(f: number[], b: Building, x: number, z: number): number {
-  const when = devastation().map((d) => `${d.x},${d.z},${Math.round(d.reach / 4)}`).join(" ");
+  if (circlesAt.version !== wasteVersion()) circlesAt = { version: wasteVersion(), when: devastation().map((d) => `${d.x},${d.z},${Math.round(d.reach / 4)}`).join(" ") };
+  const { when } = circlesAt;
   let s = slopes.get(f);
   if (s?.when !== when) {
     const made = buildBuildingGeometries([b], 1, () => []), at = Float32Array.from(made.roofs.getAttribute("position").array);
