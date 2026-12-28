@@ -247,3 +247,17 @@ test("super jump and moon gravity combine without affecting ordinary jumps", () 
   expect(launch(false, true)).toBeCloseTo(6 - 2 / 6);
   expect(launch(true, true)).toBeCloseTo(18 - 2 / 6);
 });
+
+test("you swim in the water, not in the air over it, nor up on something that stands in it", async () => {
+  const { SWIM_SINK, inWater, swimFloor } = await import("./walker");
+  const sea = swimFloor(-4, 0, 0);
+  expect(inWater(-SWIM_SINK, sea)).toBe(true);
+  for (const feet of [-0.3, 0, 0.5, 3, 200]) expect(inWater(feet, sea), `feet at ${feet}`).toBe(false);
+  expect(inWater(-0.5, swimFloor(-0.5, 0, 0)), "wading").toBe(false);
+  // falling from high up, however fast: into the water, unhurt
+  const w: Walker = { pos: new THREE.Vector3(0, 60, 0), vy: 0, grounded: false };
+  for (let k = 0; k < 600 && !w.grounded; k++) stepWalker(w, { ...idle, swimming: inWater(w.pos.y, sea), overWater: true }, 0, 1 / 30, () => sea.floor);
+  expect(w.grounded).toBe(true);
+  expect(w.landed).toBe(0);
+  expect(inWater(w.pos.y, sea)).toBe(true);
+});

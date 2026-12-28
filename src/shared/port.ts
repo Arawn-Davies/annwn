@@ -16,7 +16,7 @@ import { driverDetail, dressForWeather } from "../npc/avatar";
  */
 import { type HearState, createHearing, packVoices } from "../audio/hear";
 import { boatControl, triggersFight } from "../boats/boatInput";
-import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
+import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, inWater, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
 import { createLevels, floorOr, flyIn, floorUnder as underpassAt, groundOver, keptIn, underCeiling, underpassFloor, underpassGroup, viewIn } from "../world/underpass";
 import { underNumbers } from "../world/underLight";
@@ -3062,7 +3062,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           const mx = deadzone(pad.moveX), mz = -deadzone(pad.moveY);
           if (orbiting && !wheelOpen && !talking && !ordering && !downed && pad.run) yaw += walkView.step(mx, mz, dt); // (running only: walking, you may be on a wall's top, going straight along it)
           const [right, forward] = impairment.move(mx, mz, dt);
-          swimming = !indoors && swimHere(walker.pos.x, walker.pos.z).swimming;
+          const under = swimHere(walker.pos.x, walker.pos.z), overWater = !indoors && under.swimming;
+          swimming = !indoors && inWater(walker.pos.y, under);
           if (canopyUp() && obstacles && streetProps?.trees.snag(obstacles,walker.pos) && onFoot.snag())
             say(t("Parachute caught · cut away to drop"));
           const chute = onFoot.chute();
@@ -3070,9 +3071,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           onFoot.limp = !!downed && !combat?.isArrested();
           onFoot.vehicleRules(god);
           const stood = { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z };
-          onFoot.step(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, climbs: atBridge, superJump: god.on && god.superJump, moonGravity: god.on && god.moonGravity, indoors: !!indoors, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere,
+          onFoot.step(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, overWater, climbs: atBridge, superJump: god.on && god.superJump, moonGravity: god.on && god.moonGravity, indoors: !!indoors, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere,
             (x, z, over) => (indoors ? keepInRoom(x, z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls) : solidAt(x, z, WALKER_RADIUS, over ? "hop" : false)));
           underCeiling(unders, stood, walker); // (a jump in an underpass: your head stops at its ceiling)
+          swimming = !indoors && inWater(walker.pos.y, swimHere(walker.pos.x, walker.pos.z)); // (come down into it this frame: you're in it)
           // coming down too hard on your feet hurts, and from high enough it kills
           const hit = onFoot.harm();
           if (hit > 0) combat?.hurt(hit, clockNow, "Fell");

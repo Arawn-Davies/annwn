@@ -9,8 +9,8 @@ export const SAFE_LANDING = 11;
 export const FATAL_LANDING = 24;
 /** The harm (0 to 100) of landing at `speed` m/s. */
 export const fallDamage = (speed: number): number => (speed <= SAFE_LANDING ? 0 : Math.min(100, ((speed - SAFE_LANDING) / (FATAL_LANDING - SAFE_LANDING)) * 100));
-/** `swimming`: out of your depth (swimFloor): no jumping, and coming down into the water doesn't hurt. */
-export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number; superJump?: boolean; moonGravity?: boolean; climbs?: (x: number, z: number) => boolean; swimming?: boolean; parachute?: boolean };
+/** `swimming`: in the water, out of your depth (inWater): no jumping. `overWater`: that's what is under you, however high up you are: coming down into it doesn't hurt. */
+export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number; superJump?: boolean; moonGravity?: boolean; climbs?: (x: number, z: number) => boolean; swimming?: boolean; overWater?: boolean; parachute?: boolean };
 
 /**
  * Swimming, your feet this far under the water's surface: your head and shoulders out. (The people are life-size,
@@ -36,6 +36,8 @@ export function swimFloor(ground: number, surface: number | undefined, sea: numb
   // (never below the bottom: in the sea just out of your depth, your feet on it)
   return deep ? { floor: surface !== sea ? surface - SWIM_SINK : Math.max(ground, surface - SWIM_SINK), swimming: true } : { floor: ground, swimming: false };
 }
+/** Your feet at `feet`, whether you're swimming where swimFloor says `at`: in up to your chest, not in the air over it or up on something. */
+export const inWater = (feet: number, at: { floor: number; swimming: boolean }): boolean => at.swimming && feet <= at.floor + 0.25;
 
 const WALK_SPEED = 2.5; // metres per second
 const RUN_SPEED = 6;
@@ -141,7 +143,7 @@ export function stepWalker(
   else w.vy -= GRAVITY * (input.moonGravity ? 1 / 6 : 1) * dt;
   w.pos.y += w.vy * dt;
   if (w.pos.y <= floor) {
-    w.landed = input.swimming ? 0 : -w.vy; // how hard you came down (into the water: it doesn't hurt)
+    w.landed = input.swimming || input.overWater ? 0 : -w.vy; // how hard you came down (into the water: it doesn't hurt)
     w.pos.y = floor;
     w.vy = 0;
     w.grounded = true;

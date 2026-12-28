@@ -255,7 +255,7 @@ export function createOnFoot() {
       const hard = w.landed ?? 0;
       const v = Math.hypot(vx, vz);
       if (wasUp && w.grounded && !flying) {
-        if (input.swimming) vx = vz = 0;
+        if (input.swimming || input.overWater) vx = vz = 0;
         else if (chute === "open") (vx = vz = 0), (bent = 0.5);
         else if (state === "feet") {
           hurtBy += shortDrop && hard < 17 ? 2 : fallDamage(hard) + skidDamage(v);
@@ -274,7 +274,7 @@ export function createOnFoot() {
 
       if (state === "tumble") {
         const fast = quickRoll && !self.limp;
-        const slow = w.grounded ? Math.min(v, (input.swimming ? 30 : fast ? Math.max(SLIDE, v * 9) : SLIDE) * dt) : 0;
+        const slow = w.grounded ? Math.min(v, (input.swimming || input.overWater ? 30 : fast ? Math.max(SLIDE, v * 9) : SLIDE) * dt) : 0;
         if (v > 1e-6) (vx -= (vx / v) * slow), (vz -= (vz / v) * slow);
         if (!fast) turned = Math.min(finish!, turned + ROLL_RATE * dt);
         if (fast ? clock > GOD_LANDING - 1e-6 : turned >= finish! && v < 2.5) {

@@ -6,7 +6,7 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { sliderKeys, weatherLayer, type Appearance, tones, fabric, hairDyes } from "./appearance";
 import { BONE_COUNT, HIP, bodyFormJob, boneMatrices, rimJob, type Form } from "./body";
-import { box, chestEase, cord, loft, oval, tint, wearJob, type Worn } from "./clothes";
+import { box, clothOff, cord, loft, oval, outermost, tint, wearJob, type ClothOff, type Worn } from "./clothes";
 import { type Job, finish } from "../shared/slices";
 import { hair } from "./wardrobe";
 import { buildSkirt } from "./skirt";
@@ -19,7 +19,8 @@ function ties(a:Appearance) {
   return [{x:0,y:a.hair==="Low ponytail"?0.073:a.hat==="None"?0.154:0.113,z:0.126}];
 }
 
-function tiedLengths(a:Appearance, cabin=false) {
+/** `over`: whose back it hangs down, in what, and how tall their head is made (headFit). */
+function tiedLengths(a:Appearance, cabin=false, over?:{form:Form,cloth:ClothOff,tall:number}) {
   const braided=a.hair==="Plait" || a.hair==="Twin braids", twin=a.hair==="Twin braids";
   const parts:G[]=[];
   for (const tie of ties(a)) {
@@ -30,10 +31,17 @@ function tiedLengths(a:Appearance, cabin=false) {
         const t=i/36, theta=phase+t*(braided?Math.PI*8:2.1);
         const spread=(twin?0.011:0.019)*(1-0.54*t);
         const arc=1-Math.exp(-6*t);
+        const drop=tie.y-t*(a.hair==="Low ponytail"?0.264:0.316);
+        let back=tie.z+(0.194-tie.z)*arc;
+        if (over) {
+          // (clear of the cloth by its own half thickness, and what it swings)
+          const up=0.62+drop*over.tall, rest=over.form.girth(up)[2]+over.cloth.back(up)+spread+0.024;
+          back+=Math.max(0,rest-back)*(1-T.MathUtils.smoothstep(drop,0,0.075));
+        }
         return new T.Vector3(
           tie.x*(1+0.57*arc)+spread*Math.sin(theta)+0.009*Math.sin(t*7),
-          tie.y-t*(a.hair==="Low ponytail"?0.264:0.316)+(braided?0:0.019*t*Math.sin(phase)),
-          tie.z+(0.194-tie.z)*arc+spread*(braided?0.52*Math.sin(theta*2):Math.cos(theta)));
+          drop+(braided?0:0.019*t*Math.sin(phase)),
+          back+spread*(braided?0.52*Math.sin(theta*2):Math.cos(theta)));
       });
       const steps=cabin?12:braided?54:26, sides=cabin?6:8;
       const tube=new T.TubeGeometry(new T.CatmullRomCurve3(path),steps,
@@ -503,7 +511,7 @@ const bodyKeyOf = (a: Appearance, weather: string) => [a.sex,a.build,a.skin,a.to
   a.shoes,a.shoeColour,a.shoeTrim,a.accessory,a.accent,weatherLayer(a,weather)].join("/");
 const headKeyOf = (a: Appearance, weather: string) => [a.sex,a.build,a.skin,a.face,a.features,...sliderKeys.map(k => a[k]),a.eyes,a.hair,a.dye,a.hat,a.beard,a.glasses,a.accent,
   // (long hair lies on what they're wearing)
-  looseStyle(a.hair) ? chestEase(a,weather) : 0].join("/");
+  ...(looseStyle(a.hair) || tiedStyle(a.hair) ? [outermost(a,weather),a.accessory] : [])].join("/");
 
 /** Someone's clothes, head and hair, made and not yet on anyone. The slow part of dressing them: `putOn` is the rest. */
 export type Made = { worn?: Omit<Worn,"form"> & { form: Pick<Form,"at"> }; head?: G; lengths?: G; short?: G };
@@ -513,9 +521,9 @@ export function* makeJob(a: Appearance, weather: string, body = true, portrait =
   if (!portrait) return { worn };
   yield;
   const tied = tiedStyle(a.hair);
-  const fit = headFit(a), lengths = tied ? tiedLengths(a) : looseStyle(a.hair)
+  const fit = headFit(a), lengths = tied ? tiedLengths(a,false,{form:yield* bodyFormJob(a.sex,a.build),cloth:clothOff(a,weather),tall:fit.tall}) : looseStyle(a.hair)
     ? fit.onto(yield* locksJob(a.hair,hairDyes[a.dye],a.sex === "Female",yield* bodyFormJob(a.sex,a.build),
-        fit.tall, chestEase(a,weather)))
+        fit.tall, clothOff(a,weather)))
     : undefined;
   yield;
   if (lengths) onChains(lengths);

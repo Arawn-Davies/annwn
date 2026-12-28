@@ -489,10 +489,40 @@ function round(over: Over[], [tw, back, front]: [number, number, number], square
 }
 const SINE = Array.from({ length: ROUND }, (_, i) => Math.sin((i * 2 * Math.PI) / ROUND));
 
-/** How far off their chest the outermost of what they're wearing is, metres. */
-export const chestEase = (a: Appearance, weather: string): number => {
+/** The outermost of what they're wearing above the waist. */
+export const outermost = (a: Appearance, weather: string): string => {
   const layer = weatherLayer(a, weather);
-  return (TOPS[layer === "None" ? a.top : layer] ?? TEE).ease;
+  return layer === "None" ? a.top : layer;
+};
+/** How far off the body the outermost of what someone's wearing comes, metres, folds and all: what long hair lies on. */
+export type ClothOff = {
+  /** Off the chest. */
+  chest: number;
+  /** Off the front of the neck, at a height above the hips: a collar, a hood's roll, a scarf. 0: nothing there. */
+  throat: (y: number) => number;
+  /** Off the back and the nape, at a height above the hips. */
+  back: (y: number) => number;
+};
+export const clothOff = (a: Appearance, weather: string): ClothOff => {
+  const top = outermost(a, weather), plan = TOPS[top] ?? TEE, hood = top === "Raincoat" || top === "Hoodie";
+  const folds = top === "Puffer" ? 0.013 : plan.loose < 2 ? 0 : 0.0054 * (plan.loose / 12);
+  // (as wearJob sews them: how far off the neck each stands, and how thick it is)
+  const collar = Math.max(
+    a.accessory === "Scarf" ? plan.ease + 0.04 : 0,
+    top === "Wool coat" && a.accessory !== "Scarf" ? 0.048 : hood ? 0.05 : top === "Puffer" ? 0.03 : top === "Track jacket" ? 0.018
+      : ["Field jacket", "Leather jacket", "Denim jacket", "Moto jacket"].includes(top) ? plan.ease + 0.012
+      : top === "Blazer" || top.endsWith("shirt") || top === "Polo" ? plan.ease + 0.0095 : 0);
+  const pockets = plan.cuff === 1 ? 0.006 : 0; // (and lapels: every jacket's sleeves come to the wrist)
+  return {
+    chest: plan.ease + folds + Math.max(pockets, a.accessory === "Scarf" ? 0.016 : 0),
+    throat: (y) => collar * smoothstep(y, 0.46, 0.5),
+    back: (y) => {
+      const cloth = plan.ease + folds + (plan.flare ?? 0) * (1 - smoothstep(y, 0.02, 0.36));
+      // (a hood that's down hangs from the nape, fullest low down; and what lies on it falls straight from there)
+      const down = hood ? plan.ease + 0.0275 + 0.04 * smoothstep(clamp((0.61 - y) / 0.23, 0, 1), 0.1, 0.7) : 0;
+      return Math.max(cloth, down, collar * smoothstep(y, 0.47, 0.52));
+    },
+  };
 };
 /** `wearJob`, all at once. */
 export const wear = (base: Appearance, weather: string, fineHands = false): Worn => finish(wearJob(base, weather, fineHands));

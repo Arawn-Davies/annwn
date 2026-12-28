@@ -15,7 +15,7 @@ import { SHOULDER_REST, createDriveView, createFlightView, createWalkView, drive
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
 import { CANNON } from "../combat/mounted";
 import { TANK_LIFT, TANK_PITCH, tankDrive } from "./tank";
-import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
+import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, inWater, chaseCamera, followCamera, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
@@ -727,7 +727,8 @@ export function attachControls(
           sitNow(); // (sat in your seat: carried there, the camera from it; nothing you press moves you)
           return;
         }
-        swimNow = swimAt ? swimAt(walker.pos.x, walker.pos.z).swimming : false;
+        const sea = swimAt?.(walker.pos.x, walker.pos.z);
+        swimNow = !!sea && inWater(walker.pos.y, sea);
         // you go where the camera looks; it only comes round behind you when you leave it alone
         const mx = axis("KeyD","KeyA"), mz = axis("KeyW","KeyS");
         if (!aiming && !rideView && !lookHeld && shift()) yaw += walkView.step(mx, mz, dt); // (running only: walking, you may be on a wall's top, going straight along it)
@@ -735,7 +736,7 @@ export function attachControls(
         const chute = onFoot.chute(), stood = { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z };
         onFoot.step(
           walker,
-          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, superJump, moonGravity, climbs: bridgeAt, indoors: !!indoors, pace: pace * (swimNow ? SWIM_PACE : 1) },
+          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, overWater: !!sea?.swimming, superJump, moonGravity, climbs: bridgeAt, indoors: !!indoors, pace: pace * (swimNow ? SWIM_PACE : 1) },
           yaw,
           dt,
           // (up on a wall: the castle's wall-walk; in the water, wading or swimming)
@@ -743,6 +744,7 @@ export function attachControls(
           (x, z, over) => solidAt(x, z, WALKER_RADIUS, over ? "hop" : undefined, walker.pos.y),
         );
         underCeiling(unders, stood, walker); // (a jump in an underpass: your head stops at its ceiling)
+        swimNow = !!swimAt && inWater(walker.pos.y, swimAt(walker.pos.x, walker.pos.z)); // (come down into it this frame: you're in it)
         if (chute === "packed" && canopyUp()) tell("Parachute open");
         // (in the air from a jump, over a fence: fences aren't in your way)
         const hopping = !walker.grounded && walker.pos.y - floorAt(walker.pos.x, walker.pos.z, walker.pos.y) > HOP_CLEAR;

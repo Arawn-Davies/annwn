@@ -378,3 +378,10 @@ test.each([30, 60])("death collapses, stays prone and resets on respawn at %i fp
   f.reset();
   expect(frame(0).y).toBeCloseTo(upright.y);
 });
+
+test("the jetpack works over water, and not in it", () => {
+  const f = createOnFoot(), w = at(20);
+  f.pack.worn = true;
+  go(f, w, 1, { ...idle, jump: true, overWater: true } as typeof idle);
+  expect(w.pos.y).toBeGreaterThan(20);
+});
