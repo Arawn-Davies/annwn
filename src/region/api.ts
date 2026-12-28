@@ -73,6 +73,10 @@ export type Region = {
   gardens?: import("../world/gardens").GardenRow[];
   railProfile?: import("../world/railBed").RailProfile;
   railCuttings?: {x:number; z:number; halfWidth:number; halfLength:number; height:number}[];
+  /** Roads that go under others through a covered way (src/world/underpass.ts). */
+  underpasses?: import("../world/underpass").Underpass[];
+  /** Structures its map was built with that aren't there (src/world/notStructures.ts). */
+  notStructures?: import("../world/notStructures").Patch[];
   infill?: { id:number; base:number; top:number; points:number[]; kind:string; region?:string }[]; // (`region`: whose look it has, on a map of several)
   api: typeof REGION_API;
   /** Lower-case letters, digits and dashes: its pack's folder, and its world's under public/regions/. */

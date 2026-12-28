@@ -18,6 +18,7 @@ import { type HearState, createHearing, packVoices } from "../audio/hear";
 import { boatControl, triggersFight } from "../boats/boatInput";
 import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
+import { notStructure, withoutThem } from "../world/notStructures";
 import { type RoomLight, roomNumbers } from "../world/roomLight";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topUnder, lowerBlock } from "../world/obstacles";
@@ -184,6 +185,10 @@ export { look };
 /** The fog's GLSL (world/fog.ts): the native shader uses the very same function. */
 export const RAIL_PROFILE = JSON.stringify(region().railProfile ?? []);
 export const RAIL_CUTTINGS = JSON.stringify(region().railCuttings ?? []);
+/** The underpasses (world/underpass.ts Underpass), for the ground that closes their mouths and the roads baked over them to be left out. */
+export const UNDERPASSES = JSON.stringify(region().underpasses ?? []);
+/** The structures baked by mistake (world/notStructures.ts Patch), for the host to leave undrawn. */
+export const NOT_STRUCTURES = JSON.stringify(region().notStructures ?? []);
 export { GRASS_LIGHT_GLSL } from "../render/grassLight";
 import { SKIN_GLSL, skinTable, vertexCodes } from "../world/skins";
 import { MATTER_GLSL } from "../world/matter";
@@ -822,6 +827,7 @@ let wayYou = { x: 0, z: 0 };
 /** The large map's right-click, or its Enter / G / pad X at its middle: a waypoint there, or cleared if it's there. */
 /** A castle's walls, first drawn: within that box of the map (they're in the world's pack, which the host reads). */
 export function castleAt(x0: number, z0: number, x1: number, z1: number) {
+  if (notStructure(region().notStructures, { x0, z0, x1, z1 })) return;
   castles.push({ x0, z0, x1, z1 });
   floodlights?.round({ x0, z0, x1, z1 });
 }
@@ -1126,7 +1132,7 @@ const clearOf = (x: number, z: number, radius: number) => (obstacles ? resolve(x
 
 /** Read the bake's solids.bin: a u32 count, then each footprint as a u32 length and that many f32s. */
 export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
-  const d = decodeSolids(buffer);
+  const d = withoutThem(decodeSolids(buffer), region().notStructures);
   applySolids(d, tileSize);
   return d.footprints.length;
 }
@@ -1352,7 +1358,7 @@ function regionOfSector(key: string): string | undefined {
 }
 setRegionAt((x, z) => joinedSquares && regionOfSector(`${Math.floor(x / joinedSquares.size)}_${Math.floor(z / joinedSquares.size)}`));
 function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string, at?: At, from?: string): Generator<void, HeldSector> {
-  const geometry = yield* solidSlices(solids);
+  const geometry = withoutThem(yield* solidSlices(solids), region().notStructures, at);
   yield;
   const decks = JSON.parse(decksJson || "{}");
   yield;

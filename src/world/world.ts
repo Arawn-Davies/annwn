@@ -20,6 +20,7 @@ import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, ROAD_LIFT, buildRoadGeometry, drawnAs, parseRoadsJob } from "./roads";
 import { buildStructureGeometry, fillDropouts } from "./structures";
+import { notStructure } from "./notStructures";
 import { type CastleGrid, archOver, carveWalks, layStairs, refine } from "./castlePlan";
 import { dressCastle } from "./castleDrawing";
 import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWaysJob, doorsOf, buildFacadeGeometries, facadeLayout, wallHoles } from "./facades";
@@ -1988,8 +1989,9 @@ export async function loadWorld(
     return true;
   };
   // (on a map of several worlds, each when you're there: a castle 130 km off has no ground to stand on yet)
-  let structuresToCome = manifest.far?.parts ? manifest.structures.filter((s) => !grounded(s)) : [];
-  for (const s of manifest.structures) if (!structuresToCome.includes(s)) await buildStructure(s);
+  const structures = manifest.structures.filter((s) => !notStructure(region().notStructures, { x0: s.x, z0: s.z, x1: s.x + s.cols * s.cell, z1: s.z + s.rows * s.cell }));
+  let structuresToCome = manifest.far?.parts ? structures.filter((s) => !grounded(s)) : [];
+  for (const s of structures) if (!structuresToCome.includes(s)) await buildStructure(s);
   streamStructures = () => {
     const now = structuresToCome.filter(grounded);
     if (!now.length) return;

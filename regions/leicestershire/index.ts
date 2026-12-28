@@ -14,6 +14,13 @@ export const leicestershire: Region = {
     [-764.16,9722,73.92],[-741.96,9869,74.32],[-717.95,10067,74.94],
   ],
   railCuttings: [{x:-760,z:9722,halfWidth:46,halfLength:21,height:73.92}],
+  // Southgates Underpass, Vaughan Way under St Nicholas Circle and Peacock Lane (the heights: the survey's, at the foot of each cutting)
+  underpasses: [{ from: [-1645.54, 5655.39, 56.7], to: [-1709.29, 5520.6, 58], half: 8.2, headroom: 4.6, divided: true, ways: [
+    { id: 24497438, points: [-1704.93, 5519.01, -1641.22, 5654.01], width: 6.5 },
+    { id: 24497442, points: [-1649.86, 5656.72, -1713.64, 5522.19], width: 6.5 },
+  ] }],
+  // the castle's grounds, trees and mound, that the laser scan's tops were taken for walls of
+  notStructures: [{ x0: -1833, z0: 5698, x1: -1585, z1: 5922 }],
   id: "leicestershire",
   teleportNames: ["Leicestershire", "Leics"],
   names: { en: "Leicestershire" },

@@ -30,6 +30,8 @@ export function joinedPack(base: Region, joins: JoinedOn[], packs: Record<string
       gardens: both(out.gardens, moved(r.gardens, at)),
       spots: both(out.spots, moved(r.spots, at)),
       railCuttings: both(out.railCuttings, moved(r.railCuttings, at)),
+      underpasses: both(out.underpasses, (r.underpasses ?? []).map((u) => ({ ...u, from: [u.from[0] + at.x, u.from[1] + at.z, u.from[2]] as typeof u.from, to: [u.to[0] + at.x, u.to[1] + at.z, u.to[2]] as typeof u.to, ways: u.ways.map((w) => ({ ...w, points: movedPoints(w.points, at) })) }))),
+      notStructures: both(out.notStructures, (r.notStructures ?? []).map((p) => ({ x0: p.x0 + at.x, z0: p.z0 + at.z, x1: p.x1 + at.x, z1: p.z1 + at.z }))),
       infill: both(out.infill, (r.infill ?? []).map((b) => ({ ...b, points: movedPoints(b.points, at), region: r.id }))),
       // (one stretch of surveyed line: two put end to end would be a line across the country between them)
       railProfile: out.railProfile ?? r.railProfile?.map(([x, z, h]): [number, number, number] => [x + at.x, z + at.z, h]),
