@@ -11,7 +11,7 @@ int main() {
   while (std::fread(in.data(), 4, 9, stdin) == 9) {
     if (in[0] == 0) {
       out.push_back(channelBed(in[1], in[2], in[3], {in[4], in[5], in[6], in[7]}));
-      out.push_back(0);
+      out.push_back(channelFields(in[2], in[3], {in[4], in[5], in[6], in[7]}));
     } else {
       out.push_back(keptOn(in[1], in[3], in[5], in[7]));
       out.push_back(keptOn(in[2], in[4], in[6], in[8]));

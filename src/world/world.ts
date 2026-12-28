@@ -38,7 +38,7 @@ import { mergePlantsJob } from "./mergePlants";
 import { CellMarks } from "./cellMarks";
 import { type Sector, SectorSet, farStride, groundStride, sectorKey } from "./sectors";
 import { type WorldFiles, plainFiles } from "./joinedFiles";
-import { cutChannels } from "./channel";
+import { channelFields, cutChannels } from "./channel";
 import { type Shore, shoreCells, shoreSurface, withShore } from "./shoreMesh";
 import { sinkUnder } from "./sinkBackdrop";
 import { splitTerracesJob } from "./terraces";
@@ -277,6 +277,7 @@ function shade<T extends THREE.Object3D>(root: T): T {
 const BACKDROP_SAND = new THREE.Color(COVER_COLOURS.sand);
 const BACKDROP_SHORE = new THREE.Color(COVER_COLOURS.shore);
 const BACKDROP_GRASS = new THREE.Color(COVER_COLOURS.grass);
+const BACKDROP_FIELD = new THREE.Color(COVER_COLOURS.field);
 const BACKDROP_HEATH = new THREE.Color(COVER_COLOURS.heath);
 const BACKDROP_ROCK = new THREE.Color(COVER_COLOURS.rock);
 const mixed = new THREE.Color();
@@ -511,14 +512,24 @@ export async function loadWorld(
     const perSide = BACKDROP_PIECES.find((n) => cells % (n * BACKDROP_STRIDE) === 0) ?? 1;
     return { perSide, size: cells / perSide };
   };
+  // (its colour by its height; where a channel's coast is, its grass in the colours of the fields it runs on from)
+  const distantColour = (h: number, x: number, z: number, out: number[]) => {
+    backdropColour(h, out);
+    const grass = Math.min(1, Math.max(0, (h - SEA_LEVEL - 2.5) / 5.5)) * (h - SEA_LEVEL < 250 ? 1 : 0);
+    if (grass > 0)
+      for (const c of manifest.channels ?? []) {
+        const t = grass * channelFields(x, z, c);
+        if (t > 0) [BACKDROP_FIELD.r, BACKDROP_FIELD.g, BACKDROP_FIELD.b].forEach((v, k) => (out[k] += (v - out[k]) * t));
+      }
+  };
   const drawPiece = (d: Backdrop, pi: number, pj: number) => {
     const { perSide, size } = piecesOf(d);
     const window = { i0: pi * size, j0: pj * size, ni: size, nj: size };
     const geometry = buildTerrainGeometry(d.heights, d.samples, d.spacing, BACKDROP_STRIDE, {
       window,
-      colour: (i, j, out) => backdropColour(d.heights[j * d.samples + i], out),
+      colour: (i, j, out) => distantColour(d.heights[j * d.samples + i], d.x0 + i * d.spacing, d.z0 + j * d.spacing, out),
     });
-    if (d.shore) withShore(geometry, d.shore, d, window, backdropColour, BACKDROP_SAND, BACKDROP_ROCK);
+    if (d.shore) withShore(geometry, d.shore, d, window, distantColour, BACKDROP_SAND, BACKDROP_ROCK);
     const had = d.mesh.children[pj * perSide + pi] as THREE.Mesh | undefined;
     if (had) {
       had.geometry.dispose();

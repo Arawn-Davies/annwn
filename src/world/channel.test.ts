@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { SHELF, channelBed, channelCover, channelSea, cutChannels } from "./channel";
+import { SHELF, channelBed, channelCover, channelFields, channelSea, cutChannels } from "./channel";
 
 const box = { x0: 0, z0: 0, x1: 20000, z1: 20000 };
 
@@ -43,6 +43,15 @@ test("sand by the water, rock where it's steep, and its own grass above", () => 
   expect(channelCover(1, 0.05)).toEqual({ sand: 1, rock: 0 });
   expect(channelCover(20, 1.1)).toEqual({ sand: 0, rock: 1 });
   expect(channelCover(30, 0.1)).toEqual({ sand: 0, rock: 0 });
+});
+
+test("the land down to a channel's coast is fields as the tiles by it are, in patches, not one flat green to a ruled line", () => {
+  const seen: number[] = [];
+  for (let x = 6000; x < 12000; x += 100) for (let z = 260; z < 1500; z += 100) seen.push(channelFields(x, z, coast));
+  expect(Math.min(...seen)).toBeGreaterThan(0.3);
+  expect(Math.max(...seen)).toBeLessThanOrEqual(1);
+  expect(Math.max(...seen) - Math.min(...seen)).toBeGreaterThan(0.3);
+  expect(channelFields(6000, coast.z0 - 1, coast)).toBe(0); // outside the channel: as it was
 });
 
 test("the maps' sea is the ground's", () => {

@@ -11,12 +11,14 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 #include <glm/glm.hpp>
 
 #include "channel.h"
+#include "distant.h"
 #include "render.h"
 
 struct PackBlock {
@@ -64,6 +66,7 @@ struct LoadedUnit {
   std::vector<Geometry> far;  // a cheap shape for far away (trees), or empty
   std::vector<std::vector<float>> instances, tints;
   std::vector<PackMesh> meshes;  // what they are (for a unit whose meshes are read when it's loaded)
+  std::vector<DistantPiece> distant;  // the distant ground among them, to stand on
 };
 
 class Pack {
@@ -94,6 +97,8 @@ class Pack {
   LoadedUnit loadNow(int unit);
   /** The web game's floor (decks included) at (x, z), or NaN off the tiles (or off the sectors held). */
   float floorAt(float x, float z) const;
+  /** The distant ground's height at (x, z), where no world has a tile; NaN where one has, or there's none. */
+  float distantAt(float x, float z) const;
   /** Whether the world is in sectors (sectors.json): its floor then comes and goes with them (addFloor, dropFloor). */
   bool sectored() const { return sectored_; }
   /** Which of the joined worlds has the tile at (x, z), or -1. */
@@ -121,6 +126,8 @@ class Pack {
   };
   /** Distant land (mesh `m` of the world `source`, `position` its points) kept below the other worlds' ground. */
   void sinkBackdrop(const PackMesh& m, int source, std::vector<float>& position) const;
+  std::unordered_map<int, std::vector<DistantPiece>> distant_;  // by the unit it came with
+  std::vector<bool> tiled_;     // whether there's a tile, held or not (by the grid below)
   std::vector<Channel> channels_;  // the seas between the worlds: every one's distant ground is let down in them
   void open(const Place& at, std::vector<std::pair<int, int>>& tiles, const std::function<void(float)>& progress);
   std::vector<uint8_t> inflate(const PackBlock& b, int source);

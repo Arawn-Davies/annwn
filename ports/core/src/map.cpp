@@ -15,7 +15,7 @@
 
 namespace {
 
-constexpr unsigned char SEA[3] = {0x3d, 0x6a, 0x8a};  // (MAP_STYLE.water, minimap.ts)
+constexpr unsigned char SEA[3] = {0x3d, 0x6a, 0x8a}, COAST[3] = {0xe4, 0xd8, 0xb0};  // (MAP_STYLE.water and coast, mapStyle.ts)
 constexpr float RANGE = 400;  // metres across, as the web game's corner map
 
 const char* VS = R"(layout(location = 0) in vec2 aPos;  // -1 to 1 across the map's square
@@ -119,16 +119,39 @@ MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int
   }
   if (worlds.size() > 1) uncoast(img, w_, h_, scale_, x0_, z0_, 0, worldAt);
   for (size_t k = 1; k < worlds.size(); k++) join(img, worlds[k], int(k), worldAt);
-  // the sea between the worlds, to about its shore, wherever there's no world's own ground
+  // the sea between the worlds, to its own shore (channel.h) and with the line along it, wherever there's no world's own ground
   for (const Pack::Place& w : worlds) {
     const Channel& c = w.sea;
     if (c.x1 <= c.x0) continue;
-    const float in = CHANNEL_SHELF / 2;
-    const int px0 = std::max(0, int((c.x0 + in - x0_) * scale_)), px1 = std::min(w_, int((c.x1 - in - x0_) * scale_));
-    const int py0 = std::max(0, int((c.z0 + in - z0_) * scale_)), py1 = std::min(h_, int((c.z1 - in - z0_) * scale_));
+    const int px0 = std::max(1, int((c.x0 - x0_) * scale_)), px1 = std::min(w_ - 1, int((c.x1 - x0_) * scale_));
+    const int py0 = std::max(1, int((c.z0 - z0_) * scale_)), py1 = std::min(h_ - 1, int((c.z1 - z0_) * scale_));
+    const int across = px1 - px0 + 2;
+    if (px1 <= px0 || py1 <= py0) continue;
+    std::vector<char> sea(size_t(across) * size_t(py1 - py0 + 2));  // (a pixel over, all round)
+    const auto wet = [&](int x, int y) -> char& { return sea[size_t(y - py0 + 1) * across + (x - px0 + 1)]; };
     for (int y = py0; y < py1; y++)
-      for (int x = px0; x < px1; x++)
-        if (worldAt(x0_ + (float(x) + 0.5f) / scale_, z0_ + (float(y) + 0.5f) / scale_) < 0) std::copy_n(SEA, 3, &img[(size_t(y) * w_ + x) * 3]);
+      for (int x = px0; x < px1; x++) {
+        const float wx = x0_ + (float(x) + 0.5f) / scale_, wz = z0_ + (float(y) + 0.5f) / scale_;
+        wet(x, y) = channelBed(10, wx, wz, c) < 0 && worldAt(wx, wz) < 0;
+      }
+    for (int y = py0; y < py1; y++)
+      for (int x = px0; x < px1; x++) {
+        unsigned char* const to = &img[(size_t(y) * w_ + x) * 3];
+        bool same = true;
+        for (int j = y - 1; j <= y + 1; j++)
+          for (int i = x - 1; i <= x + 1; i++) same &= wet(i, j) == wet(x, y);
+        if (same) {
+          if (wet(x, y)) std::copy_n(SEA, 3, to);
+          continue;
+        }
+        if (worldAt(x0_ + (float(x) + 0.5f) / scale_, z0_ + (float(y) + 0.5f) / scale_) >= 0) continue;
+        // by the shore: how much of it's sea, looked at over a little more than itself, or the line's a flight of steps
+        int in = 0;
+        for (int j = 0; j < 8; j++)
+          for (int i = 0; i < 8; i++) in += channelBed(10, x0_ + (float(x) + (float(i) + 0.5f) / 4 - 0.5f) / scale_, z0_ + (float(y) + (float(j) + 0.5f) / 4 - 0.5f) / scale_, c) < 0;
+        const float t = float(in) / 32;  // (0 land, 1 the line, 2 sea)
+        for (int k = 0; k < 3; k++) to[k] = (unsigned char)(t < 1 ? float(to[k]) + (float(COAST[k]) - float(to[k])) * t : float(COAST[k]) + (float(SEA[k]) - float(COAST[k])) * (t - 1));
+      }
   }
   glGenTextures(1, &texture_);
   glBindTexture(GL_TEXTURE_2D, texture_);
@@ -157,7 +180,7 @@ MapView::MapView(const std::vector<Pack::Place>& worlds, const std::function<int
 
 // A world's picture has a coast along every edge its ground stops at. Where another's ground goes on there's none.
 void MapView::uncoast(std::vector<unsigned char>& img, int w, int h, float scale, float x0, float z0, int world, const std::function<int(float, float)>& worldAt) {
-  constexpr unsigned char COAST[3] = {0xe4, 0xd8, 0xb0}, LAND[3] = {0x3f, 0x5a, 0x35};  // (MAP_STYLE, minimap.ts)
+  constexpr unsigned char LAND[3] = {0x3f, 0x5a, 0x35};  // (MAP_STYLE, minimap.ts)
   constexpr float NEAR = 200;  // metres: a few of the picture's pixels
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++) {

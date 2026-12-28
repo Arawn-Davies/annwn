@@ -522,7 +522,9 @@ float App::cutBed(float x, float z, float terrain) const {
 
 float App::floorAt(float x, float z) const {
   const float h = pack_->floorAt(x, z);
-  return std::isnan(h) ? seaLevel_ : cutBed(x,z,h);
+  if (!std::isnan(h)) return cutBed(x, z, h);
+  const float far = pack_->distantAt(x, z);  // (past the tiles)
+  return std::isnan(far) ? seaLevel_ : far;
 }
 
 /** What becomes of a mesh of the world's where a bomb's been (src/world/devastation.ts wasteKind, the same). */
@@ -537,7 +539,8 @@ static int wasteKind(const std::string& name) {
 
 int App::lookOf(const PackMesh& pm) const {
   // (found once per mesh, by its name, then kept)
-  if (pm.lookId == -2) pm.lookId = looks_ ? looks_->index(pm.look) : -1;
+  // (the distant ground's baked as plain paint: now you can walk on it, it's ground like any other)
+  if (pm.lookId == -2) pm.lookId = looks_ ? looks_->index(pm.name.rfind("backdrop", 0) == 0 ? "ground" : pm.look) : -1;
   return pm.lookId;
 }
 
@@ -1231,7 +1234,11 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         // throughout, and only seen past the tiles) every 2nd (any coarser and it bulges up through the valleys)
         int lod = 0;
         if (!dr.mesh.lods.empty()) {
-          if (big || dr.mesh.gridStep >= 50) lod = 1;
+          if (big || dr.mesh.gridStep >= 50) {
+            // (where the sea between two worlds has cut a coast in it, that's a great deal finer: from 5 km off, every point)
+            const bool coast = dr.mesh.lods[0].second * 7 > dr.mesh.lods.back().first * 2;
+            lod = coast && std::hypot(std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z})) > 5000 ? 0 : 1;
+          }
           else {
             const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
             const float want = std::hypot(dx, dz) / ((75 - 25 * flightLod_) * renderDistance_) / std::max(dr.mesh.gridStep, 0.01f);

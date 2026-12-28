@@ -12,7 +12,7 @@ const grid = () => {
   return { g, shore: shoreCells(g, before, [sea]) };
 };
 const drawn = ({ g, shore }: ReturnType<typeof grid>, window = { i0: 0, j0: 0, ni: 80, nj: 80 }) =>
-  withShore(buildTerrainGeometry(g.heights, g.samples, g.spacing, 1, { window, colour: (_i, _j, o) => o.fill(0.5) }), shore, g, window, (_h, o) => o.fill(0.5), new THREE.Color(1, 1, 0), new THREE.Color(1, 0, 0));
+  withShore(buildTerrainGeometry(g.heights, g.samples, g.spacing, 1, { window, colour: (_i, _j, o) => o.fill(0.5) }), shore, g, window, (_h, _x, _z, o) => o.fill(0.5), new THREE.Color(1, 1, 0), new THREE.Color(1, 0, 0));
 
 test("only the cells the coast runs through are cut finer, and there the ground's the coast's own", () => {
   const { g, shore } = grid();

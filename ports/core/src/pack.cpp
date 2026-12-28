@@ -116,6 +116,8 @@ Pack::Pack(const std::vector<Place>& worlds, std::function<void(float)> progress
   tw_ = x1 - x0 + 1;
   th_ = z1 - z0 + 1;
   tileIndex_.assign(size_t(tw_) * th_, -1);
+  tiled_.assign(size_t(tw_) * th_, false);
+  for (const auto& [tx, tz] : tiles) tiled_[size_t(tz - tz0_) * tw_ + (tx - tx0_)] = true;
   // a world in sectors: each sector's floor added as it's held (addFloor), not the whole map's read now
   if (!sectored_)
     for (size_t k = 0; k < tiles.size(); k++) tileIndex_[size_t(tiles[k].second - tz0_) * tw_ + (tiles[k].first - tx0_)] = int(k);
@@ -297,6 +299,18 @@ float Pack::floorAt(float x, float z) const {
   return d + (1 - u) * (b - d) + (1 - v) * (c - d);
 }
 
+float Pack::distantAt(float x, float z) const {
+  const int tx = int(std::floor(x / tileSize_)), tz = int(std::floor(z / tileSize_));
+  if (tx >= tx0_ && tz >= tz0_ && tx < tx0_ + tw_ && tz < tz0_ + th_ && tiled_[size_t(tz - tz0_) * tw_ + (tx - tx0_)]) return NAN;
+  float top = NAN;  // (two worlds' may lie over each other: the higher's the one you see)
+  for (const auto& [unit, pieces] : distant_)
+    for (const DistantPiece& p : pieces) {
+      const float h = p.at(x, z);
+      if (!std::isnan(h) && !(h <= top)) top = h;
+    }
+  return top;
+}
+
 std::vector<uint8_t> Pack::inflate(const PackBlock& b, int source) {
   std::vector<uint8_t> z(b.size), out(b.raw);
   {
@@ -344,11 +358,13 @@ std::vector<PackMesh> Pack::meshesOf(int unit) {
 void Pack::adopt(LoadedUnit& l) {
   PackUnit& u = units_[size_t(l.unit)];
   if (u.lazy) u.meshes = std::move(l.meshes);
+  if (!l.distant.empty()) distant_[l.unit] = std::move(l.distant);
 }
 
 void Pack::forget(int unit) {
   PackUnit& u = units_[size_t(unit)];
   if (u.lazy) std::vector<PackMesh>().swap(u.meshes);
+  distant_.erase(unit);
 }
 
 // The original packs retain the ordered 24-vertex boxes from buildBarbedWire,
@@ -431,7 +447,12 @@ LoadedUnit Pack::load(int unit) {
     const uint16_t* pq = reinterpret_cast<const uint16_t*>(p.data());
     a.position.resize(n * 3);
     for (size_t i = 0; i < n * 3; i++) a.position[i] = m.origin[int(i % 3)] + pq[i] / 65535.0f * m.extent[int(i % 3)];
-    if (m.name.rfind("backdrop", 0) == 0) sinkBackdrop(m, units_[size_t(unit)].source, a.position);
+    const bool distant = m.name.rfind("backdrop", 0) == 0;
+    std::vector<float> before;  // (the distant ground's heights, before the seas between the worlds)
+    if (distant) {
+      for (size_t i = 0; i < n; i++) before.push_back(a.position[i * 3 + 1]);
+      sinkBackdrop(m, units_[size_t(unit)].source, a.position);
+    }
     const std::vector<uint8_t> q = inflate(m.normal, units_[size_t(unit)].source);
     need(q, n * 4, "normals");
     a.normal.resize(n * 3);
@@ -466,6 +487,10 @@ LoadedUnit Pack::load(int unit) {
     if (m.name.rfind("barriers:barbed:", 0) == 0) addFenceWire(out.geometry.back());
     // terrain grids (the tiles, the backdrop): their coarser versions for far away, made here off the main thread
     if (!m.instance.present() && (m.name.rfind("tile", 0) == 0 || units_[size_t(unit)].kind == PackUnit::Always)) addGridLods(out.geometry.back());
+    if (distant) {
+      static const ShoreColours paint{rgb(0xcdbf90), rgb(0x9c9379), rgb(0x7b776d), rgb(0x7b964c)};  // (COVER_COLOURS, src/shared/look.ts)
+      out.distant.push_back(layDistant(out.geometry.back(), glm::vec3(m.matrix[3]), before, channels_, paint));
+    }
     std::vector<float> inst, tint;
     if (m.instance.present()) {
       const std::vector<uint8_t> b = inflate(m.instance, units_[size_t(unit)].source);

@@ -76,7 +76,7 @@ export function shoreSurface(shore: Shore, spacing: number, x: number, z: number
 
 /** A piece of the grid's ground (terrainMesh.ts, stride 1, no skirt; `window` its cells) with its shore's cells cut finer. */
 export function withShore(g: THREE.BufferGeometry, shore: Shore, grid: Grid, window: { i0: number; j0: number; ni: number; nj: number },
-  colour: (h: number, out: number[]) => void, sand: THREE.Color, rock: THREE.Color): THREE.BufferGeometry {
+  colour: (h: number, x: number, z: number, out: number[]) => void, sand: THREE.Color, rock: THREE.Color): THREE.BufferGeometry {
   const { i0, j0, ni, nj } = window, step = grid.spacing / SPLIT;
   const found: { i: number; j: number; f: Float32Array }[] = [];
   const old = g.getIndex()!.array, index: number[] = [];
@@ -105,7 +105,7 @@ export function withShore(g: THREE.BufferGeometry, shore: Shore, grid: Grid, win
         const a0 = Math.max(0, a - 1), a1 = Math.min(SPLIT, a + 1), b0 = Math.max(0, b - 1), b1 = Math.min(SPLIT, b + 1);
         const sx = (f[b * N + a0] - f[b * N + a1]) / ((a1 - a0) * step), sz = (f[b0 * N + a] - f[b1 * N + a]) / ((b1 - b0) * step), len = Math.hypot(sx, 1, sz);
         normal.set([sx / len, 1 / len, sz / len], v * 3);
-        colour(h, rgb);
+        colour(h, grid.x0 + x, grid.z0 + z, rgb);
         const cover = channelCover(h, Math.hypot(sx, sz));
         c.setRGB(rgb[0], rgb[1], rgb[2], THREE.ColorManagement.workingColorSpace).lerp(sand, cover.sand).lerp(rock, cover.rock);
         colours.set([c.r, c.g, c.b], v * 3);

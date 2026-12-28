@@ -72,6 +72,13 @@ export function channelCover(height: number, slope: number): { sand: number; roc
   return { sand: (1 - rock) * (1 - smooth((height - 2.5) / 2.5)), rock };
 }
 
+/** How far the grass on the land down to a channel's coast is the colour of fields, in patches (0 to 1): the tiles it runs
+ * on from are fields and hedges, and one flat green up to them showed their edge as a ruled line. */
+export function channelFields(x: number, z: number, c: Channel): number {
+  const d = Math.min(x - c.x0, z - c.z0, c.x1 - x, c.z1 - z);
+  return smooth(d / 250) * (0.7 + 0.3 * noise(x, z, 420, 13));
+}
+
 /** Cut the channels through a grid of distant ground (`spacing` apart, its corner at (x0, z0)). */
 export function cutChannels(heights: Float32Array, g: { samples: number; spacing: number; x0: number; z0: number }, channels: Channel[]): void {
   for (const c of channels) {

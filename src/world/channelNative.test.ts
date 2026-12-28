@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { keptOn } from "../ui/minimap";
-import { channelBed } from "./channel";
+import { channelBed, channelFields } from "./channel";
 
 const compiler = ["c++", "clang++", "g++"].find((c) => spawnSync(c, ["--version"]).status === 0);
 
@@ -21,7 +21,7 @@ test.skipIf(!compiler)("the native games' sea between two worlds, and their larg
     for (let z = 35000; z < 40000; z += 290)
       for (const h of [120, 3, -20]) {
         asked.push(0, h, x, z, box.x0, box.z0, box.x1, box.z1, 0);
-        web.push(channelBed(h, x, z, box), 0);
+        web.push(channelBed(h, x, z, box), channelFields(x, z, box));
       }
   for (const range of [400, 60000, 150000, 400000])
     for (const [x, z] of [[0, 0], [-90000, 90000], [161900, -64700], [50000, 49000]]) {

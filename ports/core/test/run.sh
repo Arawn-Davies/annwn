@@ -12,4 +12,6 @@ glm=$(find ports/desktop/out -maxdepth 2 -name CMakeCache.txt -exec sed -n 's/^g
 if [ -n "$glm" ]; then
   c++ -std=c++17 -O1 -Wall -Wextra -isystem "$glm" -o ports/build/tests/underfoot ports/core/test/underfoot_test.cpp ports/core/src/underfoot.cpp
   ports/build/tests/underfoot
+  c++ -std=c++17 -O1 -Wall -Wextra -isystem "$glm" -o ports/build/tests/distant ports/core/test/distant_test.cpp ports/core/src/distant.cpp
+  ports/build/tests/distant
 fi
