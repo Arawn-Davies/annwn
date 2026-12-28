@@ -115,7 +115,7 @@ export function districtAt(data: Places, x: number, z: number, y: number, split:
   if (mark) return mark.name;
   const near = settlement(places, x, z);
   const area = localAreas(data.areas, x, z).find((a) => inside(a.points, x, z));
-  if (area) return TOWN_AREAS.has(area.kind) && near ? `${area.name}, ${near.name}` : area.name;
+  if (area) return TOWN_AREAS.has(area.kind) && near && near.name !== area.name ? `${area.name}, ${near.name}` : area.name;
   if (!near) {
     // out in the country: near the nearest town, village or hamlet (or, with none at all, the open country)
     let closest: Place | undefined;

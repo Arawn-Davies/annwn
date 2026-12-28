@@ -20,6 +20,11 @@ test("in a named area, you're in it; the smallest one wins where they overlap", 
   expect(districtAt(data, -2500, -2500, 2)).toBe("Morfa Harlech");
 });
 
+test("a town whose built-up area has its own name is said once", () => {
+  const one = parsePlaces({ places: [{ name: "Harlech", kind: "town", x: 0, z: 0 }], areas: [{ name: "Harlech", kind: "residential", points: [-200, -200, 200, -200, 200, 200, -200, 200] }] });
+  expect(districtAt(one, 50, 50, 60)).toBe("Harlech");
+});
+
 test("in Harlech the town splits into upper and lower by height", () => {
   expect(districtAt(data, 0, 300, 70)).toBe("Harlech · Upper Town");
   expect(districtAt(data, -300, 0, 8)).toBe("Harlech · Lower Town");
