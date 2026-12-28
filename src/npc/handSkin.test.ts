@@ -23,11 +23,13 @@ function rim(faces: Uint32Array): Set<number> {
 test("the finer hands join the arms with no gap: at the wrist they're the body's own points, its shading and its colour", () => {
   for (const sex of sexes) {
     const form = bodyForm(sex, "Regular"), { pool, faces } = hands(sex), edge = [...rim(faces)], colour = handColours(tones.Olive, sex === "Female", true), skin = new T.Color(tones.Olive);
-    const old = [...rim(handsApart().hands)].map((i) => new T.Vector3().fromArray(form.skin, 3 * i)), at = new T.Vector3();
+    const old = [...rim(handsApart().hands)].map((i) => ({ at: new T.Vector3().fromArray(form.skin, 3 * i), faces: new T.Vector3().fromArray(form.normal, 3 * i).normalize() })), at = new T.Vector3(), faced = new T.Vector3();
     expect(edge.length).toBe(old.length);
     for (const i of edge) {
       at.fromArray(pool.at, 3 * i);
-      expect(Math.min(...old.map((p) => p.distanceTo(at)))).toBeLessThan(1e-6);
+      const same = old.filter((p) => p.at.distanceTo(at) < 1e-6);
+      expect(same.length).toBeGreaterThan(0);
+      expect(Math.max(...same.map((p) => p.faces.dot(faced.fromArray(pool.normal, 3 * i))))).toBeGreaterThan(0.9995); // (within 2 degrees)
       expect(Math.abs(colour[3 * i] / skin.r - 1) + Math.abs(colour[3 * i + 1] / skin.g - 1) + Math.abs(colour[3 * i + 2] / skin.b - 1)).toBeLessThan(0.05);
     }
   }

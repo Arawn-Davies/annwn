@@ -55,7 +55,7 @@ function handOf(form: Form): Hand {
   for (let i = 0; i < n; i++) number.set(i, i);
   fine.forEach((p, i) => { let k = number.get(p); if (k === undefined) number.set(p, (k = number.size)); fine[i] = k; });
   const keep = Uint32Array.from(number.keys()), m = keep.length;
-  // each new point goes with the bones of those it's between
+  // each new point goes with the bones of those it's between (whichever body's first: they only differ at the neck and chest)
   const bone = new Uint8Array(4 * m), other = new Uint8Array(4 * m), share = new Float32Array(4 * m), sum = new Map<number, number>();
   for (const [at, i] of keep.entries()) {
     const from = i < n ? [i] : i < n + E ? [ends[2 * (i - n)], ends[2 * (i - n) + 1]] : [0, 1, 2, 3].map((k) => quads[4 * (i - n - E) + k]);
