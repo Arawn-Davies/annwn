@@ -7,6 +7,8 @@ import math
 
 import numpy as np
 
+from .parallel import LIGHT, parallel_map, workers_wanted
+
 SEED = 7411
 HALF_E, HALF_N = 7424, 5120  # the map's box, whole tiles of 256 m
 SEA_BED = -3.0  # (the pipeline's own: open sea this deep is left out of the game's download)
@@ -433,16 +435,28 @@ def _patch(x, y):
     return np.maximum(out, SEA_BED)
 
 
-def land(x, y):
-    """The ground's height over a grid: its columns `x` (rising), its rows `y` (rising or falling)."""
+def _square(xs, ys):
+    """One square of the ground, or None where it's open sea."""
+    few = lambda v: v[np.unique(np.linspace(0, v.size - 1, 9).astype(int))]
+    return _patch(xs, ys).astype(np.float32) if inland(*np.meshgrid(few(xs), few(ys))).max() > -420 else None
+
+
+def _square_of(job):
+    return _square(*job)
+
+
+def land(x, y, workers=None):
+    """The ground's height over a grid: its columns `x` (rising), its rows `y` (rising or falling). A square at a time,
+    the open sea left as it is (at 1 m the whole is 150 million cells), over `workers` processes (none given: the
+    machine's cores less two, or just this one for a few squares)."""
     x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
     out = np.full((y.size, x.size), SEA_BED, dtype=np.float32)
-    few = lambda v: v[np.unique(np.linspace(0, v.size - 1, 9).astype(int))]
-    for j in range(0, y.size, 256):  # (a square at a time, the open sea left as it is: at 1 m the whole is 150 million cells)
-        for i in range(0, x.size, 256):
-            xs, ys = x[i : i + 256], y[j : j + 256]
-            if inland(*np.meshgrid(few(xs), few(ys))).max() > -420:
-                out[j : j + 256, i : i + 256] = _patch(xs, ys)
+    at = [(j, i) for j in range(0, y.size, 256) for i in range(0, x.size, 256)]
+    if workers is None:
+        workers = workers_wanted(LIGHT) if len(at) > 16 else 1
+    for (j, i), square in zip(at, parallel_map(_square_of, [(x[i : i + 256], y[j : j + 256]) for j, i in at], workers, chunksize=4)):
+        if square is not None:
+            out[j : j + 256, i : i + 256] = square
     return out
 
 

@@ -3,6 +3,7 @@
 Its checksum is of what makes it (the code, and the snapshot whose buildings stand in the surface), not of its pixels:
 the last bit of a sine isn't the same on every machine, and a height a hair different is still the same island."""
 
+import functools
 import hashlib
 import json
 import math
@@ -86,10 +87,18 @@ def _castle(part, under, within, ring, px, py):
     part[keep & (np.abs(xx - cx - 9) < 4) & (np.abs(yy - cy) < 4)] = yard + CASTLE_TOWER + 2
 
 
+@functools.lru_cache(maxsize=1)
+def ground_of(step: int) -> np.ndarray:
+    """The bare ground at a raster's spacing, kept: the two 1 m ones both start from it, and it's most of the work."""
+    ground = land.land(*cells(next(kind for kind, s in STEP.items() if s == step)))
+    ground.flags.writeable = False
+    return ground
+
+
 def heights(kind: str, snapshot: Path) -> np.ndarray:
     """One raster's heights, north row first."""
     x, y = cells(kind)
-    ground = land.land(x, y)
+    ground = ground_of(STEP[kind])
     if kind == "terrain50":
         return np.where(ground < 0.6, 0.0, ground).astype(np.float32)  # (the sea flat, as the survey's own has it)
     if kind == "dsm":
@@ -118,7 +127,7 @@ def make(source, cache_dir: Path) -> Path:
     values = heights(source.kind, snapshot)
     step = STEP[source.kind]
     part = dest.with_name(f".{dest.name}.part")
-    ds = gdal.GetDriverByName("GTiff").Create(str(part), values.shape[1], values.shape[0], 1, gdal.GDT_Float32, ["COMPRESS=DEFLATE", "TILED=YES"])
+    ds = gdal.GetDriverByName("GTiff").Create(str(part), values.shape[1], values.shape[0], 1, gdal.GDT_Float32, ["COMPRESS=DEFLATE", "TILED=YES", "NUM_THREADS=ALL_CPUS"])
     ds.SetGeoTransform((ORIGIN_E - land.HALF_E, step, 0, ORIGIN_N + land.HALF_N, 0, -step))
     srs = osr.SpatialReference()
     srs.ImportFromEPSG(27700)

@@ -5,7 +5,7 @@ name = "island-dtm"
 kind = "dtm"
 url = "made:regions/afallon/osm/osm.json"
 window = [192576, 314880, 207424, 325120]
-sha256 = "3bba8da7a32241b8f3a6a3aacf3b9df11bdb80625d49c06db6b4226a2499d731"
+sha256 = "7d77c8815db96d6fba1f270a629dee9c4a35cd5b8903e63594db807a7772f17e"
 licence = "Made for this game"
 attribution = "Ynys Afallon is made up."
 
@@ -14,7 +14,7 @@ name = "island-dsm"
 kind = "dsm"
 url = "made:regions/afallon/osm/osm.json"
 window = [192576, 314880, 207424, 325120]
-sha256 = "3e8b661435c1d28e6f096343ae0a7303df457b246fa468758738fc742f495cc5"
+sha256 = "578ffd56f8a5d29ff6d083faf9fe403b248e4a8646fdf579bfa1bae02393bf95"
 licence = "Made for this game"
 attribution = "Ynys Afallon is made up."
 
@@ -22,7 +22,7 @@ attribution = "Ynys Afallon is made up."
 name = "island-far"
 kind = "terrain50"
 url = "made:regions/afallon/osm/osm.json"
-sha256 = "c17e7abd95104f816851e0187efd9938cc4300cdc3da401a22a1a102ef97b93f"
+sha256 = "1f2d10a30b03f57fe8ec64eb7d291ba514b32a2fd34c4adfc3389cb8fae6809f"
 licence = "Made for this game"
 attribution = "Ynys Afallon is made up."
 

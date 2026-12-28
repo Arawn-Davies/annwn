@@ -139,6 +139,28 @@ def test_the_railway_calls_at_eight_stations_on_one_line(isle):
     assert len(out["loops"]) == 2 and len(out["bridges"]) == 3 and out["branches"] == []
 
 
+def test_the_ground_is_the_same_to_the_bit_over_one_core_or_many():
+    x, y = np.arange(256.5, 1556.0), np.arange(-2700.5, -3900.0, -1)
+    one = land.land(x, y, workers=1)
+    assert (one > 0.2).any() and (one < 0).any()  # (coast, so there's land and sea in it)
+    np.testing.assert_array_equal(one, land.land(x, y, workers=3))
+
+
+def test_the_bare_ground_is_worked_out_once_for_both_its_rasters(monkeypatch):
+    asked = []
+    real = land.land
+    monkeypatch.setattr(land, "land", lambda x, y: asked.append(1) or real(x, y))
+    monkeypatch.setattr(made, "cells", lambda kind: (np.arange(-300.5, 300.0), np.arange(-2200.5, -2800.0, -1)))
+    made.ground_of.cache_clear()
+    try:
+        bare, stood = made.heights("dtm", PACK / "osm" / "osm.json"), made.heights("dsm", PACK / "osm" / "osm.json")
+        assert len(asked) == 1
+        assert (stood >= bare).all() and (stood > bare).any()
+        np.testing.assert_array_equal(bare, made.heights("dtm", PACK / "osm" / "osm.json"))  # (what stands on it isn't left on it)
+    finally:
+        made.ground_of.cache_clear()
+
+
 def test_buildings_the_castle_and_the_woods_stand_up_from_the_ground():
     x, y = np.arange(-60.0, 60.0), np.arange(60.0, -60.0, -1)
     ground = np.full((y.size, x.size), 10.0)
