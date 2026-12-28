@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { seeded, windTime } from "./grove";
 
 const CELL = 8;
+const REACH = 0.36; // metres a tuft its full size leans out from its root, its longest blades in a breeze
 const density: Record<string, number> = {
   field: 1, grass: 0.62, gardens: 0.2, fairway: 0.14, heath: 1.3, woodland: 0.65, marsh: 1.6,
 };
@@ -93,6 +94,10 @@ export function meadow(scene: THREE.Object3D, world: Ground, blocked: (x: number
     const rand = seeded(Math.imul(cx, 19349663) ^ Math.imul(cz, 73856093));
     const { grass, plants } = cell;
     grass.count = plants.count = 0;
+    // (by a kerb or a wall no tuft leans over it either; out in a field there's nothing to look for)
+    let by = false;
+    for (let j = 0; j <= CELL && !by; j++) for (let i = 0; i <= CELL && !by; i++) by = blocked(cx * CELL + i, cz * CELL + j);
+    const over = (x: number, z: number, r: number) => blocked(x - r, z) || blocked(x + r, z) || blocked(x, z - r) || blocked(x, z + r);
     for (let i = 0; i < capacity; i++) {
       const x = (cx + rand()) * CELL, z = (cz + rand()) * CELL;
       const cover = world.coverAt(x, z);
@@ -105,6 +110,7 @@ export function meadow(scene: THREE.Object3D, world: Ground, blocked: (x: number
       const plant = plants.count < 56 && rand() < 0.045 + 0.08 * variation;
       const mesh = plant ? plants : grass;
       const size = (0.64 + rand() * 0.56 + variation * 0.27) * (plant ? 1.38 : 1);
+      if (by && over(x, z, REACH * size)) continue;
       m.makeRotationY(rand() * Math.PI * 2);
       m.scale(scale.set(size, height * size, size)).setPosition(x, y, z);
       mesh.setMatrixAt(mesh.count, m);

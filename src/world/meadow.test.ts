@@ -85,3 +85,24 @@ test.each([true,false])("render distance changes scenery while stationary (nativ
   expect(extent(1.5)).toBe(high);
   expect(scene.children.length).toBe(allocated);
 });
+
+test("by a kerb no blade leans out over the pavement, and the grass still comes up close to it", () => {
+  const scene = new THREE.Scene(), kerb = 3.3;
+  grow(meadow(scene, flat, (x) => x > kerb && x < kerb + 2), new THREE.Vector3(0, 8, 0));
+  const p = new THREE.Vector3(), m = new THREE.Matrix4();
+  let over = 0, nearest = Infinity;
+  for (const mesh of tufts(scene)) {
+    const at = mesh.geometry.getAttribute("position");
+    for (let k = 0; k < mesh.count; k++) {
+      mesh.getMatrixAt(k, m);
+      if (m.elements[12] > kerb) continue;
+      for (let i = 0; i < at.count; i++) {
+        p.fromBufferAttribute(at, i).applyMatrix4(m);
+        over = Math.max(over, p.x - kerb);
+        nearest = Math.min(nearest, kerb - p.x);
+      }
+    }
+  }
+  expect(over).toBeLessThan(0.03);
+  expect(nearest).toBeLessThan(0.1);
+});
