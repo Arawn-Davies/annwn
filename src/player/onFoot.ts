@@ -7,7 +7,7 @@ import { burnNitrous } from "./car";
 import { fuelRules, powered } from "../game/fuel";
 import { type GodState, keepNitrous } from "../game/god";
 import { type BodyPose, KNEELING, LYING, POSE, STANDING, between, collapse, crouch, flail, hipsOver, hop, jetting, spread, tuck } from "./poses";
-import { CHUTE_FALL, HOP_CLEAR, type WalkInput, type Walker, fallDamage, stepWalker } from "./walker";
+import { CHUTE_FALL, HOP_CLEAR, type WalkInput, type Walker, fallDamage, stepWalker, stridesIn } from "./walker";
 
 /** m/s: getting out no faster than this, you just step out. */
 export const STEP_OUT = 3;
@@ -238,7 +238,20 @@ export function createOnFoot() {
         if (!ejecting && chute === "packed" && (!pack.worn || (!pack.unlimitedFuel && pack.fuel <= 0)) && wasUp && (pressed || (w.vy < -12 && high < OPEN_BY))) chute = "open";
         const open = chute === "open", free = wasUp && !open && air > 1.2;
         carry(w, dt, solid, floorAt);
-        stepWalker(w, { ...input, forward: f, right: r, jump: jump && !free, parachute: open, pace: (input.pace ?? 1) * (free ? 2.6 : 1) }, yaw, dt, floorAt);
+        const walk = { ...input, forward: f, right: r, jump: jump && !free, parachute: open, pace: (input.pace ?? 1) * (free ? 2.6 : 1) };
+        // (a little at a time however fast you go, each bit stopped by what's solid; the last bit's the caller's to ask)
+        const strides = stridesIn(walk, dt);
+        let landed = 0;
+        for (let k = 0; k < strides; k++) {
+          stepWalker(w, walk, yaw, dt / strides, floorAt);
+          landed = Math.max(landed, w.landed ?? 0);
+          walk.jump = false;
+          if (k === strides - 1) break;
+          const c = solid(w.pos.x, w.pos.z, !w.grounded && w.pos.y - floorAt(w.pos.x, w.pos.z) > HOP_CLEAR);
+          w.pos.x = c.x;
+          w.pos.z = c.z;
+        }
+        w.landed = landed;
         // (the air holds you to so many metres a second, down and along)
         w.vy = Math.max(w.vy, open ? -CHUTE_FALL : -TERMINAL);
         const keep = Math.exp(-(open ? 1.1 : w.grounded ? 0 : 0.12) * dt);

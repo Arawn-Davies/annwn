@@ -41,6 +41,12 @@ export const inWater = (feet: number, at: { floor: number; swimming: boolean }):
 
 const WALK_SPEED = 2.5; // metres per second
 const RUN_SPEED = 6;
+/** Metres: the longest step on foot made in one go before what's solid is asked. A quicker one (God Mode's pace, a slow
+ * frame, falling freely) is cut into several (onFoot.ts), or it'd land you past a wall's middle and out of its far side. */
+const STRIDE = 0.25;
+/** How many short steps a frame's walking is made in. */
+export const stridesIn = (input: Pick<WalkInput, "forward" | "right" | "run" | "pace">, dt: number): number =>
+  Math.max(1, Math.min(80, Math.ceil(((input.run ? RUN_SPEED : WALK_SPEED) * (input.pace ?? 1) * Math.min(1, Math.hypot(input.forward, input.right)) * dt) / STRIDE - 1e-6)));
 const GRAVITY = 20; // metres per second squared
 const JUMP_SPEED = 6; // about 0.9 m high
 const STEP_DOWN = 0.6; // metres the walker will step down without falling

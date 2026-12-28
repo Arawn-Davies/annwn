@@ -1230,13 +1230,38 @@ let sectorSet: SectorSet | undefined;
 // needs nearby sectors. Keep distant data packed until the player approaches.
 const stagedSectors = new Map<string, Generator<void, HeldSector>>();
 let sectorCentre: { x: number; z: number } | undefined;
-function nearSector(key: string): boolean {
+function nearSector(key: string, reach = 1400): boolean {
   if (!sectorSet || !sectorCentre) return true;
   const [i, j] = key.split("_").map(Number);
   const { x, z } = sectorCentre, size = sectorSet.size;
   const dx = Math.max(i * size - x, 0, x - (i + 1) * size);
   const dz = Math.max(j * size - z, 0, z - (j + 1) * size);
-  return dx * dx + dz * dz <= 1400 ** 2;
+  return dx * dx + dz * dz <= reach ** 2;
+}
+/** Metres: on foot or driving, a sector this close has to be solid now, however long the frame takes. */
+const SOLID_NOW = 150;
+/** The sectors read that you're in or all but in made solid in one go. A few milliseconds a frame, the one you'd just been
+ * put in (a teleport) took 25 seconds, its houses drawn after five: you ran through every one of them. Not in the air: a
+ * plane passes over, and a held-up frame there is only a jolt. */
+function solidUnderfoot(): void {
+  const mode = you?.controls.mode();
+  if (!sectorCentre || mode === "fly" || mode === "pilot") return;
+  for (const [key, decoder] of decoding) {
+    if (!nearSector(key, SOLID_NOW)) continue;
+    let read = decoder.next();
+    while (!read.done) read = decoder.next();
+    decoding.delete(key);
+    pendingSectors.set(key, read.value);
+    sectorJobs.set(key, sectorIndexer(read.value, heldIndices()));
+  }
+  for (const [key, h] of pendingSectors) {
+    if (!nearSector(key, SOLID_NOW)) continue;
+    const job = sectorJobs.get(key)!;
+    while (!job.step(2048));
+    pendingSectors.delete(key);
+    heldSectors.set(key, h);
+    sectorsReady = true;
+  }
 }
 /** Whether the ground at (x, z) is in with its bridges and all (its sector held, not only read). */
 const groundHeld = (x: number, z: number): boolean =>
@@ -1424,6 +1449,7 @@ export function addSector(key: string, solids: ArrayBuffer, decksJson: string, r
  */
 export function sectorWork(ms: number): boolean {
   const until = Date.now() + (ms > 0 ? ms : Infinity);
+  if (ms > 0) solidUnderfoot(); // (before all else: what's left of the sectors you've come from can wait)
   // Finish one snapshot before publishing the next. Each subsystem swaps
   // its complete index, without rebuilding every system in the same frame.
   while (refresh) {

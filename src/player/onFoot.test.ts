@@ -385,3 +385,37 @@ test("the jetpack works over water, and not in it", () => {
   go(f, w, 1, { ...idle, jump: true, overWater: true } as typeof idle);
   expect(w.pos.y).toBeGreaterThan(20);
 });
+
+
+// a house 5 m deep across your way, solid as the game has it: whatever's in it is put out through its nearest wall
+const house = (x: number, z: number) => (z >= -4.75 || z <= -10.25 ? { x, z } : { x, z: z > -7.5 ? -4.75 : -10.25 });
+test.each([[1, 1 / 30], [4, 1 / 30], [4, 1 / 10], [8, 1 / 10]])("no faster pace takes you through a house: %f times, %f s a frame", (pace, dt) => {
+  const f = createOnFoot(), w = at(0);
+  for (let t = 0; t < 3; t += dt) {
+    f.step(w, { ...idle, forward: 1, run: true, pace }, 0, dt, flat, house);
+    const c = house(w.pos.x, w.pos.z); // (as the game asks after the step)
+    w.pos.x = c.x, w.pos.z = c.z;
+    expect(w.pos.z).toBeGreaterThanOrEqual(-4.751);
+  }
+});
+test("falling freely at the fastest pace, you don't go through one either", () => {
+  const f = createOnFoot(), w = at(60);
+  for (let t = 0; t < 3; t += 0.1) {
+    f.step(w, { ...idle, forward: 1, run: true, pace: 8 }, 0, 0.1, flat, house);
+    const c = house(w.pos.x, w.pos.z);
+    w.pos.x = c.x, w.pos.z = c.z;
+    expect(w.pos.z).toBeGreaterThanOrEqual(-4.751);
+  }
+});
+test("the pace is the same however many steps it's made in, and a jump as high", () => {
+  const far = (dt: number, jump: boolean) => {
+    const f = createOnFoot(), w = at(0);
+    let top = 0;
+    for (let k = 0; k < Math.round(1 / dt); k++) f.step(w, { ...idle, forward: 1, run: true, pace: 4, jump: jump && k === 0 }, 0, dt, flat, open), (top = Math.max(top, w.pos.y));
+    return { z: w.pos.z, top };
+  };
+  expect(far(1 / 10, false).z).toBeCloseTo(-24);
+  expect(far(1 / 60, false).z).toBeCloseTo(-24);
+  expect(far(1 / 30, true).top).toBeGreaterThan(0.75);
+  expect(far(1 / 30, true).top).toBeLessThan(1);
+});
