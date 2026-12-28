@@ -344,3 +344,27 @@ test("whoever's armed has their gun in their hands: its grip in the right, a lon
   draw();
   expect(part("pistol").count).toBe(1);
 });
+
+test("somebody's stood on the ground where they are: at every step near you, and within a stride of it far off, asked for less", () => {
+  const crowd = createCrowd(1, true, () => {}), slope = (_x: number, z: number) => z * 0.2;
+  const ped = { from: 0, to: 1, t: 0, speed: 0, seed: 0, free: { x: 0, z: 0, heading: 0.7 } }, place = new THREE.Matrix4();
+  for (let k = 0; k < 20000 && !crowd.throng!.pieces.some((m) => m.count); k++) crowd.update([ped], g, slope, 0, 10, 500, 1 / 60);
+  for (const [away, most, looks] of [[10, 1e-4, 60], [200, 0.061, 12]]) {
+    let asked = 0;
+    for (let k = 0; k < 60; k++) {
+      ped.free.z += 0.03;
+      crowd.update([ped], g, (x, z) => (asked++, slope(x, z)), 0, ped.free.z + away, 500, 1 / 60);
+      crowd.throng!.pieces.find((m) => m.count)!.getMatrixAt(0, place);
+      expect(place.elements[14]).toBeCloseTo(ped.free.z, 4);
+      expect(Math.abs(place.elements[13] - slope(0, ped.free.z))).toBeLessThan(most);
+    }
+    expect(asked).toBeLessThanOrEqual(looks);
+  }
+  // turned the way they face, and the size they are
+  const want = new THREE.Matrix4().makeRotationY(0.7), size = Math.hypot(place.elements[0], place.elements[2]);
+  for (const k of [0, 2, 8, 10]) expect(place.elements[k] / size).toBeCloseTo(want.elements[k], 5);
+  // and the ground changing under somebody stood still is seen before long
+  for (let k = 0; k < 31; k++) crowd.update([ped], g, () => 7, 0, ped.free.z + 200, 500, 1 / 60);
+  crowd.throng!.pieces.find((m) => m.count)!.getMatrixAt(0, place);
+  expect(place.elements[13]).toBeCloseTo(7, 4);
+}, 60_000);
