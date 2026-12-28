@@ -49,7 +49,8 @@ float fracture(vec3 world) {
 }
 // the colour of what's behind the glass (rgb), and how brightly lit it is after dark (a)
 vec4 roomBehind(vec3 p, vec3 N, vec3 eye, vec4 pane) {
-  vec3 T = normalize(vec3(N.z, 0.0, -N.x));
+  // (which way's along the pane; one lying flat, a rooflight's, has any)
+  vec3 T = abs(N.y) > 0.999 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(N.z, 0.0, -N.x));
   float along = (pane.x - 0.5) * 8.0, up = pane.y * 3.0, w = pane.w * 4.0;
   // which window this is: its middle's place along the wall, and its floor
   float middle = floor(dot(p, T) - along + 0.5), storey = floor(p.y - up + 0.5);
