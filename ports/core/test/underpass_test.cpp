@@ -144,11 +144,11 @@ int main() {
   for (Vertex& w : early.v) {
     const glm::vec2 d = glm::vec2(w.x, w.z) - from;
     const float along = glm::dot(d, u), across = glm::dot(d, v);
-    if (std::abs(across) < 9 && along < 2) w.y = 56 + std::clamp((along + 8) / 8, 0.f, 1.f);
+    if (std::abs(across) < 9 && along < 2) w.y = 57;
   }
   openMouths(early, at, p);
   int humps = 0;
-  for (const Spot& s : spots(early)) humps += std::abs(s.across) < 8 && s.along < -0.1f && s.along > -7.9f && s.y > s.floor + 0.25f;
+  for (const Spot& s : spots(early)) humps += std::abs(s.across) < 8 && s.along < -0.1f && s.along > -19.9f && s.y > s.floor - 0.05f * s.along;
   check(humps == 0, "no hump of ground on the way in");
 
   int poking = 0;
@@ -182,7 +182,7 @@ int main() {
   for (Geometry* g : {&side, &in}) for (Vertex& w : g->v) {
     const glm::vec2 d = glm::vec2(w.x, w.z) - from;
     const float along = glm::dot(d, u);
-    w.y = 0.15f + (along < 0 ? 56 + std::clamp((along + 8) / 8, 0.f, 1.f) : height(along, glm::dot(d, v)));
+    w.y = 0.15f + (along < 0 ? 57 : height(along, glm::dot(d, v)));
   }
   const int sides = left(side);
   layOver(side, at, p, false);
@@ -214,7 +214,7 @@ int main() {
   check(slants(path) == 0, "nor of a path that comes up the bank beside it");
   layOver(in, at, p, false);
   int bumps = 0;
-  for (const Spot& s : spots(in)) bumps += s.along > -7.9f && s.y > s.floor + 0.3f;
+  for (const Spot& s : spots(in)) bumps += s.along > -19.9f && s.y > s.floor + 0.05f * std::max(-s.along, 0.f) + 0.05f;
   check(bumps == 0, "the road in runs down on to the floor");
   Geometry above = others;
   layOver(above, at, p, false);

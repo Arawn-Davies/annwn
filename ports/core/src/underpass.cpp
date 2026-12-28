@@ -7,7 +7,7 @@
 namespace {
 constexpr float DEEP = 12;    // how far in from a mouth the ground's still coming up to the junction (m)
 constexpr float OVER = 0.6f;  // the lid stands this far over the headroom (underpass.ts)
-constexpr float APPROACH = 8, EASE = 0.03f;  // how far out the way in's brought down to the floor, and how much it may rise a metre (underpass.ts)
+constexpr float APPROACH = 20, EASE = 0.05f;  // how far out the way in's brought down to the floor, and how much it may rise a metre (underpass.ts)
 constexpr float INTO_WALL = 0.25f;  // where the banks beside it end: inside its walls, half a metre thick
 constexpr float UNDER_ROAD = 0.1f;  // how far the ground's kept under the road that's laid on it
 constexpr float COARSE = 4.1f;  // the ground's triangles are opened up to this size: those drawn from far off are too big

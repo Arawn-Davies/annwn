@@ -28,7 +28,7 @@ const SLAB = 0.6; // metres thick, the lid
 const WALL = 0.4; // metres thick, the wall between
 /** How far outside a mouth the survey's ground, already climbing, is brought down to the floor, and how much it may rise
  * a metre over that way (the native ports draw theirs by the same: ports/core/src/underpass.cpp). */
-const APPROACH = 8, EASE = 0.03;
+const APPROACH = 20, EASE = 0.05;
 const OUT = 2; // metres its walls and floor run on out of each mouth: the ground's points are 2 m apart natively, and cut there
 /** How far the ground's kept under the road that's laid on it. */
 const UNDER_ROAD = 0.1;
@@ -105,8 +105,11 @@ export function keptIn(list: readonly Underpass[], x: number, z: number, y: numb
   return undefined;
 }
 
+/** How tall somebody on foot is, and how far the beams hang under the ceiling. */
+const TALL = 1.85, BEAM = 0.3;
+
 /** The covered way as the camera's room (camera/clearView.ts Probe) for who's down in it at (x, z, y): its walls, the wall
- * between and its ceiling. It goes on past the mouths, open as they are, so it can look in from behind you. */
+ * between and the underside of its beams. It goes on past the mouths, open as they are, so it can look in from behind you. */
 export function viewIn(list: readonly Underpass[], x: number, z: number, y: number): { points: number[]; ceiling: number } | undefined {
   const PAST = 12;
   for (const u of list) {
@@ -115,13 +118,10 @@ export function viewIn(list: readonly Underpass[], x: number, z: number, y: numb
     const ux = (u.to[0] - u.from[0]) / length, uz = (u.to[1] - u.from[1]) / length;
     const near = u.divided ? WALL / 2 : -u.half, [a, b] = u.divided && across < 0 ? [-u.half, -near] : [near, u.half];
     const at = (d: number, c: number) => [u.from[0] + ux * d - uz * c, u.from[1] + uz * d + ux * c];
-    return { points: [...at(-PAST, a), ...at(length + PAST, a), ...at(length + PAST, b), ...at(-PAST, b)], ceiling: floorAlong(u, along, length) + u.headroom - 0.15 };
+    return { points: [...at(-PAST, a), ...at(length + PAST, a), ...at(length + PAST, b), ...at(-PAST, b)], ceiling: floorAlong(u, along, length) + u.headroom - BEAM - 0.15 };
   }
   return undefined;
 }
-
-/** How tall somebody on foot is, and how far the beams hang under the ceiling. */
-const TALL = 1.85, BEAM = 0.3;
 
 /** Somebody on foot who was at `was` and has now moved (`w`), down in an underpass: their head stops at its ceiling, and
  * they come down again. (Nothing to who's on top of it.) */

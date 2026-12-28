@@ -45,7 +45,10 @@ test("the ground on the way in comes down to its floor: no hump at the mouth, wh
     expect(Math.abs(now - was), `at ${x}`).toBeLessThan(0.21); // (nothing to bump over)
     was = now;
   }
-  expect(groundOver(all, 1, 20, 52)).toBe(52); // further off it's as it was
+  // (it climbs away at 5 cm a metre, as Vaughan Way does at both ends: any less and a car's sunk in the road that's drawn)
+  expect(groundOver(all, 0, 20, 52)).toBeCloseTo(50.5);
+  expect(groundOver(all, -4, 20, 52)).toBeCloseTo(50.7);
+  expect(groundOver(all, -11, 20, 52)).toBe(52); // further off it's as it was
   expect(groundOver(all, 5, 20, 49.9)).toBe(49.9); // and it's never put up
 });
 
@@ -100,7 +103,7 @@ test("the ground's mesh is opened at both mouths and nowhere else", () => {
 
 test("the camera behind you down there stays in it, under its ceiling", () => {
   const room = viewIn(all, 60, 24, 50.5)!;
-  expect(room.ceiling).toBeCloseTo(55.35);
+  expect(room.ceiling).toBeCloseTo(55.05); // (under the beams, or each one you drive past is all you see)
   const me = { x: 60, y: 52.1, z: 24 }, reach = (x: number, y: number, z: number) => clearView(me, { x, y, z }, { room });
   expect(reach(64, 53, 24)).toBe(1);
   expect(reach(60, 53, 30)).toBeLessThan(0.7); // its side
