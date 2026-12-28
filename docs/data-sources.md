@@ -97,7 +97,7 @@ from them: what was taken and how is in [LICENSES/OS-OpenMap-Local.md](../LICENS
 - The player's body, head and hands: MakeHuman's HM08 mesh, CC0. See [LICENSES/MakeHuman.md](../LICENSES/MakeHuman.md).
 - Harlech castle's plan: published measurements and public-domain plans. See [castle-reference.md](castle-reference.md).
 
-- Ynys Afallon (`regions/afallon`): made up. Its ground, roads, houses, fields and railway are worked out by
+- Avalon Island (`regions/avalon`): made up. Its ground, roads, houses, fields and railway are worked out by
   `pipeline/ardudwy_pipeline/island.py` (`python -m ardudwy_pipeline.island` writes its snapshots again after a change),
   and its rasters are made in the build, not downloaded (`made.py`). None of the sources above are in it.
 

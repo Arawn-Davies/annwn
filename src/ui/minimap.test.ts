@@ -14,7 +14,7 @@ test("north is up and east is right", () => {
 
 // --- zooming the large map ---
 import { SHAPES_BELOW } from "./mapShapes";
-import { BIG_RANGE_MAX, BIG_RANGE_MIN, bigRangeMax, scaleLength, zoomRange } from "./minimap";
+import { BIG_RANGE_MAX, BIG_RANGE_MIN, bigRangeMax, keptOn, scaleLength, zoomRange } from "./minimap";
 
 test("the scale bar keeps growing as the map zooms out, to 100 km", () => {
   expect(scaleLength(1800)).toBe(500);
@@ -44,6 +44,13 @@ test("the bake's map picture is used only if it is of this world's extent, at th
   const big = { x0: 0, z0: 0, x1: 40000, z1: 30000 }; // over the budget: the scale comes down to fit
   const s = Math.sqrt(BAKE_PIXELS / (40000 * 30000));
   expect(mapImageFits({ width: Math.ceil(40000 * s), height: Math.ceil(30000 * s) }, big)).toBe(true);
+});
+
+test("the large map stays on the map: no view past its edges, and its middle when it's all in view", () => {
+  const e = { x0: -40000, z0: -60000, x1: 160000, z1: 50000 };
+  expect(keptOn({ x: 0, z: 0 }, e, 2000)).toEqual({ x: 0, z: 0 });
+  expect(keptOn({ x: 170000, z: -90000 }, e, 2000)).toEqual({ x: 159000, z: -59000 });
+  expect(keptOn({ x: 0, z: 0 }, e, 150000)).toEqual({ x: 35000, z: -5000 }); // (all of it north to south, and as far west as there is)
 });
 
 test("the large map zooms out to the whole region, however big (a county: Gogledd Cymru 135 km across)", () => {

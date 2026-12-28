@@ -52,8 +52,8 @@ export async function openMap(
   const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
   let worlds: JoinedWorld[] = [{ region: region.id, dir: region.worldPath, at: { x: 0, z: 0 }, manifest: own.value }];
   others.forEach((o, k) => {
-    const { region: id, x, z, backdrop } = joins[k];
-    if (o.status === "fulfilled") worlds.push({ region: id, dir: packs[id].worldPath, at: { x, z }, backdrop, manifest: o.value });
+    const { region: id, x, z, backdrop, sea } = joins[k];
+    if (o.status === "fulfilled") worlds.push({ region: id, dir: packs[id].worldPath, at: { x, z }, backdrop, sea, manifest: o.value });
     else warn(`${id} left off the map: ${why(o.reason)}`);
   });
   let manifest = own.value;

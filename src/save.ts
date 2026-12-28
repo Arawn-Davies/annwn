@@ -1,7 +1,7 @@
 import { BOATS, type BoatKind } from "./boats/boat";
 import { readGarage, type Garage } from "./player/garage";
 import { appearanceFrom, type Appearance } from "./npc/appearance";
-import { DEFAULT_REGION, PACKS } from "./region/active";
+import { DEFAULT_REGION, OLD_ISLAND, PACKS } from "./region/active";
 import { SUBSTANCE_IDS } from "./items/substances";
 import { type Robbed, parseRobbed } from "./game/robbery";
 import { type Devastation, parseDevastation } from "./world/devastation";
@@ -118,7 +118,8 @@ export function parseSave(text: string | null): SaveState | undefined {
     weapon: o.weapon as number,
   };
   if (o.violent === true && s.wanted > 0) s.violent = true;
-  if (isRegion(o.region)) s.region = o.region;
+  // (one left on the old island keeps that name, so savedIn starts you afresh on the new, with all you had)
+  if (isRegion(o.region) || o.region === OLD_ISLAND) s.region = o.region;
   if (typeof o.elsewhere === "object" && o.elsewhere !== null) {
     s.elsewhere = {};
     for (const [id, c] of Object.entries(o.elsewhere)) if (isRegion(id) && point(c, ["x", "z", "heading", "speed"])) s.elsewhere[id] = readCar(c as SavedCar);

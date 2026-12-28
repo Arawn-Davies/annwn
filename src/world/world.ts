@@ -38,6 +38,7 @@ import { mergePlantsJob } from "./mergePlants";
 import { CellMarks } from "./cellMarks";
 import { type Sector, SectorSet, farStride, groundStride, sectorKey } from "./sectors";
 import { type WorldFiles, plainFiles } from "./joinedFiles";
+import { cutChannels } from "./channel";
 import { sinkUnder } from "./sinkBackdrop";
 import { splitTerracesJob } from "./terraces";
 import { type Job, batches, finish } from "../shared/slices";
@@ -528,6 +529,7 @@ export async function loadWorld(
   const fetchBackdrop = async ({ file, samples: n, spacing: step }: { file: string; samples: number; spacing: number }, x: number, z: number, part: number): Promise<Backdrop> => {
     const half = ((n - 1) / 2) * step;
     const d: Backdrop = { heights: decodeHeights(await files.buf(file), n, height), samples: n, spacing: step, x0: x - half, z0: z - half, half, part, mesh: new THREE.Group() };
+    cutChannels(d.heights, d, manifest.channels ?? []);
     d.mesh.name = "backdrop";
     d.mesh.position.set(d.x0, 0, d.z0);
     return d;

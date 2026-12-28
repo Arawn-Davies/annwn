@@ -3,11 +3,12 @@
  * what the regions joined on to it bring (their landmarks, gardens, named spots...) moved to where they stand. The rules
  * that aren't of a place (its languages, its sea, its people's talk) are the first's.
  */
+import type { Channel } from "../world/channel";
 import type { Region } from "./api";
 
 /** A region joined on: how far its own metres are moved, by whole sectors. `backdrop`: whether its distant ground is
  * drawn too (not where the first's already covers it; it is, if not given). */
-export type JoinedOn = { region: string; x: number; z: number; backdrop?: boolean };
+export type JoinedOn = { region: string; x: number; z: number; backdrop?: boolean; /** The sea between it and the others (metres on the whole map). */ sea?: Channel };
 type At = { x: number; z: number };
 
 const moved = <T extends At>(list: T[] | undefined, at: At): T[] => (list ?? []).map((v) => ({ ...v, x: v.x + at.x, z: v.z + at.z }));

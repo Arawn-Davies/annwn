@@ -45,7 +45,7 @@ test("a page plays the whole map the region it names is on, beginning in that re
   const { opened, PACKS } = await import("./active");
   const whole = opened("", null);
   expect(whole.region.id).toBe("gogledd-cymru");
-  expect(whole.region.joins?.map((j) => j.region)).toEqual(["y-gororau", "leicestershire"]);
+  expect(whole.region.joins?.map((j) => j.region)).toEqual(["y-gororau", "leicestershire", "avalon"]);
   expect(whole.region.landmarks).toHaveLength(2);
   expect(whole.region.neighbours).toEqual([]);
   expect(whole.start).toEqual(PACKS["gogledd-cymru"].start);
@@ -70,6 +70,8 @@ test("where you're put down in each region of the map", async () => {
   const { walkingStart, PACKS } = await import("./active");
   expect(walkingStart("gogledd-cymru")).toEqual(PACKS["gogledd-cymru"].walkStart);
   expect(walkingStart("leicestershire")).toMatchObject({ x: 129846, z: 13576 });
+  // (the island, across the water south of Leicestershire)
+  expect(walkingStart("avalon")).toEqual({ x: 131072 + PACKS.avalon.walkStart!.x, z: 45056 + PACKS.avalon.walkStart!.z });
 });
 
 test("the region others are joined on to, by itself, has none joined", async () => {

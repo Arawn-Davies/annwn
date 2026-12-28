@@ -23,13 +23,19 @@ export function regionFrom(search: string, warn: (message: string) => void = con
   return PACKS[DEFAULT_REGION];
 }
 
+/** A region's id now, for one kept under the name it had before. */
+export const nowCalled = <T>(id: T): T | string => (id === OLD_ISLAND ? "avalon" : id);
+/** The island before it was laid out again and renamed: a place in it is nowhere on the one there is now. */
+export const OLD_ISLAND = "afallon";
+
 /** Where the player's game last was, kept beside the save (src/save.ts): the region opened next time. The native
  * ports' host reads it too, before the game's made (ports/sdl/main.cpp). */
 export const REGION_KEY = "ardudwy-region";
 
 /** The region a page opens: the one its address names, or the default for a link to a place (?e=, ?n=); else the
  * one the game was left in. */
-export function startRegion(search: string, left: string | null): Region {
+export function startRegion(search: string, was: string | null): Region {
+  const left = nowCalled(was);
   if (/[?&](region|e|n)=/.test(search) || !left || !Object.hasOwn(PACKS, left)) return regionFrom(search);
   return PACKS[left];
 }

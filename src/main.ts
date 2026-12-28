@@ -1449,6 +1449,7 @@ async function start(): Promise<void> {
       known: world.groundRead,
     },
     airfield: world.airfield,
+    channels: manifest.channels,
     pictures: map.pictures(), // (each whole region: the bake's)
     worldAt: mapGround.at,
     key: [

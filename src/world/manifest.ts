@@ -56,6 +56,8 @@ export type WorldManifest = {
   /** The other worlds' distant ground, on a map of several: each round its own middle (x, z); `part`, its world's
    * place among far.parts. */
   backdrops?: { file: string; samples: number; spacing: number; x: number; z: number; part: number }[];
+  /** The sea between the worlds of a map of several (channel.ts). */
+  channels?: import("./channel").Channel[];
 };
 
 type Rec = Record<string, unknown>;

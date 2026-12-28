@@ -43,11 +43,11 @@ test("a region's places are built its own way: Leicestershire's brick, Gwynedd's
 });
 
 test("the island's High Street is painted, each front its own, where a town's estates are each much alike", async () => {
-  const { ynysAfallon } = await import("../../regions/afallon");
+  const { avalon } = await import("../../regions/avalon");
   const { styleOf } = await import("../world/houseStyle");
   const fronts = Array.from({ length: 24 }, (_, k) => {
     const x = 240 + k * 11, z = 3390;
-    return styleOf({ id: 900000000300 + k, kind: "retail", base: 8, top: 17, points: [x, z, x + 10.9, z, x + 10.9, z + 13, x, z + 13] } as never, ynysAfallon.look!.building);
+    return styleOf({ id: 900000000300 + k, kind: "retail", base: 8, top: 17, points: [x, z, x + 10.9, z, x + 10.9, z + 13, x, z + 13] } as never, avalon.look!.building);
   });
   expect(fronts.filter((f) => /Render$|^whitewash$/.test(f.name)).length).toBeGreaterThan(14);
   expect(new Set(fronts.map((f) => f.name)).size).toBeGreaterThan(2);
@@ -56,9 +56,9 @@ test("the island's High Street is painted, each front its own, where a town's es
 });
 
 test("a new game on the island starts beside its High Street, not in the field behind", async () => {
-  const { ynysAfallon } = await import("../../regions/afallon");
-  const osm = (await import("../../regions/afallon/osm/osm.json")).default as unknown as { ways: { tags: Record<string, string>; points: number[][] }[] };
-  const { x, z } = ynysAfallon.walkStart!;
+  const { avalon } = await import("../../regions/avalon");
+  const osm = (await import("../../regions/avalon/osm/osm.json")).default as unknown as { ways: { tags: Record<string, string>; points: number[][] }[] };
+  const { x, z } = avalon.walkStart!;
   const off = Math.min(...osm.ways.filter((w) => w.tags.name === "High Street").flatMap((w) => w.points.slice(1).map(([e, n], k) => {
     const [ax, az, bx, bz] = [w.points[k][0] - 200000, 320000 - w.points[k][1], e - 200000, 320000 - n], long = Math.hypot(bx - ax, bz - az);
     const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / (long * long)));

@@ -7,6 +7,7 @@ import { distanceText, edgePin } from "./waypoint";
 import { searchPlaces } from "./placeSearch";
 import { LOOKED_FOR, type MapKey } from "./mapKey";
 import { COAST, LAND, SEA, seaCells } from "./seaMap";
+import { type Channel, SHELF } from "../world/channel";
 import { devastation } from "../world/devastation";
 import { WASTED_EDGE, burnMap, wasteOver } from "./wastedMap";
 
@@ -226,6 +227,13 @@ export function bigRangeMax(e: { x0: number; z0: number; x1: number; z1: number 
   return Math.max(BIG_RANGE_MAX, e.x1 - e.x0, e.z1 - e.z0);
 }
 
+/** The large map's middle kept so the view stays on the map: as near `v` as shows nothing past its edges, or the map's
+ * own middle where it's all in view. */
+export function keptOn(v: { x: number; z: number }, e: { x0: number; z0: number; x1: number; z1: number }, range: number): { x: number; z: number } {
+  const keep = (at: number, a: number, b: number) => (b - a <= range ? (a + b) / 2 : Math.min(b - range / 2, Math.max(a + range / 2, at)));
+  return { x: keep(v.x, e.x0, e.x1), z: keep(v.z, e.z0, e.z1) };
+}
+
 /**
  * Draw the source rectangle (sx, sy, sw, sh) of a picture over (0, 0, dw, dh), and past the picture's edges its edge
  * pixels carried on outward: the sea at the edge of the map goes on out to sea, the land on as land.
@@ -253,6 +261,7 @@ export function scaleLength(range: number): number {
   for (const m of [50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000]) if (m >= range / 5) return m;
   return 100000;
 }
+const FRAME = "#16242c"; // past the large map's edges
 export const BAKE_MAX = 1; // pixels per metre on the baked map, at most
 /** The most cells the map's own sea is worked out in, without a picture (seaMap.ts): about 100 m across the six counties. */
 const SEA_CELLS = 1_500_000;
@@ -354,6 +363,8 @@ export function createMinimap(base: {
   /** Each region's map picture (the bake's map.png) and the box of ground it's of: drawn under all, once loaded, if
    * they fit. */
   pictures?: { url: string; extent: { x0: number; z0: number; x1: number; z1: number } }[];
+  /** The sea between its regions (world/channel.ts). */
+  channels?: Channel[];
   /** Whose ground a place is on, on a map of several regions: a picture's number, or -1. */
   worldAt?: WorldAt;
 }) {
@@ -368,6 +379,12 @@ export function createMinimap(base: {
   const b = baked.getContext("2d")!;
   b.fillStyle = MAP_STYLE.land;
   b.fillRect(0, 0, baked.width, baked.height);
+  // the sea between its regions, to about its shore
+  const paintChannels = () => {
+    b.fillStyle = MAP_STYLE.water;
+    for (const c of base.channels ?? []) b.fillRect((c.x0 + SHELF / 2 - x0) * BAKE, (c.z0 + SHELF / 2 - z0) * BAKE, (c.x1 - c.x0 - SHELF) * BAKE, (c.z1 - c.z0 - SHELF) * BAKE);
+  };
+  paintChannels();
   const path = (pts: number[], close: boolean) => {
     b.beginPath();
     for (let i = 0; i < pts.length; i += 2) {
@@ -442,6 +459,7 @@ export function createMinimap(base: {
     const grid = seaGrid();
     if (!grid) return;
     b.drawImage(grid, 0, 0, grid.width * seaCell * BAKE, grid.height * seaCell * BAKE);
+    paintChannels();
     paintLayers();
     painted++;
   };
@@ -505,10 +523,19 @@ export function createMinimap(base: {
   const shapes = () => ({ roads: base.roads, buildings: base.buildings, water: base.water, held: heldSquares(), airfield: af, lines });
 
   /** The whole map's own picture, over `size` points: `range` metres of it about `centre`. */
-  const drawPicture = (g: CanvasRenderingContext2D, centre: { x: number; z: number }, range: number, size: number) => {
-    g.fillStyle = "#2f4a2a";
+  const drawPicture = (g: CanvasRenderingContext2D, centre: { x: number; z: number }, range: number, size: number, framed = false) => {
+    g.fillStyle = framed ? FRAME : "#2f4a2a";
     g.fillRect(0, 0, size, size);
+    g.save();
+    if (framed) {
+      // (the large map ends at its edges: no country made up past them)
+      const a = toMap(x0, z0, centre, range, size), b = toMap(x1, z1, centre, range, size);
+      g.beginPath();
+      g.rect(a.px, a.py, b.px - a.px, b.py - a.py);
+      g.clip();
+    }
     drawCarried(g, baked, (centre.x - range / 2 - x0) * BAKE, (centre.z - range / 2 - z0) * BAKE, range * BAKE, range * BAKE, size, size);
+    g.restore();
   };
 
   // Keep an overscanned local layer, redrawn when a streamed snapshot
@@ -673,7 +700,7 @@ export function createMinimap(base: {
   // where the big map looks: following you, until you drag or pan it somewhere else (as GTA's does)
   let panned: { x: number; z: number } | undefined;
   let lastCentre = { x: 0, z: 0 };
-  const clampView = (v: { x: number; z: number }) => ({ x: Math.min(x1, Math.max(x0, v.x)), z: Math.min(z1, Math.max(z0, v.z)) });
+  const clampView = (v: { x: number; z: number }) => keptOn(v, base.extent, bigRange);
   const recentre = document.createElement("button");
   recentre.textContent = t("⌖ Back to you");
   recentre.style.cssText =
@@ -953,8 +980,8 @@ export function createMinimap(base: {
     bigOpen: () => big,
     drawBig(player: { x: number; z: number }, heading: number, markers: MapMarker[]) {
       if (!big) return;
-      lastCentre = player;
-      const centre = panned ?? player;
+      const centre = clampView(panned ?? player);
+      lastCentre = clampView(player);
       recentre.style.display = panned ? "block" : "none";
       lastView = { x: centre.x, z: centre.z, range: bigRange };
       // the key beside it on a wide screen; on a narrow one (a phone upright) the map has the width to itself
@@ -980,10 +1007,10 @@ export function createMinimap(base: {
       const range = bigRange;
       const scale = size / range;
       // the map drawn once, scaled; and over it, closer in, the shapes themselves where they're loaded
-      drawPicture(g, centre, range, size);
+      drawPicture(g, centre, range, size, true);
       if (range < SHAPES_BELOW) drawSheet(g, centre, range, size, dpr);
       burnBig(g, centre, range, size, dpr, (g, at, across, points) => {
-        drawPicture(g, at, across, points);
+        drawPicture(g, at, across, points, true);
         if (range < SHAPES_BELOW) paintShapes(g, shapes(), { centre: at, range: across, size: points });
       });
       const k = Math.max(1, size / 500);

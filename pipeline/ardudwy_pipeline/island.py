@@ -1,6 +1,6 @@
 """A made-up island, small enough to come with the game: its roads, houses, shops, fields, woods, railway, airfield
 and castle, laid out here on the ground island_land.py makes, and written as the snapshots the pipeline reads for the
-real regions (regions/afallon/). Nothing on it is taken from a map: every name and outline is this file's.
+real regions (regions/avalon/). Nothing on it is taken from a map: every name and outline is this file's.
 
     python -m ardudwy_pipeline.island [PACK_DIR]     (numpy only: no GDAL, no network)
 
@@ -17,7 +17,7 @@ import numpy as np
 
 from . import island_land as land
 
-ID = "afallon"
+ID = "avalon"
 ORIGIN_E, ORIGIN_N = 200000, 320000  # where the grid has it: open sea, west of Llŷn, clear of every real region
 FIRST_ID = 900_000_000_000  # (past any OpenStreetMap way's, short of its relations': osm.py RELATION_ID_BASE)
 LICENCE = "Made for this game"
@@ -25,92 +25,92 @@ CELL = 20  # metres: the grid the roads are found over
 
 # the capital's High Street, west to east, each side: what it is (OpenStreetMap's word), its name
 SHOPS = (
-    ("bank", "Banc Afallon"), ("bakery", "Popty'r Porth"), ("butcher", "Morgan & Daughters"), ("cafe", "Caffi'r Angor"), ("hairdresser", "Shear Delight"),
-    ("jewelry", "Gemwaith Glas"), ("pub", "The Drowned Bell"), ("clothes", "Oilskin & Wool"), ("pharmacy", "Fferyllfa Afallon"), ("bookmaker", "Lucky Limpet"),
-    ("fast_food", "Codfather's Chippy"), ("newsagent", "Papur Ddoe"), ("hardware", "Nuts, Bolts & Buckets"), ("greengrocer", "Yr Afal Aur"), ("post_office", "Swyddfa'r Post"),
-    ("restaurant", "The Salt Marsh"), ("alcohol", "Harbour Wines"), ("florist", "Blodau Branwen"), ("charity", "Second Tide"), ("estate_agent", "Isle & Dry"),
-    ("pawnbroker", "Quick Cash Afallon"), ("bar", "Bar Môr"), ("optician", "Eyeland Opticians"), ("furniture", "Sit Down Furniture"), ("bicycle", "Beics Afallon"),
+    ("bank", "Bank of Avalon"), ("bakery", "The Harbour Bakery"), ("butcher", "Morgan & Daughters"), ("cafe", "The Anchor Café"), ("hairdresser", "Shear Delight"),
+    ("jewelry", "Bluestone Jewellery"), ("pub", "The Drowned Bell"), ("clothes", "Oilskin & Wool"), ("pharmacy", "Avalon Pharmacy"), ("bookmaker", "Lucky Limpet"),
+    ("fast_food", "Codfather's Chippy"), ("newsagent", "Yesterday's News"), ("hardware", "Nuts, Bolts & Buckets"), ("greengrocer", "The Golden Apple"), ("post_office", "The Post Office"),
+    ("restaurant", "The Salt Marsh"), ("alcohol", "Harbour Wines"), ("florist", "Guinevere's Flowers"), ("charity", "Second Tide"), ("estate_agent", "Isle & Dry"),
+    ("pawnbroker", "Quick Cash Avalon"), ("bar", "The Sea Bar"), ("optician", "Eyeland Opticians"), ("furniture", "Sit Down Furniture"), ("bicycle", "Avalon Cycles"),
     ("bank", "Island Mutual"), ("fast_food", "Kebab Isle"), ("books", "The Dry Page"), ("shoes", "Sole Survivor"), ("confectionery", "Rock Bottom Sweets"),
-    ("mobile_phone", "One Bar Mobile"), ("tattoo", "Inkwell"), ("cafe", "Second Breakfast"), ("travel_agency", "Anywhere Else Travel"), ("jewelry", "Penhaligan's Clocks"),
-    ("toys", "Tegan's Toys"), ("pub", "Tafarn yr Afal"), ("bakery", "Crumb Island"), ("gift", "Wish You Were Here"), ("fast_food", "Wok This Way"),
+    ("mobile_phone", "One Bar Mobile"), ("tattoo", "Inkwell"), ("cafe", "Second Breakfast"), ("travel_agency", "Anywhere Else Travel"), ("jewelry", "Pellinore's Clocks"),
+    ("toys", "Tilly's Toys"), ("pub", "The Apple Tree"), ("bakery", "Crumb Island"), ("gift", "Wish You Were Here"), ("fast_food", "Wok This Way"),
     ("charity", "Lifeboat Shop"), ("electronics", "Sparks"), ("pet", "Fin & Feather"), ("tailor", "A Stitch in Tide"),
 )
 # and what the rest of them are called: a trade, and what goes after (or round) whose it is
 TRADES = (
-    ("bakery", "{}'s Bakery"), ("cafe", "Caffi {}"), ("butcher", "{} & Son, Butchers"), ("convenience", "Siop {}"), ("hairdresser", "{}'s Barbers"), ("pub", "The {} Arms"), ("fast_food", "{}'s Fish & Chips"),
-    ("clothes", "{} Outfitters"), ("bank", "Banc {}"), ("newsagent", "{} News"), ("pharmacy", "Fferyllfa {}"), ("hardware", "{} Ironmongers"), ("jewelry", "{} Jewellers"), ("restaurant", "Bwyty {}"),
-    ("alcohol", "{} Wines"), ("florist", "Blodau {}"), ("bookmaker", "{} Bets"), ("charity", "{} Hospice Shop"), ("pawnbroker", "{} Pawnbrokers"), ("furniture", "{} Beds & Sofas"), ("optician", "{} Opticians"),
-    ("greengrocer", "{} Fruit & Veg"), ("estate_agent", "{} & Partners"), ("books", "Llyfrau {}"), ("bar", "Bar {}"), ("gift", "{} Gifts"), ("shoes", "{} Shoes"), ("bicycle", "Beics {}"),
+    ("bakery", "{}'s Bakery"), ("cafe", "{}'s Café"), ("butcher", "{} & Son, Butchers"), ("convenience", "{} Stores"), ("hairdresser", "{}'s Barbers"), ("pub", "The {} Arms"), ("fast_food", "{}'s Fish & Chips"),
+    ("clothes", "{} Outfitters"), ("bank", "{}'s Bank"), ("newsagent", "{} News"), ("pharmacy", "{} Pharmacy"), ("hardware", "{} Ironmongers"), ("jewelry", "{} Jewellers"), ("restaurant", "{}'s Kitchen"),
+    ("alcohol", "{} Wines"), ("florist", "{} Florists"), ("bookmaker", "{} Bets"), ("charity", "{} Hospice Shop"), ("pawnbroker", "{} Pawnbrokers"), ("furniture", "{} Beds & Sofas"), ("optician", "{} Opticians"),
+    ("greengrocer", "{} Fruit & Veg"), ("estate_agent", "{} & Partners"), ("books", "{} Books"), ("bar", "{}'s Bar"), ("gift", "{} Gifts"), ("shoes", "{} Shoes"), ("bicycle", "{} Cycles"),
 )
-OWNERS = ("Tegid", "Morfudd", "Gwilym", "Nesta", "Pryderi", "Olwen", "Macsen", "Heledd", "Idris", "Luned", "Caradog", "Ffion", "Emrys", "Tangwen", "Rhodri", "Non", "Gethin", "Eluned", "Iorwerth", "Mabli", "Cadfan", "Gwenllian", "Dyfrig",
-          "Seren", "Ithel", "Rhiannon", "Taliesin", "Angharad", "Peredur", "Lowri", "Bedwyr", "Enid", "Gwion")
+OWNERS = ("Tristan", "Morgan", "Gareth", "Nesta", "Percival", "Isolde", "Lucan", "Helena", "Ambrose", "Lynette", "Cador", "Flora", "Emery", "Tamsin", "Roland", "Nora", "Gawain", "Ellen", "Edwin", "Mabel", "Alden", "Gwendolen", "Duncan",
+          "Stella", "Ivor", "Rosamund", "Lionel", "Amabel", "Palamedes", "Lorna", "Bedivere", "Enid", "Geraint")
 
 # what else each town has, street by street, and what its streets are called. A row: (kind, name, trade, along the street,
 # back from it, height, whether there's a car park beside it)
 LAYOUTS = {
-    land.PORTH: {
+    land.PORT: {
         "streets": ("Promenade", "Harbour Street", "Net Loft Lane", "High Street", "Chapel Street", "Orchard Row", "Penny Lane West", "Station Road"),
         "crosses": ("West Parade", "Riverside", "Cooper's Row", "Bridge Street", "Market Street", "Orchard Street", "Abbey Street", "East Parade"),
-        "shops": (-375, 375), "gate": 375, "station": "Porth Afallon Station",
-        "back": (("school", "Ysgol Porth Afallon", None, 60, 18, 7.5, False), ("garage", "Rusty Anchor Motors", "car_repair", 24, 15, 5.5, False), ("retail", "Porth Supermarket", "supermarket", 48, 34, 7.0, True), ("hospital", "Porth Afallon Hospital", None, 64, 22, 13.5, True),
-                 ("retail", "Llanw Petrol", "fuel", 16, 11, 4.2, True), ("retail", "Bargain Bay", "supermarket", 40, 30, 7.0, True)),
-        "mid": (("public", "Amgueddfa Afallon", None, 28, 15, 9.0, False), ("civic", "Porth Afallon Police Station", None, 28, 15, 8.0, False), ("public", "Porth Afallon Town Hall", None, 26, 15, 11.0, False), ("church", "St Branwen's Church", None, 30, 13, 13.0, False),
-                ("library", "Porth Afallon Library", None, 20, 13, 7.0, False), ("fire_station", "Porth Afallon Fire Station", None, 24, 16, 7.5, False), ("public", "Baddon Afallon", None, 34, 18, 8.0, False)),
-        "front": (("hotel", "Grand Hotel Afallon", "hotel", 46, 15, 16.5, False), ("cinema", "The Regal Cinema", "cinema", 34, 16, 11.0, False), ("hotel", "The Sands Guest House", "guest_house", 30, 14, 11.0, False), ("commercial", "Penny Falls Amusements", "amusement_arcade", 32, 14, 9.0, False),
-                  ("retail", "Bwyty'r Môr", "restaurant", 22, 12, 7.0, False), ("hotel", "Gwesty'r Goleudy", "hotel", 38, 14, 14.0, False), ("commercial", "Winkle's Arcade", "amusement_arcade", 26, 14, 8.0, False), ("hotel", "The Bay View", "guest_house", 28, 14, 10.5, False)),
-        "greens": ((300, 187, 128, 46, "Apple Tree Park", "park"), (-300, 187, 100, 46, "Cae Porth", "pitch"), (150, 37, 40, 20, "Sgwâr Branwen", "park")),
-        "works": (1, (("Afallon Boatyard", None), ("Salt & Slate Ltd", None), ("Island Cold Store", None), ("Tide Motors", "car"), ("Timber & Trade", "trade"), ("Porth Joinery", None))),
+        "shops": (-375, 375), "gate": 375, "station": "Port Avalon Station",
+        "back": (("school", "Port Avalon School", None, 60, 18, 7.5, False), ("garage", "Rusty Anchor Motors", "car_repair", 24, 15, 5.5, False), ("retail", "Port Supermarket", "supermarket", 48, 34, 7.0, True), ("hospital", "Port Avalon Hospital", None, 64, 22, 13.5, True),
+                 ("retail", "Tide Petrol", "fuel", 16, 11, 4.2, True), ("retail", "Bargain Bay", "supermarket", 40, 30, 7.0, True)),
+        "mid": (("public", "Avalon Museum", None, 28, 15, 9.0, False), ("civic", "Port Avalon Police Station", None, 28, 15, 8.0, False), ("public", "Port Avalon Town Hall", None, 26, 15, 11.0, False), ("church", "St Elaine's Church", None, 30, 13, 13.0, False),
+                ("library", "Port Avalon Library", None, 20, 13, 7.0, False), ("fire_station", "Port Avalon Fire Station", None, 24, 16, 7.5, False), ("public", "Avalon Baths", None, 34, 18, 8.0, False)),
+        "front": (("hotel", "The Grand Avalon Hotel", "hotel", 46, 15, 16.5, False), ("cinema", "The Regal Cinema", "cinema", 34, 16, 11.0, False), ("hotel", "The Sands Guest House", "guest_house", 30, 14, 11.0, False), ("commercial", "Penny Falls Amusements", "amusement_arcade", 32, 14, 9.0, False),
+                  ("retail", "The Sea Table", "restaurant", 22, 12, 7.0, False), ("hotel", "The Lighthouse Hotel", "hotel", 38, 14, 14.0, False), ("commercial", "Winkle's Arcade", "amusement_arcade", 26, 14, 8.0, False), ("hotel", "The Bay View", "guest_house", 28, 14, 10.5, False)),
+        "greens": ((300, 187, 128, 46, "Apple Tree Park", "park"), (-300, 187, 100, 46, "Harbour Field", "pitch"), (150, 37, 40, 20, "Elaine Square", "park")),
+        "works": (1, (("Avalon Boatyard", None), ("Salt & Slate Ltd", None), ("Island Cold Store", None), ("Tide Motors", "car"), ("Timber & Trade", "trade"), ("Port Joinery", None))),
     },
-    land.ABERWEN: {
-        "streets": ("Y Cei", "Rope Walk", "Stryd Fawr", "Capel Row", "Railway Terrace"), "crosses": ("Slip Street", "Smithy Street", "Stryd y Bont", "Lifeboat Street", "River Street"),
-        "shops": (-150, 150), "gate": None, "station": "Aberwen Station",
-        "back": (("school", "Ysgol Aberwen", None, 44, 16, 7.0, False), ("retail", "Aberwen Fuel", "fuel", 16, 11, 4.2, True), ("garage", "Wen Autos", "car_repair", 22, 14, 5.5, False), ("retail", "Aberwen Foodhall", "supermarket", 36, 28, 6.5, True)),
-        "mid": (("church", "St Tegid's Church", None, 26, 12, 12.0, False), ("civic", "Aberwen Police Station", None, 22, 13, 7.0, False), ("public", "Aberwen Institute", None, 22, 13, 8.5, False)),
-        "front": (("hotel", "The Harbour Light", "hotel", 32, 14, 12.0, False), ("pub", "Yr Angor", "pub", 18, 12, 7.5, False), ("commercial", "Aberwen Fish Market", None, 30, 15, 7.0, False), ("retail", "The Crab Pot", "restaurant", 18, 12, 6.5, False)),
-        "greens": ((232, -112, 84, 34, "Cae Aberwen", "pitch"),),
-        "works": (-1, (("Wen Shipwrights", None), ("Gwymon Foods", None), ("Aberwen Cannery", None), ("Quayside Cars", "car"), ("Island Marine", "trade"))),
+    land.WHITMOUTH: {
+        "streets": ("The Quay", "Rope Walk", "High Street", "Chapel Row", "Railway Terrace"), "crosses": ("Slip Street", "Smithy Street", "Bridge Street", "Lifeboat Street", "River Street"),
+        "shops": (-150, 150), "gate": None, "station": "Whitmouth Station",
+        "back": (("school", "Whitmouth School", None, 44, 16, 7.0, False), ("retail", "Whitmouth Fuel", "fuel", 16, 11, 4.2, True), ("garage", "Whitmouth Autos", "car_repair", 22, 14, 5.5, False), ("retail", "Whitmouth Foodhall", "supermarket", 36, 28, 6.5, True)),
+        "mid": (("church", "St Bede's Church", None, 26, 12, 12.0, False), ("civic", "Whitmouth Police Station", None, 22, 13, 7.0, False), ("public", "Whitmouth Institute", None, 22, 13, 8.5, False)),
+        "front": (("hotel", "The Harbour Light", "hotel", 32, 14, 12.0, False), ("pub", "The Anchor", "pub", 18, 12, 7.5, False), ("commercial", "Whitmouth Fish Market", None, 30, 15, 7.0, False), ("retail", "The Crab Pot", "restaurant", 18, 12, 6.5, False)),
+        "greens": ((232, -112, 84, 34, "Whitmouth Field", "pitch"),),
+        "works": (-1, (("Whitmouth Shipwrights", None), ("Kelp Foods", None), ("Whitmouth Cannery", None), ("Quayside Cars", "car"), ("Island Marine", "trade"))),
     },
-    land.PAIR: {
-        "streets": ("Lake Street", "Weaver's Lane", "Stryd y Farchnad", "Church Street", "Hill Street"), "crosses": ("Stryd y Llyn", "Tanner Street", "Cauldron Street", "Mart Street", "East Street"),
+    land.LAKEBURY: {
+        "streets": ("Lake Street", "Weaver's Lane", "Market Street", "Church Street", "Hill Street"), "crosses": ("Water Street", "Tanner Street", "Cauldron Street", "Mart Street", "East Street"),
         "shops": (-150, 150), "gate": 0, "south": 0,
-        "back": (("school", "Ysgol Tre'r Pair", None, 44, 16, 7.0, False), ("industrial", "Mart Tre'r Pair", None, 46, 26, 7.0, True), ("retail", "Pair Service Station", "fuel", 16, 11, 4.2, True), ("retail", "Lakeland Stores", "supermarket", 36, 28, 6.5, True)),
-        "mid": (("church", "St Ceridwen's Church", None, 32, 13, 14.0, False), ("civic", "Tre'r Pair Police Station", None, 22, 13, 7.0, False), ("public", "Neuadd y Farchnad", None, 26, 14, 10.0, False), ("hotel", "The Cauldron Hotel", "hotel", 28, 14, 10.5, False)),
-        "greens": ((225, -112, 96, 40, "Cae Pair", "pitch"),),
+        "back": (("school", "Lakebury School", None, 44, 16, 7.0, False), ("industrial", "Lakebury Mart", None, 46, 26, 7.0, True), ("retail", "Lakebury Service Station", "fuel", 16, 11, 4.2, True), ("retail", "Lakeland Stores", "supermarket", 36, 28, 6.5, True)),
+        "mid": (("church", "St Oswin's Church", None, 32, 13, 14.0, False), ("civic", "Lakebury Police Station", None, 22, 13, 7.0, False), ("public", "The Market Hall", None, 26, 14, 10.0, False), ("hotel", "The Cauldron Hotel", "hotel", 28, 14, 10.5, False)),
+        "greens": ((225, -112, 96, 40, "Lakebury Field", "pitch"),),
     },
-    land.SIDDI: {
-        "streets": ("Moat Lane", "Archer Street", "Castle Street", "Station Terrace"), "crosses": ("Westgate", "Keep Street", "Gwalia Street", "Eastgate"),
-        "shops": (-75, 75), "gate": None, "station": "Siddi Station",
-        "back": (("school", "Ysgol Siddi", None, 36, 14, 6.5, False), ("retail", "Siddi Garage", "fuel", 16, 11, 4.2, True)),
-        "mid": (("church", "Eglwys y Porth Du", None, 28, 12, 12.0, False), ("civic", "Siddi Police House", None, 16, 12, 7.0, False), ("hotel", "The Portcullis", "hotel", 26, 14, 10.0, False)),
+    land.CARROW: {
+        "streets": ("Moat Lane", "Archer Street", "Castle Street", "Station Terrace"), "crosses": ("Westgate", "Keep Street", "Banner Street", "Eastgate"),
+        "shops": (-75, 75), "gate": None, "station": "Carrow Station",
+        "back": (("school", "Carrow School", None, 36, 14, 6.5, False), ("retail", "Carrow Garage", "fuel", 16, 11, 4.2, True)),
+        "mid": (("church", "Blackgate Church", None, 28, 12, 12.0, False), ("civic", "Carrow Police House", None, 16, 12, 7.0, False), ("hotel", "The Portcullis", "hotel", 26, 14, 10.0, False)),
     },
-    land.WYLAN: {
-        "streets": ("Yr Harbwr", "Stryd Wylan", "Pen y Lôn"), "crosses": ("Gull Street", "Net Street", "Oyster Street"), "shops": (0, 150), "gate": None, "station": "Porth Wylan Station",
-        "back": (("retail", "Wylan Pumps", "fuel", 14, 10, 4.2, True),), "mid": (("chapel", "Capel y Bae", None, 18, 11, 9.0, False),),
-        "front": (("pub", "The Laughing Gull", "pub", 18, 12, 7.5, False), ("hotel", "Gwesty'r Bae", "guest_house", 26, 13, 10.0, False)),
+    land.GULLHAVEN: {
+        "streets": ("The Harbour", "Gull Row", "Lane End"), "crosses": ("Gull Street", "Net Street", "Oyster Street"), "shops": (0, 150), "gate": None, "station": "Gullhaven Station",
+        "back": (("retail", "Gullhaven Pumps", "fuel", 14, 10, 4.2, True),), "mid": (("chapel", "Bay Chapel", None, 18, 11, 9.0, False),),
+        "front": (("pub", "The Laughing Gull", "pub", 18, 12, 7.5, False), ("hotel", "The Bay Hotel", "guest_house", 26, 13, 10.0, False)),
     },
 }
 # name, x, y, its pub, its chapel, its lanes
 VILLAGES = (
-    ("Pentre Siddi", 5520.0, 430.0, "The Hanged Smuggler", "Capel Seion", ("Chapel Lane", "Well Lane", "Orchard Lane")),
-    ("Llan y Cawr", -1330.0, -620.0, "The Sleeping Giant", "Eglwys y Cawr", ("Lôn y Cawr", "Church Lane", "Sheepfold Lane")),
-    ("Rhyd Wen", -4180.0, -900.0, "The White Ford", "Capel Rhyd", ("Ford Lane", "Lôn Wen", "Mill Lane")),
-    ("Morfa Bach", -1480.0, -3020.0, "Y Llong", "Capel Morfa", ("Marsh Lane", "Lôn y Môr", "Heron Lane")),
-    ("Traeth y Gwin", 2680.0, -2800.0, "The Wrecker's Barrel", "Capel y Traeth", ("Cellar Lane", "Lôn y Gwin", "Sandy Lane")),
-    ("Nant y Gwynt", 860.0, 1830.0, "The Weathercock", "Capel Nant", ("Windmill Lane", "Lôn y Nant", "Drovers' Lane")),
-    ("Pentre Gog", 2650.0, 450.0, "The Early Cuckoo", "Capel Gog", ("Cuckoo Lane", "Lôn y Bryn", "Hazel Lane")),
-    ("Clogwyn Bach", -3850.0, 2330.0, "The Last House", "Capel Clogwyn", ("Cliff Lane", "Lôn y Clogwyn", "Raven Lane")),
-    ("Pen y Gogledd", 250.0, 3020.0, "Y Morfil", "Capel y Gogledd", ("North Lane", "Lôn y Gogledd", "Whale Lane")),
-    ("Melin Eithin", 1560.0, -2130.0, "The Miller's Thumb", "Capel Eithin", ("Mill Street", "Lôn Eithin", "Gorse Lane")),
+    ("Carrow End", 5520.0, 430.0, "The Hanged Smuggler", "Zion Chapel", ("Chapel Lane", "Well Lane", "Orchard Lane")),
+    ("Giantstow", -1330.0, -620.0, "The Sleeping Giant", "Giantstow Church", ("Giant's Lane", "Church Lane", "Sheepfold Lane")),
+    ("Whiteford", -4180.0, -900.0, "The White Ford", "Ford Chapel", ("Ford Lane", "White Lane", "Mill Lane")),
+    ("Little Marsh", -1480.0, -3020.0, "The Ship", "Marsh Chapel", ("Marsh Lane", "Sea Lane", "Heron Lane")),
+    ("Wrecker's Cove", 2680.0, -2800.0, "The Wrecker's Barrel", "Cove Chapel", ("Cellar Lane", "Brandy Lane", "Sandy Lane")),
+    ("Windbrook", 860.0, 1830.0, "The Weathercock", "Brook Chapel", ("Windmill Lane", "Brook Lane", "Drovers' Lane")),
+    ("Cuckoo Green", 2650.0, 450.0, "The Early Cuckoo", "Green Chapel", ("Cuckoo Lane", "Hill Lane", "Hazel Lane")),
+    ("Cliffend", -3850.0, 2330.0, "The Last House", "Cliff Chapel", ("Cliff Lane", "Cliff Top Lane", "Raven Lane")),
+    ("Northend", 250.0, 3020.0, "The Whale", "Northend Chapel", ("North Lane", "Northend Lane", "Whale Lane")),
+    ("Gorse Mill", 1560.0, -2130.0, "The Miller's Thumb", "Mill Chapel", ("Mill Street", "Furze Lane", "Gorse Lane")),
 )
 # where a road can cross each river: near enough where, the bridge's name
-BRIDGES = ((-140.0, -3440.0, "Pont y Pair"), (430.0, -900.0, "Pont y Cawr"), (-5760.0, -450.0, "Pont Aberwen"), (-4350.0, -330.0, "Pont Rhyd Wen"), (3790.0, -2350.0, "Pont y Gwin"), (3600.0, -780.0, "Pont Siddi"), (2480.0, 2900.0, "Pont Wylan"))
-FARMS = ("Fferm yr Afal", "Hen Fferm", "Tŷ Gwyn Farm", "Marsh Farm", "Bryn Farm", "Ridge Farm", "Weir Farm", "Cae Mawr", "Hafod Las", "Tyddyn Du", "Gorse Farm", "Plas Uchaf", "Plas Isaf", "Ty'n y Coed", "Beudy Bach", "Long Acre", "Cae'r Gog", "Hendre Wen",
-         "Stone Barn Farm", "Tŷ Newydd", "Pant Glas", "Rookery Farm", "Cefn Farm", "Ffynnon Oer", "Lower Meadow", "Upper Meadow", "Bwlch Farm", "Drover's Rest", "Tyddyn Mawr", "Swallow Farm", "Llety'r Bugail", "Gelli Aur", "Nant Farm", "Black Ox Farm", "Maes y Dref",
-         "Hafod Uchaf", "Cwm Farm", "Three Gates", "Penrhiw", "Orchard End")
-LANES = ("Lôn Fain", "Bramble Lane", "Lôn Las", "Primrose Hill", "Lôn y Felin", "Kiln Lane", "Ffordd y Parc", "Meadow Drive", "Lôn Goed", "Sycamore Road", "Heol y Bryn", "Blackberry Lane", "Lôn Isaf", "Beacon Road", "Ffordd Newydd", "Quarry Hill", "Lôn Uchaf", "Skylark Way", "Heol Dewin", "Thistle Road",
-         "Lôn y Ffynnon", "Pottery Lane", "Ffordd y Rhos", "Cherry Tree Road", "Lôn Gefn", "Whin Lane", "Heol y Waun", "Curlew Drive")
-FORESTS = (("Fforest y Ddraig", -3650.0, 60.0, 430.0, 210.0), ("Fforest y Gwynt", 330.0, 1330.0, 330.0, 260.0), ("Fforest Fawr", -2500.0, -1250.0, 420.0, 180.0), ("Fforest y Gogledd", -1250.0, 2830.0, 380.0, 150.0), ("Fforest Eithin", 2350.0, -1500.0, 330.0, 220.0))
-WOODS = ("Coed Afallon", "Coed y Pair", "Coed y Gogledd", "Weir Wood", "Coed Bach", "Ridge Wood", "Hangman's Wood", "Coed y Dylluan", "Fox Covert", "Coed Eithin", "Badger Wood", "Coed y Cawr", "Nightingale Wood", "Coed Siddi", "Long Copse", "Coed Du", "Bluebell Wood", "Coed Wylan", "Alder Carr", "Coed y Wern")
+BRIDGES = ((-140.0, -3440.0, "Cauldron Bridge"), (430.0, -900.0, "Giant's Bridge"), (-5760.0, -450.0, "Whitmouth Bridge"), (-4350.0, -330.0, "Whiteford Bridge"), (3790.0, -2350.0, "Brandy Bridge"), (3600.0, -780.0, "Carrow Bridge"), (2480.0, 2900.0, "Gull Bridge"))
+FARMS = ("Apple Farm", "Old Farm", "White House Farm", "Marsh Farm", "Hill Farm", "Ridge Farm", "Weir Farm", "Great Field Farm", "Greensteading", "Black Croft", "Gorse Farm", "Upper Hall", "Lower Hall", "Woodhouse Farm", "Little Byre", "Long Acre", "Cuckoo Field", "Whitestead",
+         "Stone Barn Farm", "New House Farm", "Green Hollow", "Rookery Farm", "Back Ridge Farm", "Coldwell", "Lower Meadow", "Upper Meadow", "Pass Farm", "Drover's Rest", "Great Croft", "Swallow Farm", "Shepherd's Rest", "Golden Grove", "Brook Farm", "Black Ox Farm", "Townfield",
+         "High Steading", "Combe Farm", "Three Gates", "Hilltop", "Orchard End")
+LANES = ("Narrow Lane", "Bramble Lane", "Green Lane", "Primrose Hill", "Miller's Lane", "Kiln Lane", "Park Road", "Meadow Drive", "Wood Lane", "Sycamore Road", "Down Road", "Blackberry Lane", "Lower Lane", "Beacon Road", "New Road", "Quarry Hill", "Upper Lane", "Skylark Way", "Merlin Road", "Thistle Road",
+         "Spring Lane", "Pottery Lane", "Heath Road", "Cherry Tree Road", "Back Lane", "Whin Lane", "Moor Road", "Curlew Drive")
+FORESTS = (("Dragon Forest", -3650.0, 60.0, 430.0, 210.0), ("Wind Forest", 330.0, 1330.0, 330.0, 260.0), ("Great Forest", -2500.0, -1250.0, 420.0, 180.0), ("North Forest", -1250.0, 2830.0, 380.0, 150.0), ("Gorse Forest", 2350.0, -1500.0, 330.0, 220.0))
+WOODS = ("Avalon Wood", "Cauldron Wood", "North Wood", "Weir Wood", "Little Wood", "Ridge Wood", "Hangman's Wood", "Owl Wood", "Fox Covert", "Furze Wood", "Badger Wood", "Giant's Wood", "Nightingale Wood", "Carrow Wood", "Long Copse", "Black Wood", "Bluebell Wood", "Gull Wood", "Alder Carr", "Marsh Wood")
 
 
 def rectangle(x, y, along, across, angle):
@@ -454,10 +454,10 @@ class Island:
         self.add({"aeroway": "taxiway", "width": "12"}, [(ax + 20, ay), (ax + 20, taxi), (bx - 20, taxi), (bx - 20, by)])
         self.add({"aeroway": "taxiway", "width": "12"}, [(mid, ay), (mid, taxi)])
         self.add({"aeroway": "apron", "surface": "asphalt"}, rectangle(bx - 380, taxi - 34, 380, 56, 0))
-        self.add({"aeroway": "aerodrome", "name": "Afallon Airfield", "name:cy": "Maes Awyr Afallon"}, rectangle(mid, ay - 50, bx - ax + 90, 250, 0))
+        self.add({"aeroway": "aerodrome", "name": "Avalon Airfield"}, rectangle(mid, ay - 50, bx - ax + 90, 250, 0))
         for k in range(4):
             self.build("hangar", bx - 780 + k * 52, taxi - 45, 38, 32, 0, 9.5, name=f"Hangar {k + 1}", sure=True)
-        self.build("office", bx - 150, taxi - 38, 44, 15, 0, 7.5, name="Afallon Airfield Terminal", sure=True)
+        self.build("office", bx - 150, taxi - 38, 44, 15, 0, 7.5, name="Avalon Airfield Terminal", sure=True)
         self.build("tower", bx - 112, taxi - 36, 8, 8, 0, 15.0, name="Control Tower", sure=True)
         self.door = (bx - 150, taxi - 53)
 
@@ -467,7 +467,7 @@ class Island:
         crosses = [float(u) for u in range(-town.half, town.half + 1, 150)]
         for v, name in zip(town.streets, plan["streets"]):
             kind = "secondary" if v == 0 else "tertiary" if v == town.low else "residential"
-            self.road(kind, [at(u, v) for u in range(-town.half, town.half + 1, 25)], name, surface="asphalt", lanes="2", **({"ref": "A2" if town is land.PAIR else "A1"} if v == 0 else {}))
+            self.road(kind, [at(u, v) for u in range(-town.half, town.half + 1, 25)], name, surface="asphalt", lanes="2", **({"ref": "A2" if town is land.LAKEBURY else "A1"} if v == 0 else {}))
         for u, name in zip(crosses, plan["crosses"]):
             self.road("tertiary" if abs(u) == town.half else "residential", [at(u, v) for v in town.streets], name, surface="asphalt")
         self.ends = getattr(self, "ends", {})
@@ -475,7 +475,7 @@ class Island:
         if plan.get("gate") is not None:
             out = 118 if plan.get("station") else 62
             self.ends[town, "back"] = at(plan["gate"], town.high + out)
-            self.road("tertiary", [at(plan["gate"], v) for v in range(town.high, town.high + out - 9, 13)] + [at(plan["gate"], town.high + out)], "Station Hill" if plan.get("station") else "Pen y Bryn", surface="asphalt")
+            self.road("tertiary", [at(plan["gate"], v) for v in range(town.high, town.high + out - 9, 13)] + [at(plan["gate"], town.high + out)], "Station Hill" if plan.get("station") else "Hill Top", surface="asphalt")
         if plan.get("south") is not None:
             self.ends[town, "front"] = at(plan["south"], town.low - 40)
             self.road("tertiary", [at(plan["south"], town.low), at(plan["south"], town.low - 20), at(plan["south"], town.low - 40)], "Lake Road", surface="asphalt")
@@ -533,7 +533,7 @@ class Island:
         if "front" in plan:
             row(plan["front"], town.low, corners)
         # the High Street: shops wall to wall
-        first = iter(SHOPS) if town is land.PORTH else iter(())
+        first = iter(SHOPS) if town is land.PORT else iter(())
         self.shops = land.TOWNS.index(town) * len(TRADES)  # (each starting the list again: a bank, a pub and a corner shop in every one)
         for side in (1, -1):
             for a, b in zip(crosses, crosses[1:]):
@@ -578,16 +578,16 @@ class Island:
         T, end = land, self.ends
         v = {name: (x, y) for name, x, y, *_ in VILLAGES}
         for start, stop, name in (
-            (end[T.PORTH, -1], v["Morfa Bach"], "Airfield Road"), (v["Morfa Bach"], (T.RUNWAY[1][0] + 160, T.RUNWAY[1][1] - 260), "Airfield Road"), ((T.RUNWAY[1][0] + 160, T.RUNWAY[1][1] - 260), end[T.ABERWEN, 1], "Ffordd y Gorllewin"),
-            (end[T.ABERWEN, -1], v["Clogwyn Bach"], "Ffordd y Clogwyn"), (v["Clogwyn Bach"], v["Pen y Gogledd"], "Cliff Road"), (v["Pen y Gogledd"], end[T.WYLAN, 1], "Cliff Road"),
-            (end[T.WYLAN, -1], v["Pentre Siddi"], "Ffordd y Dwyrain"), (v["Pentre Siddi"], end[T.SIDDI, 1], "Castle Road"), (end[T.SIDDI, -1], v["Traeth y Gwin"], "Ffordd y De"), (v["Traeth y Gwin"], end[T.PORTH, 1], "Ffordd y De"),
+            (end[T.PORT, -1], v["Little Marsh"], "Airfield Road"), (v["Little Marsh"], (T.RUNWAY[1][0] + 160, T.RUNWAY[1][1] - 260), "Airfield Road"), ((T.RUNWAY[1][0] + 160, T.RUNWAY[1][1] - 260), end[T.WHITMOUTH, 1], "West Road"),
+            (end[T.WHITMOUTH, -1], v["Cliffend"], "Cliff Road"), (v["Cliffend"], v["Northend"], "Cliff Road"), (v["Northend"], end[T.GULLHAVEN, 1], "Cliff Road"),
+            (end[T.GULLHAVEN, -1], v["Carrow End"], "East Road"), (v["Carrow End"], end[T.CARROW, 1], "Castle Road"), (end[T.CARROW, -1], v["Wrecker's Cove"], "South Road"), (v["Wrecker's Cove"], end[T.PORT, 1], "South Road"),
         ):
             self.route("secondary", start, stop, name, ref="A1", surface="asphalt")
         for start, stop, name, ref in (
-            (end[T.PORTH, "back"], v["Melin Eithin"], "Ffordd y Felin", "A2"), (v["Melin Eithin"], end[T.PAIR, "front"], "Lake Road", "A2"), (end[T.PAIR, "back"], v["Nant y Gwynt"], "Ffordd y Gwynt", "A2"), (v["Nant y Gwynt"], None, "Ffordd y Gwynt", "A2"),
-            (end[T.PAIR, 1], v["Pentre Gog"], "Cuckoo Road", "A3"), (v["Pentre Gog"], None, "Ffordd Siddi", "A3"),
-            (end[T.PAIR, -1], v["Llan y Cawr"], "Bwlch y Cawr", "A4"), (v["Llan y Cawr"], v["Rhyd Wen"], "Bwlch y Cawr", "A4"), (v["Rhyd Wen"], None, "Ffordd Wen", "A4"),
-            (v["Llan y Cawr"], None, "Giant's Road", "B12"), (v["Pentre Gog"], (3300.0, -1050.0), "Llyn Siddi Road", "B15"), ((3300.0, -1050.0), None, "Moel Fach Road", "B15"), (v["Nant y Gwynt"], (1750.0, 2050.0), "Gog Road", "B9"), ((1750.0, 2050.0), None, "Gog Road", "B9"),
+            (end[T.PORT, "back"], v["Gorse Mill"], "Mill Road", "A2"), (v["Gorse Mill"], end[T.LAKEBURY, "front"], "Lake Road", "A2"), (end[T.LAKEBURY, "back"], v["Windbrook"], "Wind Road", "A2"), (v["Windbrook"], None, "Wind Road", "A2"),
+            (end[T.LAKEBURY, 1], v["Cuckoo Green"], "Cuckoo Road", "A3"), (v["Cuckoo Green"], None, "Carrow Road", "A3"),
+            (end[T.LAKEBURY, -1], v["Giantstow"], "Giant's Pass", "A4"), (v["Giantstow"], v["Whiteford"], "Giant's Pass", "A4"), (v["Whiteford"], None, "White Road", "A4"),
+            (v["Giantstow"], None, "Giant's Road", "B12"), (v["Cuckoo Green"], (3300.0, -1050.0), "Mirror Lake Road", "B15"), ((3300.0, -1050.0), None, "Little Down Road", "B15"), (v["Windbrook"], (1750.0, 2050.0), "Cuckoo Hill Road", "B9"), ((1750.0, 2050.0), None, "Cuckoo Hill Road", "B9"),
         ):
             if ref in ("B12", "B15", "B9") or stop is None:
                 # (from what's already there to whatever's next: not straight back on to the road it starts from)
@@ -654,13 +654,13 @@ class Island:
         x, y, _ = land.CASTLE
         n = 8
         ring = [(x + 34 * math.cos(math.radians(22.5 + 45 * k)), y + 34 * math.sin(math.radians(22.5 + 45 * k))) for k in range(n)]
-        self.add({"historic": "castle", "name": "Caer Siddi", "name:cy": "Caer Siddi"}, ring + ring[:1])
+        self.add({"historic": "castle", "name": "Carrow Castle"}, ring + ring[:1])
         self.stand(rectangle(x, y, 90, 90, 0))
         self.route("unclassified", (x - 175.0, y - 40.0), None, "Castle Approach", surface="asphalt")
         lot = rectangle(x - 178, y - 62, 44, 24, 0.0)
         self.add({"amenity": "parking", "surface": "gravel"}, lot)
         self.stand(lot)
-        self.road("path", [(x - 175.0, y - 40.0), (x - 120.0, y - 15.0), (x - 70.0, y - 5.0), (x - 36.0, y)], "Caer Siddi Path")
+        self.road("path", [(x - 175.0, y - 40.0), (x - 120.0, y - 15.0), (x - 70.0, y - 5.0), (x - 36.0, y)], "Carrow Castle Path")
 
     def village(self, name, x, y, pub, chapel, lanes):
         middle = (x, y)
@@ -686,7 +686,7 @@ class Island:
             return False
 
         lines = [*near, *ends]
-        for far, *what in ((25, "pub", 18, 11, 7.5, pub, "pub"), (40, "retail", 12, 9, 6.5, "Siop " + name, "convenience"), (70, "chapel", 15, 9.5, 8.5, chapel)):
+        for far, *what in ((25, "pub", 18, 11, 7.5, pub, "pub"), (40, "retail", 12, 9, 6.5, name + " Stores", "convenience"), (70, "chapel", 15, 9.5, 8.5, chapel)):
             if not any(beside(line, far, *what) for line in lines):
                 raise ValueError(f"no room for {name}'s {what[4]}")
         for line in ends:
@@ -727,15 +727,15 @@ class Island:
                     bend = [(p[0] + n[0] * s + (q[0] - p[0]) / size * s * s / 260, p[1] + n[1] * s + (q[1] - p[1]) / size * s * s / 260) for s in (0, 12, 25, 40, 55, 70, 85, 100)]
                     cells = [self.cell(b) for b in bend[2:]]
                     if all(math.isfinite(self.cost[c]) and self.gh[c] > 5 for c in cells) and not any(s[5] != "path" and _crossing(s[:2], s[2:4], b, c) for b, c in zip(bend[1:], bend[2:]) for s in self.near(min(b[0], c[0]) - 5, min(b[1], c[1]) - 5, max(b[0], c[0]) + 5, max(b[1], c[1]) + 5)):
-                        self.road("residential", bend, name.split()[-1] + " Close", surface="asphalt")
+                        self.road("residential", bend, name.split()[0] + " Close", surface="asphalt")
                         self.houses(bend, 15.5, 7, kinds, start=8)
 
     def lanes(self):
         """The mountain's car parks and the paths to the tops, the lakes' lanes, the beaches' and the headlands'."""
         for start, name in (
-            ((-100.0, 560.0), "Lôn y Llyn"), ((-900.0, 200.0), "Mountain Lane"), ((-3400.0, -2750.0), "Dunes Lane"), ((4350.0, 2850.0), "Lighthouse Lane"), ((-5200.0, 1700.0), "Lôn y Clogwyn"), ((3300.0, -3000.0), "Cove Lane"),
-            ((3050.0, -250.0), "Lôn Llyn Siddi"), ((1950.0, 2700.0), "Lôn y Gog"), ((1150.0, -3500.0), "Cockle Lane"), ((-700.0, -3450.0), "Golf Lane"), ((5650.0, -350.0), "Lôn y Trwyn"), ((-2900.0, -950.0), "Quarry Road"),
-            ((-5450.0, -1700.0), "Sands Lane"), ((1650.0, 3150.0), "Lôn Traeth Oer"), ((4800.0, 1900.0), "Dyffryn Lane"), ((4550.0, -2150.0), "Lôn y Graig"), ((-1700.0, 2750.0), "Lôn y Môr Mawr"), ((600.0, -1600.0), "Weir Lane"), ((-500.0, -2100.0), "Cefn Lane"),
+            ((-100.0, 560.0), "Waterside Lane"), ((-900.0, 200.0), "Mountain Lane"), ((-3400.0, -2750.0), "Dunes Lane"), ((4350.0, 2850.0), "Lighthouse Lane"), ((-5200.0, 1700.0), "Cliff Top Lane"), ((3300.0, -3000.0), "Cove Lane"),
+            ((3050.0, -250.0), "Mirror Lane"), ((1950.0, 2700.0), "Nest Lane"), ((1150.0, -3500.0), "Cockle Lane"), ((-700.0, -3450.0), "Golf Lane"), ((5650.0, -350.0), "Headland Lane"), ((-2900.0, -950.0), "Quarry Road"),
+            ((-5450.0, -1700.0), "Sands Lane"), ((1650.0, 3150.0), "Cold Beach Lane"), ((4800.0, 1900.0), "Valley Lane"), ((4550.0, -2150.0), "Crag Lane"), ((-1700.0, 2750.0), "Ocean Lane"), ((600.0, -1600.0), "Weir Lane"), ((-500.0, -2100.0), "Ridge Lane"),
         ):
             start = self.dry(start)
             self.route("unclassified", start, None, name, surface="asphalt")
@@ -743,13 +743,13 @@ class Island:
             self.add({"amenity": "parking", "surface": "gravel"}, lot)
             self.stand(lot)
         for name, x, y, *_ in (*land.MOUNTAINS, *land.HILLS):
-            self.route("path", (x, y), None, "Llwybr " + name, steep=12.0)
+            self.route("path", (x, y), None, name + " Path", steep=12.0)
         for name, lx, ly, a, b in land.LAKES:
             if a > 190:
                 # (round the shore, but for where the river leaves it)
                 out = next((math.atan2((c[2][1] - ly) / b, (c[2][0] - lx) / a) for _, k, c in land.RIVERS if land.LAKES[k][0] == name), 0.0)
-                self.road("path", [(lx + a * 1.32 * math.cos(out + t), ly + b * 1.42 * math.sin(out + t)) for t in np.linspace(0.35, 2 * math.pi - 0.35, 70)], "Llwybr " + name)
-        self.light((4450.0, 3000.0), "Goleudy Afallon", 19.0)
+                self.road("path", [(lx + a * 1.32 * math.cos(out + t), ly + b * 1.42 * math.sin(out + t)) for t in np.linspace(0.35, 2 * math.pi - 0.35, 70)], name + " Path")
+        self.light((4450.0, 3000.0), "Avalon Lighthouse", 19.0)
 
     def light(self, p, name, height):
         """A lighthouse, as near to `p` as there's level ground."""
@@ -802,28 +802,28 @@ class Island:
         """A golf course, a holiday park, a quarry, and the harbours' walks and lights."""
         x, y = -750.0, -3260.0
         self.golf = self.blob(x, y, 420, 170, 81, 60)
-        self.add({"leisure": "golf_course", "name": "Clwb Golff Afallon"}, self.golf)
+        self.add({"leisure": "golf_course", "name": "Avalon Golf Club"}, self.golf)
         for k in range(9):
             a = k * 2 * math.pi / 9
             gx, gy = x + 270 * math.cos(a), y + 105 * math.sin(a)
             self.add({"golf": "green"}, self.blob(gx, gy, 13, 10, 82, 16))
             self.add({"golf": "bunker"}, self.blob(gx + 21, gy + 8, 5, 3.5, 83, 12))
-        self.near_road((x, y), "commercial", 24, 12, 6.0, "Clwb Golff Afallon")
+        self.near_road((x, y), "commercial", 24, 12, 6.0, "Avalon Golf Club")
         px, py = self.dry((1850.0, -3020.0))
         for k in range(5):
             self.road("service", [(px - 105, py + k * 34), (px + 105, py + k * 34)], surface="gravel")
             for n in range(12):
                 self.build("static_caravan", px - 96 + n * 17.5, py + k * 34 + 9, 11.0, 4.0, 0.0, 3.1, gap=1.5)
-        self.road("service", [(px - 105, py + k * 34) for k in range(5)], "Traeth Afallon Holiday Park", surface="gravel")
+        self.road("service", [(px - 105, py + k * 34) for k in range(5)], "Avalon Sands Holiday Park", surface="gravel")
         self.joins -= {self.cell(p) for k in range(5) for p in land.points_along([(px - 105, py + k * 34), (px + 105, py + k * 34)], 5)[0]} | {self.cell(p) for p in land.points_along([(px - 105, py), (px - 105, py + 136)], 5)[0]}
         self.route("service", (px - 105, py + 68), None, "Holiday Lane", surface="gravel")
         qx, qy = self.dry((-2900.0, -950.0))
-        self.add({"natural": "scree", "name": "Chwarel y Cawr"}, self.blob(qx + 90, qy + 120, 130, 95, 84))
-        self.near_road((qx, qy), "industrial", 30, 16, 8.0, "Chwarel y Cawr")
+        self.add({"natural": "scree", "name": "Giant's Quarry"}, self.blob(qx + 90, qy + 120, 130, 95, 84))
+        self.near_road((qx, qy), "industrial", 30, 16, 8.0, "Giant's Quarry")
         for k, line in enumerate(land.PIERS):
-            self.road("path", line, ("Morglawdd y Gorllewin", "Morglawdd y Dwyrain", "Cei Aberwen", "Cei Bach", "Cei Wylan")[k])
+            self.road("path", line, ("West Breakwater", "East Breakwater", "Whitmouth Quay", "Little Quay", "Gullhaven Quay")[k])
             if k in (0, 2, 4):
-                self.add({"building": "lighthouse", "height": ("11", "", "10", "", "8")[k], "name": ("Porth Light", "", "Aberwen Light", "", "Wylan Light")[k]}, rectangle(*line[-1], 4.4, 4.4, 0.3))
+                self.add({"building": "lighthouse", "height": ("11", "", "10", "", "8")[k], "name": ("Port Light", "", "Whitmouth Light", "", "Gullhaven Light")[k]}, rectangle(*line[-1], 4.4, 4.4, 0.3))
 
     def near_road(self, p, kind, along, across, height, name):
         """Something with a name by the nearest road to a place, where it fits."""
@@ -838,10 +838,10 @@ class Island:
     def small_islands(self):
         for k, (name, x, y, r, _) in enumerate(land.ISLETS):
             if k == 0:
-                self.light((x, y), "Goleudy'r Morloi", 17.0)
+                self.light((x, y), "Seal Island Lighthouse", 17.0)
             elif r > 180:
-                self.build("cottage", x + 30, y - 25, 10, 7, 0.5, 5.5, f"Bwthyn {name.split()[-1]}")
-            self.road("path", [(x + 0.45 * r * math.cos(t), y + 0.45 * r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 24)], "Llwybr " + name)
+                self.build("cottage", x + 30, y - 25, 10, 7, 0.5, 5.5, name + " Cottage")
+            self.road("path", [(x + 0.45 * r * math.cos(t), y + 0.45 * r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 24)], name + " Path")
             self.add({"natural": "heath"}, self.blob(x, y, 0.62 * r, 0.62 * r, 85 + k))
 
     def water(self):
@@ -903,7 +903,7 @@ class Island:
             self.add({"natural": "scree"}, self.blob(mx + 0.09 * reach, my - 0.12 * reach, 0.08 * reach, 0.05 * reach, 61 + k))
         for k, (_, hx, hy, reach, _) in enumerate(land.HILLS):
             self.add({"natural": "scrub" if k % 3 == 1 else "heath"}, self.blob(hx, hy, 0.3 * reach, 0.26 * reach, 51 + k))
-        for k, (name, line) in enumerate(zip(("Morfa'r Pair", "Morfa Wen", "Morfa Siddi", "Morfa Wylan"), land.RIVER_LINES)):
+        for k, (name, line) in enumerate(zip(("Cauldron Marsh", "White Marsh", "Carrow Marsh", "Gull Marsh"), land.RIVER_LINES)):
             p = land.points_along(line, 10)[0]
             q = p[np.nonzero(land.inland(p[:, 0], p[:, 1]) > 330)[0][-1]]
             self.add({"natural": "wetland", "name": name}, self.blob(float(q[0]) + 70, float(q[1]), 85, 110, 71 + k))
@@ -996,7 +996,7 @@ class Island:
             on = on[on < sea[0]] if sea.size else on
             return float(r[on[-1]] * c), float(r[on[-1]] * s)
 
-        names = iter(("Traeth y Gorllewin", "Porth Sands", "Traeth Bach", "Traeth Coch Bach", "Whistling Sands Afallon", "Traeth y Gwylanod", "Cockle Strand", "Traeth y Gwin", "Smuggler's Beach", "Traeth yr Ogof"))
+        names = iter(("West Beach", "Port Sands", "Little Beach", "Red Beach", "Whistling Beach", "Gull Beach", "Cockle Strand", "Wrecker's Cove", "Smuggler's Beach", "Cave Beach"))
         step = 4
         self.beaches = []
         for start in range(150, 510, step):
@@ -1018,7 +1018,7 @@ class Island:
             if over:
                 spans.append((over[0] - 1, over[-1] + 1, "bridge", None))
         # the passing loops: a second road beside the first, in and out of it at the same two points
-        for town in (land.PORTH, land.SIDDI):
+        for town in (land.PORT, land.CARROW):
             middle = min(range(len(line)), key=lambda k: math.dist(line[k], town.at(0, town.high + land.RAIL_BACK)))
             a, b = middle - 9, middle + 9
             aside = []
@@ -1040,8 +1040,8 @@ class Island:
         self.rails.append({"points": line[at:]})
         self.stations, self.platforms = [], []
         (bx, by) = land.RUNWAY[1]
-        stops = [("Aberwen", land.ABERWEN.at(0, land.ABERWEN.high + 62)), ("Afallon Airfield", (bx - 250, by + 290)), ("Morfa Bach", (-1500.0, -2620.0)), ("Porth Afallon", land.PORTH.at(0, land.PORTH.high + 62)), ("Traeth y Gwin", (2700.0, -2440.0)),
-                 ("Siddi", land.SIDDI.at(0, land.SIDDI.high + 62)), ("Pentre Siddi", (5250.0, 400.0)), ("Porth Wylan", land.WYLAN.at(0, land.WYLAN.high + 62))]
+        stops = [("Whitmouth", land.WHITMOUTH.at(0, land.WHITMOUTH.high + 62)), ("Avalon Airfield", (bx - 250, by + 290)), ("Little Marsh", (-1500.0, -2620.0)), ("Port Avalon", land.PORT.at(0, land.PORT.high + 62)), ("Wrecker's Cove", (2700.0, -2440.0)),
+                 ("Carrow", land.CARROW.at(0, land.CARROW.high + 62)), ("Carrow End", (5250.0, 400.0)), ("Gullhaven", land.GULLHAVEN.at(0, land.GULLHAVEN.high + 62))]
         for name, near in stops:
             k = min(max(min(range(len(line)), key=lambda q: math.dist(line[q], near)), 5), len(line) - 6)
             self.stations.append({"name": name, "point": line[k]})
@@ -1061,10 +1061,10 @@ class Island:
     def names(self):
         middle = lambda line: line[len(line) // 2]
         self.places = [
-            *((t.name, "town" if t is not land.WYLAN else "village", (t.x, t.y)) for t in land.TOWNS), *((v[0], "village", v[1:3]) for v in VILLAGES), *((m[0], "peak", m[1:3]) for m in (*land.MOUNTAINS, *land.HILLS)),
+            *((t.name, "town" if t is not land.GULLHAVEN else "village", (t.x, t.y)) for t in land.TOWNS), *((v[0], "village", v[1:3]) for v in VILLAGES), *((m[0], "peak", m[1:3]) for m in (*land.MOUNTAINS, *land.HILLS)),
             *((k[0], "water", k[1:3]) for k in land.LAKES), *((r[0], "river", middle(line)) for r, line in zip(land.RIVERS, land.RIVER_LINES)), *((name, "wood", p) for name, p in self.named_woods),
-            *((name, "bay", p) for name, p in self.beaches if name), ("Caer Siddi", "landmark", land.CASTLE[:2]), ("Trwyn Siddi", "cape", (land.CASTLE[0] + 330, land.CASTLE[1])), ("Trwyn y Wylan", "cape", (4500.0, 3050.0)),
-            ("Ynys Afallon", "island", (0.0, 0.0)), *((n[0], "islet", n[1:3]) for n in land.ISLETS if n[0] != "Yr Efeilliaid"), ("Yr Efeilliaid", "islet", (6480.0, 1760.0)),
+            *((name, "bay", p) for name, p in self.beaches if name), ("Carrow Castle", "landmark", land.CASTLE[:2]), ("Carrow Head", "cape", (land.CASTLE[0] + 330, land.CASTLE[1])), ("Gull Head", "cape", (4500.0, 3050.0)),
+            ("Avalon Island", "island", (0.0, 0.0)), *((n[0], "islet", n[1:3]) for n in land.ISLETS if n[0] != "The Twins"), ("The Twins", "islet", (6480.0, 1760.0)),
         ]
 
 
@@ -1114,8 +1114,8 @@ def sources_toml(pack: Path) -> str:
     out = ["# Made by python -m ardudwy_pipeline.island: nothing here is downloaded (docs/data-sources.md)."]
     snapshot = pack / "osm" / "osm.json"
     for name, kind, url in (("island-dtm", "dtm", f"made:{snapshot.as_posix()}"), ("island-dsm", "dsm", f"made:{snapshot.as_posix()}"), ("island-far", "terrain50", f"made:{snapshot.as_posix()}")):
-        out += ["", "[[source]]", f'name = "{name}"', f'kind = "{kind}"', f'url = "{url}"', *([f"window = {window}"] if kind != "terrain50" else []), f'sha256 = "{checksum(kind, snapshot)}"', f'licence = "{LICENCE}"', 'attribution = "Ynys Afallon is made up."']
-    out += ["", "[[source]]", 'name = "island-osm"', 'kind = "osm"', f'url = "{snapshot.as_posix()}"', f'sha256 = "{hashlib.sha256(snapshot.read_bytes()).hexdigest()}"', f'licence = "{LICENCE}"', 'attribution = "Ynys Afallon is made up."', ""]
+        out += ["", "[[source]]", f'name = "{name}"', f'kind = "{kind}"', f'url = "{url}"', *([f"window = {window}"] if kind != "terrain50" else []), f'sha256 = "{checksum(kind, snapshot)}"', f'licence = "{LICENCE}"', 'attribution = "Avalon Island is made up."']
+    out += ["", "[[source]]", 'name = "island-osm"', 'kind = "osm"', f'url = "{snapshot.as_posix()}"', f'sha256 = "{hashlib.sha256(snapshot.read_bytes()).hexdigest()}"', f'licence = "{LICENCE}"', 'attribution = "Avalon Island is made up."', ""]
     return "\n".join(out)
 
 
