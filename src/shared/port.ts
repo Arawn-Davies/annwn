@@ -37,6 +37,7 @@ import { woodlandWildlife } from "../world/wildlife";
 import { instruments } from "../air/instruments";
 import { roadside } from "../world/roadside";
 import { streetDamage, fragile } from "../world/breakables";
+import { knockDown } from "../world/knockDown";
 import { placeClutter, type Placed } from "../world/clutter";
 import { LAMPLIGHT_GLSL, createLampPools } from "../world/lampPools";
 import { createFloodlights } from "../world/floodlights";
@@ -1913,8 +1914,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     const under = keptIn(unders, px, pz, feet, radius);
     const index = probe === "hop" && hopObstacles ? hopObstacles : obstacles;
     const from = asking ? undefined : radius >= 0.5 ? lastCarAt : lastWalkerAt;
-    if (!asking && radius >= .5) streetProps?.strike(px,pz,radius,car,index);
-    if (!asking && radius >= .5 && from && index) streetProps?.trees.car(index, from, { x: px, z: pz }, radius, car);
+    if (probe !== true && radius >= .5) knockDown(streetProps, index, from, { x: px, z: pz }, radius, car); // (its nose and tail too)
     let clear = under ?? (index ? moveBody(from, { x: px, z: pz }, radius, index, spans, feet, probe === "hop" ? feet - floorAt(px,pz) : 0) : { x: px, z: pz });
     // the traffic is solid too: you're pushed clear of it (your car, driven into it, knocks it about: roadDamage.ts)
     const driven = radius >= 0.5 && probe !== true;

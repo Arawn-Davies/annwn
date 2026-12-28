@@ -149,6 +149,7 @@ import { flightDisplay } from "./air/instruments";
 import { fallenTrees } from "./world/fallenTrees";
 import { roadside } from "./world/roadside";
 import { streetDamage, fragile } from "./world/breakables";
+import { knockDown } from "./world/knockDown";
 import { CLUTTER, buildClutterGeometry, placeClutter } from "./world/clutter";
 import { nearInstances } from "./world/nearInstances";
 import { adaptiveScale } from "./ui/adaptiveScale";
@@ -547,8 +548,7 @@ async function start(): Promise<void> {
       const under = keptIn(unders, x, z, feet ?? floorAt(x, z, radius >= ON_FOOT ? controls.car()?.y : undefined), radius); // (in an underpass: its walls)
       const prior = probe === true || probe === "end" ? undefined : radius >= ON_FOOT ? lastCarAt : lastWalkerAt;
       const from = prior && Math.hypot(x - prior.x, z - prior.z) <= (radius >= ON_FOOT ? 25 : 5) ? prior : undefined; // (put somewhere: no move)
-      if (from && radius >= ON_FOOT && movingCar) scenery.strike(x,z,radius,movingCar,index);
-      if (from && radius >= ON_FOOT && movingCar && index) scenery.trees.car(index, from, { x,z }, radius, movingCar);
+      if ((from || probe === "end") && radius >= ON_FOOT && movingCar) knockDown(scenery, index, from, { x, z }, radius, movingCar); // (its nose and tail too)
       let clear = under ?? (index ? moveBody(from, { x, z }, radius, index, spans, feet ?? floorAt(x, z), probe === "hop" && feet !== undefined ? feet-floorAt(x,z) : 0) : { x, z });
       // and the parked aircraft, and to you on foot your parked car (only the free camera goes through things)
       clear = clearOfBodies(clear, radius, feet ?? floorAt(x, z), [...parkedPlanes(clear.x, clear.z), ...(radius >= ON_FOOT && probe !== true ? [] : [...pursuing(clear.x, clear.z), ...(wrecks?.loose.solids(clear.x, clear.z) ?? [])]),
