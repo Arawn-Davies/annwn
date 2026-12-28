@@ -28,6 +28,7 @@ The measure of success is that someone who knows Harlech recognises it.
 | **Windows** | Builds in Docker (`ports/desktop/windows/build.sh`), and CI starts it on Windows. Plays the joined map on a laptop with Intel graphics. Nothing packaged |
 | **Linux** | Builds in Docker (`ports/desktop/build.sh`). Nothing packaged |
 | **Xbox** | The browser version runs in Edge; a native build is only a plan (`ports/xbox/README.md`) |
+| **PC VR (Oculus Quest 2)** | Only a note of what it needs (`ports/openxr/README.md`) |
 
 `main` is protected by a ruleset: changes go through pull requests, and CI runs on each (the web game's types, tests
 and build; the pipeline's tests; the Switch `.nro`; the macOS app; the Windows game, built and started). Changes to docs alone don't run it. There are about

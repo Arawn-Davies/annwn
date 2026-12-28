@@ -7,7 +7,7 @@ import { distanceText, edgePin } from "./waypoint";
 import { searchPlaces } from "./placeSearch";
 import { LOOKED_FOR, type MapKey } from "./mapKey";
 import { COAST, LAND, SEA, seaCells } from "./seaMap";
-import { type Channel, SHELF } from "../world/channel";
+import { type Channel, channelSea } from "../world/channel";
 import { devastation } from "../world/devastation";
 import { WASTED_EDGE, burnMap, wasteOver } from "./wastedMap";
 
@@ -379,10 +379,15 @@ export function createMinimap(base: {
   const b = baked.getContext("2d")!;
   b.fillStyle = MAP_STYLE.land;
   b.fillRect(0, 0, baked.width, baked.height);
-  // the sea between its regions, to about its shore
+  // the sea between its regions, to its own shore (channel.ts), with the line along it
+  const seaStep = Math.max(1 / BAKE, 25);
+  const seaRuns = (base.channels ?? []).flatMap((c) => channelSea(c, base.extent, seaStep));
   const paintChannels = () => {
-    b.fillStyle = MAP_STYLE.water;
-    for (const c of base.channels ?? []) b.fillRect((c.x0 + SHELF / 2 - x0) * BAKE, (c.z0 + SHELF / 2 - z0) * BAKE, (c.x1 - c.x0 - SHELF) * BAKE, (c.z1 - c.z0 - SHELF) * BAKE);
+    for (const [colour, rim] of [[MAP_STYLE.coast, 1], [MAP_STYLE.water, 0]] as const) {
+      b.fillStyle = colour;
+      // (a little over its own row, or the rows show as lines)
+      for (const r of seaRuns) b.fillRect((r.x - x0) * BAKE - rim, (r.z - z0) * BAKE - rim, r.long * BAKE + 2 * rim, seaStep * BAKE + 2 * rim + 0.3);
+    }
   };
   paintChannels();
   const path = (pts: number[], close: boolean) => {

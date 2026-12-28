@@ -82,6 +82,7 @@ import {
   type PoseGrid,
   avoidInGrid,
   poseGrid,
+  stranded,
 } from "./npc/pedestrians";
 import { CAR_RADIUS, GROUND_SURFACE, ROAD_SURFACE, crashDamage, nitrousText } from "./player/car";
 import { buildCarMesh, flashBlues, seatOf, setCarKind, setCarPaint, shadeOf, turnCarWheels } from "./player/carMesh";
@@ -1161,7 +1162,7 @@ async function start(): Promise<void> {
   const fleet = airport.fleet;
   const wheelOut = airport.wheelOut;
   // Your own aircraft, parked on the apron at Llanbedr: E to climb in, fly it, land it, E to climb out
-  let ownPlane: Aircraft = fleet[0].craft; // the one you're in, or last climbed into
+  let ownPlane: Aircraft = fleet[0]?.craft ?? newAircraft(0, 0, 0, airGround); // the one you're in, or last climbed into (with no airfield, one that's never seen)
   // the airfield's tug (V in an aircraft stopped on the ground): towing you out to the end of the runway
   let tow: Tow | undefined;
   const tug = buildTugMesh();
@@ -3837,7 +3838,7 @@ async function start(): Promise<void> {
         coaches: coachService.running(),
         dealers: [...dealers].map((i) => pedestrians[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, walkGraph)),
         police: pedestrians.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, walkGraph)),
-        named: [...NAMED].filter(([i]) => pedestrians[i] && !pedestrians[i].down).map(([i, c]) => ({ at: pedestrianPose(pedestrians[i], walkGraph), name: c.name, colour: c.map.colour })),
+        named: [...NAMED].filter(([i]) => pedestrians[i] && !pedestrians[i].down && !stranded(pedestrians[i], walkGraph)).map(([i, c]) => ({ at: pedestrianPose(pedestrians[i], walkGraph), name: c.name, colour: c.map.colour })),
         stations: trainService.stations,
         trains: rail ? trains.map((tr, k) => (tr.done ? undefined : trainPose(k, 0))).filter((p): p is { x: number; z: number; heading: number } => !!p) : [],
         traffic: trafficPoses,

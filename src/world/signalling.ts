@@ -76,15 +76,20 @@ const loopBetween = (r: Railway, lo: number, hi: number) => r.loops.some((l) => 
 export function limits(r: Railway, trains: Running[], window: [number, number] | undefined): (number | undefined)[] {
   const out: (number | undefined)[] = trains.map(() => undefined);
   const loops = [...r.loops].sort((a, b) => a.from - b.from);
-  trains.forEach(({ t }, i) => {
-    // 1. follow: FOLLOW_GAP behind the nearest train ahead going this way
-    let ahead: Train | undefined;
-    for (const { t: o } of trains) {
-      if (o === t || o.dir !== t.dir || (o.along - t.along) * t.dir <= 0) continue;
-      if (!ahead || Math.abs(o.along - t.along) < Math.abs(ahead.along - t.along)) ahead = o;
+  // 1. follow: FOLLOW_GAP behind the nearest train ahead going this way (each way's in order along the line)
+  for (const dir of [1, -1] as const) {
+    const way: number[] = [];
+    for (let i = 0; i < trains.length; i++) if (trains[i].t.dir === dir) way.push(i);
+    way.sort((a, b) => (trains[b].t.along - trains[a].t.along) * dir);
+    let ahead: number | undefined, last: number | undefined;
+    for (const i of way) {
+      const { along } = trains[i].t;
+      if (last !== undefined && last !== along) ahead = last;
+      if (ahead !== undefined) out[i] = ahead - dir * FOLLOW_GAP;
+      last = along;
     }
-    if (ahead) out[i] = tighter(t.dir, out[i], ahead.along - t.dir * FOLLOW_GAP);
-
+  }
+  trains.forEach(({ t }, i) => {
     // 2. wait in a loop: the loop it's in, or the next ahead, with an oncoming train on the single line beyond
     if (!window) return;
     const k = t.dir === 1 ? loops.findIndex((l) => l.to > t.along) : loops.map((l) => l.from < t.along).lastIndexOf(true);
@@ -116,8 +121,9 @@ export function limits(r: Railway, trains: Running[], window: [number, number] |
   // 3. hold: an oncoming pair with no loop between them, the stretch between them in sight
   if (window) {
     for (let i = 0; i < trains.length; i++) {
+      const a = trains[i];
       for (let j = i + 1; j < trains.length; j++) {
-        const a = trains[i], b = trains[j];
+        const b = trains[j];
         if (!approaching(a.t, b.t)) continue;
         const lo = Math.min(a.t.along, b.t.along), hi = Math.max(a.t.along, b.t.along);
         if (loopBetween(r, lo, hi) || !overlaps(lo, hi, window)) continue;
@@ -145,6 +151,7 @@ export function resolve(r: Railway, trains: Running[], window: [number, number] 
   const gone: number[] = [];
   if (!window) return gone;
   for (let i = 0; i < trains.length; i++) {
+    if (!inside(trains[i].t.along, window)) continue; // (most of a long line's: no pair to look for)
     for (let j = i + 1; j < trains.length; j++) {
       const a = trains[i], b = trains[j];
       if (a.t.dir === b.t.dir || !inside(a.t.along, window) || !inside(b.t.along, window)) continue;
