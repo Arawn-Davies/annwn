@@ -6,9 +6,11 @@ import type { Airfield } from "./world";
 export const FIELD_LIFT = { runway: 0.12, taxiway: 0.1, apron: 0.11 };
 const CELL = 64;
 
-/** `top`, and the airfields' tarmac, which is drawn over the ground as the roads are: stood on, not in. */
-export function withAirfields(top: DrawnTop | undefined, field: Pick<Airfield, "runways" | "taxiways" | "aprons"> | undefined, ground: (x: number, z: number) => number): DrawnTop | undefined {
-  if (!field) return top;
+type Tarmac = Pick<Airfield, "runways" | "taxiways" | "aprons">;
+
+/** Where the airfields' tarmac is: how far over the ground it's drawn at (x, z), metres, or 0 off it. */
+export function airfieldTarmac(field: Tarmac | undefined): (x: number, z: number) => number {
+  if (!field) return () => 0;
   const near = new Map<string, ((x: number, z: number) => number)[]>();
   const file = (x0: number, z0: number, x1: number, z1: number, lift: (x: number, z: number) => number) => {
     for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++)
@@ -34,12 +36,20 @@ export function withAirfields(top: DrawnTop | undefined, field: Pick<Airfield, "
     for (let i = 0; i + 1 < a.length; i += 2) (x0 = Math.min(x0, a[i])), (x1 = Math.max(x1, a[i])), (z0 = Math.min(z0, a[i + 1])), (z1 = Math.max(z1, a[i + 1]));
     file(x0, z0, x1, z1, (x, z) => (inPoly(a, x, z) ? FIELD_LIFT.apron : 0));
   }
+  return (x, z) => {
+    let lift = 0;
+    for (const f of near.get(`${Math.floor(x / CELL)}_${Math.floor(z / CELL)}`) ?? []) lift = Math.max(lift, f(x, z));
+    return lift;
+  };
+}
+
+/** `top`, and the airfields' tarmac, which is drawn over the ground as the roads are: stood on, not in. */
+export function withAirfields(top: DrawnTop | undefined, field: Tarmac | undefined, ground: (x: number, z: number) => number): DrawnTop | undefined {
+  if (!field) return top;
+  const tarmac = airfieldTarmac(field);
   return (x, z, low, high) => {
     let y = top ? top(x, z, low, high) : NaN;
-    const here = near.get(`${Math.floor(x / CELL)}_${Math.floor(z / CELL)}`);
-    if (!here) return y;
-    let lift = 0;
-    for (const f of here) lift = Math.max(lift, f(x, z));
+    const lift = tarmac(x, z);
     if (!lift) return y;
     const at = ground(x, z) + lift;
     if (at >= low && at <= high && !(at <= y)) y = at;

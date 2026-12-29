@@ -144,7 +144,7 @@ import { builtOver, withoutBuilt } from "../world/builtOver";
 import { onGrounds } from "../world/grounds";
 import { matchRoofs, setRoof } from "../world/roofs";
 import { type DrawnTop, liftOnto } from "../world/underfoot";
-import { withAirfields } from "../world/airfieldTop";
+import { airfieldTarmac, withAirfields } from "../world/airfieldTop";
 import { clearToWalls } from "../world/fitout";
 import { doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
@@ -589,6 +589,8 @@ const endTalking = () => {
 };
 /** Llanbedr airfield (the bake's airfield.json) and its aircraft, once the town's made. */
 let airfieldData: Airfield | undefined;
+/** Its runways, taxiways and aprons, which grip as a road does. */
+let tarmac = airfieldTarmac(undefined);
 let airport: ReturnType<typeof createAirport> | undefined;
 /** Named in the console's lines: the keys (no controller connected, on a desktop) or the controller's buttons. */
 let consoleKeys = false;
@@ -623,6 +625,7 @@ const wetAt = (floorAt: FloorAt, x: number, z: number) => surfaceOver(floorAt, x
 
 export function setAirfield(json: unknown): number {
   airfieldData = usableAirfield(json); // (none without a runway: the web game's rule)
+  tarmac = airfieldTarmac(airfieldData);
   return airfieldData?.runways.length ?? 0;
 }
 
@@ -2024,7 +2027,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     return clear;
   };
   const whereabouts = createWhereabouts();
-  const surfaceAt = (px: number, pz: number) => (town && onRoad(px, pz, town.roadIndex) ? ROAD_SURFACE : GROUND_SURFACE);
+  const surfaceAt = (px: number, pz: number) => ((town && onRoad(px, pz, town.roadIndex)) || tarmac(px, pz) ? ROAD_SURFACE : GROUND_SURFACE);
   /** Whether a car at (cx, cz) facing `heading` stands on dry ground: its middle, nose, tail and both sides (no
    * car parked half in the reservoir). */
   const dryFor = (cx: number, cz: number, heading: number) => {

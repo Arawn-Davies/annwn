@@ -116,7 +116,7 @@ import { useOf } from "./world/usage";
 import { buildInterior, doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "./world/interiors";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "./world/roadIndex";
 import { liftOnto } from "./world/underfoot";
-import { FIELD_LIFT, withAirfields } from "./world/airfieldTop";
+import { FIELD_LIFT, airfieldTarmac, withAirfields } from "./world/airfieldTop";
 import { type Job, batches, finish } from "./shared/slices";
 import { spreadJob } from "./world/layoutRun";
 import { type Building } from "./world/buildings";
@@ -523,7 +523,7 @@ async function start(): Promise<void> {
   let leaveIndoors: () => void = () => {};
   let roadIndex: RoadIndex | undefined;
   /** How far over the floor (at a height) what's drawn underfoot is: feet go on top of it (underfoot.ts). */
-  let groundTop: ReturnType<typeof withAirfields>;
+  let groundTop: ReturnType<typeof withAirfields>, tarmac: ReturnType<typeof airfieldTarmac> | undefined;
   const underfoot = (x: number, z: number, floor: number) => liftOnto((groundTop ??= withAirfields(world.drawnTop, world.airfield, (px, pz) => Math.max(world.groundHeight(px, pz), SEA_LEVEL))), x, z, floor);
   /** What's to be seen of the ground: people stand and lie on that. */
   const drawnFloor = (x: number, z: number, who?: object) => { if (who && levels.below(who, x, z)) return levels.floor(who, x, z, 0); const y = Math.max(world.groundHeight(x, z), SEA_LEVEL); return y + underfoot(x, z, y); };
@@ -599,7 +599,7 @@ async function start(): Promise<void> {
       if (!crowd || radius >= ON_FOOT) return clear;
       return pedGrid ? avoidInGrid(clear.x, clear.z, radius, pedGrid) : avoidPedestrians(clear.x, clear.z, radius, crowd.pedestrians, crowd.graph);
     },
-    (x, z) => (roadIndex && onRoad(x, z, roadIndex) ? ROAD_SURFACE : GROUND_SURFACE),
+    (x, z) => ((roadIndex && onRoad(x, z, roadIndex)) || (tarmac ??= airfieldTarmac(world.airfield))(x, z) ? ROAD_SURFACE : GROUND_SURFACE), // (runways too)
     (x, z, feet) => (indoors ? -Infinity : topUnder(x, z, feet, airTops)), // (the castle's wall-walk, a roof)
   );
   if (region().infill?.length) manifest.attribution.push("Contains Ordnance Survey data © Crown copyright and database right 2026.");
