@@ -64,6 +64,7 @@ import { windowDamage } from "./world/impacts";
 import { bodyShadows } from "./combat/bodyShadows";
 import { createBloodshed } from "./combat/bloodshed";
 import { bulletHoles } from "./combat/bulletHoles";
+import { see } from "./combat/deeds";
 import { groundFacing } from "./combat/rays";
 import { carBox } from "./combat/vehicleBoxes";
 import { MAX_POLICE, createCombat } from "./combat/session";
@@ -889,6 +890,7 @@ async function start(): Promise<void> {
     controls: { ...controls, respawn: (x: number, z: number) => (leaveEverything(), controls.respawn(x, z)) },
     respawnAt: () => hospitalWake() ?? nearbyStreet(),
     message: (text) => overlay.say(text),
+    did: (d) => others.did(d),
     wasted: (cause, comeRound, busted) => {
       leaveEverything();
       // out of the car where you went down, as the Switch's (the screen's slow motion isn't for driving on)
@@ -1870,6 +1872,7 @@ async function start(): Promise<void> {
     nuke: (at) => nuke.detonate(at),
     burn: (at, seconds) => void airport.fires.push({ ...at, until: performance.now() / 1000 + seconds }),
     sound: (name, at) => hearing.play(name, at),
+    did: (d) => others.did(d),
   });
   // a nuclear bomb (combat/nuke.ts, shared), and what it leaves (world/devastation.ts)
   setWasteGround(airGround);
@@ -2399,7 +2402,8 @@ async function start(): Promise<void> {
   const gamesPage = gameMenu(menu.model, games, saveNow, () => god,
     r => { travelling = true; goStraightIn(disk); openRegion(r); }, canReach);
   // whoever's playing with you, if this came from a server that others are on (shared/together.ts)
-  const others = createTogether({ add: (o) => scene.add(o), remove: (o) => scene.remove(o), placeOf: (on) => placeOnMap(on, region().id, joins, PACKS), floor: (x, z, y) => world.floorHeight(x, z, y), lift: underfoot });
+  const others = createTogether({ add: (o) => scene.add(o), remove: (o) => scene.remove(o), placeOf: (on) => placeOnMap(on, region().id, joins, PACKS), floor: (x, z, y) => world.floorHeight(x, z, y), lift: underfoot,
+    sky: () => ({ clock, weather, fast: god.on && god.timeScale !== 1 }), deed: (d, by) => see(d, by, combatClock, { combat, mounted, sound: (name, at) => hearing.play(name, at) }) });
   const post = createPost((status, text) => others.heard(status, text).forEach(([line, colour]) => consoleUi.print(line, colour)), () => menu.model.refresh());
   titleMenu(menu.model, { saved: () => !!games.current(), load: gamesPage.load, status: gamesPage.status, save: saveNow, others: () => others.about(post.on()) });
   atTitle = menu.model.atTitle;

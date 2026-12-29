@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { SOFT, fireMaterial } from "../world/fire";
 import type { SoundName } from "../audio/catalogue";
+import { type Deed, type RoundKind, placed, pointed } from "./deeds";
 import { type Aircraft, attitude } from "../air/flight";
 import { AIRCRAFT, type AircraftKind } from "../air/types";
 import type { ObstacleIndex, Spans } from "../world/obstacles";
@@ -44,6 +45,7 @@ const MINES = 8; // lying about at once: one more, and the first goes
 const FUSE = 6; // metres from an aircraft that sets one off
 const AIM_FAR = 1200, AIM_NEAR = 6; // metres: as far as you aim, and as near (past the tank's own hull)
 const LOW = 40; // metres over the ground: any higher, and a round's nowhere near the street
+const TURNS = 0.15; // seconds between the others being told which way one that's after something is going
 const RAPID = 0.25; // seconds between them with God Mode's rapid fire
 const SPOOL = 5; // per second: a minigun's barrels getting up to speed
 const KICK = 0.45, KICK_BACK = 4; // metres the gun's thrown back, and how fast it runs out again
@@ -51,8 +53,8 @@ const KICK = 0.45, KICK_BACK = 4; // metres the gun's thrown back, and how fast 
 /** The aircraft that carry rockets: the military ones. */
 export const armedAircraft = (kind: AircraftKind): boolean => kind === "fighter" || kind === "jumpjet" || kind === "helicopter" || kind === "helibike";
 
-type Model = "shell" | "rocket" | "bullet" | HandRound;
-type Round = { mesh: THREE.Object3D; at: THREE.Vector3; dir: THREE.Vector3; speed: number; until: number; is: Model; burst: { radius: number; harm: number }; hand?: (typeof HAND_ROUNDS)[HandRound]; quarry?: V3; puffAt: number; born?: number; lain?: { at: number; by: number } };
+type Model = RoundKind;
+type Round = { mesh: THREE.Object3D; at: THREE.Vector3; dir: THREE.Vector3; speed: number; until: number; is: Model; burst: { radius: number; harm: number }; hand?: (typeof HAND_ROUNDS)[HandRound]; quarry?: V3; puffAt: number; born?: number; id: number; toldAt?: number; /** Another player's (whose, and which): only seen, it does nothing here. */ theirs?: string; lain?: { at: number; by: number } };
 /** Something standing about that a shell wrecks: `r` metres round it. */
 export type Target = V3 & { r: number; wreck: (from?: V3) => void };
 
@@ -91,7 +93,15 @@ export function createMounted(o: {
   /** Set the ground alight there, for `seconds`. */
   burn?: (at: V3, seconds: number) => void;
   sound: (name: SoundName, at: V3) => void;
+  /** What you've fired and what's gone off, for the others playing (deeds.ts). */
+  did?: (d: Deed) => void;
 }) {
+  /** Heard here, and by the others. */
+  const heard = (name: SoundName, at: V3) => {
+    o.sound(name, at);
+    o.did?.({ is: "sound", name, at: placed(at) });
+  };
+  let sent = 0;
   const rounds: Round[] = [];
   let ready = 0, wait = 1, clock = 0, side = 1, kick = 0;
   let kicked: THREE.Object3D | undefined;
@@ -146,11 +156,21 @@ export function createMounted(o: {
     Object.assign(p, { age: 0, life, size });
   };
 
-  const launch = (from: THREE.Vector3, dir: THREE.Vector3, speed: number, now: number, quarry?: V3) => {
-    const rocket = !!quarry || speed !== CANNON.speed, mesh = model(rocket ? "rocket" : "shell");
+  /** One sent off: yours, and the others are told; or (`theirs`) someone else's. `hand`: from the hand, not off an aircraft. */
+  const off = (is: Model, from: THREE.Vector3, dir: THREE.Vector3, speed: number, now: number, how: Pick<Round, "burst" | "hand" | "quarry" | "theirs"> & { life: number }) => {
+    const mesh = model(is), { life, ...rest } = how, rocket = is === "rocket" || is === "missile";
     mesh.visible = true;
-    mesh.scale.setScalar(1);
-    rounds.push({ mesh, at: from.clone(), dir: dir.clone().normalize(), speed, until: now + (rocket ? ROCKETS.life : CANNON.life), is: rocket ? "rocket" : "shell", burst: rocket ? ROCKETS : CANNON, quarry, puffAt: now });
+    mesh.scale.setScalar(!how.hand ? 1 : rocket ? 0.55 : is === "flame" ? 0.25 : is === "mine" ? 1.7 : 1); // (a mine drawn bigger than it is, to be seen)
+    const r: Round = { mesh, at: from.clone(), dir: dir.clone().normalize(), speed, until: now + life, is, puffAt: now, born: now, id: ++sent, ...rest };
+    rounds.push(r);
+    // (the smoke and the flash of it)
+    if (is === "shell") {
+      puff(from, 1.5, 0.12, 0xffd27a);
+      for (let k = 1; k < 4; k++) puff(from.clone().addScaledVector(r.dir, k * 0.9), 1.2 + k * 0.5, 0.7 + k * 0.2, 0xa9a59b);
+    } else if (is === "bullet") puff(from, 0.3, 0.05, 0xffd27a);
+    else if (rocket || is === "shell40" || is === "nuke") puff(from, how.hand ? 0.9 : 1.4, how.hand ? 0.35 : 0.4, 0xd8d2c4);
+    // (a rocket off an aircraft is told from one off the shoulder by `hand`)
+    if (!how.theirs) o.did?.({ is: "round", round: is, id: r.id, from: placed(from), way: pointed(r.dir), speed: Math.round(speed), ...(how.hand ? { hand: true } : {}) });
   };
 
   /** How far along the next `len` metres a round comes within `r` of `p`; undefined if it doesn't. */
@@ -166,12 +186,13 @@ export function createMounted(o: {
   const lick = (at: THREE.Vector3, r: Round, met: "vehicle" | "person" | undefined, now: number) => {
     if (met === "vehicle") return riddle(at, r, met, now);
     if (met || licked++ % 5 === 0) o.combat.blast({ x: at.x, y: at.y, z: at.z }, r.burst.radius, r.burst.harm, now);
-    if (!met && licked % 5 === 1) o.burn?.({ x: at.x, y: Math.max(at.y - 0.4, o.ground(at.x, at.z, at.y)), z: at.z }, 5);
+    if (!met && licked % 5 === 1) show(at, r.is), tell(at, r);
   };
   const worn: { x: number; y: number; z: number; n: number; at: number }[] = [];
   let strays = 0;
   const riddle = (at: THREE.Vector3, r: Round, met: "vehicle" | "person" | undefined, now: number) => {
     puff(at, 0.35, 0.16, met === "vehicle" ? 0xffd27a : 0xb9b1a2);
+    if (r.theirs) return;
     if (met !== "vehicle") {
       // (into the ground or a wall, one in a few is heard as shooting: they all are, there are so many)
       if (met || strays++ % 5 === 0) o.combat.blast({ x: at.x, y: at.y, z: at.z }, MINIGUN.radius, MINIGUN.harm, now);
@@ -181,24 +202,31 @@ export function createMounted(o: {
     let w = worn.find((v) => Math.hypot(v.x - at.x, v.y - at.y, v.z - at.z) < 5);
     if (!w) worn.push((w = { x: at.x, y: at.y, z: at.z, n: 0, at: now }));
     Object.assign(w, { x: at.x, y: at.y, z: at.z, n: w.n + 1, at: now });
-    if (w.n % 4 === 1) o.sound("bump", at);
+    if (w.n % 4 === 1) heard("bump", at);
     if (w.n < MINIGUN.worth) return;
     worn.splice(worn.indexOf(w), 1);
     burst(at, { ...r, is: "rocket", burst: { radius: 4, harm: 90 } }, now);
   };
 
+  /** What's seen and heard of one going off, yours or another player's. */
+  const show = (at: V3, is: Model) => {
+    if (is === "flame") return o.burn?.({ x: at.x, y: Math.max(at.y - 0.4, o.ground(at.x, at.z, at.y)), z: at.z }, 5);
+    if (is !== "petrol") return o.explode(at.x, at.y, at.z);
+    // (a bottle broken: fire where it lands, and round about)
+    const { radius, burns } = HAND_ROUNDS.petrol;
+    o.sound("smash", at);
+    for (let k = 0; k < 5; k++) {
+      const a = k * 1.26 + at.x, d = k ? radius * 0.4 : 0, x = at.x + Math.sin(a) * d, z = at.z + Math.cos(a) * d;
+      o.burn?.({ x, y: o.ground(x, z, at.y), z }, burns!);
+      puff({ x, y: at.y + 0.5, z }, 1.6, 0.5, 0xff9a2e);
+    }
+  };
+  const tell = (at: V3, r: Round) => o.did?.({ is: "burst", round: r.is, id: r.id, at: placed(at) });
   const burst = (at: THREE.Vector3, r: Round, now: number) => {
     const { radius, harm } = r.burst;
+    tell(at, r);
     if (r.is === "nuke") return o.nuke?.({ x: at.x, y: at.y, z: at.z });
-    if (r.hand?.burns) {
-      // (a bottle broken: fire where it lands, and round about)
-      o.sound("smash", at);
-      for (let k = 0; k < 5; k++) {
-        const a = k * 1.26 + at.x, d = k ? radius * 0.4 : 0, x = at.x + Math.sin(a) * d, z = at.z + Math.cos(a) * d;
-        o.burn?.({ x, y: o.ground(x, z, at.y), z }, r.hand.burns);
-        puff({ x, y: at.y + 0.5, z }, 1.6, 0.5, 0xff9a2e);
-      }
-    } else o.explode(at.x, at.y, at.z);
+    show(at, r.is);
     o.combat.blast({ x: at.x, y: at.y, z: at.z }, radius, harm, now);
     const cars = [...o.cars()];
     for (let i = cars.length - 1; i >= 0; i--) if (Math.hypot(cars[i].x - at.x, cars[i].y + 1 - at.y, cars[i].z - at.z) < radius * 0.75) o.wreckCar(i, at);
@@ -248,6 +276,7 @@ export function createMounted(o: {
         const off = r.dir.angleTo(turn);
         if (off > 1.4) r.quarry = undefined; // (past it)
         else if (off > 1e-4) r.dir.lerp(turn, Math.min(1, ((r.hand?.steer ?? ROCKETS.steer) * dt) / off)).normalize();
+        if (o.did && now - (r.toldAt ?? r.born!) > TURNS) (r.toldAt = now), o.did({ is: "turn", id: r.id, at: placed(r.at), way: pointed(r.dir) });
       }
       if (r.hand?.fall && r.speed) {
         // (falling: the way it goes and how fast, from the two together)
@@ -265,12 +294,15 @@ export function createMounted(o: {
         const t = near(r.at, r.dir, len, p, up, within);
         if (t !== undefined && t < hit) (hit = t), (met = is);
       };
-      for (const p of about!.people) meet(p, 1, 0.9, "person");
-      for (const p of about!.cars) meet(p, 0.9, 1.9);
-      for (const p of about!.parked) meet(p, 0, p.r);
-      if (!r.hand?.fall && r.is !== "flame") for (const p of about!.hostiles) meet(p, r.is === "bullet" ? 1 : 0, r.is === "bullet" ? 2.6 : FUSE);
+      if (!r.theirs) {
+        for (const p of about!.people) meet(p, 1, 0.9, "person");
+        for (const p of about!.cars) meet(p, 0.9, 1.9);
+        for (const p of about!.parked) meet(p, 0, p.r);
+      }
+      if (!r.theirs && !r.hand?.fall && r.is !== "flame") for (const p of about!.hostiles) meet(p, r.is === "bullet" ? 1 : 0, r.is === "bullet" ? 2.6 : FUSE);
       r.at.addScaledVector(r.dir, Math.min(len, hit));
-      if (r.hand?.trips && !r.speed) {
+      if (r.theirs && !r.speed) r.lain ??= { at: now, by: 0 };
+      else if (r.hand?.trips && !r.speed) {
         // lying there: live once whoever laid it's had time to get clear, and set off by anyone or anything that comes near
         const { person, vehicle } = r.hand.trips, within = (p: V3, d: number) => Math.abs(p.y - r.at.y) < 3 && Math.hypot(p.x - r.at.x, p.z - r.at.z) < d;
         let by = 0;
@@ -294,7 +326,9 @@ export function createMounted(o: {
           r.at.y = o.ground(r.at.x, r.at.z, r.at.y) + 0.04;
         } else r.dir.divideScalar(r.speed || 1);
       } else if (hit <= len || now >= r.until) {
-        if (r.is === "flame") hit <= len && lick(r.at, r, met, now);
+        // (another's goes off when their game says it has)
+        if (r.theirs) r.is === "bullet" && hit <= len && riddle(r.at, r, met, now);
+        else if (r.is === "flame") hit <= len && lick(r.at, r, met, now);
         else if (r.is !== "bullet") burst(r.at, r, now);
         else if (hit <= len) riddle(r.at, r, met, now);
         r.mesh.visible = false;
@@ -360,18 +394,16 @@ export function createMounted(o: {
     eye.addScaledVector(dir, skip);
     const target = eye.clone().addScaledVector(dir, range(eye, dir));
     turret.parent.worldToLocal(local.copy(target)).sub(turret.position);
-    const to = Math.atan2(-local.x, -local.z) - turret.rotation.y, off = Math.atan2(Math.sin(to), Math.cos(to));
-    turret.rotation.y += Math.max(-CANNON.turn * dt, Math.min(CANNON.turn * dt, off));
+    const to = Math.atan2(-local.x, -local.z) - turret.rotation.y, short = Math.atan2(Math.sin(to), Math.cos(to));
+    turret.rotation.y += Math.max(-CANNON.turn * dt, Math.min(CANNON.turn * dt, short));
     const rise = Math.atan2(local.y - gun.position.y, Math.hypot(local.x, local.z) + gun.position.z) - gun.rotation.x;
     gun.rotation.x = Math.max(CANNON.down, Math.min(CANNON.up, gun.rotation.x + Math.max(-CANNON.lift * dt, Math.min(CANNON.lift * dt, rise))));
     gun.updateWorldMatrix(true, false);
     const muzzle = gun.localToWorld(new THREE.Vector3(0, 0, -(gun.userData.barrel as number)));
     const along = gun.getWorldDirection(new THREE.Vector3()).negate();
     if (pull(m, CANNON.wait, now)) {
-      launch(muzzle, along, CANNON.speed, now);
-      o.sound("boom", muzzle);
-      puff(muzzle, 1.5, 0.12, 0xffd27a);
-      for (let k = 1; k < 4; k++) puff(muzzle.clone().addScaledVector(along, k * 0.9), 1.2 + k * 0.5, 0.7 + k * 0.2, 0xa9a59b);
+      off("shell", muzzle, along, CANNON.speed, now, { burst: CANNON, life: CANNON.life });
+      heard("boom", muzzle);
       kick = KICK;
       kicked = gun.getObjectByName("gun");
     }
@@ -385,8 +417,8 @@ export function createMounted(o: {
     if (m.aim) dir.copy(m.aim).normalize();
     else m.camera.getWorldDirection(dir);
     const bike = a.kind === "helibike"; // (its minigun's on a mount that swings)
-    const off = forward.angleTo(dir), most = bike ? OFF_BIKE : Math.abs(a.speed) < SLOW ? OFF_HOVER : OFF_NOSE;
-    if (off > most) dir.lerpVectors(forward, dir, most / off).normalize();
+    const wide = forward.angleTo(dir), most = bike ? OFF_BIKE : Math.abs(a.speed) < SLOW ? OFF_HOVER : OFF_NOSE;
+    if (wide > most) dir.lerpVectors(forward, dir, most / wide).normalize();
     eye.set(a.x, a.y, a.z).addScaledVector(forward, AIRCRAFT[a.kind].length * 0.5);
     let quarry: V3 | undefined, best = LOCK;
     for (const h of o.combat.hostiles()) {
@@ -403,21 +435,16 @@ export function createMounted(o: {
         way.x += (Math.random() - 0.5) * 2 * MINIGUN.spread;
         way.y += (Math.random() - 0.5) * 2 * MINIGUN.spread;
         way.z += (Math.random() - 0.5) * 2 * MINIGUN.spread;
-        const mesh = model("bullet");
-        mesh.visible = true;
-        mesh.scale.setScalar(1);
-        rounds.push({ mesh, at: from, dir: way.normalize(), speed: MINIGUN.speed + Math.abs(a.speed), until: now + MINIGUN.life, is: "bullet", burst: MINIGUN, puffAt: now });
-        if (shots++ % 2 === 0) o.sound("smg", from);
-        puff(from, 0.3, 0.05, 0xffd27a);
+        off("bullet", from, way, MINIGUN.speed + Math.abs(a.speed), now, { burst: MINIGUN, life: MINIGUN.life });
+        if (shots++ % 2 === 0) heard("smg", from);
       }
     }
     if (pull(bike ? { ...m, fire: !!m.second } : m, ROCKETS.wait, now)) {
       side = -side;
       const from = new THREE.Vector3(a.x, a.y, a.z).addScaledVector(right, side * Math.min(2.6, AIRCRAFT[a.kind].span * 0.28)).addScaledVector(up, -0.5).addScaledVector(forward, 2);
-      launch(from, target.clone().sub(from), ROCKETS.speed + Math.abs(a.speed), now, quarry);
-      o.sound("chute", from);
-      o.sound("shotgun", from);
-      puff(from, 1.4, 0.4, 0xd8d2c4);
+      off("rocket", from, target.clone().sub(from), ROCKETS.speed + Math.abs(a.speed), now, { burst: ROCKETS, life: ROCKETS.life, quarry });
+      heard("chute", from);
+      heard("shotgun", from);
     }
     sights = [{ shape: "gun", at: target }, { shape: "dot", at: target }];
     if (quarry) sights.push({ shape: "lock", at: { x: quarry.x, y: quarry.y, z: quarry.z } });
@@ -434,14 +461,21 @@ export function createMounted(o: {
       const far = solidAhead(eye, way, AIM_FAR, o.solids(), o.ground, o.inside) ?? AIM_FAR;
       const to = hr.fall ? way.clone() : eye.clone().addScaledVector(way, Math.max(4, far)).sub(from).normalize();
       to.y += hr.up ?? 0;
-      const mesh = model(is), rocket = is === "rocket" || is === "missile";
-      mesh.visible = true;
-      mesh.scale.setScalar(rocket ? 0.55 : is === "flame" ? 0.25 : is === "mine" ? 1.7 : 1); // (a mine drawn bigger than it is, to be seen)
       if (is === "flame") to.normalize().add(local.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.09));
-      const mines = is === "mine" ? rounds.filter((r) => r.is === "mine") : [];
+      const mines = is === "mine" ? rounds.filter((r) => r.is === "mine" && !r.theirs) : [];
       if (mines.length >= MINES) mines[0].until = now; // (one too many: the first goes off)
-      rounds.push({ mesh, at: from, dir: to.normalize(), speed: hr.speed, until: now + hr.life, is, burst: hr, hand: hr, quarry: is === "missile" ? mark : undefined, puffAt: now, born: now });
-      if (rocket || is === "shell40" || is === "nuke") puff(from, 0.9, 0.35, 0xd8d2c4);
+      off(is, from, to, hr.speed, now, { burst: hr, life: hr.life, hand: hr, quarry: is === "missile" ? mark : undefined });
+    },
+    /** What another player's (`by`) sent off, or had go off: seen and heard here, and that's all. */
+    theirs(d: Deed & { is: "round" | "turn" | "burst" }, by: string, now: number) {
+      if (d.is === "round") {
+        const hand = d.hand && d.round !== "shell" && d.round !== "bullet" ? HAND_ROUNDS[d.round] : undefined;
+        return off(d.round, new THREE.Vector3(...d.from), new THREE.Vector3(...d.way), d.speed, now, { burst: MINIGUN, life: hand?.life ?? ROCKETS.life, hand, theirs: `${by}/${d.id}` });
+      }
+      const r = d.id === undefined ? undefined : rounds.find((k) => k.theirs === `${by}/${d.id}`);
+      if (d.is === "turn") return void (r && (r.at.set(...d.at), r.dir.set(...d.way).normalize()));
+      if (r) r.until = now;
+      show({ x: d.at[0], y: d.at[1], z: d.at[2] }, d.round);
     },
     /** This frame: what you're in laid on where you look, and fired; and everything in the air. `now`: game seconds.
      * `homing`: the camera you aim along, with a homing launcher in your hands. */

@@ -4,8 +4,8 @@
  * times each is drawn a moment behind, on the way from where they were to where they are. The same in the web game and
  * the ports, which only carry the text there and back.
  *
- * What's shared is the players: where they are, what they look like, hold, ride, fly and say. Each game still has its
- * own traffic, people, police, weather, clock and damage.
+ * What's shared is the players: where they are, what they look like, hold, ride, fly, fire and say; and the time of day
+ * and the weather. Each game still has its own traffic, people, police and damage.
  */
 import * as THREE from "three";
 import { rideHoverbike } from "../air/hoverbikeMesh";
@@ -15,6 +15,7 @@ import type { Aircraft } from "../air/flight";
 import { AIRCRAFT, type AircraftKind } from "../air/types";
 import { BOATS, type BoatKind } from "../boats/boat";
 import { buildBoat } from "../boats/boatModel";
+import { type Deed, type Done, MOST, deedsFrom } from "../combat/deeds";
 import { buildWeaponMesh } from "../combat/weaponMesh";
 import { WEAPONS } from "../combat/weapons";
 import { BIKE_SEAT, buildBikeMesh, crankAfter, riderTargets, turnBike, wheelAfter } from "../items/bikeMesh";
@@ -30,11 +31,13 @@ import { CAR_KINDS, type CarKind } from "../player/carKinds";
 import { seatOf, shadeOf } from "../player/carMesh";
 import { showNitro } from "../player/nitroFx";
 import { plainVehicle } from "../player/plainVehicle";
+import { OWN_BODIES } from "../player/vehicleMesh";
 import { POSE_SIZE } from "../player/poses";
 import type { Region } from "../region/api";
 import type { JoinedOn } from "../region/joinedPack";
 import { contactShade } from "../render/contactShade";
 import type { MapMarker } from "../ui/minimap";
+import { type Clock, type Weather, type WeatherKind, WEATHERS } from "../world/sky";
 import type { Job } from "./slices";
 
 type Vec = [number, number, number];
@@ -52,6 +55,8 @@ export type Ride = {
   gearUp?: boolean;
   nozzles?: number;
   boosting?: boolean;
+  /** A tank's: how far round its turret is, and how far up its gun (combat/mounted.ts). */
+  turret?: [round: number, up: number];
 };
 const HOWS = ["walk", "swim", "glide", "seat", "in", "away"] as const;
 /** How a player is, for the others to draw. `away`: not anywhere the others can see (on a train of their own). */
@@ -99,6 +104,7 @@ export function seenFrom(raw: unknown): Seen | undefined {
     if (!Object.hasOwn(KINDS, r.what) || typeof r.kind !== "string" || !KINDS[r.what](r.kind) || !list(r.at, 3, FAR) || !list(r.turn, 4, 1.01)) return undefined;
     out.ride = { what: r.what, kind: r.kind, at: [...r.at] as Vec, turn: [...r.turn] as Turn, power: part(r.power), nozzles: part(r.nozzles), gearUp: r.gearUp === true, boosting: r.boosting === true };
     if (Number.isInteger(r.paint) && r.paint! >= 0 && r.paint! <= 0xffffff) out.ride.paint = r.paint;
+    if (r.kind === "tank" && list(r.turret, 2, 100)) out.ride.turret = [r.turret[0], r.turret[1]];
   }
   if (out.how === "in" && !out.ride) return undefined;
   return out;
@@ -108,7 +114,8 @@ const round = (v: number, per: number) => Math.round(v * per) / per;
 const vec = (v: { x: number; y: number; z: number }): Vec => [round(v.x, 100), round(v.y, 100), round(v.z, 100)];
 /** What you're in or on, from how it's drawn. */
 export function rideOf(what: Ride["what"], kind: string, mesh: THREE.Object3D, more: Partial<Ride> = {}): Ride {
-  const q = mesh.quaternion;
+  const q = mesh.quaternion, turret = kind === "tank" ? mesh.getObjectByName("turretMount") : undefined, gun = turret?.getObjectByName("gunMount");
+  if (turret && gun) more = { ...more, turret: [round(turret.rotation.y, 1000), round(gun.rotation.x, 1000)] };
   return { what, kind, at: vec(mesh.position), turn: [q.x, q.y, q.z, q.w].map((v) => round(v, 1e4)) as Turn, ...more };
 }
 /** You, on foot or sat in something without walls, from how you're drawn. */
@@ -129,6 +136,8 @@ export function between(a: Seen, b: Seen, k: number, apart: number): Seen {
   if (a.ride && b.ride) {
     Q.fromArray(a.ride.turn).normalize().slerp(Q2.fromArray(b.ride.turn).normalize(), k);
     out.ride = { ...b.ride, at: mixAll(a.ride.at, b.ride.at, k), turn: [Q.x, Q.y, Q.z, Q.w] };
+    const t = a.ride.turret, u = b.ride.turret;
+    if (t && u) out.ride.turret = [mixAngle(t[0], u[0], k), mix(t[1], u[1], k)];
   }
   return out;
 }
@@ -139,11 +148,14 @@ const GONE = 12; // seconds without a word, and they've gone
 const DRAWN = 1500; // metres
 const COLOUR = "#ffb3f0"; // (what they say, and their names)
 
-type Answer = { you?: string; /** It doesn't know what you look like. */ lookless?: boolean; last?: number; said?: [number, string, string][]; others?: { id: string; name: string; t: number; s: unknown; v: number; look?: unknown }[] };
+type Answer = { day?: { time?: unknown; sky?: unknown; n?: unknown; first?: unknown }; you?: string; /** It doesn't know what you look like. */ lookless?: boolean; last?: number; said?: [number, string, string][]; others?: { id: string; name: string; t: number; s: unknown; v: number; look?: unknown }[] };
 type Line = [text: string, colour: string];
 
 type Other = {
   name: string;
+  /** What they've done that hasn't been seen yet, and the last there's been. */
+  doing: Done[];
+  done: number;
   heard: number;
   /** How they've been lately, by their own clock; how far that is behind ours; how much later than that they're drawn, so
    * that there's always somewhere they're on the way to; and how far behind they're being drawn, coming to that gently. */
@@ -176,6 +188,12 @@ function embody(add: (o: THREE.Object3D) => void, remove: (o: THREE.Object3D) =>
   let held = "fists", clock = 0, stroke = 0, crank = 0, wheel = 0, dressing: Job | undefined;
   const last = new THREE.Vector3(NaN);
   const build = (r: Ride): NonNullable<typeof ride> => {
+    // (its turret turns, so it isn't drawn all in one as the others are)
+    if (r.kind === "tank") {
+      const mesh = OWN_BODIES.tank!();
+      mesh.traverse((o) => void (o.castShadow = true));
+      return { of: r, mesh };
+    }
     if (r.what === "car") {
       const { mesh, flash } = plainVehicle(r.kind as CarKind, r.paint);
       return { of: r, mesh, flash };
@@ -224,6 +242,10 @@ function embody(add: (o: THREE.Object3D) => void, remove: (o: THREE.Object3D) =>
         m.position.set(...r.at);
         m.quaternion.set(...r.turn);
         showNitro(m, !!r.boosting, clock);
+        if (r.turret) {
+          m.getObjectByName("turretMount")!.rotation.y = r.turret[0];
+          m.getObjectByName("gunMount")!.rotation.x = r.turret[1];
+        }
         ride.flash?.(s.how === "in" ? clock : undefined);
         if (r.what === "plane") {
           spinPropeller(m, r.power ? Math.max(0.1, r.power) : 0, dt);
@@ -294,6 +316,10 @@ export type World = {
   /** The floor by a height, and how far over it what's drawn there is (underfoot.ts). */
   floor: (x: number, z: number, y?: number) => number;
   lift?: (x: number, z: number, floor: number) => number;
+  /** This game's clock and weather, that everyone's are kept to; `fast`: its time isn't going at the usual rate (God Mode). */
+  sky?: () => { clock: Clock; weather: Weather; fast: boolean } | undefined;
+  /** Something another player (`by`: which) has done, to be seen and heard: now, and where it is on this map. */
+  deed?: (d: Deed, by: string) => void;
 };
 
 /** Where another map's metres are on the one played: the map `mine`, with `joins` joined on to it. */
@@ -303,13 +329,48 @@ export function placeOnMap(map: string, mine: string, joins: readonly JoinedOn[]
   return on ? { x: on.x, z: on.z } : under && { x: -under.x, z: -under.z };
 }
 
+/** A deed, on this map: theirs may begin somewhere else (`to`, placeOnMap's). */
+function moved<D extends Deed>(d: D, to: { x: number; z: number }): D {
+  const out = { ...d } as Record<string, unknown>;
+  for (const k of ["from", "to", "at"]) if (Array.isArray(out[k])) out[k] = [out[k][0] + to.x, out[k][1], out[k][2] + to.z];
+  return out as D;
+}
+
 /** The others on your server. */
-export function createTogether({ add, remove, placeOf, floor, lift }: World) {
+export function createTogether({ add, remove, placeOf, floor, lift, sky, deed }: World) {
   const others = new Map<string, Other>();
   // (this game, this time: the same person on two computers is two of them)
   const id = Math.floor(Math.random() * 2 ** 48).toString(36);
   let clock = 0, next = 0, asked = -1, you = "", after = -1, saying: string[] = [], sending: string[] = [];
   let look = "", v = 0, greeted = false, joined = false;
+  // what you've done lately, sent till everyone's had time to hear of it
+  const done: Done[] = [];
+  let deeds = 0;
+  // the time and the weather as they were a frame ago: changed by hand (not by going on), it's changed for everyone
+  let was: { time: number; next: WeatherKind } | undefined, led = false, leading = false, told = -1;
+  const total = (c: Clock) => (c.day ?? 0) * 1440 + c.minutes;
+  const watchDay = (dt: number) => {
+    const s = sky?.();
+    if (!s) return;
+    const time = total(s.clock), { kind, next: to, blend } = s.weather;
+    if (was && told >= 0 && (Math.abs(time - was.time) > 1 + dt || (blend >= 1 && kind !== was.next))) led = true;
+    if (s.fast && told >= 0) led = true;
+    was = { time, next: to };
+  };
+  const hearDay = (d: Answer["day"]) => {
+    const s = sky?.();
+    if (!s || !d || typeof d !== "object" || typeof d.time !== "number" || !(d.time >= 0 && d.time < 1e9)) return;
+    // (changed here since that was asked: what it says is from before)
+    if (led) return;
+    if (Math.abs(total(s.clock) - d.time) > 0.25) {
+      s.clock.day = Math.floor(d.time / 1440);
+      s.clock.minutes = d.time - s.clock.day * 1440;
+    }
+    const [kind, to, blend, left] = Array.isArray(d.sky) ? d.sky : [], known = (k: unknown): k is WeatherKind => WEATHERS.includes(k as WeatherKind);
+    if ((!d.first || d.n !== told) && known(kind) && known(to) && typeof blend === "number" && blend >= 0 && blend <= 1 && typeof left === "number") Object.assign(s.weather, { kind, next: to, blend, left });
+    told = Number(d.n) || 0;
+    was = { time: total(s.clock), next: s.weather.next };
+  };
 
   const drop = (key: string) => {
     others.get(key)?.body?.remove();
@@ -323,6 +384,9 @@ export function createTogether({ add, remove, placeOf, floor, lift }: World) {
     next(dt: number, me: Seen | undefined, wearing: Appearance): string {
       clock += dt;
       joined = true;
+      // (at the title, a saved game's opened with its own time: that isn't changing it)
+      if (me) watchDay(dt);
+      else (was = undefined), (told = -1), (led = false);
       if (!me || clock < next || (asked >= 0 && clock - asked < 20)) return "";
       const worn = JSON.stringify(wearing);
       const fresh = worn !== look;
@@ -334,9 +398,14 @@ export function createTogether({ add, remove, placeOf, floor, lift }: World) {
       asked = clock;
       sending = saying;
       saying = [];
+      while (done.length > MOST || (done.length && clock - done[0].t > (nearest < NEAR ? 1.2 : 3))) done.shift();
+      const s = sky?.();
+      leading = led;
+      led = false;
+      const day = s && { time: round(total(s.clock), 1000), sky: [s.weather.kind, s.weather.next, round(s.weather.blend, 1000), round(s.weather.left, 10)], n: Math.max(0, told), ...(leading ? { lead: true } : {}) };
       // (looks are long, and hardly change: sent when they do, or when it's a new server; asked for when they're not known)
       const want = [...others].filter(([, o]) => o.wants && o.v !== o.wants).map(([k]) => k);
-      return JSON.stringify({ id, t: round(clock, 1000), s: me, v, after, ...(fresh || !you ? { look: wearing } : {}), ...(want.length ? { want } : {}), ...(sending.length ? { say: sending } : {}) });
+      return JSON.stringify({ id, t: round(clock, 1000), s: done.length ? { ...me, did: done } : me, v, after, ...(day ? { day } : {}), ...(fresh || !you ? { look: wearing } : {}), ...(want.length ? { want } : {}), ...(sending.length ? { say: sending } : {}) });
     },
     /** What the server answered (`status` 0: nothing): lines for the chat. */
     heard(status: number, text: string): Line[] {
@@ -352,6 +421,7 @@ export function createTogether({ add, remove, placeOf, floor, lift }: World) {
         sending = [];
         next = clock + 3;
         you = "";
+        led ||= leading;
         return [];
       }
       sending = [];
@@ -359,23 +429,27 @@ export function createTogether({ add, remove, placeOf, floor, lift }: World) {
       you = typeof a.you === "string" ? a.you : "You";
       greeted = true;
       if (a.lookless === true) look = "";
+      hearDay(a.day);
       for (const o of a.others) {
         const s = seenFrom(o.s);
         if (!s || typeof o.id !== "string" || typeof o.t !== "number") continue;
         let k = others.get(o.id);
         if (!k) {
-          others.set(o.id, (k = { name: String(o.name).slice(0, 32), heard: clock, was: [], off: clock - o.t, late: 0.3, v: 0, wants: 0 }));
+          others.set(o.id, (k = { name: String(o.name).slice(0, 32), heard: clock, was: [], off: clock - o.t, late: 0.3, v: 0, wants: 0, done: 0, doing: [] }));
           if (!first) lines.push([`${k.name}'s here`, COLOUR]);
         }
         const latest = k.was[k.was.length - 1];
         if (!latest || o.t > latest.t) {
           if (latest) k.late += (Math.min(3, Math.max(0.25, (o.t - latest.t) * 1.5 + 0.1)) - k.late) * 0.2;
           k.was.push({ t: o.t, s });
+          // (what they did before they were first heard of is over)
+          const did = deedsFrom((o.s as { did?: unknown }).did);
+          for (const d of did) if (d.n > k.done) (k.done = d.n), latest && k.doing.push(d);
           if (k.was.length > 30) k.was.shift();
           const off = clock - o.t;
           k.off = Math.abs(off - k.off) > 3 ? off : Math.min(off, k.off + 0.004); // (the quickest any's come, and the clocks drifting)
           k.heard = clock;
-        } else if (o.t < latest.t - 5) k.was = [{ t: o.t, s }]; // (their clock's started again)
+        } else if (o.t < latest.t - 5) (k.was = [{ t: o.t, s }]), (k.done = 0), (k.doing = []); // (their clock's started again)
         k.wants = Number(o.v) || 0;
         if (o.look !== undefined) {
           k.v = k.wants;
@@ -405,6 +479,11 @@ export function createTogether({ add, remove, placeOf, floor, lift }: World) {
         const s = apart > 0 ? between(a.s, b.s, Math.min(1, Math.max(0, (t - a.t) / apart)), apart) : a.s;
         const to = placeOf(s.map);
         o.now = to && { ...s, at: [s.at[0] + to.x, s.at[1], s.at[2] + to.z], ride: s.ride && { ...s.ride, at: [s.ride.at[0] + to.x, s.ride.at[1], s.ride.at[2] + to.z] } };
+        // (as they're seen doing it)
+        while (o.doing.length && o.doing[0].t <= t) {
+          const d = o.doing.shift()!;
+          if (to && t - d.t < 2) deed?.(moved(d, to), key);
+        }
         const at = o.now?.ride?.at ?? o.now?.at;
         if (o.now) o.body?.pose(o.now, Math.hypot(at![0] - x, at![2] - z) < DRAWN, dt, floor, lift);
         else o.body?.hide();
@@ -414,6 +493,10 @@ export function createTogether({ add, remove, placeOf, floor, lift }: World) {
     /** A few milliseconds' more dressing of whoever's new: a piece at a time until `enough()`. */
     work(enough: () => boolean) {
       for (const o of others.values()) while (o.body?.work()) if (enough()) return;
+    },
+    /** You've done something the others see. */
+    did(d: Deed) {
+      done.push({ ...d, n: ++deeds, t: round(clock, 1000) });
     },
     say(line: string) {
       const text = line.trim().slice(0, 256);

@@ -98,6 +98,7 @@ import { windowDamage } from "../world/impacts";
 import { bodyShadows } from "../combat/bodyShadows";
 import { createBloodshed } from "../combat/bloodshed";
 import { bulletHoles } from "../combat/bulletHoles";
+import { see } from "../combat/deeds";
 import { type HitBox, groundFacing } from "../combat/rays";
 import { carBox } from "../combat/vehicleBoxes";
 import { type RoadDamage, type Yours, createRoadDamage } from "../player/roadDamage";
@@ -965,7 +966,10 @@ let wrecks: RoadDamage | undefined, parkedForces: ReturnType<typeof createParked
 const movers = new THREE.Group();
 /** Whoever's playing with you (together.ts), drawn with the movers; how you are, for them; and what's to go in the chat. */
 let othersFloor: (x: number, z: number, y?: number) => number = () => NaN;
-const others = createTogether({ add: (o) => movers.add(o), remove: (o) => movers.remove(o), placeOf: (map) => placeOnMap(map, region().id, joins, PACKS), floor: (x, z, y) => othersFloor(x, z, y), lift: underfoot });
+const others = createTogether({ add: (o) => movers.add(o), remove: (o) => movers.remove(o), placeOf: (map) => placeOnMap(map, region().id, joins, PACKS), floor: (x, z, y) => othersFloor(x, z, y), lift: underfoot,
+  sky: () => skyClock && skyWeather && { clock: skyClock, weather: skyWeather, fast: god.on && god.timeScale !== 1 },
+  deed: (d, by) => see(d, by, clockNow, { combat, mounted, sound: (name, at) => hearing.play(name, at) }),
+});
 let asSeen: Seen | undefined;
 const toChat: [string, string][] = [];
 let showGardens: ReturnType<typeof gardens> | undefined;
@@ -4088,6 +4092,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       respawnAt: () => wakePoint!(),
       message: (text) => me.say(t(text)),
       sound: (name, at) => hearing.play(name, at),
+      did: others.did,
       wasted: (cause, comeRound, busted) => {
         // down: out of the car, the train, the room, the talk, straight away (as the web game's)
         if (you) {
@@ -4224,6 +4229,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       nuke: (at) => nuke?.detonate(at),
       burn: (at, seconds) => void airport?.fires.push({ ...at, until: clockNow + seconds }),
       sound: (name, at) => hearing.play(name, at),
+      did: others.did,
     });
     street = {
       people: people.peds,

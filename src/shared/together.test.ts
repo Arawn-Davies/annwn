@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import { together } from "../../server/together";
 import { defaultLook } from "../npc/appearance";
+import { type Weather, newWeather, stepClock, stepWeather } from "../world/sky";
+import { type Deed, deedsFrom } from "../combat/deeds";
 import { type Seen, between, createTogether, footOf, placeOnMap, rideOf, seenFrom } from "./together";
 
 const on = (x: number, more: Partial<Seen> = {}): Seen => ({ map: "a", how: "walk", at: [x, 0, 0], yaw: 0, pitch: 0, ...more });
@@ -12,14 +14,16 @@ function two(placeOf: (map: string) => { x: number; z: number } | undefined = ()
   let time = 0;
   const server = together(() => time * 1000);
   const game = (name: string) => {
-    const world = new THREE.Group();
-    const them = createTogether({ add: (o) => world.add(o), remove: (o) => world.remove(o), placeOf, floor: () => 0.1, lift: () => 0.05 });
-    return { name, world, them, said: [] as string[], coming: [] as { at: number; status: number; text: string }[], down: false };
+    const world = new THREE.Group(), clock = { day: 100, minutes: name === "Dai" ? 540 : 1200 }, weather: Weather = { ...newWeather(), kind: name === "Dai" ? "fog" : "clear", next: name === "Dai" ? "fog" : "clear" }, done: { deed: Deed; by: string; at: number }[] = [];
+    const them = createTogether({ sky: () => ({ clock, weather, fast: false }), deed: (deed, by) => void done.push({ deed, by, at: time }), add: (o) => world.add(o), remove: (o) => world.remove(o), placeOf, floor: () => 0.1, lift: () => 0.05 });
+    return { name, world, clock, weather, done, them, said: [] as string[], coming: [] as { at: number; status: number; text: string }[], down: false };
   };
   const a = game("Dai"), b = game("Gwen");
   const run = (seconds: number, where: (g: typeof a, t: number) => Seen | undefined) => {
     for (const end = time + seconds; time < end; time += 1 / 60)
       for (const g of [a, b]) {
+        stepClock(g.clock, 1 / 60);
+        stepWeather(g.weather, 1 / 60, () => 0, 100);
         const text = g.them.next(1 / 60, where(g, time), wearing);
         if (text) {
           const answer = g.down ? undefined : server.hear(g.name, text);
@@ -107,6 +111,86 @@ test("in a car they're in it, and out of it they're out of it", () => {
   run(2, (g) => (g === a ? on(5, { how: "seat", ride: rideOf("boat", "rowing", car) }) : on(0)));
   expect(figure.parent).toBe(b.world);
   expect(there()).toHaveLength(2);
+});
+
+test("a tank's turret points where they've turned it, and its gun as high", () => {
+  const { a, b, run } = two();
+  const tank = new THREE.Group(), turret = new THREE.Group(), gun = new THREE.Group();
+  turret.name = "turretMount";
+  gun.name = "gunMount";
+  tank.add(turret.add(gun));
+  // (left over from the last tank, on a car's mesh that's something else now)
+  expect(rideOf("car", "hatchback", tank).turret).toBeUndefined();
+  const drive = (yaw: number, up: number) => {
+    turret.rotation.y = yaw;
+    gun.rotation.x = up;
+    run(2, (g) => (g === a ? on(5, { how: "in", ride: rideOf("car", "tank", tank) }) : on(0)));
+  };
+  const theirs = (name: string) => b.world.getObjectByName(name)!.rotation;
+  drive(3, 0.2);
+  expect(theirs("turretMount").y).toBeCloseTo(3, 2);
+  expect(theirs("gunMount").x).toBeCloseTo(0.2, 2);
+  // (on past the back, the short way)
+  const s = (yaw: number) => ({ ...on(5, { how: "in", ride: { ...rideOf("car", "tank", tank), turret: [yaw, 0] as [number, number] } }) });
+  expect(Math.cos(between(s(3.1), s(-3.1), 0.5, 0.1).ride!.turret![0])).toBeLessThan(-0.99);
+  // nothing silly
+  expect(seenFrom({ ...s(0), ride: { ...s(0).ride, turret: [NaN, 1] } })!.ride!.turret).toBeUndefined();
+  expect(seenFrom({ ...s(0), ride: { ...s(0).ride, kind: "hatchback" } })!.ride!.turret).toBeUndefined();
+});
+
+test("it's the same time of day for everyone: whoever's there first has it, and whoever changes it changes it for all", () => {
+  const { a, b, run } = two();
+  const total = (g: typeof a) => g.clock.day * 1440 + g.clock.minutes;
+  run(3, (g) => (g === a ? on(0) : undefined));
+  expect(total(a)).toBeCloseTo(100 * 1440 + 541.5, 0);
+  run(1, () => on(0));
+  expect(Math.abs(total(a) - total(b))).toBeLessThan(0.3);
+  expect(total(a)).toBeCloseTo(100 * 1440 + 542, 0);
+  b.clock.minutes = 1380; // (/time 23)
+  run(1, () => on(0));
+  expect(total(a)).toBeCloseTo(100 * 1440 + 1380.5, 0);
+  expect(Math.abs(total(a) - total(b))).toBeLessThan(0.3);
+  // (stood still in a menu, it's caught up after)
+  b.clock.minutes -= 0.6;
+  run(1, () => on(0));
+  expect(total(b)).toBeCloseTo(100 * 1440 + 1381, 0);
+});
+
+test("and the same weather, changed by whoever changes it", () => {
+  const { a, b, run } = two();
+  run(3, (g) => (g === a ? on(0) : undefined));
+  run(1, () => on(0));
+  expect([a.weather.kind, b.weather.kind]).toEqual(["fog", "fog"]);
+  // (the first's changes as weather does, and the other's with it)
+  a.weather.left = 0.1;
+  run(4, () => on(0));
+  expect(a.weather.next).not.toBe("fog");
+  expect(b.weather.next).toBe(a.weather.next);
+  expect(Math.abs(a.weather.blend - b.weather.blend)).toBeLessThan(0.05);
+  Object.assign(b.weather, { kind: "rain", next: "rain", blend: 1 }); // (/weather rain)
+  run(1, () => on(0));
+  expect([a.weather.kind, b.weather.kind]).toEqual(["rain", "rain"]);
+});
+
+test("what someone fires is seen by the rest once each, when they're seen firing it, and where", () => {
+  const { a, b, run } = two((map) => (map === "a" ? { x: 1000, z: 0 } : undefined));
+  run(3, () => on(0));
+  for (let k = 0; k < 20; k++) {
+    a.them.did({ is: "bullet", from: [k, 1.4, 0], to: [k, 1, -50] });
+    run(0.05, () => on(0));
+  }
+  a.them.did({ is: "round", round: "grenade", id: 7, from: [0, 1, 0], way: [0, 0, -1], speed: 17 });
+  a.them.did({ is: "burst", round: "grenade", id: 7, at: [0, 0, -20] });
+  run(2, () => on(0));
+  expect(a.done).toEqual([]);
+  expect(b.done.map(({ deed }) => deed.is)).toEqual([...Array(20).fill("bullet"), "round", "burst"]);
+  expect(b.done.every(({ by }) => by.startsWith("Dai/"))).toBe(true);
+  expect(b.done.slice(0, 20).map(({ deed }) => (deed as Deed & { is: "bullet" }).from[0])).toEqual([...Array(20)].map((_, k) => 1000 + k));
+  const gaps = b.done.slice(1, 20).map(({ at }, k) => at - b.done[k].at);
+  expect(Math.max(...gaps)).toBeLessThan(0.12);
+  // nothing silly
+  const bad = [{ is: "bullet", from: [0, 0, 0] }, { is: "round", round: "toString", id: 1, from: [0, 0, 0], way: [0, 0, 1], speed: 5 }, { is: "sound", name: "constructor", at: [0, 0, 0] }, { is: "burst", round: "rocket", at: [1, NaN, 0] }, 5, null];
+  expect(deedsFrom(bad.map((d, k) => ({ n: k, t: 1, ...(d as object) })))).toEqual([]);
 });
 
 test("someone on another map is put where it's joined on, or not at all", () => {

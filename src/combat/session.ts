@@ -1,4 +1,5 @@
 import { createBulletFlight } from "./bulletFlight";
+import { type Deed, placed } from "./deeds";
 import type { Levels } from "../world/underpass";
 import type { By, createWounds } from "./wounds";
 import * as THREE from "three";
@@ -127,6 +128,8 @@ export function createCombat(opts: {
   shotDown?: (at: { x: number; y: number; z: number }) => void;
   /** Told whenever someone is knocked out, where they fell. */
   onKnockOut?: (x: number, z: number) => void;
+  /** What you've fired, for the others playing (deeds.ts). */
+  did?: (d: Deed) => void;
   /** A sound made: at a place, or (without one) by you. */
   sound?: (name: SoundName, at?: { x: number; y: number; z: number }) => void;
 }) {
@@ -276,8 +279,9 @@ export function createCombat(opts: {
     // (seen leaving the end of the barrel; with none to be seen, an arm's length out and a little to your right)
     const reach = Math.min(0.7, hit.distance / 2), flat = Math.hypot(dir.x, dir.z) || 1;
     const out = opts.muzzle?.(), mine = out && Math.hypot(out.x - me.x, out.y - me.y - 1.2, out.z - me.z) < 2.5;
-    if (mine) tracer(out.x, out.y, out.z, end.x, end.y, end.z, now);
-    else tracer(me.x + dir.x * reach - (dir.z / flat) * 0.18, me.y + 1.35 + dir.y * reach, me.z + dir.z * reach + (dir.x / flat) * 0.18, end.x, end.y, end.z, now);
+    const from = mine ? out : { x: me.x + dir.x * reach - (dir.z / flat) * 0.18, y: me.y + 1.35 + dir.y * reach, z: me.z + dir.z * reach + (dir.x / flat) * 0.18 };
+    bullets.fire(from, end, now);
+    opts.did?.({ is: "bullet", from: placed(from), to: placed(end) });
     if (hit.kind === "person" && hit.index !== undefined) {
       hurt(actors[standing[hit.index]], w.damage, now, { w, at: end, way: dir, d: Math.hypot(end.x - me.x, end.z - me.z) });
     } else if (w.loud && !(up && hit.kind === "nothing")) {
@@ -346,6 +350,8 @@ export function createCombat(opts: {
   return {
     /** What's after you by road: solid, and on the map. */
     pursuers: units,
+    /** Another player's bullet, seen going by. */
+    theirs: (d: Deed & { is: "bullet" }, now: number) => bullets.fire(new THREE.Vector3(...d.from), new THREE.Vector3(...d.to), now),
     /** The fine's paid: you're free to go. */
     letOff() {
       clearWanted(wanted);
@@ -651,6 +657,7 @@ export function createCombat(opts: {
       const rand = Math.random;
 
       opts.sound?.(soundOf(w));
+      if (w.slot !== "melee") opts.did?.({ is: "sound", name: soundOf(w), at: placed({ x: me.x, y: me.y + 1.4, z: me.z }) });
       if (w.slot === "melee") {
         const yaw = controls.heading();
         const fx = -Math.sin(yaw);

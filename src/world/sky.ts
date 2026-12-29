@@ -41,7 +41,8 @@ export function sunAt(minutes: number): { x: number; y: number; z: number; eleva
   };
 }
 
-export type WeatherKind = "clear" | "cloudy" | "rain" | "fog" | "snow" | "thunderstorm";
+export const WEATHERS = ["clear", "cloudy", "rain", "fog", "snow", "thunderstorm"] as const;
+export type WeatherKind = (typeof WEATHERS)[number];
 /** The weather turning from `kind` to `next`; `blend` runs 0 to 1 as it does; `left` is seconds until the next change. */
 export type Weather = { kind: WeatherKind; next: WeatherKind; blend: number; left: number; /** Held by God Mode. */ held?: boolean };
 

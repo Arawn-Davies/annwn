@@ -23,6 +23,24 @@ test("someone new isn't told what was said before; the rest are, once", () => {
   expect(JSON.parse(t.hear("Dai", says("a", { after: 900 }))!).said).toHaveLength(2);
 });
 
+test("the time of day and the weather: whoever's alone has their own, then it's everyone's, till someone changes it", () => {
+  let now = 0;
+  const t = together(() => now), ask = (name: string, id: string, day: object) => JSON.parse(t.hear(name, says(id, { day }))!).day;
+  expect(ask("Dai", "a", { time: 5000, sky: ["fog"], n: 0 })).toEqual({ time: 5000, sky: ["fog"], n: 0, first: true });
+  now = 4000;
+  expect(ask("Dai", "a", { time: 5000.5, sky: ["fog"], n: 0 }).time).toBe(5000.5); // (stood still in a menu: nobody's waiting)
+  now = 8000;
+  expect(ask("Gwen", "b", { time: 100, sky: ["rain"], n: 0 })).toEqual({ time: 5002.5, sky: ["fog"], n: 0 });
+  // (the first's weather goes on being everyone's; the time goes on by itself)
+  expect(ask("Dai", "a", { time: 5001, sky: ["clear"], n: 0 })).toEqual({ time: 5002.5, sky: ["clear"], n: 0, first: true });
+  expect(ask("Gwen", "b", { time: 6000, sky: ["snow"], n: 0, lead: true })).toEqual({ time: 6000, sky: ["snow"], n: 1 });
+  now = 10_000;
+  // (it hasn't heard yet)
+  expect(ask("Dai", "a", { time: 5003, sky: ["clear"], n: 0 })).toEqual({ time: 6001, sky: ["snow"], n: 1, first: true });
+  expect(ask("Dai", "a", { time: "x", lead: true })).toMatchObject({ time: 6001, n: 1 });
+  expect(JSON.parse(t.hear("Dai", says("a"))!).day.time).toBe(6001);
+});
+
 test("whoever's gone quiet is gone, and what isn't a game's isn't answered", () => {
   let now = 0;
   const t = together(() => now);
