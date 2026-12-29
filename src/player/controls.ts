@@ -595,7 +595,7 @@ export function attachControls(
       startWalking(x, floorAt(x, z), z, exact);
       figure.visible = true;
     },
-    mph: () => (car ? Math.abs(car.speed) * MPH : 0),
+    mph: () => (car ? Math.hypot(car.speed, car.slip) * MPH : 0),
     enterCar: () => {
       if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= reachOf(car) + 2) {
         mode = "drive";

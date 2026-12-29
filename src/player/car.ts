@@ -67,6 +67,10 @@ export type Car = {
   /** So heavy (a bus, a tank) that a lamppost or a tree goes down in front of it at any speed (world/knockDown.ts). */
   heavy?: boolean;
   tracked?: boolean;
+  /** How much more grip its wings press out of the road at speed, a share of the tyres' own (a racer's; DOWNFORCE_AT). */
+  downforce?: number;
+  /** A handbrake turn, till the tyres have caught it again: which way it was going (-1: in reverse) and how fast it's swinging round, rad/s. */
+  drift?: { way: 1 | -1; rate: number };
   armour?: number;
   back?: number;
   /** The nitrous tank, 0 (empty) to 1 (full; unset is full). */
@@ -150,7 +154,15 @@ const MAX_STEER = 0.85; // radians at a standstill: tighter than a real car's 0.
 const STEER_FADE = 22; // metres per second at which the lock has halved
 const TRACK_TURN = 1; // radians per second a tracked vehicle turns at a standstill
 const STEER_RATE = 5; // radians per second the wheels can turn
-const HANDBRAKE_SWING = 1.5; // with the handbrake on the back swings round this much further than the front wheels ask
+const DOWNFORCE_AT = 45; // m/s (100 mph): the speed a racer's wings press by its `downforce` at; twice that at twice the speed, and no more
+// A handbrake turn: the back wheels locked and the wheel turned, the back swings out and round for as long as it's held
+const SWING = 2.9; // rad/s it swings round at, on full lock: a corner in half a second, and right round in a little over one
+const SWING_FROM = 6; // m/s below which it swings less: the back tyres hold
+const SWING_FAST = 50; // m/s over 20 at which it swings half as fast
+const SWING_UP = 25; // rad/s²: how quickly the swing comes on, and stops
+const LOCKED_BACK = 0.7; // share of the brakes given up: only the back wheels are held, so it keeps going round
+const CATCH = 2; // times their grip the tyres catch the slide with, once the handbrake's off
+const CARRY = 0.6; // share of the slide that goes into driving on the new way, foot down
 const TYRES = 2; // the tyres hold this much better sideways than the ground alone would: it turns in when asked, and tightly
 const STILL = 1e-3;
 const CLIFF = 0.87; // radians (50 degrees): a face this steep stops the car like a wall
@@ -242,7 +254,9 @@ export function stepCar(
 
   // What pushes the car along its heading: the engine or brakes, and the slope.
   let drive = 0;
-  let braking = input.handbrake ? HANDBRAKE : 0;
+  const going = Math.hypot(car.speed, car.slip);
+  const swing = input.handbrake && !car.tracked ? Math.min(1, going / SWING_FROM) : 0; // (none standing still: it's only held)
+  let braking = input.handbrake ? HANDBRAKE * (1 - LOCKED_BACK * swing * Math.abs(input.steer)) : 0;
   if (!input.handbrake) {
     if (input.throttle > 0) {
       if (car.speed < -STILL) {
@@ -285,16 +299,26 @@ export function stepCar(
   const speedBefore = speedAtStart;
 
   // Turning: the front tyres can only pull the car round as hard as their grip
-  // allows (understeer past it); with the handbrake on the rear lets go and
-  // the car rotates more freely (oversteer).
+  // allows (understeer past it).
   const u = car.speed;
-  const lateralGrip = surface.grip * GRAVITY * TYRES;
-  let yawRate = (u / (car.wheelbase ?? WHEELBASE)) * Math.tan(car.steerAngle) * (input.handbrake ? HANDBRAKE_SWING : 1);
+  const press = 1 + (car.downforce ?? 0) * Math.min(2, Math.abs(u) / DOWNFORCE_AT);
+  const lateralGrip = surface.grip * GRAVITY * TYRES * press;
+  let yawRate = (u / (car.wheelbase ?? WHEELBASE)) * Math.tan(car.steerAngle);
   // on tracks: one driven against the other, standing still too, and the same way round in reverse
   if (car.tracked) yawRate = (car.steerAngle / MAX_STEER) * TRACK_TURN * (car.fuel === 0 && !car.unlimitedFuel ? 0 : enginePower(car.damage));
-  const frontLimit = lateralGrip / Math.max(Math.abs(u), 1);
-  const limit = input.handbrake ? frontLimit * 2.6 : frontLimit;
+  const limit = lateralGrip / Math.max(Math.abs(u), 1);
   yawRate = Math.max(-limit, Math.min(limit, yawRate));
+  // the handbrake pulled with the wheel turned: the back lets go and swings round, by how fast it's going whichever
+  // way it now points (its speed along its own nose is nothing halfway round)
+  if (swing && input.steer && !car.drift) car.drift = { way: u < 0 ? -1 : 1, rate: yawRate };
+  const { drift } = car;
+  if (drift) {
+    const round = (SWING * swing * Math.min(1, WHEELBASE / (car.wheelbase ?? WHEELBASE))) / (1 + Math.max(0, going - 20) / SWING_FAST);
+    const to = input.handbrake ? drift.way * (car.steerAngle / lock) * round : yawRate;
+    drift.rate += Math.max(-SWING_UP * dt, Math.min(SWING_UP * dt, to - drift.rate));
+    if (!input.handbrake && Math.abs(car.slip) < 0.3 && Math.abs(drift.rate - yawRate) < 0.01) car.drift = undefined;
+    yawRate = drift.rate;
+  }
   // the velocity stays where it was while the body turns; seen from the car
   // it now has a sideways part, which the rear tyres then work to cancel
   const fx0 = -Math.sin(car.heading);
@@ -311,17 +335,20 @@ export function stepCar(
   let side = vx * rx + vz * rz;
   // on tarmac the rear holds a little better than the front (it runs wide, safely); on loose ground the rear lets go first
   const rearShare = surface.grip >= LOOSE ? 1.1 : 0.8;
-  const rearGrip = lateralGrip * rearShare * (input.handbrake ? REAR_HANDBRAKE : 1) * dt;
-  const sliding = Math.abs(side) > rearGrip;
+  const rearGrip = lateralGrip * rearShare * (input.handbrake ? REAR_HANDBRAKE / press : drift ? CATCH : 1) * dt;
+  const sliding = Math.abs(side) > rearGrip, was = side;
   side = Math.sign(side) * Math.max(0, Math.abs(side) - rearGrip);
-  if (sliding) along -= Math.sign(along) * Math.min(Math.abs(along), SCRUB * Math.abs(side) * dt * 10);
+  if (drift) {
+    // caught with your foot down, it drives off the way it now points (and never faster than it was sliding)
+    if (!input.handbrake && input.throttle > 0) along = Math.min(along + CARRY * input.throttle * Math.abs(was - side), Math.max(along, Math.sqrt(along * along + was * was - side * side)));
+  } else if (sliding) along -= Math.sign(along) * Math.min(Math.abs(along), SCRUB * Math.abs(side) * dt * 10);
   car.speed = Math.abs(along) < STILL && Math.abs(side) < STILL ? 0 : along;
   const legs = car.topSpeed !== undefined ? car.topSpeed * (car.boosting ? NITRO_TOP : 1) : undefined;
   if (legs !== undefined && Math.abs(car.speed) > legs) car.speed = Math.sign(car.speed) * legs;
   car.slip = side;
 
   // the body on its springs: leaning out of the turn, nose dipping under braking
-  const cornering = (u * yawRate) / GRAVITY;
+  const cornering = (u * yawRate) / GRAVITY / press; // (a racer's are as much stiffer as it's pressed down)
   const braking_g = (car.speed - speedBefore) / dt / GRAVITY;
   const k = Math.min(1, SPRING * dt);
   car.lean += (cornering * LEAN_PER_G - car.lean) * k;

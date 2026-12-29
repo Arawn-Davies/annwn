@@ -125,8 +125,11 @@ Cars are hatchbacks (small, about 84 mph flat out) or SUVs (bigger and stronger,
 touring racer and a GT racer, faster again.
 
 - **How it drives.** The car follows the terrain and feels the slope. Tyres have a grip limit: past
-  it the front runs wide, the handbrake lets the back step out, and grass and mud slide where tarmac
-  holds.
+  it the front runs wide, and grass and mud slide where tarmac holds. The GT racer's wings press it
+  down harder the faster it goes, so it turns much quicker at speed than the rest.
+- **Handbrake turns.** Steer and hold Space (A), and the back swings round: a tap takes you round a
+  corner, and a second or so faces you the way you came. Let go with your foot down and it drives off
+  the new way. Space with no steering just stops you.
 - **In the air.** Cars leave the ground over a crest taken fast or off a wall, and a hard landing
   hurts.
 - **Where it can't go.** Off the road it's slower and gives up on hills. You can't drive into the

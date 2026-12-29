@@ -3356,7 +3356,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         beamPitch: car.pitch + car.dive,
         place,
         mode,
-        mph: mode === "drive" ? Math.abs(car.speed) * MPH : 0,
+        mph: mode === "drive" ? Math.hypot(car.speed, car.slip) * MPH : 0,
         dial: mode === "drive" ? speedo(car) : undefined,
         nitroTank: mode === "drive" ? (car.nitrous ?? 1) : mode === "pilot" && ownPlane ? (ownPlane.nitrous ?? 1) : mode === "walk" && onFoot.pack.worn ? onFoot.pack.nitrous : -1,
         nitroOn: mode === "drive" ? !!car.boosting : mode === "pilot" ? !!ownPlane?.boosting : mode === "walk" && onFoot.pack.worn && onFoot.pack.boosting,

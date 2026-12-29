@@ -48,8 +48,8 @@ function faceOf(top: number): { top: number; strokes: number[]; labels: number[]
 
 export type Dial = { strokes: Float32Array; labels: Float32Array };
 
-export function speedo(car: Pick<Car, "speed" | "tune" | "topSpeed" | "nitrous" | "boosting"> & Tank): Dial {
-  const top = dialTop(car), mph = Math.abs(car.speed) * MPH, base = faceOf(top), strokes = base.strokes.slice(), labels = base.labels.slice();
+export function speedo(car: Pick<Car, "speed" | "slip" | "tune" | "topSpeed" | "nitrous" | "boosting"> & Tank): Dial {
+  const top = dialTop(car), mph = Math.hypot(car.speed, car.slip) * MPH, base = faceOf(top), strokes = base.strokes.slice(), labels = base.labels.slice();
   const share = Math.min(1, mph / top), a = FROM + SWEEP * share;
   if (share > 0.004) arc(strokes, 70, FROM, a, 4, share >= 0.85 ? RED : WHITE, 1);
   // round the rim, from the bottom up: fuel on the left, nitrous on the right

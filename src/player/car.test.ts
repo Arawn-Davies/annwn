@@ -571,3 +571,95 @@ test("it turns tightly on full lock, at a crawl, round a street corner and at 34
     expect(Math.abs(car.slip), `${v} m/s: and holds the road`).toBeLessThan(0.6);
   }
 });
+
+// --- the GT's grip, and handbrake turns ---
+import { CAR_KINDS, type CarKind, fitCar } from "./carKinds";
+
+const kindOf = (kind: CarKind, mph: number): Car => {
+  const car = newCar(0, 0, 0);
+  fitCar(car, kind);
+  Object.assign(car, { tune: CAR_KINDS[kind].power, unlimitedFuel: true, speed: mph / 2.237 });
+  return car;
+};
+/** Radians a second it turns at on full lock, held at that speed. */
+const turning = (kind: CarKind, mph: number): number => {
+  const car = kindOf(kind, mph), held = holdSpeed(mph / 2.237), D = { throttle: 0, steer: 1, handbrake: false };
+  drive(car, D, 0.5, TARMAC, held);
+  const from = car.heading;
+  drive(car, D, 1, TARMAC, held);
+  expect(Math.abs(car.slip), `${kind} at ${mph} mph holds the road`).toBeLessThan(0.6);
+  return Math.abs(car.heading - from);
+};
+
+test("the GT is pressed to the road by its speed: flat out it turns twice as fast as another car, and round town much the same", () => {
+  expect(turning("gt", 100)).toBeGreaterThan(turning("hatchback", 100) * 2.1);
+  expect(turning("gt", 70)).toBeGreaterThan(1); // (a U-turn in about three seconds)
+  expect(turning("gt", 20)).toBeLessThan(turning("hatchback", 20) * 1.35);
+  // the faster it goes the wider it turns, still: no jump in it anywhere
+  for (let mph = 40; mph < 260; mph += 10) expect(turning("gt", mph + 10)).toBeLessThan(turning("gt", mph));
+  expect(turning("gt", 200)).toBeGreaterThan(0.65); // (God Mode's engine: a U-turn in under five seconds)
+});
+
+test("the GT's body leans no further for its harder cornering", () => {
+  const lean = (kind: CarKind) => {
+    const car = kindOf(kind, 90);
+    drive(car, { throttle: 0, steer: 1, handbrake: false }, 1.5, TARMAC, holdSpeed(90 / 2.237));
+    return Math.abs(car.lean);
+  };
+  expect(lean("gt")).toBeLessThan(lean("hatchback") * 1.15);
+});
+
+/** Space and D together for `hold` seconds, then W alone for one more. */
+const yank = (kind: CarKind, mph: number, hold: number, steer = 1) => {
+  const car = kindOf(kind, mph), before = mph / 2.237;
+  let most = 0;
+  drive(car, { throttle: 1, steer, handbrake: true }, hold, TARMAC, (c) => (most = Math.max(most, Math.hypot(c.speed, c.slip))));
+  const turned = (-car.heading * 180) / Math.PI;
+  drive(car, { throttle: 1, steer: 0, handbrake: false }, 1, TARMAC);
+  return { car, turned, after: (-car.heading * 180) / Math.PI, faster: most > before + 0.01 };
+};
+
+test("a handbrake turn: a tap of Space takes a car round a corner, and it drives out of it", () => {
+  for (const kind of ["hatchback", "gt"] as const) for (const mph of [30, 45, 60]) {
+    const { car, turned, after, faster } = yank(kind, mph, 0.6);
+    expect(turned, `${kind} ${mph} mph`).toBeGreaterThan(65);
+    expect(turned, `${kind} ${mph} mph`).toBeLessThan(115);
+    expect(Math.abs(after - turned), `${kind} ${mph} mph: straight again once it's let go`).toBeLessThan(20);
+    expect(car.speed * 2.237, `${kind} ${mph} mph: still going, the new way`).toBeGreaterThan(mph * 0.4);
+    expect(Math.abs(car.slip), `${kind} ${mph} mph: and not sliding`).toBeLessThan(0.5);
+    expect(faster, `${kind} ${mph} mph: a slide never speeds it up`).toBe(false);
+  }
+});
+
+test("a handbrake turn isn't started again by the car being fitted each frame, as the game does", () => {
+  const car = kindOf("gt", 45);
+  drive(car, { throttle: 1, steer: 1, handbrake: true }, 0.6, TARMAC, (c) => fitCar(c, "gt"));
+  expect((-car.heading * 180) / Math.PI).toBeCloseTo(yank("gt", 45, 0.6).turned, 5);
+});
+
+test("a handbrake turn held goes on round, to face the way it came, either way", () => {
+  for (const steer of [1, -1]) {
+    const { turned } = yank("gt", 50, 1.3, steer);
+    expect(turned * steer).toBeGreaterThan(150);
+    expect(turned * steer).toBeLessThan(240);
+  }
+});
+
+test("a handbrake turn takes some speed: nothing at a standstill, little at a crawl, and a bus is slower round than a car", () => {
+  expect(Math.abs(yank("gt", 0, 1).turned)).toBeLessThan(1);
+  expect(yank("gt", 4, 0.6).turned).toBeLessThan(45);
+  expect(yank("bus", 40, 0.6).turned).toBeLessThan(yank("hatchback", 40, 0.6).turned * 0.6);
+});
+
+test("Space with no steering stops it straight, as ever, from speed too", () => {
+  const car = kindOf("gt", 60);
+  drive(car, { throttle: 0, steer: 0, handbrake: true }, 3.5, TARMAC);
+  expect([car.speed, car.slip, car.heading]).toEqual([0, 0, 0]);
+});
+
+test("a handbrake turn in reverse swings it the way reversing does", () => {
+  const plain = kindOf("gt", -15), yanked = kindOf("gt", -15);
+  drive(plain, { throttle: 0, steer: 1, handbrake: false }, 0.3, TARMAC);
+  drive(yanked, { throttle: 0, steer: 1, handbrake: true }, 0.3, TARMAC);
+  expect(Math.sign(yanked.heading)).toBe(Math.sign(plain.heading));
+});

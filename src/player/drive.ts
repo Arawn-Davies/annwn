@@ -23,7 +23,7 @@ export function driveStep(
 ): void {
   const { bmx } = car, asked = input, before = { speed: car.speed, damage: car.damage };
   if (bmx) input = rideBmx(car, bmx, input, dt);
-  const reach = (Math.abs(car.speed) + 10 * dt) * dt; // generous: speed can rise during the frame
+  const reach = (Math.hypot(car.speed, car.slip) + 10 * dt) * dt; // generous: speed can rise during the frame
   const steps = Math.min(MAX_STEPS, Math.max(1, Math.ceil(reach / (radius * 0.4))));
   const h = dt / steps;
   for (let s = 0; s < steps; s++) {
@@ -50,8 +50,9 @@ export function driveStep(
     if (d <= CONTACT) continue;
     // the push direction is the wall's normal; cancel the speed going into it, and that much is the hit
     const along = (-Math.sin(car.heading) * dx - Math.cos(car.heading) * dz) / d;
-    if (car.speed * along < 0) {
-      const into = Math.abs(car.speed * along);
+    const across = (Math.cos(car.heading) * dx - Math.sin(car.heading) * dz) / d; // (and sliding into it, side on)
+    if (car.speed * along < 0 || car.slip * across < 0) {
+      const into = Math.max(0, -car.speed * along) + Math.max(0, -car.slip * across);
       if (into>car.crash) {
         car.crash = into;
         const x = car.x - Math.sin(car.heading) * part, z = car.z - Math.cos(car.heading) * part;
@@ -59,7 +60,8 @@ export function driveStep(
         car.struck = { x: dx / d, z: dz / d, speed: into };
       }
       car.damage = Math.min(100, car.damage + crashDamage(into) * (car.armour ?? 1));
-      car.speed *= Math.max(0, 1 - along * along);
+      if (car.speed * along < 0) car.speed *= Math.max(0, 1 - along * along);
+      if (car.slip * across < 0) car.slip *= Math.max(0, 1 - across * across);
     }
   }
   if (bmx) flyBmx(car, bmx, asked, dt, before);

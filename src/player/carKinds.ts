@@ -10,7 +10,7 @@ import type { Car } from "./car";
 export type CarKind = "hatchback" | "suv" | "touring" | "gt" | "police" | "ambulance" | "fireengine" | "bus" | "coach" | "tug" | "tank" | "swat" | "jeep" | "apc";
 
 /** How a vehicle that isn't a car handles: what's unset is as a car. */
-type Handling = Partial<Pick<Car, "wheelbase" | "track" | "radius" | "ends" | "tracked" | "armour" | "back" | "topSpeed">>;
+type Handling = Partial<Pick<Car, "wheelbase" | "track" | "radius" | "ends" | "tracked" | "downforce" | "armour" | "back" | "topSpeed">>;
 export type CarSpec = {
   name: string;
   slots: number;
@@ -28,7 +28,7 @@ export const CAR_KINDS: Record<CarKind, CarSpec> = {
   hatchback: { name: "hatchback", slots: 24, power: 0.8, scale: [1, 1, 1] },
   suv: { name: "SUV 4x4", slots: 48, power: 1.3, scale: [1.11, 1.12, 1.21] },
   touring: { name: "Touring racer", slots: 8, power: 2.25, scale: [1.09,0.93,1.14] },
-  gt: { name: "GT racer", slots: 4, power: 3.1, scale: [1.17,0.86,1.22] },
+  gt: { name: "GT racer", slots: 4, power: 3.1, scale: [1.17,0.86,1.22], drive: { downforce: 1.3 } },
   police: { name: "police car", slots: 24, power: 2.5, scale: [1.09, 1.03, 1.19], paint: 0xf1f3f4 },
   ambulance: {
     name: "ambulance", slots: 48, power: 1.6, scale: [1, 1, 1],
@@ -111,6 +111,7 @@ export function fitCar(car: Car, kind: CarKind | undefined): void {
   car.radius = size ? size.width / 2 + 0.1 : d?.radius;
   car.ends = size ? size.length / 2 - size.width / 2 - 0.1 : d?.ends;
   car.tracked = d?.tracked;
+  car.downforce = d?.downforce;
   car.heavy = !!kind && MASS[kind] >= HEAVY;
   car.armour = d?.armour;
   car.back = d?.back;

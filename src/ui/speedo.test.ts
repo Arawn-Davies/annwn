@@ -44,3 +44,8 @@ test("nothing's drawn off the dial, and a bicycle has no fuel on it", () => {
   for (let i = 0; i < d.strokes.length; i += DIAL_STROKE) for (const k of [0, 2]) expect(Math.hypot(d.strokes[i + k], d.strokes[i + k + 1])).toBeLessThan(DIAL_RADIUS);
   expect(speedo(at(10, { pedal: true })).strokes.length).toBeLessThan(speedo(at(10)).strokes.length);
 });
+
+test("sliding sideways in a handbrake turn, the needle stays at how fast it's going", () => {
+  expect(needle(speedo(at(0, { slip: -70 / 2.23694 })))).toBeCloseTo(0);
+  expect(needle(speedo(at(42, { slip: 56 / 2.23694 })))).toBeCloseTo(0);
+});

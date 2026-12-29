@@ -122,3 +122,18 @@ test("a car that hits a wall nose first hit it there, on the wall: so the window
     expect(car.contact!.x).toBeCloseTo(0);
   }
 });
+
+test("a car sliding sideways into a wall is stopped and dented by it, at any frame rate", () => {
+  // a thin wall along the east side; the car points north and slides east at 40 m/s
+  const wall = [5, -200, 5.4, -200, 5.4, 200, 5, 200];
+  for (const dt of [1 / 60, 1 / 10]) {
+    const car = newCar(0, 0, 0);
+    car.slip = 40;
+    for (let t = 0; t < 1; t += dt) driveStep(car, { throttle: 0, steer: 0, handbrake: true }, dt, flat, solidIn(wall), RADIUS);
+    expect(car.x).toBeLessThan(5 - RADIUS + 0.05);
+    expect(Math.abs(car.slip)).toBeLessThan(0.5);
+    expect(car.crash).toBeGreaterThan(25);
+    expect(car.damage).toBeGreaterThan(5);
+    expect(car.struck!.x).toBeCloseTo(-1); // (pushed in from the east)
+  }
+});
