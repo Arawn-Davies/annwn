@@ -115,6 +115,21 @@ if(APPLE)
     BUILD_RPATH "@executable_path/../Frameworks" INSTALL_RPATH "@executable_path/../Frameworks")
 endif()
 
+# Windows: the logo inside the program, so it's what Explorer, the taskbar and the window show
+if(WIN32)
+  enable_language(RC)
+  find_program(NODE_PROGRAM node REQUIRED)
+  set(app_icon "${CMAKE_CURRENT_BINARY_DIR}/Annwn.ico")
+  set(icon_script "${CMAKE_CURRENT_SOURCE_DIR}/core/js/windowsIcon.ts")
+  set(icon_source "${CMAKE_CURRENT_SOURCE_DIR}/../public/logo.png")
+  add_custom_command(OUTPUT "${app_icon}"
+    COMMAND "${NODE_PROGRAM}" "${icon_script}" "${icon_source}" "${app_icon}"
+    DEPENDS "${icon_script}" "${icon_source}" VERBATIM)
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/Annwn.rc" "1 ICON \"${app_icon}\"\n")
+  set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/Annwn.rc" PROPERTIES OBJECT_DEPENDS "${app_icon}")
+  target_sources(ardudwy PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Annwn.rc")
+endif()
+
 # `cmake --install BUILD --component game --prefix OUT` lays out a playable copy (only the game: not the
 # libraries' own install rules): OUT/Annwn.app (macOS: the data in its
 # Contents/Resources) or OUT/Annwn/ (elsewhere: the data beside the program). The world isn't included
