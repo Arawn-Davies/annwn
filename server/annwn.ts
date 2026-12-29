@@ -122,6 +122,9 @@ export function annwn({ maps, data, web, log = console.log }: { maps: string; da
     if (listed && Date.now() - listed < 60_000) return Promise.resolve();
     return (listing ??= listMaps(maps).then((l) => void ((list = l), (listed = Date.now()))).finally(() => (listing = null)));
   };
+  // (over a network, reading it takes ten seconds: begun now, and the one there is does if a new one's slow to come)
+  void fresh().catch(() => {});
+  const listNow = () => (listed ? Promise.race([fresh(), new Promise<void>((go) => setTimeout(go, 1500))]) : fresh());
   // the keys, read again when they've changed
   let keys: Record<string, string> = {}, keysAs = "";
   const whose = (key: string | string[] | undefined): string | undefined => {
@@ -186,7 +189,7 @@ export function annwn({ maps, data, web, log = console.log }: { maps: string; da
       return small && !range ? pipeline(read, createGzip({ level: 5 }), res, () => {}) : pipeline(read, res, () => {});
     }
     if (path === "/map/index.json") {
-      await fresh();
+      await listNow();
       log(`${who} opened the map`);
       const body = JSON.stringify({ files: Object.fromEntries([...list].map(([n, f]) => [n, [f.size, f.stamp]])) });
       send("application/json");
