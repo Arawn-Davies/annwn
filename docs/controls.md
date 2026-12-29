@@ -153,7 +153,7 @@ was, even in mid-air (and you fall from there).
 ## The title page
 
 The game starts here, over a moving view of the country: Continue (if there's a saved game), New Game, Load Game, Options,
-Controls, Multiplayer (greyed out: it isn't made yet), About & Credits, and Exit in the desktop game. Quit to Title in the
+Controls, a line saying who else is on (or that this copy has no server: [playing with others](gameplay.md#playing-with-others)), About & Credits, and Exit in the desktop game. Quit to Title in the
 pause menu saves and comes back to it.
 
 ## The pause menu

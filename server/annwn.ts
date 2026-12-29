@@ -229,11 +229,14 @@ export function annwn({ maps, data, web, log = console.log }: { maps: string; da
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const at = { maps: process.env.ANNWN_MAPS ?? "/maps", data: process.env.ANNWN_DATA ?? "/data", game: process.env.ANNWN_GAME ?? "/game", web: process.env.ANNWN_WEB || undefined };
+  const web = process.env.ANNWN_WEB ?? "/web";
+  const at = { maps: process.env.ANNWN_MAPS ?? "/maps", data: process.env.ANNWN_DATA ?? "/data", game: process.env.ANNWN_GAME ?? "/game", web: existsSync(join(web, "index.html")) ? web : undefined };
   const [does = "serve", name = "", address = ""] = process.argv.slice(2);
   try {
     if (does === "serve") {
       const port = Number(process.env.PORT ?? 8080);
+      if (!existsSync(join(at.maps, "world/pack.json"))) throw new Error(`there are no maps in ${at.maps} (its world/pack.json isn't there)`);
+      for (const stop of ["SIGTERM", "SIGINT"] as const) process.on(stop, () => process.exit(0));
       http.createServer({ keepAliveTimeout: 65_000 }, annwn(at)).listen(port, () => console.log(`Annwn's server: port ${port}, maps in ${at.maps}${at.web ? `, the web game in ${at.web}` : ""}`));
     } else if (does === "friend") console.log(`${name}'s copies:\n  ${addFriend(at, name, address).join("\n  ")}\nTheir key is inside every one: give them to nobody else.`);
     else if (does === "friends") console.log(friends(at).join("\n") || "nobody yet");

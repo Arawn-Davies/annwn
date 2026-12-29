@@ -64,6 +64,9 @@ Leicester. Drive it, fly it, take the train or a boat, or just wander about.
 | Windows | the native game, with the whole joined map; built in Docker and started on Windows by CI. Nothing is packaged to download yet ([build it](docs/building.md#the-native-game-on-windows)) |
 | Linux | the native code builds in Docker; nothing is packaged |
 
+**For a friend:** with a [server of your own](server/README.md), they get one file for Windows or a small Mac app, the map
+comes as they go, and you're in each other's world.
+
 ## Play it
 
 You need Docker, Node and npm (the geodata tools run in a container; nothing else is installed).
@@ -107,6 +110,7 @@ Every control, for each vehicle, is in [docs/controls.md](docs/controls.md) and 
 - [Building and running](docs/building.md): setup on each platform and the data pipeline.
 - [Data sources](docs/data-sources.md): where every piece of the world comes from.
 - [Native ports](ports/README.md): the desktop app and the Switch, and how they share the web game's code.
+- [The server](server/README.md): the map for friends who don't have it, and playing together.
 - [Incremental builds](ports/INCREMENTAL.md): what gets rebuilt when something changes.
 - [Handoff](docs/handoff.md): where the project stands, how it's put together, and what's next.
 - [Roadmap](docs/superpowers/specs/2026-12-15-regions-toolkit-roadmap.md): the regions, done and to come.

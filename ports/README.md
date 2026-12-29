@@ -150,6 +150,10 @@ ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and 
   town, the world and its uploads, the movers).
 - **macOS 11 or later** (Apple Silicon; the bundled ANGLE runs from 10.15). **Unsigned**: the Mac app is signed ad hoc. The first time, macOS says it can't check it: open it from
   System Settings, Privacy & Security, "Open Anyway".
+- **A copy for a friend**: `node server/onefile.ts FOLDER OUT.exe` packs a Windows game's folder, without the maps, into
+  one program, and `ports/desktop/small.sh` makes a small Mac app for any Mac; [the server](../server/README.md) puts a
+  friend's key in each. The maps then come from there as they're needed (`core/src/mapfiles.h`). A game with its own maps
+  joins the others with a `server.txt` beside it (address, then key); `--server FILE` plays the server's maps instead.
 - **CI** builds the macOS app on every push (the `desktop` job), without the world.
 
 ### The Switch and the Linux check (Docker)

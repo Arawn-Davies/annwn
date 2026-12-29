@@ -1,0 +1,81 @@
+# Annwn's server
+
+One small program that lets a friend play the whole map from one file, and puts whoever's playing in each other's world.
+
+- **The maps** (73 GB) stay here. A game asks for the pieces it needs as it goes and keeps them on its own disk (6 GB at
+  most, or less if the disk's nearly full).
+- **Playing with others**: everyone on the server sees the others, on Windows, the Mac, Linux and the web alike.
+- **The web game**, if it's given one.
+
+It needs Docker (or Node 24 or later on its own: `node annwn.ts`), read-only access to the maps, and an address with
+HTTPS in front of it. It only ever reads the maps and the game.
+
+## Setting it up
+
+```sh
+cp example.env .env         # and put the folders in it
+mkdir -p data game web && chmod 700 data
+docker compose up -d --build
+docker compose logs         # "Annwn's server: port 8080, maps in /maps"
+```
+
+`game/` needs `Annwn.exe` (the one-file one, from `node server/onefile.ts`) for Windows and `Annwn-mac.zip` (from
+`sh ports/desktop/small.sh`) for the Mac; either on its own will do.
+
+Then a reverse proxy with a certificate, sending a name of its own (not a folder of another site) to port 8080:
+
+- **HTTPS only.** Everyone's key goes with everything they ask for.
+- **No buffering, caching or squeezing by the proxy**, and leave the `X-Annwn-Key` header alone. In nginx:
+  `proxy_buffering off; proxy_read_timeout 120s;`. Caddy's and Traefik's own settings will do.
+- **No login page of the proxy's own** (Authelia, Authentik, Cloudflare Access) in front of it: the game can't fill it in.
+  Nobody without a key gets anything but `/healthz` and, with the web game, the page that says so.
+- **Not through a CDN**: this is gigabytes of game data. With Cloudflare, make the name "DNS only".
+- Don't have it write the `X-Annwn-Key` or `Cookie` headers in its logs.
+
+A game asks for up to 12 pieces at once, 1 MB at most each. The first start is about 360 MB; after that it's what's new
+where you go.
+
+## Friends
+
+```sh
+docker compose exec annwn node annwn.ts friend "Dai" https://annwn.example.org/
+docker compose exec annwn node annwn.ts friends
+docker compose exec annwn node annwn.ts remove "Dai"
+```
+
+`friend` makes, in `data/friends/`, with a key of their own in each:
+
+| file | for |
+| --- | --- |
+| `Annwn-Dai.exe` | Windows: the whole game in one file. Windows says it doesn't know who made it: More info, Run anyway |
+| `Annwn-Dai-mac.zip` | a Mac (macOS 11 or later). Open it once, then System Settings, Privacy & Security, Open Anyway |
+| `Annwn-Dai-server.txt` | a game that has the maps already: put beside it, called `server.txt`, it's for playing with others |
+| `Annwn-Dai-web.txt` | a link to the web game, if there is one |
+
+A key is a password: whoever has the file can play as Dai. Send each only to who it's for. Only a key's fingerprint is
+kept here (`data/keys.json`), so a lost copy can't be made again: remove them, and make a new one. Their name is what's
+over their head. A name on the list plays until it's removed, straight away, without a restart.
+
+A new version of the game: put it in `game/`, and make everyone's copies again.
+
+## What's shared
+
+Where everyone is, how they look, what they hold, ride, drive and fly, and what they say (T). `/tp NAME` goes to someone.
+Everything else is each game's own: traffic, people, police, weather, the time, damage. Players can't hurt each other.
+
+## Changing the maps
+
+The server looks at the folder again each time a game opens the map. A game that's already on says the map's been changed,
+and to start it again. No need to stop the server.
+
+## What it answers
+
+| | |
+| --- | --- |
+| `GET /healthz` | `ok`, to anyone |
+| `GET /map/index.json` | every file: its size and stamp |
+| `GET /map/NAME?v=STAMP&from=N&size=N` | a file, or a piece of it. 409: it's changed |
+| `POST /together` | how a player is; the answer is how the rest are (`together.ts`) |
+| `POST /enter` | the web game's: a key swapped for a cookie |
+
+All but the first need `X-Annwn-Key` (or the cookie).

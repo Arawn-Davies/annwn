@@ -1,0 +1,20 @@
+# Annwn's server: see README.md. Settings go in .env beside this (example.env has them).
+services:
+  annwn:
+    build: .
+    image: annwn-server
+    restart: unless-stopped
+    # whoever owns the data folder
+    user: "${ANNWN_USER:-1000:1000}"
+    ports:
+      # only this machine, for a reverse proxy on it; or put it on the proxy's network and take this out
+      - "${ANNWN_LISTEN:-127.0.0.1:8080}:8080"
+    volumes:
+      - "${ANNWN_MAPS:?the folder the maps are in}:/maps:ro"
+      - "${ANNWN_GAME:-./game}:/game:ro"
+      - "${ANNWN_WEB:-./web}:/web:ro"
+      - "${ANNWN_DATA:-./data}:/data"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g

@@ -589,6 +589,16 @@ The game saves itself every couple of seconds, so closing it puts you back where
 the autosave won't touch, and Load Game goes back to one. A save covers every region. The browser keeps saves in its own
 storage, the desktop app in your app folder, and the Switch on the SD card, all in the same format.
 
+## Playing with others
+
+A game that came from someone's [server](../server/README.md), or has a `server.txt` from them beside it, puts you in the
+same world as everyone else on that server, whatever each is playing on: Windows, a Mac, Linux or a browser (not the
+Switch). There's nothing to press: you see them where they are, dressed as they are, walking, swimming, driving, riding
+and flying, with their name over their head and on the maps. **T** talks to everyone; `/tp NAME` goes to someone.
+
+It's the people who are shared. Each game still has its own traffic, passers-by, police, weather, time and damage, and
+players can't hurt each other. Someone on a train or a bus, or in the free camera, isn't seen until they're off it.
+
 ## Loading
 
 While the world loads, the splash screen shows a bar and a line about what's going on round here
