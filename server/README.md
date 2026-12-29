@@ -30,6 +30,8 @@ Then a reverse proxy with a certificate, sending a name of its own (not a folder
 - **No login page of the proxy's own** (Authelia, Authentik, Cloudflare Access) in front of it: the game can't fill it in.
   Nobody without a key gets anything but `/healthz` and, with the web game, the page that says so.
 - **Not through a CDN**: this is gigabytes of game data. With Cloudflare, make the name "DNS only".
+- **No rate limit** on this name, or a very high one, and nothing like CrowdSec banning on how often it's asked: going
+  somewhere new is thousands of small requests in a few seconds, and each player says where they are ten times a second.
 - Don't have it write the `X-Annwn-Key` or `Cookie` headers in its logs.
 
 A game asks for up to 12 pieces at once, 1 MB at most each. The first start is about 360 MB; after that it's what's new
