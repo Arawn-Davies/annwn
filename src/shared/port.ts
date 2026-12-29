@@ -25,6 +25,7 @@ import { type RoomLight, roomNumbers } from "../world/roomLight";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topUnder, lowerBlock } from "../world/obstacles";
 import { batches, finish, type Job } from "./slices";
+import { type Seen, createTogether, footOf, placeOnMap, poseOf, rideOf } from "./together";
 import { type Decks, bridgeAt, deckAt, deckFloor, decksFromJson, decksJob } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { createWhereabouts } from "../world/whereabouts";
@@ -116,7 +117,7 @@ import { homeField } from "../air/homeField";
 import { type Body, airClear, airContact, carSolid, clearOfBodies, flown } from "../air/contact";
 import { HELIBIKE_KEYS, HELIBIKE_PAD } from "../air/hoverbike";
 import { rideHoverbike } from "../air/hoverbikeMesh";
-import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol, vtolLine } from "../air/flight";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, nozzlesDown, stepAircraft, stopAt, toggleGear, toggleVtol, vtolLine } from "../air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
 import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
@@ -350,6 +351,8 @@ export type View = {
   waste?: Float32Array;
   /** The crosshair's strokes (ui/sights.ts), for the port to draw. */
   sight?: Float32Array;
+  /** The others playing, as JSON: [name, x, y, z] each, where the name goes. */
+  names?: string;
   beamYaw?: number;
   beamPitch?: number;
   /** The name of where you are, in the chosen language. */
@@ -960,6 +963,11 @@ let wrecks: RoadDamage | undefined, parkedForces: ReturnType<typeof createParked
 
 /** Things that move, drawn by the port: built from the web game's own models (your figure, your car). */
 const movers = new THREE.Group();
+/** Whoever's playing with you (together.ts), drawn with the movers; how you are, for them; and what's to go in the chat. */
+let othersFloor: (x: number, z: number, y?: number) => number = () => NaN;
+const others = createTogether({ add: (o) => movers.add(o), remove: (o) => movers.remove(o), placeOf: (map) => placeOnMap(map, region().id, joins, PACKS), floor: (x, z, y) => othersFloor(x, z, y), lift: underfoot });
+let asSeen: Seen | undefined;
+const toChat: [string, string][] = [];
 let showGardens: ReturnType<typeof gardens> | undefined;
 let nearbyHouses: ReturnType<typeof infillBlocks> | undefined;
 let nearbyTracks: ReturnType<typeof branchTracks>[] = [];
@@ -1656,6 +1664,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let keyboardLast = false; // (no controller connected, on a desktop: the hints name the keys, not the buttons)
   let hintFor = 0;
   const prof = { move: 0, place: 0, coast: 0, walk: 0, n: 0 };
+  othersFloor = floorAt;
   const say = (text: string) => {
     hint = text;
     hintFor = 4;
@@ -1694,6 +1703,28 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (!car.tracked) return;
     pitch = TANK_PITCH;
     say(t(keyboardLast ? "Q/E or the mouse: turret · click: fire · X: get out" : "Right stick: turret · B: fire · Y: get out"));
+  };
+  /** How you are, for the others playing (together.ts). */
+  const seen = (at: { x: number; y: number; z: number }, aiming: boolean): Seen => {
+    const map = region().id, away = (): Seen => ({ map, how: "away", ...footOf(at, yaw, pitch) });
+    const boat = boating >= 0 ? theBoats().list[boating] : undefined;
+    if (mode === "fly" || riding || onBus !== undefined) return away();
+    if (mode === "drive") {
+      const what = cycling ? "bike" : "car", key = cycling?.colour ?? 0;
+      return { map, how: "in", ...footOf(carMesh.position, yaw, pitch), ride: rideOf(what, cycling ? (cycling.motor ? "motorbike" : cycling.bmx ? "bmx" : "bike") : kind, carMesh, { paint: cycling ? (cycling.motor ? -key - 1 : cycling.bmx ? key - 0x1000000 : key) : paint, boosting: !!car.boosting }) };
+    }
+    if (mode === "pilot") {
+      const mesh = airport?.fleet.find((f) => f.craft === ownPlane)?.mesh;
+      if (!ownPlane || !mesh) return away();
+      return { map, how: "in", ...footOf(mesh.position, yaw, pitch), ride: rideOf("plane", ownPlane.kind, mesh, { power: Math.max(0, Math.min(1, ownPlane.throttle)), gearUp: !!ownPlane.gearUp, nozzles: nozzlesDown(ownPlane), boosting: !!ownPlane.boosting }) };
+    }
+    const g = figure.group.position;
+    if (boat) return { map, how: "seat", ...footOf(g, figure.group.rotation.y, pitch), ride: rideOf("boat", boat.boat.kind, boat.mesh) };
+    const [body, much] = onFoot.posed();
+    return {
+      map, how: ejectionSeat.visible ? "seat" : canopyUp() ? "glide" : swimming ? "swim" : "walk", ...footOf(g, yaw, pitch), ...poseOf(body, much), held: heldId || undefined,
+      aiming, jet: onFoot.pack.worn ? onFoot.pack.lit : undefined,
+    };
   };
   /** The crosshairs to draw: your gun's (not through a rifle's scope, which has its own cross), or what you're in's. */
   const sights = (): Sight[] => {
@@ -3342,6 +3373,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // you're where your car is while you drive it (so getting out is a step from there, not from where you got in)
       if (mode === "drive") lastWalkerAt = { x: car.x, z: car.z };
+      asSeen = seen(at, !orbiting || !!you?.attack);
+      const until = Date.now() + 4;
+      others.work(() => Date.now() >= until);
+      toChat.push(...others.step(dt, cam.x, cam.z));
       return {
         x: at.x,
         y: at.y,
@@ -3355,6 +3390,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         fallen: ruinData(),
         waste: wasteData(),
         sight: sightStrokes(sights()),
+        names: others.names().length ? JSON.stringify(others.names().map((n) => [n.name, n.x, n.y, n.z])) : "",
         beamYaw: mode === "drive" && !cycling ? car.heading : undefined,
         beamPitch: car.pitch + car.dive,
         place,
@@ -3643,6 +3679,7 @@ const spots = (): { name: string; x: number; z: number }[] => !you ? [] : [
   ...you.places.places,
   ...(trainService?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
   ...(airport && airfieldData ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
+  ...others.marks().map((m) => ({ name: m.label ?? "", x: m.x, z: m.z })),
 ];
 const completer = createCompleter(() => spots().map((p) => p.name));
 /** Tab in the chat (`back`: with Shift): the line with its last word finished, the next that fits each time. */
@@ -3656,6 +3693,21 @@ export function chatOffers(line: string): string {
   const note = [all.length > 10 ? `${all.length - 10} more` : "", usageOf(line)].filter(Boolean).join(" · ");
   return [at - first, note, ...all.slice(first, first + 10).map((c) => c.word)].join("\n");
 }
+
+let toldOthers = false;
+/** What to send the others' server now, or "" (the host takes it there: ports/core/src/together.h). */
+export const toOthers = (dt: number): string => {
+  const word = others.next(dt, gameMenuModel?.atTitle() ? undefined : asSeen, appearance);
+  if (!toldOthers) (toldOthers = true), gameMenuModel?.refresh(); // (the title says there's a server)
+  return word;
+};
+/** What it answered (0: nothing). */
+export function othersSaid(status: number, text: string) {
+  toChat.push(...others.heard(status, text));
+}
+/** Lines for the chat since last asked, as JSON: [text, colour (sRGB)] each; or "". */
+export const newLines = (): string => (toChat.length ? JSON.stringify(toChat.splice(0).map(([text, c]) => [text, parseInt(c.slice(1), 16)])) : "");
+export const sayToAll = (line: string): void => others.say(line);
 
 /** Run a console line (the web game's commands, game/runCommand.ts): what it says back, a line each. */
 export function command(line: string): string {
@@ -3803,7 +3855,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
     consoleAsked = true; // the host asks for a line (the Switch's own keyboard) and runs it with command()
     model.close();
   });
-  titleMenu(model, { saved: () => !!games.current(), load: gamesPage.load, status: gamesPage.status, save: saveNow, exit: () => (quit = true) });
+  titleMenu(model, { saved: () => !!games.current(), load: gamesPage.load, status: gamesPage.status, save: saveNow, others: () => others.about(), exit: () => (quit = true) });
   model.linkAction("Quit Game", () => (quit = true));
   gameMenuModel = model;
   if (!takeStraightIn(disk)) model.openTitle();
@@ -4664,6 +4716,7 @@ export function mapMarks(): string {
     traffic: town?.traffic.poses(),
     flights: airport?.flights.filter((f) => f.mesh.visible).map((f) => f.plane),
     car: you?.car(),
+    others: others.marks(),
   });
   allMarks = marks;
   return marksJson(theMapKey.shown(marks));

@@ -12,7 +12,7 @@ float contactOpacity(vec2 p) {
 
 const SOLE=.1, STRIDE=.35; // metres: how far your feet reach round you, and how far ahead a kerb's stepped up for
 
-export function contactShade(parent:T.Object3D, vehicle:boolean) {
+export function contactShade(parent:{ add:(o:T.Object3D)=>unknown }, vehicle:boolean) {
   const material = new T.MeshBasicMaterial({
     color:0x0c1016, transparent:true, depthWrite:false, polygonOffset:true,
     polygonOffsetFactor:-1,polygonOffsetUnits:-1,

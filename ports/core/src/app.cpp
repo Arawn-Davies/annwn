@@ -329,6 +329,7 @@ App::App(const AppConfig& cfg) {
   askText_ = cfg.askText;
   playVoices_ = cfg.playVoices;
   pendingCommands_ = cfg.commands;
+  if (!cfg.serverUrl.empty() && net::able()) mail_ = std::make_unique<Mail>(cfg.serverUrl, cfg.serverKey);
   stage(1.f);
   std::printf("world: read in %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
 }
@@ -1130,6 +1131,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   // the title: the game stood still, and the camera flying round where it'll start, on a fine evening (view_ and the
   // sky are the game's own again with its first step)
   const bool title = menu_.open && menu_.atTitle;
+  withOthers(dt);
   if (title) {
     if (titleAge_ < 0) titleSky_ = script_->titleSky();
     titleAge_ = titleAge_ < 0 ? 0 : titleAge_ + std::min(dt, 0.1f);
@@ -1644,6 +1646,13 @@ void App::hud(int width, int height) {
     text_->write(h.flightGear,x-104*k,y+30*k,12*k,glm::vec3(1),.5f);
     text_->write(h.flightStatus,x+104*k,y+30*k,12*k,h.flightAlert ? glm::vec3(1,.53f,.39f) : glm::vec3(.55f,.87f,.76f),.5f);
   }
+  // the others' names, over their heads
+  if (!bigOpen_ && !menu_.open)
+    for (const auto& n : view_.names) {
+      const glm::vec4 p = viewProj_ * glm::vec4(n.x, n.y, n.z, 1);
+      if (p.w <= 0.1f) continue;  // (behind you)
+      writeOutlined(n.text, (p.x / p.w * 0.5f + 0.5f) * width, (0.5f - p.y / p.w * 0.5f) * height, std::clamp(16 - p.w * 0.02f, 11.f, 16.f) * s, rgb(0xffb3f0), 0.5f);
+    }
   // the crosshair (src/ui/sights.ts): strokes about the middle of the screen, or about a place in the world; a dark
   // edge under them all, then each in its colour
   if (!bigOpen_ && !menu_.open && view_.wheel.empty()) {
@@ -2707,7 +2716,20 @@ void App::submitLine(const std::string& line) {
   const auto start = line.find_first_not_of(" \t");
   if (start == std::string::npos) return;
   if (line[start] == '/') runConsole(line.substr(start));
-  else say("You: " + line.substr(start), glm::vec3(1));
+  else {
+    say("You: " + line.substr(start), glm::vec3(1));
+    if (mail_) script_->sayToAll(line.substr(start));
+  }
+}
+
+/** Word to and from the others' games, whatever this one's doing (you're still there with the menu up). */
+void App::withOthers(float dt) {
+  if (!mail_) return;
+  net::Reply r;
+  if (mail_->answered(r)) script_->othersSaid(r.status, r.body);
+  std::string word = script_->toOthers(dt);
+  if (!word.empty()) mail_->send(std::move(word));
+  for (const auto& [text, colour] : script_->newLines()) say(text, rgb(colour));
 }
 
 void App::runConsole(const std::string& line) {

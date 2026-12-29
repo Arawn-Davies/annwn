@@ -20,6 +20,8 @@ export type MarkerSources = {
   dealers?: At[];
   police?: At[];
   radar?: MapMarker[];
+  /** Whoever's playing with you (shared/together.ts). */
+  others?: MapMarker[];
   stations?: (At & { name: string })[];
   trains?: At[];
   traffic?: At[];
@@ -50,5 +52,6 @@ export function mapMarkers(s: MarkerSources): MapMarker[] {
   for (const f of s.flights ?? []) marks.push({ kind: "flight", x: f.x, z: f.z, colour: "#ffffff", size: 3.5, shape: "plane" });
   if (s.car) marks.push({ kind: "car", x: s.car.x, z: s.car.z, colour: "#d02a30", size: 3, shape: "square" });
   for (const c of s.named ?? []) marks.push({ kind: namedKind(c.name), x: c.at.x, z: c.at.z, colour: c.colour, size: 6, shape: "footprint", label: c.name });
+  marks.push(...(s.others ?? []));
   return marks;
 }

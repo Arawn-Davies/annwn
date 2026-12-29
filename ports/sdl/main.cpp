@@ -431,6 +431,7 @@ int main(int argc, char** argv) {
 #ifndef __SWITCH__
   const std::string home = cfg.worldDir;  // (the map this copy comes with, if there's no server)
   bool online = false;
+  bool beside = false;  // (the server's only in a file put beside a game that has the maps: they're played from there, and it's for playing with others)
   if (cfg.worldDir == WORLD_DIR) {
     mapfiles::Server server{onefile::server(), onefile::key(), keepDir()};
     if (serverFile.empty() && server.url.empty())
@@ -439,7 +440,7 @@ int main(int argc, char** argv) {
         // put there (server/annwn.ts) doesn't break the app
         const auto own = nlohmann::json::parse(readText(std::string(base) + "friend.lproj/locversion.plist"), nullptr, false);
         if (own.is_object()) server.url = own.value("server", std::string()), server.key = own.value("key", std::string());
-        else if (mapfiles::there(std::string(base) + "server.txt")) serverFile = std::string(base) + "server.txt";
+        else if (mapfiles::there(std::string(base) + "server.txt")) serverFile = std::string(base) + "server.txt", beside = mapfiles::there(cfg.worldDir + "pack.json");
         SDL_free(base);
       }
     if (!serverFile.empty()) {
@@ -449,7 +450,9 @@ int main(int argc, char** argv) {
     if (!server.url.empty()) {
       if (server.url.back() != '/') server.url += '/';
       server.most = keepMost(server.keep);
-      try {
+      cfg.serverUrl = server.url;
+      cfg.serverKey = server.key;
+      if (!beside) try {
         mapfiles::join(server);
         cfg.worldDir = server.url + "map/world/";
         online = true;

@@ -36,7 +36,7 @@ import { setWrecked } from "./world/wreck";
 import { type Body, airClear, airContact, carSolid, clearOfBodies, flown } from "./air/contact";
 import { HELIBIKE_KEYS } from "./air/hoverbike";
 import { rideHoverbike } from "./air/hoverbikeMesh";
-import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol, vtolLine } from "./air/flight";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, nozzlesDown, stepAircraft, stopAt, toggleGear, toggleVtol, vtolLine } from "./air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "./air/tug";
 import { AIRFIELD } from "./air/planes";
 import { BIKE_COLOURS, BIKES_PER_KM, BIKE_REACH, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "./items/bikes";
@@ -55,6 +55,8 @@ import { type Tree, cheersAt, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, blackOut, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { createConsole } from "./ui/console";
+import { createNames, createPost } from "./ui/othersOverlay";
+import { type Seen, createTogether, footOf, placeOnMap, poseOf, rideOf } from "./shared/together";
 import { bustedWord, createWastedScreen, wastedWord } from "./ui/wasted";
 import { lang, t, tLines } from "./ui/lang";
 import { type SpawnKind, runCommand } from "./game/runCommand";
@@ -2396,7 +2398,10 @@ async function start(): Promise<void> {
   const saveNow = () => menu.model.atTitle() || save(true);
   const gamesPage = gameMenu(menu.model, games, saveNow, () => god,
     r => { travelling = true; goStraightIn(disk); openRegion(r); }, canReach);
-  titleMenu(menu.model, { saved: () => !!games.current(), load: gamesPage.load, status: gamesPage.status, save: saveNow });
+  // whoever's playing with you, if this came from a server that others are on (shared/together.ts)
+  const others = createTogether({ add: (o) => scene.add(o), remove: (o) => scene.remove(o), placeOf: (on) => placeOnMap(on, region().id, joins, PACKS), floor: (x, z, y) => world.floorHeight(x, z, y), lift: underfoot });
+  const post = createPost((status, text) => others.heard(status, text).forEach(([line, colour]) => consoleUi.print(line, colour)), () => menu.model.refresh());
+  titleMenu(menu.model, { saved: () => !!games.current(), load: gamesPage.load, status: gamesPage.status, save: saveNow, others: () => others.about(post.on()) });
   atTitle = menu.model.atTitle;
   // (not on the way in from another region, nor where the address asks to start somewhere)
   if (!takeStraightIn(disk) && !arriving && !asked) menu.model.openTitle();
@@ -2516,7 +2521,41 @@ async function start(): Promise<void> {
     ...places.places,
     ...trainService.stations.map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
     ...(world.airfield ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
+    ...others.marks().map((m) => ({ name: m.label ?? "", x: m.x, z: m.z })),
   ];
+  const names = createNames();
+  /** How you are, for them. */
+  const asSeen = (aiming: boolean): Seen => {
+    const on = region().id, mode = controls.mode(), yaw = controls.heading(), pitch = camera.rotation.x, me = mode === "fly" ? camera.position : controls.player();
+    const away = (): Seen => ({ map: on, how: "away", ...footOf(me, yaw, pitch) });
+    if (mode === "fly" || riding || onBus !== undefined) return away();
+    if (mode === "drive") {
+      const key = riderPaint, body = carMesh.getObjectByName("body") as THREE.Mesh | undefined;
+      const bike = cycling && { kind: cycling.motor ? "motorbike" : cycling.bmx ? "bmx" : "bike", paint: cycling.motor ? -key - 1 : cycling.bmx ? key - 0x1000000 : key };
+      return { map: on, how: "in", ...footOf(carMesh.position, yaw, pitch), ride: rideOf(bike ? "bike" : "car", bike ? bike.kind : carKind, carMesh, { paint: bike ? bike.paint : (body?.material as THREE.MeshStandardMaterial | undefined)?.color.getHex(), boosting: !!controls.car()?.boosting }) };
+    }
+    if (mode === "pilot") {
+      const mesh = fleet.find((f) => f.craft === ownPlane)?.mesh;
+      if (!mesh) return away();
+      return { map: on, how: "in", ...footOf(mesh.position, yaw, pitch), ride: rideOf("plane", ownPlane.kind, mesh, { power: Math.max(0, Math.min(1, ownPlane.throttle)), gearUp: !!ownPlane.gearUp, nozzles: nozzlesDown(ownPlane), boosting: !!ownPlane.boosting }) };
+    }
+    const boat = boating >= 0 ? boats.list[boating] : undefined;
+    if (boat) return { map: on, how: "seat", ...footOf(figure.position, figure.rotation.y, pitch), ride: rideOf("boat", boat.boat.kind, boat.mesh) };
+    const [body, much] = controls.onFoot.posed(), pack = controls.onFoot.pack;
+    return {
+      map: on, how: ejectionSeat.visible ? "seat" : controls.parachuting() ? "glide" : controls.swimming() ? "swim" : "walk", ...footOf(figure.position, yaw, pitch), ...poseOf(body, much), held: heldId || undefined,
+      aiming, jet: pack.worn ? pack.lit : undefined,
+    };
+  };
+  const withOthers = (dt: number, aiming: boolean) => {
+    if (!post.on()) return;
+    const word = others.next(dt, menu.model.atTitle() ? undefined : asSeen(aiming), appearance), until = performance.now() + 4;
+    if (word) post.send(word);
+    others.work(() => performance.now() >= until);
+    for (const [line, colour] of others.step(dt, camera.position.x, camera.position.z)) consoleUi.print(line, colour);
+    for (const g of others.groups()) if (g.visible) (g.userData.drape as (() => boolean) | undefined)?.();
+    names.draw(menu.isOpen() || minimap.bigOpen() ? [] : others.names(), camera);
+  };
   const consoleUi = createConsole((line) =>
     runCommand(line, {
       travelTo: (to) => {
@@ -2566,6 +2605,7 @@ async function start(): Promise<void> {
       clear: () => consoleUi.clear(),
     }),
     () => spots().map((p) => p.name),
+    (line) => post.on() && others.say(line),
   );
   window.addEventListener(
     "keydown",
@@ -3899,6 +3939,7 @@ async function start(): Promise<void> {
         traffic: trafficPoses,
         flights: flights.filter((f) => f.mesh.visible).map((f) => f.plane),
         car: car && controls.mode() !== "drive" ? car : undefined,
+        others: others.marks(),
       });
       // the maps turn with the camera, whatever you're in (on foot, driving, cycling, flying, on a train):
       // the camera's own look, not the on-foot look (which stands still while the aircraft's camera flies)
@@ -4532,6 +4573,7 @@ async function start(): Promise<void> {
       PEDESTRIAN_RANGE,
       dt,
     );
+    withOthers(real, mouseAiming || padAiming || adsAmount>0.01 || combatClock<firingUntil);
     renderer.info.reset();
     const carY=carMesh.position.y, footY=figure.position.y;
     carShade(carMesh,world.floorHeight,!cycling,underfoot,shadeOf(carKind));

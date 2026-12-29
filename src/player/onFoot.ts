@@ -120,6 +120,8 @@ export function createOnFoot() {
     fastLanding: false,
     reset,
     chute: () => chute,
+    /** The pose you're in, not walking's, and how much of it (0: you're just walking). */
+    posed: (): [BodyPose, number] => [held, shown],
     /** On the jetpack, off the ground. */
     flying: () => flying,
     /** Tumbling, or getting up from it: you can't walk, or do anything else. */

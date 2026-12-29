@@ -7,7 +7,7 @@ function made(saved: boolean, exit?: () => void) {
   m.makePage("options", "Options");
   let saves = 0, closed = 0;
   m.onClose(() => closed++);
-  titleMenu(m, { saved: () => saved, load: () => {}, status: () => "", save: () => (saves++, true), exit });
+  titleMenu(m, { saved: () => saved, load: () => {}, status: () => "", save: () => (saves++, true), exit, others: () => "Multiplayer (no server)" });
   return { m, saves: () => saves, closed: () => closed };
 }
 const names = (m: ReturnType<typeof createMenuModel>) => m.current()!.items.map((i) => i.text());
@@ -15,10 +15,10 @@ const names = (m: ReturnType<typeof createMenuModel>) => m.current()!.items.map(
 test("the title: Continue and Load Game only with a game saved, Exit only where there's one", () => {
   const a = made(true, () => {});
   a.m.openTitle();
-  expect(names(a.m)).toEqual(["Continue", "New Game…", "Load Game…", "Options…", "Controls…", "Multiplayer (coming later)", "About & Credits…", "Exit"]);
+  expect(names(a.m)).toEqual(["Continue", "New Game…", "Load Game…", "Options…", "Controls…", "Multiplayer (no server)", "About & Credits…", "Exit"]);
   const b = made(false);
   b.m.openTitle();
-  expect(names(b.m)).toEqual(["New Game…", "Options…", "Controls…", "Multiplayer (coming later)", "About & Credits…"]);
+  expect(names(b.m)).toEqual(["New Game…", "Options…", "Controls…", "Multiplayer (no server)", "About & Credits…"]);
 });
 
 test("Multiplayer is greyed out: passed over, and nothing happens if it's pressed", () => {

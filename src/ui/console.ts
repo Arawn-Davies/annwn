@@ -9,9 +9,10 @@ const RECENT = 12;
  * back through, and for a while after it's closed the last of it stays on the screen. Enter says it (or runs it, with a
  * slash in front) and closes; Up and Down go back through what you've typed; Tab finishes a word, and pressed again goes
  * on to the next that fits (Shift+Tab back); Escape closes. The simulation continues behind it, and nothing you type
- * reaches it. `places`: the names /tp knows.
+ * reaches it. `places`: the names /tp knows; `said`: told
+ * what's said, for whoever's playing with you.
  */
-export function createConsole(run: (line: string) => string[], places: () => readonly string[] = () => []) {
+export function createConsole(run: (line: string) => string[], places: () => readonly string[] = () => [], said: (line: string) => void = () => {}) {
   const root = document.createElement("div");
   root.style.cssText =
     "position:fixed;left:10px;bottom:10px;width:min(62vw,860px);display:flex;flex-direction:column;z-index:40;pointer-events:none;" +
@@ -139,7 +140,7 @@ export function createConsole(run: (line: string) => string[], places: () => rea
       if (line) {
         if (history[history.length - 1] !== line) history.push(line);
         if (history.length > 100) history.shift();
-        if (!line.startsWith("/")) print(`You: ${line}`);
+        if (!line.startsWith("/")) print(`You: ${line}`), said(line);
         else {
           print(line, "#7fd4ff");
           for (const out of run(line)) print(out, out.startsWith("!") ? "#ff8a7a" : "#ffffff");

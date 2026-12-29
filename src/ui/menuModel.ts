@@ -238,6 +238,8 @@ export function createMenuModel() {
     onClose(fn: () => void) {
       onClose = fn;
     },
+    /** Something shown has changed that the menu itself didn't change. */
+    refresh: changed,
     /** Called whenever anything shown may have changed. */
     onChange(fn: () => void) {
       listeners.push(fn);

@@ -105,6 +105,11 @@ struct View {
   bool driving = false, flying = false;
   float mph = 0;
   std::vector<float> treeFalls, paneHits, fallen, waste;
+  struct Name {
+    std::string text;
+    float x, y, z;
+  };
+  std::vector<Name> names;   // the others playing, and where each name goes
   std::vector<float> sight;  // the crosshair's strokes (src/ui/sights.ts), nine numbers each
   std::vector<float> dialStrokes, dialLabels;  // driving, the speedometer (src/ui/speedo.ts): seven numbers a stroke, five a label
   bool headlights = false;
@@ -157,6 +162,12 @@ class Script {
   std::vector<float> soundFrame(float dt, bool paused, bool away);
   /** Run a console line: what it says back (lines split by '\n'). */
   std::string command(const std::string& line);
+  /** Playing with others (src/shared/together.ts): what to send their server now, if anything; what it answered; a line
+   * said to them all; and lines for the chat since last asked, each in its colour. */
+  std::string toOthers(float dt);
+  void othersSaid(int status, const std::string& text);
+  void sayToAll(const std::string& line);
+  std::vector<std::pair<std::string, unsigned>> newLines();
   /** The chat's Tab (`back`: with Shift): the line with its last word finished, the next that fits each time. */
   std::string chatTab(const std::string& line, bool back);
   /** What fits the line as it's typed: which is in it (or -1), a note, and the words, a line each (port.ts chatOffers). */

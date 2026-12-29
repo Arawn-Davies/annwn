@@ -27,9 +27,13 @@ beforeAll(async () => {
   mkdirSync(join(dir, "game"));
   writeFileSync(join(dir, "game/Annwn.exe"), oneFile(Buffer.from("MZ"), { "logic.js": Buffer.from("rules") }));
   writeFileSync(join(dir, "game/Annwn-mac.zip"), zipWith(Buffer.concat([Buffer.from([0x50, 0x4b, 5, 6]), Buffer.alloc(18)]), "Annwn.app/Contents/Info.plist", Buffer.from("an app")));
-  addFriend({ data: join(dir, "data"), game: join(dir, "game") }, "Dai", "https://annwn.test/");
+  mkdirSync(join(dir, "web/regions"), { recursive: true });
+  writeFileSync(join(dir, "web/index.html"), "<p>the web game");
+  writeFileSync(join(dir, "web/.env"), "hidden");
+  writeFileSync(join(dir, "web/regions/tile.bin"), pack);
+  addFriend({ data: join(dir, "data"), game: join(dir, "game"), web: join(dir, "web") }, "Dai", "https://annwn.test/");
   key = inside(readFileSync(join(dir, "data/friends/Annwn-Dai.exe")))!.key!;
-  server = http.createServer(annwn({ maps: join(dir, "maps"), data: join(dir, "data"), log: () => {} }));
+  server = http.createServer(annwn({ maps: join(dir, "maps"), data: join(dir, "data"), web: join(dir, "web"), log: () => {} }));
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   root = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -132,4 +136,39 @@ test("a friend's copy only goes to a server over https, and a name's only a name
   expect(() => addFriend(at, "Gwil", "http://annwn.test/")).toThrow(/https/);
   expect(() => addFriend(at, "../../Gwil", "https://annwn.test/")).toThrow(/name/);
   expect(() => addFriend(at, "Dai", "https://annwn.test/")).toThrow(/already/);
+});
+
+test("the web game's for those with a link, which has their key where no server's sent it", async () => {
+  const [link] = readFileSync(join(dir, "data/friends/Annwn-Dai-web.txt"), "utf8").split("\n");
+  expect(link).toBe(`https://annwn.test/#${key}`);
+  const door = await ask("/", {});
+  expect(door.status).toBe(200);
+  expect(door.body.toString()).not.toContain("the web game");
+  expect((await ask("/enter", { "x-annwn-key": "guess" }, "POST")).status).toBe(403);
+  const cookie = (await ask("/enter", { "x-annwn-key": key }, "POST")).headers["set-cookie"]![0];
+  expect(cookie).toMatch(/HttpOnly; Secure; SameSite=Lax/);
+  const headers = { cookie: `other=1; ${cookie.split(";")[0]}` };
+  const page = await ask("/", headers);
+  expect(page.body.toString()).toBe("<p>the web game");
+  expect((await ask("/", { ...headers, "if-none-match": page.headers.etag! })).status).toBe(304);
+  const part = await ask("/regions/tile.bin", { ...headers, range: "bytes=10-19", "accept-encoding": "gzip" });
+  expect([part.status, part.headers["content-range"]]).toEqual([206, `bytes 10-19/${pack.length}`]);
+  expect(part.body).toEqual(pack.subarray(10, 20));
+  expect(gunzipSync((await ask("/regions/tile.bin", { ...headers, "accept-encoding": "gzip" })).body)).toEqual(pack);
+  for (const path of ["/.env", "/../secret.txt", "/%2e%2e/secret.txt", "/regions/..%2f..%2fsecret.txt", "/regions", "/%00", "/%", "//etc/passwd"]) expect((await ask(path, headers)).status, path).toBe(404);
+  expect((await ask("/regions/tile.bin", {})).status).toBe(403);
+});
+
+test("word between players, by whose key it is", async () => {
+  const says = (more = {}) => JSON.stringify({ id: "a", t: 1, s: {}, v: 1, after: 0, ...more });
+  const r = await ask("/together", { "x-annwn-key": key }, "POST", says());
+  expect(JSON.parse(r.body.toString())).toMatchObject({ you: "Dai", others: [] });
+  expect(JSON.parse((await ask("/together")).body.toString())).toEqual({ here: ["Dai"] });
+  expect((await ask("/together", {}, "POST", says())).status).toBe(403);
+  expect((await ask("/together", { "x-annwn-key": key }, "POST", "{")).status).toBe(400);
+  expect((await ask("/together", { "x-annwn-key": key }, "POST", says({ x: "x".repeat(20000) }))).status).toBe(413);
+});
+
+test("and a file for a game that has the maps", () => {
+  expect(readFileSync(join(dir, "data/friends/Annwn-Dai-server.txt"), "utf8")).toBe(`https://annwn.test/\n${key}\n`);
 });

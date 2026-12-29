@@ -398,6 +398,8 @@ View Script::step(const PadInput& pad, float dt) {
   v.fallen = typedArray<float>(ctx, r, "fallen");
   v.waste = typedArray<float>(ctx, r, "waste");
   v.sight = typedArray<float>(ctx, r, "sight");
+  if (const std::string names = str(ctx, r, "names"); !names.empty())
+    for (const auto& n : nlohmann::json::parse(names)) v.names.push_back({n[0], n[1], n[2], n[3]});
   v.driving = modeName == "drive";
   if (v.driving) {
     v.beamYaw = float(num(ctx, r, "beamYaw"));
@@ -1108,6 +1110,38 @@ std::string Script::command(const std::string& line) {
   const std::string out = s ? s : "";
   JS_FreeCString(impl_->ctx, s);
   JS_FreeValue(impl_->ctx, r);
+  return out;
+}
+
+std::string Script::toOthers(float dt) {
+  JSValue args[1] = {JS_NewFloat64(impl_->ctx, dt)};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "toOthers", 1, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const std::string out = s ? s : "";
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  return out;
+}
+
+void Script::othersSaid(int status, const std::string& text) {
+  JSValue args[2] = {JS_NewInt32(impl_->ctx, status), JS_NewStringLen(impl_->ctx, text.data(), text.size())};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "othersSaid", 2, args));
+}
+
+void Script::sayToAll(const std::string& line) {
+  JSValue args[1] = {JS_NewStringLen(impl_->ctx, line.data(), line.size())};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "sayToAll", 1, args));
+}
+
+std::vector<std::pair<std::string, unsigned>> Script::newLines() {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "newLines", 0, nullptr);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const std::string text = s ? s : "";
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  std::vector<std::pair<std::string, unsigned>> out;
+  if (!text.empty())
+    for (const auto& l : nlohmann::json::parse(text)) out.emplace_back(l[0], l[1]);
   return out;
 }
 

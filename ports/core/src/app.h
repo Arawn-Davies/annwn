@@ -30,10 +30,13 @@
 #include "underpass.h"
 #include "text.h"
 #include "throng.h"
+#include "together.h"
 
 struct AppConfig {
   std::string worldDir;     // the baked world (pack.json, pack.bin, floor.bin) and places.json, ending in '/'
   std::string logicSource;  // the logic bundle's text
+  /** The server to play with others on (its address, ending in '/', and your key), or empty. */
+  std::string serverUrl, serverKey;
   std::string installedWorlds;
   /** Make the clothes of the people you pass on a thread of their own (tailor.h). */
   bool tailor = false;
@@ -331,6 +334,8 @@ class App {
   std::function<std::string(const std::string&)> askText_;
   std::function<void(const float*, size_t)> playVoices_;
   std::vector<std::string> pendingCommands_;
+  std::unique_ptr<Mail> mail_;  // to and from the others' games, if there's a server
+  void withOthers(float dt);
   /** Everything said in the chat and by its commands, oldest first: `age`, seconds since; and it wrapped to `wrapped_` px. */
   struct ChatLine {
     std::string text;
