@@ -37,6 +37,8 @@ export const COMMANDS: Command[] = [
   { name: "god", usage: "god on|off", help: "enable invincibility or disable debug effects" },
   { name: "fly", usage: "fly", help: "the free camera (F to walk again)" },
   { name: "clear", usage: "clear", help: "clear the chat" },
+  { name: "name", usage: "name <what you're to be called>", help: "your name, to whoever's playing with you" },
+  { name: "who", usage: "who", help: "who's on your server" },
 ];
 
 /** A line split into a command and its arguments (quotes keep spaces together), or why it can't be. */

@@ -331,7 +331,7 @@ test("its bullets fell people, but a car takes a second or so of them before it 
   expect(bursts.length).toBeGreaterThan(0);
 });
 
-test("what you fire is told to the others, and another's is seen where it goes and does nothing here", () => {
+test("what you fire is told to the others, and another's does here what it did there", () => {
   const told: Deed[] = [], there = range({ cars: [{ x: 0, y: 0, z: -30 }], people: [{ x: 0, y: 0, z: -30 }], wall: [-20, -100, 20, -100, 20, -110, -20, -110] });
   const here = range({ wall: [-20, -100, 20, -100, 20, -110, -20, -110], did: (d) => told.push(d) });
   here.look(0, 0);
@@ -358,7 +358,8 @@ test("what you fire is told to the others, and another's is seen where it goes a
   there.mounted.theirs(told[told.length - 1] as typeof burst, "Dai", 3.6);
   there.wait(0.1);
   expect(there.shown.find((o) => o.name === "thrown:grenade")!.visible).toBe(false);
-  expect([there.bursts.length, there.blasts.length]).toEqual([2, 0]);
+  // (whoever and whatever's near where they went off is hurt in this game by them going off, not by where they went)
+  expect([there.bursts.length, there.blasts.length]).toEqual([2, 2]);
   // a petrol bomb's fires, and nothing burst
   there.mounted.theirs({ is: "burst", round: "petrol", at: [5, 0, 5] }, "Dai", 4);
   expect([there.fires.length, there.bursts.length]).toEqual([5, 2]);

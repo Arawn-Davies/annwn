@@ -56,7 +56,7 @@ import { SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, blackOut, effects, newHabi
 import { createOverlay, showFatal } from "./debug/overlay";
 import { createConsole } from "./ui/console";
 import { createNames, createPost } from "./ui/othersOverlay";
-import { type Seen, createTogether, footOf, placeOnMap, poseOf, rideOf } from "./shared/together";
+import { COLOUR, type Seen, createTogether, footOf, placeOnMap, poseOf, rideOf } from "./shared/together";
 import { bustedWord, createWastedScreen, wastedWord } from "./ui/wasted";
 import { lang, t, tLines } from "./ui/lang";
 import { type SpawnKind, runCommand } from "./game/runCommand";
@@ -64,7 +64,7 @@ import { windowDamage } from "./world/impacts";
 import { bodyShadows } from "./combat/bodyShadows";
 import { createBloodshed } from "./combat/bloodshed";
 import { bulletHoles } from "./combat/bulletHoles";
-import { see } from "./combat/deeds";
+import { createOnline, nameKept } from "./shared/online";
 import { groundFacing } from "./combat/rays";
 import { carBox } from "./combat/vehicleBoxes";
 import { MAX_POLICE, createCombat } from "./combat/session";
@@ -860,7 +860,8 @@ async function start(): Promise<void> {
   const burntIn = bodyShadows({ add: (o) => scene.add(o), streets: walkNetwork, surface: drawnFloor, bare: wet });
   /** The ground to a shot: an underpass's floor for one that's down in it. */
   const shotGround = (x: number, z: number, y?: number) => (y === undefined ? undefined : underpassFloor(unders, x, z, y)) ?? Math.max(world.groundHeight(x, z), SEA_LEVEL);
-  const combat = createCombat({
+  const inHand = () => combat.current().name;
+  const combat: ReturnType<typeof createCombat> = createCombat({
     scene,
     muzzle: () => muzzleOf(figure),
     camera,
@@ -879,7 +880,8 @@ async function start(): Promise<void> {
       if (pane === "shatter") hearing.play("smash", at);
       return !!pane;
     },
-    vehicles: () => wrecks?.boxes(ownBox(true), coachService.coaches) ?? [],
+    vehicles: () => [...(wrecks?.boxes(ownBox(true), coachService.coaches) ?? []), ...online.boxes(inHand)],
+    rivals: () => online.rivals(),
     hole: (at, facing, now, scale, vehicle) => {
       if (facing) return holes.mark(at, facing, now, scale, vehicle);
       if (wet(at.x, at.z)) return;
@@ -892,6 +894,7 @@ async function start(): Promise<void> {
     message: (text) => overlay.say(text),
     did: (d) => others.did(d),
     wasted: (cause, comeRound, busted) => {
+      if (!busted) online.died(cause);
       leaveEverything();
       // out of the car where you went down, as the Switch's (the screen's slow motion isn't for driving on)
       if (controls.mode() === "drive") {
@@ -1814,6 +1817,8 @@ async function start(): Promise<void> {
     carMesh,
     traffic: () => trafficSystem,
     units: () => combat.pursuers,
+    shotTheirs: (l, at, way, harm) => online.shotTheirs(inHand)(l, at, way, harm),
+    tookTheirs: (l) => online.tookTheirs(l),
   }));
   const wreckCar = (i: number, from?: { x: number; z: number }) => {
     road.wreckTraffic(i, from);
@@ -1866,7 +1871,7 @@ async function start(): Promise<void> {
     solids: () => (obstacles ? { index: obstacles, spans } : undefined),
     cars: carsNow,
     wreckCar,
-    parked: () => [...parkedAbout(), ...combat.pursuers.targets()],
+    parked: () => [...parkedAbout(), ...combat.pursuers.targets(), ...online.targets()],
     combat,
     explode: (x, y, z) => explode(x, y, z, performance.now() / 1000),
     nuke: (at) => nuke.detonate(at),
@@ -2403,8 +2408,30 @@ async function start(): Promise<void> {
     r => { travelling = true; goStraightIn(disk); openRegion(r); }, canReach);
   // whoever's playing with you, if this came from a server that others are on (shared/together.ts)
   const others = createTogether({ add: (o) => scene.add(o), remove: (o) => scene.remove(o), placeOf: (on) => placeOnMap(on, region().id, joins, PACKS), floor: (x, z, y) => world.floorHeight(x, z, y), lift: underfoot,
-    sky: () => ({ clock, weather, fast: god.on && god.timeScale !== 1 }), deed: (d, by) => see(d, by, combatClock, { combat, mounted, sound: (name, at) => hearing.play(name, at) }) });
-  const post = createPost((status, text) => others.heard(status, text).forEach(([line, colour]) => consoleUi.print(line, colour)), () => menu.model.refresh());
+    sky: () => ({ clock, weather, fast: god.on && god.timeScale !== 1 }), deed: (d, by) => online.deed(d, by), called: () => called.get() });
+  // what you're called, to them; and what you and they do to each other and each other's vehicles (shared/online.ts)
+  const called = nameKept(() => localStorage);
+  const online = createOnline({
+    others,
+    game: () => {
+      const mode = controls.mode(), car = controls.car(), at = mode === "drive" && car ? car : controls.player();
+      return wrecks && {
+        wrecks, combat, mounted, now: combatClock,
+        you: { x: at.x, y: at.y, z: at.z, open: !wastedScreen.active() && !indoors && !riding && onBus === undefined && (mode === "walk" || (mode === "drive" && !!cycling)) },
+        car: car && !cycling ? { car, kind: carKind, paint: ((carMesh.getObjectByName("body") as THREE.Mesh | undefined)?.material as THREE.MeshStandardMaterial | undefined)?.color.getHex() ?? 0xffffff, driven: mode === "drive", burnt: carShell } : undefined,
+        plane: mode === "pilot" ? ownPlane : undefined,
+        carTaken: (by) => {
+          // (out beside it; the garage has another for you, where lost cars are brought)
+          nextCar = { kind: "hatchback", colour: 0xb4202a };
+          controls.parkCarAt(CAR_POUND.x, CAR_POUND.z, CAR_POUND.heading);
+          overlay.say(t(`${by} took your vehicle`));
+        },
+      };
+    },
+    sound: (name, at) => hearing.play(name, at),
+    tell: (line) => consoleUi.print(t(line), COLOUR),
+  });
+  const post = createPost((status, text) => others.heard(status, text).forEach(([line, colour]) => consoleUi.print(t(line), colour)), () => menu.model.refresh());
   titleMenu(menu.model, { saved: () => !!games.current(), load: gamesPage.load, status: gamesPage.status, save: saveNow, others: () => others.about(post.on()) });
   atTitle = menu.model.atTitle;
   // (not on the way in from another region, nor where the address asks to start somewhere)
@@ -2553,10 +2580,11 @@ async function start(): Promise<void> {
   };
   const withOthers = (dt: number, aiming: boolean) => {
     if (!post.on()) return;
-    const word = others.next(dt, menu.model.atTitle() ? undefined : asSeen(aiming), appearance), until = performance.now() + 4;
+    const word = others.next(dt, menu.model.atTitle() ? undefined : { ...asSeen(aiming), dead: wastedScreen.active() || undefined, cars: online.cars() }, appearance), until = performance.now() + 4;
     if (word) post.send(word);
     others.work(() => performance.now() >= until);
-    for (const [line, colour] of others.step(dt, camera.position.x, camera.position.z)) consoleUi.print(line, colour);
+    for (const [line, colour] of others.step(dt, camera.position.x, camera.position.z)) consoleUi.print(t(line), colour);
+    online.step(dt);
     for (const g of others.groups()) if (g.visible) (g.userData.drape as (() => boolean) | undefined)?.();
     names.draw(menu.isOpen() || minimap.bigOpen() ? [] : others.names(), camera);
   };
@@ -2607,6 +2635,7 @@ async function start(): Promise<void> {
       },
       refuel: () => refuel(boating >= 0 ? boats.list[boating].boat : controls.mode()==="drive" ? controls.car() : controls.mode()==="pilot" ? ownPlane : controls.mode() === "walk" && controls.onFoot.pack.worn ? controls.onFoot.pack : undefined,wallet,god),
       clear: () => consoleUi.clear(),
+      players: { call: called.set, who: () => others.about(post.on()) },
     }),
     () => spots().map((p) => p.name),
     (line) => post.on() && others.say(line),

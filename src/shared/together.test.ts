@@ -63,15 +63,23 @@ test("they're told who's there, what's said and who's gone", () => {
   expect([a.them.about(), b.them.about()]).toEqual(["Multiplayer: nobody else is on", "Multiplayer: go into a game to join"]);
   a.them.say("before anyone's here");
   run(3, () => on(0));
-  expect(a.said).toContain("Gwen's here");
+  expect(a.said).toContain("Gwen joined");
   expect(b.said).toEqual(["You're Gwen. Also here: Dai"]);
   a.them.say("shwmae");
   run(1, () => on(0));
   expect(b.said).toEqual(["You're Gwen. Also here: Dai", "Dai: shwmae"]);
   expect(a.said).not.toContain("Dai: shwmae");
-  run(30, (g) => (g === a ? undefined : on(0)));
-  expect(b.said[b.said.length - 1]).toBe("Dai's gone");
+  // (to the title: gone at once. Its server not answering, or the game shut: when it's been quiet a while)
+  run(0.5, (g) => (g === a ? undefined : on(0)));
+  expect(b.said[b.said.length - 1]).toBe("Dai left");
   expect(b.world.children).toHaveLength(0);
+  run(3, () => on(0));
+  expect(b.said[b.said.length - 1]).toBe("Dai joined");
+  a.down = true;
+  run(5, () => on(0));
+  expect(b.said[b.said.length - 1]).toBe("Dai joined");
+  run(5, () => on(0));
+  expect(b.said[b.said.length - 1]).toBe("Dai left");
 });
 
 test("what's said while the server's away is said when it's back", () => {
@@ -198,7 +206,7 @@ test("someone on another map is put where it's joined on, or not at all", () => 
   run(3, (g) => on(5, g === a ? {} : { map: "b" }));
   expect(b.them.names()[0]).toMatchObject({ x: 1005, z: -500 });
   expect(a.them.names()).toEqual([]);
-  expect(a.said).toEqual(["You're Dai. Nobody else is here yet", "Gwen's here"]);
+  expect(a.said).toEqual(["You're Dai. Nobody else is here yet", "Gwen joined"]);
 });
 
 test("where another map is on this one, whichever of them is joined on to the other", () => {

@@ -54,6 +54,10 @@ export function createWounds(o: { ground: (x: number, z: number) => number; gore
   };
 
   return {
+    /** Another player, hit at `at` by something going `way`. */
+    other(at: V3, way: V3, harm: number): void {
+      gore.hit(at, way, Math.min(120, harm));
+    },
     /** You, hurt at (x, y, z). */
     you(at: V3, harm: number): void {
       gore.hit(at, { x: rand() - 0.5, y: 0.5, z: rand() - 0.5 }, harm);

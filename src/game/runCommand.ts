@@ -45,6 +45,8 @@ export type CommandDeps = {
   /** Into the free camera. */
   refuel?: () => string;
   fly?: () => void;
+  /** Whoever's playing with you: what you're called, to them (false: that's no name), and who's on. */
+  players?: { call: (name: string) => boolean; who: () => string };
   /** Empty the console's lines. */
   clear?: () => void;
   /** The keys named in what's said back (the web game's; a port names its buttons). */
@@ -85,6 +87,10 @@ export function runCommand(line: string, d: CommandDeps): string[] {
     case "clear":
       d.clear?.();
       return [];
+    case "name":
+      return !d.players?.call(c.args.join(" ")) ? ["! /name <what you're to be called>"] : [`You're ${c.args.join(" ").trim().slice(0, 20)} from now on`];
+    case "who":
+      return [d.players?.who() ?? "Multiplayer (no server)"];
     case "tp": {
       const want = c.args.join(" ").toLowerCase();
       const destination = destinations.find(p => p.names.some(name => name.toLowerCase() === want));

@@ -23,7 +23,7 @@ test("every command has a usage line and a description", () => {
 
 test("a command half typed: what it could be finished as", () => {
   expect(completions("/spa")).toEqual([{ word: "/spawn", line: "/spawn " }]);
-  expect(completions("/w").map((c) => c.word)).toEqual(["/wanted", "/weather"]);
+  expect(completions("/w").map((c) => c.word)).toEqual(["/wanted", "/weather", "/who"]);
   expect(completions("/spawn ta")[0]).toEqual({ word: "tank", line: "/spawn tank " });
   expect(completions("/give rocket")[0].line).toBe("/give rocket_launcher ");
   expect(completions("/weather ").length).toBe(6);
@@ -43,7 +43,7 @@ test("Tab goes round what fits, and Shift+Tab back, till something's typed", () 
   const c = createCompleter(() => []);
   expect(c.offers("/w").at).toBe(-1);
   expect(c.tab("/w")).toBe("/wanted ");
-  expect(c.offers("/wanted ")).toMatchObject({ at: 0, all: [{ word: "/wanted" }, { word: "/weather" }] });
+  expect(c.offers("/wanted ")).toMatchObject({ at: 0, all: [{ word: "/wanted" }, { word: "/weather" }, { word: "/who" }] });
   expect(c.tab("/wanted ")).toBe("/weather ");
   expect(c.tab("/weather ", true)).toBe("/wanted ");
   c.typing();

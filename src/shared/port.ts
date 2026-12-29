@@ -25,7 +25,7 @@ import { type RoomLight, roomNumbers } from "../world/roomLight";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topUnder, lowerBlock } from "../world/obstacles";
 import { batches, finish, type Job } from "./slices";
-import { type Seen, createTogether, footOf, placeOnMap, poseOf, rideOf } from "./together";
+import { COLOUR, type Seen, createTogether, footOf, placeOnMap, poseOf, rideOf } from "./together";
 import { type Decks, bridgeAt, deckAt, deckFloor, decksFromJson, decksJob } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { createWhereabouts } from "../world/whereabouts";
@@ -98,7 +98,7 @@ import { windowDamage } from "../world/impacts";
 import { bodyShadows } from "../combat/bodyShadows";
 import { createBloodshed } from "../combat/bloodshed";
 import { bulletHoles } from "../combat/bulletHoles";
-import { see } from "../combat/deeds";
+import { type Yours as Online, createOnline, nameKept } from "./online";
 import { type HitBox, groundFacing } from "../combat/rays";
 import { carBox } from "../combat/vehicleBoxes";
 import { type RoadDamage, type Yours, createRoadDamage } from "../player/roadDamage";
@@ -488,6 +488,8 @@ let you:
       /** Put a weapon in your hand (its id; raised to aim if a gun). */
       hold: (id: string, aim: boolean) => void;
       muzzle: () => THREE.Vector3 | undefined;
+      /** You and what's yours, for whoever else is playing. */
+      online: () => Pick<Online, "you" | "car" | "plane" | "carTaken">;
       /** Your car, when you're not in it, for a shell to land on. */
       wreckable: () => Target[];
       /** Your car, when you're not in it, for a bullet to hit. */
@@ -968,7 +970,15 @@ const movers = new THREE.Group();
 let othersFloor: (x: number, z: number, y?: number) => number = () => NaN;
 const others = createTogether({ add: (o) => movers.add(o), remove: (o) => movers.remove(o), placeOf: (map) => placeOnMap(map, region().id, joins, PACKS), floor: (x, z, y) => othersFloor(x, z, y), lift: underfoot,
   sky: () => skyClock && skyWeather && { clock: skyClock, weather: skyWeather, fast: god.on && god.timeScale !== 1 },
-  deed: (d, by) => see(d, by, clockNow, { combat, mounted, sound: (name, at) => hearing.play(name, at) }),
+  deed: (d, by) => online.deed(d, by), called: () => called.get(),
+});
+/** What you're called, to them; and what you and they do to each other and each other's vehicles (online.ts). */
+const called = nameKept(() => store());
+const online = createOnline({
+  others,
+  game: () => combat && mounted && wrecks && you && { wrecks, combat, mounted, now: clockNow, ...you.online() },
+  sound: (name, at) => hearing.play(name, at),
+  tell: (line) => void toChat.push([line, COLOUR]),
 });
 let asSeen: Seen | undefined;
 const toChat: [string, string][] = [];
@@ -1830,6 +1840,26 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       figure.hold(buildWeaponMesh(id), aim);
     },
     muzzle: () => muzzleOf(figure.group),
+    online: () => {
+      const at = mode === "drive" ? car : walker.pos;
+      return {
+        you: { x: at.x, y: at.y, z: at.z, open: !downed && !indoors && !riding && onBus === undefined && (mode === "walk" || (mode === "drive" && !!cycling)) },
+        car: cycling ? undefined : { car, kind, paint, driven: mode === "drive", burnt },
+        plane: mode === "pilot" ? ownPlane : undefined,
+        carTaken: (by) => {
+          if (mode === "drive") {
+            const side = clearOf(car.x - Math.cos(car.heading) * 2, car.z + Math.sin(car.heading) * 2, WALKER_RADIUS);
+            you!.controls.respawn(side.x, side.z);
+            yaw = car.heading;
+          }
+          // (the garage has another for you, where lost cars are brought)
+          selectCar((garage.kind = "hatchback"));
+          car = newCar(CAR_POUND.x, CAR_POUND.z, CAR_POUND.heading);
+          stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+          say(t(`${by} took your vehicle`));
+        },
+      };
+    },
     refuel: () => refuel(boating>=0 ? theBoats().list[boating].boat : mode==="drive" ? car : mode==="pilot" ? ownPlane : mode === "walk" && onFoot.pack.worn ? onFoot.pack : undefined,wallet,god),
     flying: () => (mode === "pilot" ? ownPlane : undefined),
     car: () => (mode === "drive" || cycling ? undefined : car),
@@ -3377,10 +3407,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // you're where your car is while you drive it (so getting out is a step from there, not from where you got in)
       if (mode === "drive") lastWalkerAt = { x: car.x, z: car.z };
-      asSeen = seen(at, !orbiting || !!you?.attack);
+      asSeen = { ...seen(at, !orbiting || !!you?.attack), dead: !!downed || undefined, cars: online.cars() };
       const until = Date.now() + 4;
       others.work(() => Date.now() >= until);
       toChat.push(...others.step(dt, cam.x, cam.z));
+      online.step(dt);
       return {
         x: at.x,
         y: at.y,
@@ -3710,7 +3741,7 @@ export function othersSaid(status: number, text: string) {
   toChat.push(...others.heard(status, text));
 }
 /** Lines for the chat since last asked, as JSON: [text, colour (sRGB)] each; or "". */
-export const newLines = (): string => (toChat.length ? JSON.stringify(toChat.splice(0).map(([text, c]) => [text, parseInt(c.slice(1), 16)])) : "");
+export const newLines = (): string => (toChat.length ? JSON.stringify(toChat.splice(0).map(([text, c]) => [t(text), parseInt(c.slice(1), 16)])) : "");
 export const sayToAll = (line: string): void => others.say(line);
 
 /** Run a console line (the web game's commands, game/runCommand.ts): what it says back, a line each. */
@@ -3753,6 +3784,7 @@ export function command(line: string): string {
     debug: { god: () => god, set: setGod, drunk, repairCar: me.repairCar },
     god: { on: () => god.on, set: (on) => (on && setGod("infiniteHealth")(true), setGod("on")(on)) }, // (as the web's: nothing hurts you)
     refuel: me.refuel,
+    players: { call: called.set, who: () => others.about() },
     fly: () => me.fly(),
     keys: consoleKeys ? { take: "U to choose it, G to take it", walk: "F to walk again" } : { take: "RB to choose it, X to take it", walk: "− to walk again" },
   })
@@ -4058,6 +4090,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   let resetHospitals = () => {};
   if (you) {
     const me = you;
+    const inHand = () => combat?.current().name ?? "Shot";
     const hospitals = wakeHospitals(me.places, people.graph);
     resetHospitals = hospitals.reset;
     wakePoint = () => nearestOf(hospitals.list(), me.controls.player()) ?? nearbyStreet(people.graph, me.controls.player(), (x, z) => t(districtAt(me.places, x, z, ground(x, z))));
@@ -4080,7 +4113,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         if (pane === "shatter") hearing.play("smash", at);
         return !!pane;
       },
-      vehicles: () => wrecks?.boxes(me.hitBoxes(), coaches?.coaches ?? []) ?? [],
+      vehicles: () => [...(wrecks?.boxes(me.hitBoxes(), coaches?.coaches ?? []) ?? []), ...online.boxes(inHand)],
+      rivals: online.rivals,
       hole: (at, facing, now, scale, vehicle) => {
         if (facing) return holes.mark(at, facing, now, scale, vehicle);
         if (wetAt(floorAt, at.x, at.z)) return;
@@ -4099,6 +4133,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
           const here = you.controls.mode() === "drive" ? you.controls.car()! : you.controls.player(); // (where you went down)
           you.controls.respawn(here.x, here.z);
         }
+        if (!busted) online.died(cause);
         downed = { word: busted ? bustedWord(lang()) : wastedWord(Math.random(), lang()), cause: t(cause), until: clockNow + WASTED_FOR, comeRound };
       },
       releasedAt: () => releasedAt(me.places, people.graph, me.controls.player()),
@@ -4147,6 +4182,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       carMesh: me.carMesh,
       traffic: () => traffic,
       units: () => fight.pursuers,
+      shotTheirs: online.shotTheirs(inHand),
+      tookTheirs: online.tookTheirs,
     }));
     const wreckCar = (i: number, from?: { x: number; z: number }) => road.wreckTraffic(i, from);
     parkedForces = createParked(road.loose, (p) => {
@@ -4223,7 +4260,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       solids: () => (obstacles ? { index: obstacles, spans } : undefined),
       cars: carsNow,
       wreckCar,
-      parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...me.wreckable(), ...fight.pursuers.targets(), ...road.targets()],
+      parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...me.wreckable(), ...fight.pursuers.targets(), ...road.targets(), ...online.targets()],
       combat: fight,
       explode: (x, y, z) => explode(x, y, z, clockNow),
       nuke: (at) => nuke?.detonate(at),

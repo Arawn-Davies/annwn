@@ -5,9 +5,9 @@ const says = (id: string, more: object = {}) => JSON.stringify({ id, t: 1, s: { 
 
 test("a game's told of the others, and of their looks only when it asks", () => {
   const t = together(() => 0);
-  expect(JSON.parse(t.hear("Dai", says("a", { look: { hat: "Cap" } }))!)).toEqual({ you: "Dai", last: 0, others: [], said: [] });
+  expect(JSON.parse(t.hear("Dai", says("a", { look: { hat: "Cap" } }))!)).toEqual({ you: "Dai", me: "Dai/a", last: 0, others: [], said: [] });
   const heard = JSON.parse(t.hear("Gwen", says("b"))!);
-  expect(heard).toEqual({ you: "Gwen", lookless: true, last: 0, others: [{ id: "Dai/a", name: "Dai", t: 1, s: { at: [1, 2, 3] }, v: 1 }], said: [] });
+  expect(heard).toEqual({ you: "Gwen", me: "Gwen/b", lookless: true, last: 0, others: [{ id: "Dai/a", name: "Dai", t: 1, s: { at: [1, 2, 3] }, v: 1 }], said: [] });
   expect(JSON.parse(t.hear("Gwen", says("b", { want: ["Dai/a"] }))!).others[0].look).toEqual({ hat: "Cap" });
   expect(t.here()).toEqual(["Dai", "Gwen"]);
 });
@@ -21,6 +21,27 @@ test("someone new isn't told what was said before; the rest are, once", () => {
   expect(JSON.parse(t.hear("Mair", says("c", { after: -1 }))!)).not.toHaveProperty("said");
   // (after the server's been started again, its count's behind the games')
   expect(JSON.parse(t.hear("Dai", says("a", { after: 900 }))!).said).toHaveLength(2);
+});
+
+test("one that says goodbye is gone straight away", () => {
+  const t = together(() => 0);
+  t.hear("Dai", says("a"));
+  t.hear("Gwen", says("b"));
+  expect(t.hear("Dai", JSON.stringify({ id: "a", bye: true }))).toBe("{}");
+  expect(JSON.parse(t.hear("Gwen", says("b"))!).others).toEqual([]);
+  expect(t.here()).toEqual(["Gwen"]);
+});
+
+test("they're called what they say, and no two the same", () => {
+  const t = together(() => 0), as = (key: string, id: string, name: unknown) => JSON.parse(t.hear(key, says(id, { name }))!).you;
+  expect(as("Dai", "a", " Big\n Dai  ")).toBe("Big Dai");
+  expect(as("Gwen", "b", "big dai")).toBe("big dai 2");
+  expect(as("Gwen", "c", undefined)).toBe("Gwen");
+  expect(as("Gwen", "d", "")).toBe("Gwen 2");
+  expect(as("Dai", "a", "x".repeat(50))).toHaveLength(20);
+  expect(as("Gwen", "b", "Big Dai")).toBe("Big Dai");
+  t.hear("Gwen", says("b", { name: "Big Dai", say: ["shwmae"] }));
+  expect(JSON.parse(t.hear("Gwen", says("c"))!).said).toEqual([[1, "Big Dai", "shwmae"]]);
 });
 
 test("the time of day and the weather: whoever's alone has their own, then it's everyone's, till someone changes it", () => {

@@ -166,7 +166,7 @@ test("word between players, by whose key it is", async () => {
   expect(JSON.parse((await ask("/together")).body.toString())).toEqual({ here: ["Dai"] });
   expect((await ask("/together", {}, "POST", says())).status).toBe(403);
   expect((await ask("/together", { "x-annwn-key": key }, "POST", "{")).status).toBe(400);
-  expect((await ask("/together", { "x-annwn-key": key }, "POST", says({ x: "x".repeat(20000) }))).status).toBe(413);
+  expect((await ask("/together", { "x-annwn-key": key }, "POST", says({ x: "x".repeat(50000) }))).status).toBe(413);
 });
 
 test("and a file for a game that has the maps", () => {

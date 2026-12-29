@@ -83,7 +83,7 @@ export function createMounted(o: {
   /** Aircraft on the ground or passing over, and your own car if you're not in it. */
   parked: () => readonly Target[];
   combat: {
-    blast: (at: V3, radius: number, harm: number, now: number) => void;
+    blast: (at: V3, radius: number, harm: number, now: number, cause?: string) => void;
     hostiles: () => readonly V3[];
     standing: () => readonly V3[];
   };
@@ -221,13 +221,16 @@ export function createMounted(o: {
       puff({ x, y: at.y + 0.5, z }, 1.6, 0.5, 0xff9a2e);
     }
   };
-  const tell = (at: V3, r: Round) => o.did?.({ is: "burst", round: r.is, id: r.id, at: placed(at) });
+  const tell = (at: V3, r: Round) => o.did?.({ is: "burst", round: r.is, id: r.id, at: placed(at), ...(r.is === "flame" || r.is === "nuke" ? {} : { radius: r.burst.radius, harm: r.burst.harm }) });
   const burst = (at: THREE.Vector3, r: Round, now: number) => {
-    const { radius, harm } = r.burst;
     tell(at, r);
     if (r.is === "nuke") return o.nuke?.({ x: at.x, y: at.y, z: at.z });
     show(at, r.is);
-    o.combat.blast({ x: at.x, y: at.y, z: at.z }, radius, harm, now);
+    harmed(at, r.burst.radius, r.burst.harm, now);
+  };
+  /** What it does to whoever and whatever's about. `cause`: it's another player's (no crime of yours). */
+  const harmed = (at: V3, radius: number, harm: number, now: number, cause?: string) => {
+    o.combat.blast({ x: at.x, y: at.y, z: at.z }, radius, harm, now, cause);
     const cars = [...o.cars()];
     for (let i = cars.length - 1; i >= 0; i--) if (Math.hypot(cars[i].x - at.x, cars[i].y + 1 - at.y, cars[i].z - at.z) < radius * 0.75) o.wreckCar(i, at);
     for (const p of o.parked()) if (Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < p.r + radius * 0.3) p.wreck(at);
@@ -466,8 +469,8 @@ export function createMounted(o: {
       if (mines.length >= MINES) mines[0].until = now; // (one too many: the first goes off)
       off(is, from, to, hr.speed, now, { burst: hr, life: hr.life, hand: hr, quarry: is === "missile" ? mark : undefined });
     },
-    /** What another player's (`by`) sent off, or had go off: seen and heard here, and that's all. */
-    theirs(d: Deed & { is: "round" | "turn" | "burst" }, by: string, now: number) {
+    /** What another player's (`by`) sent off, or had go off (`cause`: what's said of whoever it kills). */
+    theirs(d: Deed & { is: "round" | "turn" | "burst" }, by: string, now: number, cause = "Blown up") {
       if (d.is === "round") {
         const hand = d.hand && d.round !== "shell" && d.round !== "bullet" ? HAND_ROUNDS[d.round] : undefined;
         return off(d.round, new THREE.Vector3(...d.from), new THREE.Vector3(...d.way), d.speed, now, { burst: MINIGUN, life: hand?.life ?? ROCKETS.life, hand, theirs: `${by}/${d.id}` });
@@ -475,7 +478,9 @@ export function createMounted(o: {
       const r = d.id === undefined ? undefined : rounds.find((k) => k.theirs === `${by}/${d.id}`);
       if (d.is === "turn") return void (r && (r.at.set(...d.at), r.dir.set(...d.way).normalize()));
       if (r) r.until = now;
-      show({ x: d.at[0], y: d.at[1], z: d.at[2] }, d.round);
+      const at = { x: d.at[0], y: d.at[1], z: d.at[2] };
+      show(at, d.round);
+      if (d.radius && d.harm) harmed(at, d.radius, d.harm, now, cause);
     },
     /** This frame: what you're in laid on where you look, and fired; and everything in the air. `now`: game seconds.
      * `homing`: the camera you aim along, with a homing launcher in your hands. */

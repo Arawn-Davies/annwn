@@ -69,3 +69,10 @@ test("the motorbike's line under the place name, in Welsh", () => {
   expect(t("2019 motorbike · damage 4%")).toBe("beic modur 2019 · difrod 4%");
   useLang("en");
 });
+
+test("who's playing and who's killed whom, in Welsh; what they say as they said it", () => {
+  useLang("cy");
+  expect(["Gwen joined", "Gwen left", "You killed Mam Gwen · Pistol", "Dai killed you · Blown up", "Killed by Dai", "Dai: Gwen left"].map(t))
+    .toEqual(["Mae Gwen wedi ymuno", "Mae Gwen wedi gadael", "Lladdoch chi Mam Gwen · Pistol", "Lladdodd Dai chi · Wedi'ch chwythu i fyny", "Lladdwyd gan Dai", "Dai: Gwen left"]);
+  useLang("en");
+});

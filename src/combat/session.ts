@@ -80,6 +80,9 @@ export type CombatView = {
  * The fighting side of the game: weapons, the wanted level, police, and
  * pedestrians who run or fight back. Owns no rendering beyond shot tracers.
  */
+/** Another player, on foot or sat out in the open: where their feet are, and how they're hit (shared/online.ts). */
+export type Rival = { x: number; y: number; z: number; hit(harm: number, how: string): void };
+
 export function createCombat(opts: {
   scene: THREE.Scene;
   camera: THREE.Camera;
@@ -128,6 +131,8 @@ export function createCombat(opts: {
   shotDown?: (at: { x: number; y: number; z: number }) => void;
   /** Told whenever someone is knocked out, where they fell. */
   onKnockOut?: (x: number, z: number) => void;
+  /** The other players that can be hit. */
+  rivals?: () => readonly Rival[];
   /** What you've fired, for the others playing (deeds.ts). */
   did?: (d: Deed) => void;
   /** A sound made: at a place, or (without one) by you. */
@@ -248,6 +253,8 @@ export function createCombat(opts: {
       standing.push(i);
       return [{ x: at.x, z: at.z, y: footing(a, at.x, at.z) }];
     });
+    const rivals = opts.rivals?.() ?? [];
+    people.push(...rivals);
     const up = support.meets(origin, dir, w.loud && w.slot !== "shotgun" ? Math.max(w.range, SKY_RANGE) : w.range);
     const about = opts.vehicles?.(), bore = boreOf(w);
     const hit = firstHit(
@@ -282,7 +289,12 @@ export function createCombat(opts: {
     const from = mine ? out : { x: me.x + dir.x * reach - (dir.z / flat) * 0.18, y: me.y + 1.35 + dir.y * reach, z: me.z + dir.z * reach + (dir.x / flat) * 0.18 };
     bullets.fire(from, end, now);
     opts.did?.({ is: "bullet", from: placed(from), to: placed(end) });
-    if (hit.kind === "person" && hit.index !== undefined) {
+    if (hit.kind === "person" && hit.index! >= standing.length) {
+      const it = rivals[hit.index! - standing.length];
+      it.hit(w.damage, w.name);
+      opts.wounds?.other(end, dir, w.damage);
+      if (w.loud) offend(CRIME.shooting, true);
+    } else if (hit.kind === "person" && hit.index !== undefined) {
       hurt(actors[standing[hit.index]], w.damage, now, { w, at: end, way: dir, d: Math.hypot(end.x - me.x, end.z - me.z) });
     } else if (w.loud && !(up && hit.kind === "nothing")) {
       offend(CRIME.shooting, true);
@@ -436,12 +448,14 @@ export function createCombat(opts: {
     /** The aircraft out after you: where each is. */
     hostiles: () => support.aloft(),
     /** Everyone on their feet: where each stands. */
-    standing: () =>
-      actors.flatMap((a) => {
+    standing: () => [
+      ...actors.flatMap((a) => {
         if (a.down) return [];
         const at = pedestrianPose(a, graph);
         return [{ x: at.x, y: footing(a, at.x, at.z), z: at.z }];
       }),
+      ...(opts.rivals?.() ?? []),
+    ],
     /** A shell or a rocket going off at `at`: `amount` of harm in the middle of it, none past `radius`. With a `cause`
      * it's nobody's doing (an earthquake's), and no crime. How many people went down. */
     blast(at: { x: number; y: number; z: number }, radius: number, amount: number, now: number, cause?: string): number {
@@ -469,6 +483,11 @@ export function createCombat(opts: {
         opts.wounds?.blown(a, p, at, h);
         if (out) opts.onKnockOut?.(p.x, p.z), went++;
         worst = worse(worst, against(a, out));
+      }
+      // (one of a minigun's bullets, or a lick of flame, that's found another player. What goes off, their own game's told of)
+      if (!cause && radius < 2) for (const r of opts.rivals?.() ?? []) {
+        const h = harm(r.x, Math.max(r.y, Math.min(r.y + 1.7, at.y)), r.z);
+        if (h > 0) r.hit(h, radius > 1 ? "Flamethrower" : "Minigun"), opts.wounds?.other({ x: r.x, y: r.y + 1.1, z: r.z }, { x: 0, y: 0.5, z: 0 }, h);
       }
       const heard = cause ? false : hit || actors.some((a) => {
         const p = pedestrianPose(a, graph);
@@ -675,6 +694,19 @@ export function createCombat(opts: {
             best = d;
             target = a;
           }
+        }
+        let rival: Rival | undefined;
+        for (const r of opts.rivals?.() ?? []) {
+          const dx = r.x - me.x, dz = r.z - me.z, d = Math.hypot(dx, dz);
+          if (d < w.range && d < best && d > 1e-6 && Math.abs(r.y - me.y) < 2 && (dx * fx + dz * fz) / d >= 0.5) (best = d), (rival = r);
+        }
+        if (rival) {
+          rival.hit(w.damage, w.name);
+          opts.wounds?.other({ x: rival.x, y: rival.y + 1.3, z: rival.z }, { x: fx, y: 0, z: fz }, w.damage);
+          const at = placed({ x: rival.x, y: rival.y + 1.3, z: rival.z });
+          opts.sound?.("punch");
+          opts.did?.({ is: "sound", name: "punch", at });
+          return;
         }
         if (target) {
           hurt(target, w.damage, now, { w, way: { x: fx, y: 0, z: fz }, d: best });
