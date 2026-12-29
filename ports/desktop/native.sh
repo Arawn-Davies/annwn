@@ -3,12 +3,15 @@
 # platform's own compiler and CMake: nothing installed (SDL2 is built from source and linked in).
 #   ports/desktop/native.sh           ports/desktop/out/package/      (Annwn.app, or Annwn/ elsewhere)
 #   ports/desktop/native.sh --gles    ports/desktop/out/package-gles/ (OpenGL ES 3.0, for ANGLE)
+#   ports/desktop/native.sh --any-mac ports/desktop/out/package-any-mac/ (for Apple's and Intel's Macs both)
 # The world isn't included: ports/desktop/package.sh adds it (or copy ports/build/world/ in by hand).
 set -e
 cd "$(dirname "$0")/../.."
 name=package
 gl=ON
+archs=""
 if [ "$1" = "--gles" ]; then name=package-gles; gl=OFF; fi
+if [ "$1" = "--any-mac" ]; then name=package-any-mac; archs="-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"; fi
 # macOS with ANGLE fetched (ports/desktop/angle.sh: Firefox's, prebuilt): OpenGL ES on Metal, ANGLE inside the
 # app (faster than Apple's OpenGL: docs/desktop-bench.md); without it, OpenGL 4.1
 angle=""
@@ -24,7 +27,7 @@ node ports/core/js/sounds.ts ports/build/sounds/ > /dev/null
 gen=""
 if command -v ninja > /dev/null 2>&1; then gen="-G Ninja"; fi
 # shellcheck disable=SC2086
-cmake -S ports -B "$build" $gen -DCMAKE_BUILD_TYPE=Release -DARDUDWY_DESKTOP_GL=$gl -Wno-dev > /dev/null
+cmake -S ports -B "$build" $gen -DCMAKE_BUILD_TYPE=Release -DARDUDWY_DESKTOP_GL=$gl $archs -Wno-dev > /dev/null
 cmake --build "$build" --config Release
 # (installed over what's there: the game's files are replaced in place)
 cmake --install "$build" --config Release --component game --prefix "$out" > /dev/null

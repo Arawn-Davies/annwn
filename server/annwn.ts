@@ -1,7 +1,7 @@
 // Annwn's server: the maps, for games that don't have them (the Windows game in one file), a piece at a time to whoever
 // has a key. It only ever reads the maps. README.md has how to run it.
 //   node server/annwn.ts                               the server
-//   node server/annwn.ts friend NAME https://ADDRESS/  a friend's own copy of the game, made in DATA/friends/
+//   node server/annwn.ts friend NAME https://ADDRESS/  a friend's own copies of the game (Windows, Mac), made in DATA/friends/
 //   node server/annwn.ts friends                       who has one
 //   node server/annwn.ts remove NAME                   their key no longer works
 import { createHash, randomBytes } from "node:crypto";
@@ -13,8 +13,9 @@ import { pipeline } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { createGzip } from "node:zlib";
 import { copyFor } from "./onefile.ts";
+import { zipWith } from "./zip.ts";
 
-type Places = { /** Where the keys and the friends' copies are kept. */ data: string; /** The game in one file. */ game: string };
+type Places = { /** Where the keys and the friends' copies are kept. */ data: string; /** The folder the game's in: Annwn.exe (in one file) for Windows, Annwn-mac.zip. */ game: string };
 type MapFile = { size: number; stamp: string };
 
 /** The biggest piece of a file given at once, bytes. */
@@ -33,17 +34,29 @@ function writeKeys(data: string, keys: Record<string, string>) {
 
 export const friends = ({ data }: Pick<Places, "data">) => Object.values(readKeys(data));
 
-/** A friend's copy of the game, with a key of its own. The key's only in that copy: its print is what's kept here. */
-export function addFriend({ data, game }: Places, name: string, server: string): string {
+/** Where the Mac app looks for whose copy it is (ports/sdl/main.cpp): the one kind of file in an app that its signature
+ * leaves out, so putting it there doesn't break it. */
+const MAC_KEY = "Annwn.app/Contents/Resources/friend.lproj/locversion.plist";
+
+/** A friend's copies of the game, one for each system there's a game for, with a key of their own. The key's only in
+ * those: its print is what's kept here. */
+export function addFriend({ data, game }: Places, name: string, server: string): string[] {
   if (!/^[\p{L}\p{N}][\p{L}\p{N} _-]{0,30}$/u.test(name)) throw new Error("a name is letters, numbers, spaces, - and _");
   if (!/^https:\/\/[^\s/?#]+\/([^\s?#]*\/)?$/.test(server)) throw new Error("the server's address must start https:// and end with /");
   const keys = readKeys(data);
   if (Object.values(keys).includes(name)) throw new Error(`${name} has a copy already (remove them first, for a new one)`);
-  const key = randomBytes(32).toString("base64url"), copy = copyFor(readFileSync(game), server, key);
+  const key = randomBytes(32).toString("base64url"), copies: [string, Buffer][] = [], as = `Annwn-${name.replaceAll(" ", "-")}`;
+  const windows = join(game, "Annwn.exe"), mac = join(game, "Annwn-mac.zip");
+  if (existsSync(windows)) copies.push([`${as}.exe`, copyFor(readFileSync(windows), server, key)]);
+  if (existsSync(mac)) copies.push([`${as}-mac.zip`, zipWith(readFileSync(mac), MAC_KEY, Buffer.from(JSON.stringify({ server, key })))]);
+  if (!copies.length) throw new Error(`there's no game in ${game} (Annwn.exe, Annwn-mac.zip)`);
   mkdirSync(join(data, "friends"), { recursive: true });
-  const out = join(data, "friends", `Annwn-${name.replaceAll(" ", "-")}.exe`);
-  writeFileSync(out, copy, { mode: 0o600 });
-  chmodSync(out, 0o600);
+  const out = copies.map(([file, copy]) => {
+    const at = join(data, "friends", file);
+    writeFileSync(at, copy, { mode: 0o600 });
+    chmodSync(at, 0o600);
+    return at;
+  });
   writeKeys(data, { ...keys, [print(key)]: name });
   return out;
 }
@@ -146,13 +159,13 @@ export function annwn({ maps, data, log = console.log }: { maps: string; data: s
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const at = { maps: process.env.ANNWN_MAPS ?? "/maps", data: process.env.ANNWN_DATA ?? "/data", game: process.env.ANNWN_GAME ?? "/game/Annwn.exe" };
+  const at = { maps: process.env.ANNWN_MAPS ?? "/maps", data: process.env.ANNWN_DATA ?? "/data", game: process.env.ANNWN_GAME ?? "/game" };
   const [does = "serve", name = "", address = ""] = process.argv.slice(2);
   try {
     if (does === "serve") {
       const port = Number(process.env.PORT ?? 8080);
       http.createServer({ keepAliveTimeout: 65_000 }, annwn(at)).listen(port, () => console.log(`Annwn's server: port ${port}, maps in ${at.maps}`));
-    } else if (does === "friend") console.log(`${name}'s copy: ${addFriend(at, name, address)}\nTheir key is inside it: give it to nobody else.`);
+    } else if (does === "friend") console.log(`${name}'s copies:\n  ${addFriend(at, name, address).join("\n  ")}\nTheir key is inside them: give them to nobody else.`);
     else if (does === "friends") console.log(friends(at).join("\n") || "nobody yet");
     else if (does === "remove") console.log(removeFriend(at, name) ? `${name}'s key no longer works` : `there's no ${name}`);
     else throw new Error(`"${does}"? It's: friend NAME https://ADDRESS/, friends, remove NAME, or nothing for the server itself`);

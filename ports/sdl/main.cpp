@@ -453,7 +453,11 @@ int main(int argc, char** argv) {
     mapfiles::Server server{onefile::server(), onefile::key(), keepDir()};
     if (serverFile.empty() && server.url.empty())
       if (char* base = SDL_GetBasePath()) {
-        if (mapfiles::there(std::string(base) + "server.txt")) serverFile = std::string(base) + "server.txt";
+        // a friend's copy of the Mac app has them here: the one kind of file an app's signature leaves out, so its being
+        // put there (server/annwn.ts) doesn't break the app
+        const auto own = nlohmann::json::parse(readText(std::string(base) + "friend.lproj/locversion.plist"), nullptr, false);
+        if (own.is_object()) server.url = own.value("server", std::string()), server.key = own.value("key", std::string());
+        else if (mapfiles::there(std::string(base) + "server.txt")) serverFile = std::string(base) + "server.txt";
         SDL_free(base);
       }
     if (!serverFile.empty()) {

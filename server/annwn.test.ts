@@ -7,6 +7,7 @@ import { gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { addFriend, annwn, friends, removeFriend } from "./annwn";
 import { inside, oneFile } from "./onefile";
+import { namesIn, zipWith } from "./zip";
 
 let dir = "", root = "", key = "", server: http.Server;
 const pack = Buffer.from(Array.from({ length: 100000 }, (_, i) => (i * 7919) & 255));
@@ -23,8 +24,10 @@ beforeAll(async () => {
   writeFileSync(join(dir, "maps/world-avalon/pack.json"), "{}");
   writeFileSync(join(dir, "maps/Annwn.exe"), "a program");
   writeFileSync(join(dir, "secret.txt"), "not yours");
-  writeFileSync(join(dir, "game.exe"), oneFile(Buffer.from("MZ"), { "logic.js": Buffer.from("rules") }));
-  addFriend({ data: join(dir, "data"), game: join(dir, "game.exe") }, "Dai", "https://annwn.test/");
+  mkdirSync(join(dir, "game"));
+  writeFileSync(join(dir, "game/Annwn.exe"), oneFile(Buffer.from("MZ"), { "logic.js": Buffer.from("rules") }));
+  writeFileSync(join(dir, "game/Annwn-mac.zip"), zipWith(Buffer.concat([Buffer.from([0x50, 0x4b, 5, 6]), Buffer.alloc(18)]), "Annwn.app/Contents/Info.plist", Buffer.from("an app")));
+  addFriend({ data: join(dir, "data"), game: join(dir, "game") }, "Dai", "https://annwn.test/");
   key = inside(readFileSync(join(dir, "data/friends/Annwn-Dai.exe")))!.key!;
   server = http.createServer(annwn({ maps: join(dir, "maps"), data: join(dir, "data"), log: () => {} }));
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
@@ -101,7 +104,7 @@ test("a file that's changed since the list was read is said to have", async () =
 });
 
 test("a friend taken off has nothing more, at once; the others carry on; no key's kept, only its print", async () => {
-  const at = { data: join(dir, "data"), game: join(dir, "game.exe") };
+  const at = { data: join(dir, "data"), game: join(dir, "game") };
   addFriend(at, "Eira", "https://annwn.test/");
   const eira = inside(readFileSync(join(dir, "data/friends/Annwn-Eira.exe")))!.key!;
   expect(eira.length).toBeGreaterThanOrEqual(43);
@@ -115,8 +118,17 @@ test("a friend taken off has nothing more, at once; the others carry on; no key'
   expect((await ask("/map/index.json")).status).toBe(200);
 });
 
+test("a friend has a copy for each system, both with the one key", () => {
+  const mac = readFileSync(join(dir, "data/friends/Annwn-Dai-mac.zip"));
+  expect(namesIn(mac)).toEqual(["Annwn.app/Contents/Info.plist", "Annwn.app/Contents/Resources/friend.lproj/locversion.plist"]);
+  expect(mac.includes(JSON.stringify({ server: "https://annwn.test/", key }))).toBe(true);
+  expect(statSync(join(dir, "data/friends/Annwn-Dai-mac.zip")).mode & 0o77).toBe(0);
+  expect(() => addFriend({ data: join(dir, "data"), game: join(dir, "maps") + "/world" }, "Gwen", "https://annwn.test/")).toThrow(/no game/);
+  expect(friends({ data: join(dir, "data") })).not.toContain("Gwen");
+});
+
 test("a friend's copy only goes to a server over https, and a name's only a name", () => {
-  const at = { data: join(dir, "data"), game: join(dir, "game.exe") };
+  const at = { data: join(dir, "data"), game: join(dir, "game") };
   expect(() => addFriend(at, "Gwil", "http://annwn.test/")).toThrow(/https/);
   expect(() => addFriend(at, "../../Gwil", "https://annwn.test/")).toThrow(/name/);
   expect(() => addFriend(at, "Dai", "https://annwn.test/")).toThrow(/already/);
