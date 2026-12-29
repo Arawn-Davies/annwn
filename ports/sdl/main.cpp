@@ -29,11 +29,6 @@
 #if !defined(__SWITCH__) && !defined(_WIN32)
 #include <csignal>
 #endif
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#endif
 
 #include "app.h"
 #include "gl.h"
@@ -122,21 +117,8 @@ static std::vector<std::string> dataPlaces(const std::string& name, const char* 
   out.push_back(inRepo);
   return out;
 }
-/** Where this program is, or "" if the system won't say (or ARDUDWY_ONE: a check, of another's insides). */
-static std::string programFile() {
-  if (const char* other = std::getenv("ARDUDWY_ONE")) return other;
-#ifdef _WIN32
-  wchar_t at[32768];
-  const DWORD n = GetModuleFileNameW(nullptr, at, 32768);
-  return n && n < 32768 ? std::filesystem::path(std::wstring(at, n)).u8string() : std::string();
-#elif defined(__linux__)
-  return "/proc/self/exe";
-#else
-  return "";
-#endif
-}
 static std::string dataPath(const std::string& name, const char* inRepo) {
-  static const bool one = onefile::open(programFile());  // (the game in one file: what it reads is inside it)
+  static const bool one = onefile::open(onefile::program());  // (the game in one file: what it reads is inside it)
   if (one && onefile::has(name.back() == '/' ? name + "sounds.json" : name)) return "own:/" + name;
   for (const auto& p : dataPlaces(name, inRepo))
     if (std::filesystem::exists(filePath(p))) return p;

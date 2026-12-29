@@ -2,12 +2,18 @@
 
 #include <zlib.h>
 
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <map>
 
 #include "files.h"
 #include "json.hpp"
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>  // (here, not in a header: it takes words like "near" and "far" for itself)
+#endif
 
 namespace {
 struct Part {
@@ -23,6 +29,21 @@ Inside& in() {
   return one;
 }
 }  // namespace
+
+std::string onefile::program() {
+  if (const char* other = std::getenv("ARDUDWY_ONE")) return other;
+#ifdef _WIN32
+  std::wstring at(32768, L'\0');
+  const DWORD n = GetModuleFileNameW(nullptr, at.data(), DWORD(at.size()));
+  if (!n || n >= at.size()) return "";
+  at.resize(n);
+  return std::filesystem::path(at).u8string();
+#elif defined(__linux__)
+  return "/proc/self/exe";
+#else
+  return "";
+#endif
+}
 
 bool onefile::open(const std::string& path) {
   std::ifstream f(filePath(path), std::ios::binary | std::ios::ate);

@@ -5,6 +5,8 @@
 
 namespace onefile {
 
+/** Where this program is, or "" if the system won't say (or ARDUDWY_ONE: a check, of another's insides). */
+std::string program();
 /** Look inside the program at `path`: whether it has its files with it. */
 bool open(const std::string& path);
 bool has(const std::string& name);
