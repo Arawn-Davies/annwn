@@ -4,6 +4,8 @@
 //
 //   ardudwy [--world DIR/] [--logic FILE] [--lang en|cy] [--at X Z] [--time HH:MM] [--shot OUT.ppm [--frames N]] [--size WxH]
 //           [--press plus,down,a,...]   (buttons pressed one by one, for checking the menu in a shot)
+//           [--server FILE]   (play from a server: its address on the FILE's first line, your key on its second; else
+//           server.txt beside the program, or a friend's copy's own: core/src/onefile.h)
 //           [--title]   (start at the title even so: --at, --shot, --bench and --command go straight into the game)
 #include <SDL.h>
 
@@ -27,10 +29,17 @@
 #if !defined(__SWITCH__) && !defined(_WIN32)
 #include <csignal>
 #endif
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 #include "app.h"
 #include "gl.h"
 #include "json.hpp"
+#include "mapfiles.h"
+#include "onefile.h"
 #include "pace.h"
 #include "splash.h"
 #include "text.h"
@@ -113,7 +122,22 @@ static std::vector<std::string> dataPlaces(const std::string& name, const char* 
   out.push_back(inRepo);
   return out;
 }
+/** Where this program is, or "" if the system won't say (or ARDUDWY_ONE: a check, of another's insides). */
+static std::string programFile() {
+  if (const char* other = std::getenv("ARDUDWY_ONE")) return other;
+#ifdef _WIN32
+  wchar_t at[32768];
+  const DWORD n = GetModuleFileNameW(nullptr, at, 32768);
+  return n && n < 32768 ? std::filesystem::path(std::wstring(at, n)).u8string() : std::string();
+#elif defined(__linux__)
+  return "/proc/self/exe";
+#else
+  return "";
+#endif
+}
 static std::string dataPath(const std::string& name, const char* inRepo) {
+  static const bool one = onefile::open(programFile());  // (the game in one file: what it reads is inside it)
+  if (one && onefile::has(name.back() == '/' ? name + "sounds.json" : name)) return "own:/" + name;
   for (const auto& p : dataPlaces(name, inRepo))
     if (std::filesystem::exists(filePath(p))) return p;
   return inRepo;
@@ -128,12 +152,38 @@ static const std::string BENCH_VIEWS = dataPath("views.json", "ports/views.json"
 
 namespace {
 
-std::string readText(const std::string& path) {
-  std::ifstream f(filePath(path), std::ios::binary);
-  std::stringstream ss;
-  ss << f.rdbuf();
-  return ss.str();
+std::string readText(const std::string& path) { return mapfiles::read(path); }
+
+#ifndef __SWITCH__
+/** Where what's come from a server is kept: the system's own place for what can be fetched again. */
+std::string keepDir() {
+  const auto env = [](const char* name) {
+    const char* v = std::getenv(name);
+    return std::string(v ? v : "");
+  };
+  if (const std::string given = env("ARDUDWY_KEEP"); !given.empty()) return given;  // (a check's own)
+#ifdef _WIN32
+  const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
+  return (local ? std::filesystem::path(local) : std::filesystem::temp_directory_path()).generic_u8string() + "/Annwn/map/";
+#elif defined(__APPLE__)
+  return env("HOME") + "/Library/Caches/Annwn/map/";
+#else
+  return (env("XDG_CACHE_HOME").empty() ? env("HOME") + "/.cache" : env("XDG_CACHE_HOME")) + "/annwn/map/";
+#endif
 }
+
+/** As much as may be kept there: 6 GB, or less on a disk without much left (half of what's free). */
+uint64_t keepMost(const std::string& dir) {
+  std::error_code no;
+  uint64_t held = 0;
+  std::filesystem::create_directories(filePath(dir), no);
+  for (const auto& e : std::filesystem::recursive_directory_iterator(filePath(dir), no))
+    if (e.is_regular_file(no)) held += e.file_size(no);
+  const auto space = std::filesystem::space(filePath(dir), no);
+  const uint64_t most = uint64_t(6) << 30;
+  return no ? most : std::min(most, held + uint64_t(space.available) / 2);
+}
+#endif
 
 /**
  * A face button by the label on it. SDL names them by position on an Xbox pad (A at the bottom), but a
@@ -321,6 +371,7 @@ int main(int argc, char** argv) {
     return R_SUCCEEDED(rc) ? std::string(out) : std::string();
   };
 #endif
+  std::string serverFile;
   std::string logic = LOGIC_FILE, shot, splashShot, presses, bench, benchOut = "bench.csv";
   bool retina = false;  // (the bench at the screen's full sharpness, not the size asked for)
   bool sizeGiven = false;
@@ -333,6 +384,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (a == "--world" && k + 1 < argc) cfg.worldDir = argv[++k];
+    else if (a == "--server" && k + 1 < argc) serverFile = argv[++k];
     else if (a == "--region" && k + 1 < argc) cfg.region = argv[++k];  // (its world baked by ports/bake.sh --region)
     else if (a == "--logic" && k + 1 < argc) logic = argv[++k];
     else if (a == "--lang" && k + 1 < argc) {
@@ -390,6 +442,43 @@ int main(int argc, char** argv) {
       SDL_free(pref);
     }
 #endif
+  // the map from a server: whose address and key are in this copy, or in a file
+  const struct Leaving {
+    ~Leaving() { mapfiles::leave(); }
+  } leaving;
+#ifndef __SWITCH__
+  const std::string home = cfg.worldDir;  // (the map this copy comes with, if there's no server)
+  bool online = false;
+  if (cfg.worldDir == WORLD_DIR) {
+    mapfiles::Server server{onefile::server(), onefile::key(), keepDir()};
+    if (serverFile.empty() && server.url.empty())
+      if (char* base = SDL_GetBasePath()) {
+        if (mapfiles::there(std::string(base) + "server.txt")) serverFile = std::string(base) + "server.txt";
+        SDL_free(base);
+      }
+    if (!serverFile.empty()) {
+      std::istringstream lines(readText(serverFile));
+      lines >> server.url >> server.key;
+    }
+    if (!server.url.empty()) {
+      if (server.url.back() != '/') server.url += '/';
+      server.most = keepMost(server.keep);
+      try {
+        mapfiles::join(server);
+        cfg.worldDir = server.url + "map/world/";
+        online = true;
+      } catch (const std::exception& e) {
+        std::fprintf(stderr, "server: %s\n", e.what());
+        if (shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", e.what(), nullptr);
+        return 1;
+      }
+    }
+  }
+#else
+  const std::string home = cfg.worldDir;
+  const bool online = false;
+#endif
+  const bool usual = online || home == WORLD_DIR;  // (not one given with --world)
   // a region's world, beside the one played
   auto worldFor = [&](const std::string& region) {
     if (region == (cfg.region.empty() ? "gogledd-cymru" : cfg.region)) return cfg.worldDir;
@@ -405,24 +494,19 @@ int main(int argc, char** argv) {
     return std::any_of(joins.begin(), joins.end(), [&](const nlohmann::json& j) { return j.value("region", std::string()) == region; });
   };
   // the region the game was left in (src/region/active.ts REGION_KEY, kept with the save), unless one's asked for
-  if (cfg.region.empty() && cfg.worldDir == WORLD_DIR && std::isnan(cfg.startX) && !cfg.saveDir.empty()) {
+  if (cfg.region.empty() && usual && std::isnan(cfg.startX) && !cfg.saveDir.empty()) {
     std::string left = readText(cfg.saveDir + "ardudwy-region.json");
     if (left == "afallon") left = "avalon";  // (its name before: src/region/active.ts nowCalled)
     if ((left == "leicestershire" || left == "avalon") && !joinedOn(left)) {
-      if (auto* index = openFile(worldFor(left) + "pack.json", "rb")) {
-        std::fclose(index);
+      if (mapfiles::there(worldFor(left) + "pack.json")) {
         cfg.worldDir = worldFor(left);
         cfg.region = left;
       }
     }
   }
   // the game that comes with Avalon alone (no download of the whole map): it's what opens
-  if (cfg.region.empty() && cfg.worldDir == WORLD_DIR) {
-    const auto there = [](const std::string& dir) {
-      auto* index = openFile(dir + "pack.json", "rb");
-      if (index) std::fclose(index);
-      return index != nullptr;
-    };
+  if (cfg.region.empty() && usual) {
+    const auto there = [](const std::string& dir) { return mapfiles::there(dir + "pack.json"); };
     std::string alone = worldFor("avalon");
 #ifndef __SWITCH__
     if (!there(alone)) alone = dataPath("world-avalon/", "ports/build/world-avalon/");  // (with no map found, it's not known beside what)
@@ -437,7 +521,7 @@ int main(int argc, char** argv) {
   // console to read), unless it's a check run (a shot, the bench) or a build machine (ARDUDWY_NO_DIALOG)
   const bool dialogs = shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr;
   // no world, no game: say where it looked
-  if (!std::filesystem::exists(filePath(cfg.worldDir + "pack.json"))) {
+  if (!mapfiles::there(cfg.worldDir + "pack.json")) {
     std::string looked;
     for (const auto& p : dataPlaces("world/", "ports/build/world/")) looked += "\n  " + p;
     if (cfg.worldDir != WORLD_DIR) looked += "\n  " + cfg.worldDir;
@@ -554,10 +638,7 @@ int main(int argc, char** argv) {
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
   for (const std::string region : {"gogledd-cymru", "leicestershire", "avalon"}) {
-    if (auto* index = openFile(worldFor(region) + "pack.json", "rb")) {
-      std::fclose(index);
-      cfg.installedWorlds += region + " ";
-    }
+    if (mapfiles::there(worldFor(region) + "pack.json")) cfg.installedWorlds += region + " ";
   }
   // Going to another region, or another game: the same program and window, once the App you left has let its
   // world and its QuickJS runtime go.
@@ -572,7 +653,10 @@ int main(int argc, char** argv) {
       Text text(cfg.fontFile);
       bool shotTaken = false;
       Uint64 drawn = SDL_GetPerformanceCounter();
+      float reached = 0;
+      std::string said;
       auto drawSplash = [&](float f, const std::string& line) {
+        reached = f, said = line;
         int w = width, h = height;
         drawableSize(win, &w, &h);
         if (cfg.flight.scene > 0) {
@@ -601,6 +685,10 @@ int main(int argc, char** argv) {
         text.rect((w - barW) / 2, top + 14 * sc, barW, 5 * sc, glm::vec3(1), 0.12f);
         text.rect((w - barW) / 2, top + 14 * sc, barW * std::clamp(f, 0.0f, 1.0f), 5 * sc, glm::vec3(0.784f, 0.063f, 0.18f));
         text.write(line, w / 2.0f, top + 44 * sc, 14 * sc, glm::vec3(0.91f, 0.86f, 0.81f), 0.5f);
+        if (const auto p = mapfiles::progress(); p.trouble || p.fetched >= 1000000) {
+          const std::string from = p.trouble ? "THE MAP'S SERVER ISN'T ANSWERING: TRYING AGAIN…" : std::to_string(p.fetched / 1000000) + " MB OF THE MAP DOWNLOADED";
+          text.write(from, w / 2.0f, top + 68 * sc, 11 * sc, glm::vec3(0.79f, 0.73f, 0.66f), 0.5f);
+        }
         text.end();
         if (!splashShot.empty() && !shotTaken && f >= 0.5f) {
           savePpm(splashShot, w, h);
@@ -612,7 +700,16 @@ int main(int argc, char** argv) {
       };
       for (int k = 0; k < 2; k++) drawSplash(0, "Putting the kettle on…");  // both buffers, so it shows whichever is up
       cfg.progress = drawSplash;
+      mapfiles::playing(false);
+      const struct Waiting {
+        ~Waiting() { mapfiles::whileWaiting({}); }
+      } waiting;
+      mapfiles::whileWaiting([&] { drawSplash(float(reached), std::string(said)); });
+      const Uint64 began = SDL_GetPerformanceCounter();
       made = std::make_unique<App>(cfg);
+      mapfiles::playing(true);
+      std::printf("ready in %.1f s", double(SDL_GetPerformanceCounter() - began) / double(SDL_GetPerformanceFrequency()));
+      std::printf(online ? ", %.1f MB from the server\n" : "\n", double(mapfiles::progress().fetched) / 1e6);
       cfg.progress = nullptr;
       cfg.flight = {};
     }

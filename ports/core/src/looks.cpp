@@ -6,19 +6,14 @@
 #include <sstream>
 #include <vector>
 
-#include "files.h"
+#include "mapfiles.h"
 #include "gl.h"
 #include "json.hpp"
 #include "stb_image.h"
 
 namespace {
 
-std::string readAll(const std::string& path) {
-  std::ifstream f(filePath(path), std::ios::binary);
-  std::stringstream ss;
-  ss << f.rdbuf();
-  return ss.str();
-}
+std::string readAll(const std::string& path) { return mapfiles::read(path); }
 
 /** A texture that repeats, mipmapped (and anisotropic where the GL offers it): 0 if there's no image. */
 unsigned upload(const unsigned char* px, int w, int h, bool srgb) {
@@ -124,12 +119,34 @@ Skins::Skins(const std::string& worldDir, const std::string& table, int size) {
   std::printf("skins: %d scans at %d\n", layers, size);
 }
 
+std::vector<std::string> Skins::files(const std::string& worldDir, const std::string& table) {
+  std::vector<std::string> out;
+  for (const auto& s : nlohmann::json::parse(table, nullptr, false))
+    for (const char* file : {"color.jpg", "normal.jpg", "roughness.jpg"}) out.push_back(worldDir + "textures/skins/" + s.value("set", std::string()) + "/" + file);
+  return out;
+}
+
 Skins::~Skins() {
   if (colour) glDeleteTextures(1, &colour);
   if (surface) glDeleteTextures(1, &surface);
 }
 
 Looks::Looks(const std::string& worldDir) { read(worldDir, 1, false); }
+
+std::vector<std::string> Looks::files(const std::string& worldDir, bool eryri) {
+  std::vector<std::string> out;
+  const auto set = [&](const nlohmann::json& of, const char* name) {
+    if (of.contains(name))
+      for (const char* file : {"color.jpg", "normal.jpg", "roughness.jpg"}) out.push_back(worldDir + "textures/" + of.value(name, std::string()) + "/" + file);
+  };
+  for (const auto& l : nlohmann::json::parse(readAll(worldDir + "looks.json"), nullptr, false)) {
+    if (l.contains("photo")) set(l["photo"], "set"), out.pop_back();  // (no roughness)
+    if (l.contains("detail")) out.push_back(worldDir + "textures/detail-" + l["detail"].value("kind", std::string("ground")) + ".rgba");
+  }
+  if (eryri)
+    for (const auto& l : nlohmann::json::parse(readAll(worldDir + "looks-eryri.json"), nullptr, false)) set(l, "set"), set(l, "cliff");
+  return out;
+}
 
 Looks::Looks(const std::string& worldDir, int shrink) { read(worldDir, std::max(1, shrink), true); }
 

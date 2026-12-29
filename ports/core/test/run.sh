@@ -23,3 +23,5 @@ if [ -n "$glm" ]; then
   c++ -std=c++17 -O1 -Wall -Wextra -isystem "$glm" -o ports/build/tests/sites ports/core/test/sites_test.cpp
   ports/build/tests/sites
 fi
+c++ -std=c++17 -O1 -Wall -Wextra -isystem ports/core/third_party -o ports/build/tests/mapfiles ports/core/test/mapfiles_test.cpp ports/core/src/mapfiles.cpp ports/core/src/net.cpp ports/core/src/onefile.cpp -lz -lpthread
+ports/build/tests/mapfiles

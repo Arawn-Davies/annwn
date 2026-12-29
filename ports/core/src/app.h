@@ -151,6 +151,10 @@ class App {
   std::string skinsDir_;  // whose folder the building scans are read from
   std::unordered_map<std::string, std::pair<int, std::string>> sectorFrom_;  // (its world, and its key there)
   SectorData sectorAt(const std::string& key);
+  /** Where a sector's files are, and where its world stands. */
+  std::pair<std::string, Pack::Place> placeOfSector(const std::string& key) const;
+  /** What's read in before play from (x, z): what's always there, and the scenery round it. */
+  std::vector<int> startUnits(float x, float z, float distance) const;
   /** A whole-map file of the map's worlds, as one. */
   std::string joinedText(const std::string& kind);
   void adoptSector(const std::string& key, SectorData data);
@@ -210,6 +214,12 @@ class App {
   // ERYRI (docs/eryri.md): its looks (the scans, at the texture quality chosen) while it's the renderer
   std::unique_ptr<Looks> eryriLooks_;
   bool eryriOn_ = false;
+  bool waitForGround(float dt);
+  bool stepped_ = false;    // the rules have run, so there's a place you are
+  float waiting_ = 0;       // seconds it's stood still for the ground
+  float jumpedFor_ = -1;    // since the ground came in after a jump, seconds (under 0: no jump)
+  float serverAway_ = 0;     // seconds the map's server hasn't answered
+  bool videoWaits_ = false;  // ERYRI's chosen, and its photographs aren't here yet
   Plants plants_;
   float leafScale_ = 1;  // how far the leaves are drawn, times the usual: less when frames run long
   int eryriTextures_ = 0;

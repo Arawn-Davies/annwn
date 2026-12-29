@@ -35,7 +35,7 @@ else()
 endif()
 
 add_library(core STATIC
-  core/src/app.cpp core/src/body.cpp core/src/cloudnoise.cpp core/src/clouds.cpp core/src/distant.cpp core/src/dress.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/mapshapes.cpp core/src/mixer.cpp core/src/pack.cpp core/src/plants.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/skirt.cpp core/src/tailor.cpp core/src/splash.cpp core/src/text.cpp core/src/throng.cpp core/src/underfoot.cpp core/src/underpass.cpp
+  core/src/app.cpp core/src/body.cpp core/src/cloudnoise.cpp core/src/clouds.cpp core/src/distant.cpp core/src/dress.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/mapfiles.cpp core/src/mapshapes.cpp core/src/mixer.cpp core/src/net.cpp core/src/onefile.cpp core/src/pack.cpp core/src/plants.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/skirt.cpp core/src/tailor.cpp core/src/splash.cpp core/src/text.cpp core/src/throng.cpp core/src/underfoot.cpp core/src/underpass.cpp
   ${GLAD_SOURCE})
 if(ARDUDWY_DESKTOP_GL)
   target_compile_definitions(core PUBLIC ARDUDWY_DESKTOP_GL)
@@ -66,6 +66,16 @@ else()
   set(_zlib ZLIB::ZLIB)
 endif()
 target_link_libraries(core PUBLIC glm::glm qjs Threads::Threads ${_zlib})
+# a map on a server (core/src/net.cpp): Windows' own WinHTTP; elsewhere libcurl, which a Mac has and Linux may
+if(WIN32)
+  target_link_libraries(core PUBLIC winhttp)
+elseif(NOT NINTENDO_SWITCH)
+  find_package(CURL)
+  if(CURL_FOUND)
+    target_link_libraries(core PUBLIC CURL::libcurl)
+    target_compile_definitions(core PRIVATE ARDUDWY_CURL)
+  endif()
+endif()
 
 # SDL2: built from source and linked in on the desktops people download it for (macOS, Windows), so the
 # app needs nothing installed; the system's elsewhere (Linux, the Switch's devkitPro)

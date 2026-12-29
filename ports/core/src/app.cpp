@@ -4,6 +4,7 @@
 #include "dress.h"
 #include "gl.h"
 #include "files.h"
+#include "mapfiles.h"
 #include "json.hpp"
 #include "mixer.h"
 #include "pace.h"
@@ -44,12 +45,7 @@ constexpr float SECTOR_RADIUS = 4000;
 constexpr float NEAR_YOU = 600;       // metres: what's round you, timed as it's read in after a jump
 constexpr float BIG = 20000;          // metres across: the backdrop, pushed back in depth
 
-std::string readText(const std::string& path) {
-  std::ifstream f(filePath(path), std::ios::binary);
-  std::stringstream ss;
-  ss << f.rdbuf();
-  return ss.str();
-}
+std::string readText(const std::string& path) { return mapfiles::read(path); }
 
 // the fog as the shader has it (world/fog.ts's fogAmount), for leaving out what it hides entirely
 float fogAmount(const Frame& f, float d, float eyeY, float atY) {
@@ -82,8 +78,7 @@ App::App(const AppConfig& cfg) {
   if (const auto joins = nlohmann::json::parse(readText(cfg.worldDir + "joined.json"), nullptr, false); joins.is_array())
     for (const auto& j : joins) {
       const std::string dir = cfg.worldDir + j.at("dir").get<std::string>();
-      if (std::FILE* there = openFile(dir + "pack.json", "rb")) {
-        std::fclose(there);
+      if (mapfiles::there(dir + "pack.json")) {
         // (an island: said so, or as it was at first, by the box of sea round it)
         worlds_.push_back({dir, j.at("x").get<float>(), j.at("z").get<float>(), j.value("backdrop", true), j.value("island", false) || j.contains("sea")});
         if (j.contains("region")) counties.push_back({{"region", j["region"]}, {"x", j["x"]}, {"z", j["z"]}});
@@ -91,6 +86,13 @@ App::App(const AppConfig& cfg) {
         std::printf("joined: %s isn't here\n", dir.c_str());
     }
   script_->setJoins(counties.dump());
+  if (mapfiles::remote(cfg.worldDir)) {
+    // everything the start reads whole, sent for together (one after another, most of the time went on waiting for each)
+    std::vector<std::string> all;
+    for (const char* name : {"pack.json", "floor-low.bin", "sectors.json", "places.json", "airfield.json", "water.json", "railway-built.json", "map.json", "map.bin", "map-shapes.json"})
+      for (const auto& w : worlds_) all.push_back(w.dir + name);
+    mapfiles::soon(all, true);
+  }
   pack_ = std::make_unique<Pack>(worlds_, [&](float part) { stage(0.02f + part * 0.20f); });
   if (const auto sites = nlohmann::json::parse(script_->text("LANDMARK_SITES"), nullptr, false); sites.is_array()) pack_->leaveOutAt(sites.get<Sites>());
   if (pack_->land().given()) script_->setLand(pack_->landRuns(), pack_->tileSize());
@@ -138,6 +140,17 @@ App::App(const AppConfig& cfg) {
     }
     std::printf("sectors: %d in the world\n", script_->setSectors(joinedText("sectors"), SECTOR_RADIUS));
     holdSectors(regionX, regionZ, true);
+#ifdef ARDUDWY_LOOKS
+    if (mapfiles::remote(cfg.worldDir)) {  // (the photographs, after the ground, and before they're looked at)
+      bool eryri = false;
+      int textures = 1;
+      float distance = 1;
+      Script::FarReach reach;
+      script_->nativeVideo(eryri, textures, distance, reach);
+      mapfiles::soon(Looks::files(cfg.worldDir, eryri));
+      mapfiles::soon(Skins::files(cfg.worldDir, script_->text("SKIN_TABLE")));
+    }
+#endif
     stage(0.48f);
   } else {
     // every deck stood on, exactly (an older bake has none: the floor grid alone, as before)
@@ -218,6 +231,14 @@ App::App(const AppConfig& cfg) {
       }
     }
   }
+  if (mapfiles::remote(cfg.worldDir)) {  // (the scenery round there, coming in while everything else is made ready)
+    bool eryri = false;
+    int textures = 1;
+    float distance = 1;
+    Script::FarReach reach;
+    script_->nativeVideo(eryri, textures, distance, reach);
+    pack_->warm(startUnits(startX, startZ, distance));
+  }
   if (sectored_) holdSectors(startX, startZ, true);  // (where the game carries on: its sectors before the first frame)
 #ifndef __SWITCH__
   // (left to itself, the script's heap was gone through whole each time it grew by half, as squares of the map came in:
@@ -232,8 +253,7 @@ App::App(const AppConfig& cfg) {
   looks_ = std::make_unique<Looks>(cfg.worldDir);
   skinsDir_ = worlds_[0].dir;  // (the first of the joined worlds baked with them: one from before draws plain)
   for (const auto& w : worlds_)
-    if (std::FILE* there = openFile(w.dir + "textures/skins/plastered_wall/color.jpg", "rb")) {
-      std::fclose(there);
+    if (mapfiles::there(w.dir + "textures/skins/plastered_wall/color.jpg")) {
       skinsDir_ = w.dir;
       break;
     }
@@ -279,21 +299,27 @@ App::App(const AppConfig& cfg) {
       fixedUnits_.push_back(int(k));
     }
   }
-  std::vector<int> initial;
-  for (size_t k = 0; k < units_.size(); k++) {
-    const PackUnit& u = pack_->units()[k];
-    const bool start = byDistance(u) && std::hypot(u.x - startX, u.z - startZ) <= u.range * renderDistance_;
-    if (byDistance(u) && !start) continue;
-    // Keep the full landscape and nearby streets. Let the nearest-first
-    // worker bring in distant chunks once their fallback is on screen.
-    if (start && u.kind == PackUnit::Chunk && u.standIn >= 0 &&
-        std::hypot(u.x - startX, u.z - startZ) > 850) continue;
-    if (start) activeUnits_.push_back(int(k));
-    initial.push_back(int(k));
-  }
+  const std::vector<int> initial = startUnits(startX, startZ, renderDistance_);
+  for (int k : initial) if (byDistance(pack_->units()[size_t(k)])) activeUnits_.push_back(k);
   auto lastProgress = t0;
+  // (from a server: all sent for, and taken as they come)
+  const bool remote = mapfiles::remote(cfg.worldDir);
+  if (remote) {
+    pack_->around(startX, startZ);
+    for (int k : initial) units_[size_t(k)].state = Unit::Loading, pack_->request(k);
+  }
   for (size_t k = 0; k < initial.size(); k++) {
-    LoadedUnit l = pack_->loadNow(initial[k]);
+    LoadedUnit l;
+    if (!remote) l = pack_->loadNow(initial[k]);
+    else
+      while (!pack_->take(l)) {
+        if (const std::string e = pack_->error(); !e.empty()) throw std::runtime_error(e);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        if (std::chrono::steady_clock::now() - lastProgress > std::chrono::milliseconds(100)) {
+          stage(0.90f + 0.09f * float(k) / float(initial.size()));
+          lastProgress = std::chrono::steady_clock::now();
+        }
+      }
     upload(l);
     if (std::chrono::steady_clock::now() - lastProgress > std::chrono::milliseconds(100)) {
       stage(0.90f + 0.09f * float(k) / float(initial.size()));
@@ -308,6 +334,7 @@ App::App(const AppConfig& cfg) {
 }
 
 App::~App() {
+  mapfiles::letGo();  // (nothing more's waited for: the loaders end)
   // what's on the GPU, let go (the Switch goes to another region, or another game, in the same program)
   for (Unit& u : units_)
     for (Drawn& d : u.drawn) {
@@ -331,6 +358,20 @@ App::~App() {
     script_->saveGame();
   } catch (...) {
   }
+}
+
+std::vector<int> App::startUnits(float x, float z, float distance) const {
+  std::vector<int> out;
+  for (size_t k = 0; k < pack_->units().size(); k++) {
+    const PackUnit& u = pack_->units()[k];
+    const bool start = byDistance(u) && std::hypot(u.x - x, u.z - z) <= u.range * distance;
+    if (byDistance(u) && !start) continue;
+    // Keep the full landscape and nearby streets. Let the nearest-first
+    // worker bring in distant chunks once their fallback is on screen.
+    if (start && u.kind == PackUnit::Chunk && u.standIn >= 0 && std::hypot(u.x - x, u.z - z) > 850) continue;
+    out.push_back(int(k));
+  }
+  return out;
 }
 
 bool App::byDistance(const PackUnit& u) {
@@ -366,6 +407,12 @@ void App::applyVideo() {
     }
   };
   if (!want) return classic("");
+  // (chosen as you play from a server: its photographs come first, then it's drawn: a few seconds, or half a minute)
+  if (!units_.empty() && !mapfiles::here(Looks::files(worldDir_, true))) {
+    videoWaits_ = true;
+    return;
+  }
+  videoWaits_ = false;
   if (!eryriLooks_ || textures != eryriTextures_) {
     const auto t0 = std::chrono::steady_clock::now();
     eryriLooks_.reset();  // (the other size's freed before this one's read)
@@ -389,25 +436,31 @@ std::string App::joinedText(const std::string& kind) {
   return script_->joined(kind, readText(worlds_[0].dir + kind + ".json"), others);
 }
 
+/** A sector's files from a server, sent for together. */
+static void sendForSector(const std::string& dir) {
+  if (!mapfiles::remote(dir)) return;
+  std::vector<std::string> all;
+  for (const char* name : {"sector.json", "floor.bin", "under.bin", "solids.bin", "decks.json", "roads-public.json", "buildings.json"}) all.push_back(dir + name);
+  mapfiles::soon(all, true);
+}
+
 App::SectorData App::readSector(std::string dir, Pack::Place at) {
   SectorData data;
   data.at = at;
+  sendForSector(dir);
   const auto sj = nlohmann::json::parse(readText(dir + "sector.json"));
   for (const auto& t : sj.at("tiles")) data.tiles.emplace_back(t.at(0).get<int>(), t.at(1).get<int>());
   auto binary = [&](const char* name, auto& dest) {
-    std::ifstream file(filePath(dir + name), std::ios::binary | std::ios::ate);
-    const auto bytes = file.tellg();
-    if (bytes < 0 || size_t(bytes) % sizeof(dest[0])) throw std::runtime_error("Invalid sector file " + dir + name);
-    dest.resize(size_t(bytes) / sizeof(dest[0]));
-    file.seekg(0);
-    if (bytes > 0 && !file.read(reinterpret_cast<char*>(dest.data()), bytes))
-      throw std::runtime_error("Short sector read " + dir + name);
+    const std::string bytes = readText(dir + name);
+    if ((bytes.empty() && !mapfiles::there(dir + name)) || bytes.size() % sizeof(dest[0])) throw std::runtime_error("Invalid sector file " + dir + name);
+    dest.resize(bytes.size() / sizeof(dest[0]));
+    if (!bytes.empty()) std::memcpy(dest.data(), bytes.data(), bytes.size());
   };
   for (auto& [tx, tz] : data.tiles) tx += int(std::lround(at.x / 256)), tz += int(std::lround(at.z / 256));
   binary("floor.bin", data.heights);
   // (the ground under the bridges, where the floor has their decks: ports/core/js/underDecks.ts. The decks themselves
   // are decks.json's, for whoever's up on them)
-  if (std::ifstream file(filePath(dir + "under.bin"), std::ios::binary); file) {
+  if (std::istringstream file(readText(dir + "under.bin")); !file.str().empty()) {
     uint32_t n = 0;
     file.read(reinterpret_cast<char*>(&n), sizeof n);
     if (file && n <= data.heights.size()) {
@@ -447,11 +500,16 @@ void App::adoptSector(const std::string& key, SectorData data) {
   script_->addSector(key, data.solids, data.decks, data.roads, data.buildings, data.at.x, data.at.z);
 }
 
-App::SectorData App::sectorAt(const std::string& key) {
+std::pair<std::string, Pack::Place> App::placeOfSector(const std::string& key) const {
   const auto from = sectorFrom_.find(key);
-  if (from == sectorFrom_.end()) return readSector(worldDir_ + "sectors/" + key + "/", worlds_[0]);
+  if (from == sectorFrom_.end()) return {worldDir_ + "sectors/" + key + "/", worlds_[0]};
   const Pack::Place& at = worlds_[size_t(from->second.first)];
-  return readSector(at.dir + "sectors/" + from->second.second + "/", at);
+  return {at.dir + "sectors/" + from->second.second + "/", at};
+}
+
+App::SectorData App::sectorAt(const std::string& key) {
+  const auto [dir, at] = placeOfSector(key);
+  return readSector(dir, at);
 }
 
 #ifndef __SWITCH__
@@ -467,6 +525,8 @@ void App::pumpSector() {
   if (!waitingSectors_.empty()) {
     readingKey_ = waitingSectors_.front();
     waitingSectors_.erase(waitingSectors_.begin());
+    sendForSector(placeOfSector(readingKey_).first);
+    if (!waitingSectors_.empty()) sendForSector(placeOfSector(waitingSectors_.front()).first);  // (and the next: no more, or the one you're in comes no sooner than all of them)
     sectorRead_ = std::async(std::launch::async, [this, key = readingKey_] { return sectorAt(key); });
   }
 }
@@ -489,6 +549,8 @@ void App::holdSectors(float x, float z, bool now) {
     sectorTiles_.erase(key);
     changed = true;
   }
+  if (now)
+    for (const auto& k : j.value("fetch", nlohmann::json::array())) sendForSector(placeOfSector(k.get<std::string>()).first);
   for (const auto& k : j.value("fetch", nlohmann::json::array())) {
     const std::string key = k.get<std::string>();
 #ifndef __SWITCH__
@@ -691,6 +753,7 @@ void App::stream(float x, float z, float dt) {
   if (sectored_ && (sinceSectors_ += dt) >= 0.5f) {
     sinceSectors_ = 0;
     holdSectors(x, z, false);
+    if (videoWaits_) applyVideo();
   }
 #ifndef __SWITCH__
   if (sectored_) pumpSector();
@@ -795,6 +858,23 @@ void App::stream(float x, float z, float dt) {
         hiddenStandIns_.push_back(s);
       }
   }
+}
+
+/**
+ * Whether the game stands still for the ground under you, not read yet: over a web server's connection (or a slow disk)
+ * it takes seconds after a jump, and you'd be down at the sea's level under it all meanwhile. After a jump it waits for
+ * what's round you to be seen too, a while. Flying, there's nothing to stand on: it never waits.
+ */
+bool App::waitForGround(float dt) {
+  if (!stepped_) return stepped_ = true, false;  // (nobody's anywhere yet)
+  const bool bare = sectored_ && pack_->groundToCome(view_.x, view_.z);
+  if (jumpedFor_ >= 0) {
+    if (!bare) jumpedFor_ += dt;
+    if (!bare && (missingNear_ == 0 || jumpedFor_ > 5)) jumpedFor_ = -1;
+  }
+  const bool wait = (bare && (!view_.flying || jumpedFor_ >= 0)) || (jumpedFor_ > 0 && !bare);
+  waiting_ = wait ? waiting_ + dt : 0;
+  return wait;
 }
 
 void App::frame(const PadInput& input, float dt, int width, int height) {
@@ -957,9 +1037,12 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       in.lookY = pad.lookY;
     }
   }
-  if (!menu_.open) {
+  if (!menu_.open && !waitForGround(dt)) {
     const std::string was = view_.place;
+    const bool began = view_.x != 0 || view_.z != 0;
+    const glm::vec2 stood(view_.x, view_.z);
     view_ = script_->step(in, std::min(dt, 0.1f));
+    if (began && std::hypot(view_.x - stood.x, view_.z - stood.y) > 150) jumpedFor_ = 0;  // (somewhere else altogether, in one step)
     // flown past this region's edge: what you carry left for the next (travel.json), where you're going said for a
     // moment, then the host starts it (travelTo)
     if (travelGoing_.empty()) {
@@ -1443,6 +1526,19 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   }
   if (!travelGoing_.empty()) drawCrossing(*text_, crossing_, width, height, uiScale_);
   if (!title) drawPerf(width, height);
+  // a map from a server: said when it's not answering (it's asked again till it does), or when ERYRI's photographs are on their way
+  serverAway_ = mapfiles::progress().trouble ? serverAway_ + dt : 0;
+  if (waiting_ > 0.3f) {
+    text_->begin(width, height);
+    if (jumpedFor_ >= 0) text_->rect(0, 0, float(width), float(height), glm::vec3(0.02f), 1);
+    writeOutlined("Loading…", width / 2.f, height * 0.5f, 20 * uiScale_ * float(height) / 720, glm::vec3(1), 0.5f);
+    text_->end();
+  }
+  if (serverAway_ > 3 || videoWaits_) {
+    text_->begin(width, height);
+    writeOutlined(serverAway_ > 3 ? "The map's server isn't answering: trying again…" : "Downloading ERYRI's textures…", width / 2.f, height * 0.12f, 15 * uiScale_ * float(height) / 720, glm::vec3(1), 0.5f);
+    text_->end();
+  }
 }
 
 std::string App::keymap() { return script_->keymap(); }

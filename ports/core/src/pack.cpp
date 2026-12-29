@@ -1,6 +1,6 @@
 #include "pack.h"
 #include "dress.h"
-#include "files.h"
+#include "mapfiles.h"
 
 #include <cmath>
 #include <algorithm>
@@ -131,8 +131,9 @@ Pack::Pack(const std::vector<Place>& worlds, std::function<void(float)> progress
     for (size_t k = 0; k < sources_.size(); k++) {
       const size_t end = k + 1 < sources_.size() ? sources_[k + 1].firstTile : tiles.size();
       std::vector<uint16_t> low((end - first) * 16);
-      std::ifstream f(filePath(worlds[k].dir + "floor-low.bin"), std::ios::binary);
-      const bool known = bool(f.read(reinterpret_cast<char*>(low.data()), std::streamsize(low.size() * 2)));
+      const std::string bytes = mapfiles::read(worlds[k].dir + "floor-low.bin");
+      const bool known = bytes.size() >= low.size() * 2;
+      if (known) std::memcpy(low.data(), bytes.data(), low.size() * 2);
       for (size_t t = first; t < end; t++) {
         const size_t c = size_t(tiles[t].second - tz0_) * tw_ + (tiles[t].first - tx0_);
         if (known) lowAt_[c] = int(lows_.size() / 16 + (t - first));
@@ -150,16 +151,19 @@ Pack::Pack(const std::vector<Place>& worlds, std::function<void(float)> progress
   size_t meshes = 0;
   for (const auto& u : units_) meshes += u.meshes.size();
   std::printf("pack: %zu units, %zu meshes, %zu worlds\n", units_.size(), meshes, sources_.size());
-  thread_ = std::thread(&Pack::run, this);
+  // (from a server, several at once: each waits for its answer most of the time)
+  for (int k = sources_[0].parts[0]->remote() ? 16 : 1; k > 0; k--) threads_.emplace_back(&Pack::run, this);
 }
 
 void Pack::open(const Place& at, std::vector<std::pair<int, int>>& tiles, const std::function<void(float)>& progress) {
   const std::string& dir = at.dir;
   const int source = int(sources_.size()), first = int(units_.size());
-  sources_.push_back({at, {}, {}, nullptr, tiles.size()});
+  sources_.emplace_back();
+  sources_.back().at = at;
+  sources_.back().firstTile = tiles.size();
   Source& src = sources_.back();
-  std::ifstream f(filePath(dir + "pack.json"), std::ios::binary);
-  if (!f) throw std::runtime_error("can't read " + dir + "pack.json");
+  if (!mapfiles::there(dir + "pack.json")) throw std::runtime_error("can't read " + dir + "pack.json");
+  std::istringstream f(mapfiles::read(dir + "pack.json"));
   // Consume each compact v3 row as it closes. Keep the header and legacy
   // object rows, but never build a second copy of the whole county's index.
   f.seekg(0, std::ios::end);
@@ -190,7 +194,8 @@ void Pack::open(const Place& at, std::vector<std::pair<int, int>>& tiles, const 
   });
   const int version = j.value("version", 0);
   if (version != 2 && version != 3) throw std::runtime_error("pack.json: an older bake; bake the world again");
-  if (version == 3) src.meta = openFile(dir + j["meta"].get<std::string>(), "rb");
+  if (version == 3) src.meta = MapFile::open(dir + j["meta"].get<std::string>());
+  if (version == 3 && !src.meta) throw std::runtime_error("can't read " + dir + j["meta"].get<std::string>());
   for (const auto& u : version == 2 ? j["units"] : json::array()) {
     PackUnit unit;
     const std::string kind = u["kind"].get<std::string>();
@@ -218,24 +223,24 @@ void Pack::open(const Place& at, std::vector<std::pair<int, int>>& tiles, const 
   if (float(ox) * tileSize_ != at.x || float(oz) * tileSize_ != at.z) throw std::runtime_error(dir + ": a joined world must be moved by whole tiles");
   const size_t before = tiles.size();
   for (const auto& t : fl["tiles"]) tiles.emplace_back(t[0].get<int>() + ox, t[1].get<int>() + oz);
-  const bool sectored = std::ifstream(filePath(dir + "sectors.json")).good();
+  const bool sectored = mapfiles::there(dir + "sectors.json");
   if (source == 0) sectored_ = sectored;
   else if (!sectored || !sectored_) throw std::runtime_error(dir + ": only worlds in sectors can be joined");
   if (!sectored_) {
-    std::ifstream ff(filePath(dir + fl["file"].get<std::string>()), std::ios::binary);
+    const auto ff = MapFile::open(dir + fl["file"].get<std::string>());
     floor_.resize((tiles.size() - before) * size_t(floorSamples_) * size_t(floorSamples_));
-    if (!ff.read(reinterpret_cast<char*>(floor_.data()), std::streamsize(floor_.size() * 2))) throw std::runtime_error("can't read the floor");
+    if (!ff || !ff->read(0, floor_.data(), floor_.size() * 2)) throw std::runtime_error("can't read the floor");
   }
 
   // the blocks, in one file or in parts (a big world's: "parts" lists each and where it starts)
   if (j.contains("parts")) {
     for (const auto& p : j["parts"]) {
-      src.parts.push_back(openFile(dir + p["file"].get<std::string>(), "rb"));
+      src.parts.push_back(MapFile::open(dir + p["file"].get<std::string>()));
       src.partAt.push_back(p["at"].get<uint64_t>());
       if (!src.parts.back()) throw std::runtime_error("can't read " + dir + p["file"].get<std::string>());
     }
   } else {
-    src.parts.push_back(openFile(dir + "pack.bin", "rb"));
+    src.parts.push_back(MapFile::open(dir + "pack.bin"));
     src.partAt.push_back(0);
     if (!src.parts.back()) throw std::runtime_error("can't read " + dir + "pack.bin");
   }
@@ -248,12 +253,7 @@ Pack::~Pack() {
     stop_ = true;
   }
   wake_.notify_all();
-  if (thread_.joinable()) thread_.join();
-  for (Source& s : sources_) {
-    for (std::FILE* p : s.parts)
-      if (p) std::fclose(p);
-    if (s.meta) std::fclose(s.meta);
-  }
+  for (std::thread& t : threads_) t.join();
 }
 
 void Pack::addFloor(const std::vector<std::pair<int, int>>& tiles, const std::vector<uint16_t>& heights) {
@@ -317,6 +317,12 @@ float Pack::distantAt(float x, float z) const {
 
 DistantHeights Pack::distantHeights() {
   DistantHeights out;
+  if (sources_[0].parts[0]->remote()) {  // (all of it on its way at once)
+    std::vector<int> always;
+    for (size_t u = 0; u < units_.size(); u++)
+      if (units_[u].kind == PackUnit::Always) always.push_back(int(u));
+    warm(std::move(always));
+  }
   for (size_t u = 0; u < units_.size(); u++) {
     if (units_[u].kind != PackUnit::Always) continue;
     for (const PackMesh& m : meshesOf(int(u))) {
@@ -340,23 +346,18 @@ DistantHeights Pack::distantHeights() {
   return out;
 }
 
+/** Which part of the blocks a place is in: the last starting at or before it. */
+size_t Pack::partOf(const Source& from, uint64_t at) {
+  size_t k = from.partAt.size() - 1;
+  while (k > 0 && from.partAt[k] > at) k--;
+  return k;
+}
+
 std::vector<uint8_t> Pack::inflate(const PackBlock& b, int source) {
   std::vector<uint8_t> z(b.size), out(b.raw);
-  {
-    std::lock_guard<std::mutex> g(fileLock_);
-    // (the part it's in: the last starting at or before it)
-    const Source& from = sources_[size_t(source)];
-    size_t k = from.partAt.size() - 1;
-    while (k > 0 && from.partAt[k] > b.at) k--;
-    std::FILE* file = from.parts[k];
-    const uint64_t at = b.at - from.partAt[k];
-#ifdef _WIN32
-    _fseeki64(file, int64_t(at), SEEK_SET);
-#else
-    fseeko(file, off_t(at), SEEK_SET);
-#endif
-    if (std::fread(z.data(), 1, z.size(), file) != z.size()) throw std::runtime_error("pack.bin: short read");
-  }
+  const Source& from = sources_[size_t(source)];
+  const size_t k = partOf(from, b.at);
+  if (!from.parts[k]->read(b.at - from.partAt[k], z.data(), z.size())) throw std::runtime_error("pack.bin: short read");
   uLongf len = b.raw;
   if (uncompress(out.data(), &len, z.data(), b.size) != Z_OK || len != b.raw) throw std::runtime_error("pack.bin: bad block");
   return out;
@@ -367,15 +368,7 @@ std::vector<PackMesh> Pack::meshesOf(int unit) {
   if (!u.lazy) return u.meshes;
   const Source& from = sources_[size_t(u.source)];
   std::string text(u.metaSize, '\0');
-  {
-    std::lock_guard<std::mutex> g(fileLock_);
-#ifdef _WIN32
-    _fseeki64(from.meta, int64_t(u.metaAt), SEEK_SET);
-#else
-    fseeko(from.meta, off_t(u.metaAt), SEEK_SET);
-#endif
-    if (std::fread(text.data(), 1, text.size(), from.meta) != text.size()) throw std::runtime_error("pack-meta.bin: short read");
-  }
+  if (!from.meta->read(u.metaAt, text.data(), text.size())) throw std::runtime_error("pack-meta.bin: short read");
   std::vector<PackMesh> out;
   for (const auto& m : json::parse(text)) {
     out.push_back(moved(meshOf(m), from.at));
@@ -532,6 +525,8 @@ LoadedUnit Pack::load(int unit) {
   LoadedUnit out;
   out.unit = unit;
   out.meshes = meshesOf(unit);
+  // (from a server: all its blocks sent for together, not one after another)
+  sendFor(out.meshes, unit, true);
   for (const PackMesh& m : out.meshes) {
     Arrays a;
     const size_t n = m.vertices;
@@ -623,6 +618,33 @@ LoadedUnit Pack::load(int unit) {
 }
 
 LoadedUnit Pack::loadNow(int unit) { return load(unit); }
+
+void Pack::sendFor(const std::vector<PackMesh>& meshes, int unit, bool now) {
+  const Source& from = sources_[size_t(units_[size_t(unit)].source)];
+  if (!from.parts[0]->remote()) return;
+  for (const PackMesh& m : meshes)
+    for (const PackBlock* b : {&m.position, &m.normal, &m.colour, &m.index, &m.instance, &m.tint})
+      if (b->present()) {
+        const size_t k = partOf(from, b->at);
+        if (now) from.parts[k]->here(b->at - from.partAt[k], b->size);
+        else from.parts[k]->soon(b->at - from.partAt[k], b->size);
+      }
+}
+
+void Pack::warm(std::vector<int> units) {
+  // (their lists first, all of them: small, and what says which blocks)
+  const auto list = std::make_shared<const std::vector<int>>(std::move(units));
+  for (int u : *list)
+    if (const PackUnit& unit = units_[size_t(u)]; unit.lazy) sources_[size_t(unit.source)].meta->soon(unit.metaAt, unit.metaSize);
+  const auto next = std::make_shared<std::atomic<size_t>>(0);
+  for (int k = 0; k < 4; k++)
+    threads_.emplace_back([this, list, next] {
+      try {
+        for (size_t i; !stop_ && (i = (*next)++) < list->size();) sendFor(meshesOf((*list)[i]), (*list)[i], false);
+      } catch (const std::exception&) {  // (loading them says what's wrong)
+      }
+    });
+}
 
 void Pack::around(float x, float z) {
   std::lock_guard<std::mutex> g(lock_);

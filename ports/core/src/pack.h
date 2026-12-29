@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <condition_variable>
 #include <cstdint>
 #include <cmath>
@@ -19,6 +20,7 @@
 
 #include "channel.h"
 #include "distant.h"
+#include "mapfiles.h"
 #include "render.h"
 #include "sites.h"
 
@@ -96,6 +98,8 @@ class Pack {
    * main thread, as it's uploaded. And let go again when it's freed. */
   void adopt(LoadedUnit& l);
   void forget(int unit);
+  /** These will be loaded (the start, from a server): what they need sent for, on threads of its own. */
+  void warm(std::vector<int> units);
   /** Load a unit now, on this thread (the start). */
   LoadedUnit loadNow(int unit);
   /** The web game's floor (decks included) at (x, z), or NaN off the tiles (or off the sectors held). */
@@ -108,6 +112,13 @@ class Pack {
   DistantHeights takeDistantHeights() { return std::move(heights_); }
   /** The distant ground's height at (x, z), where no world has a tile; NaN where one has, or there's none. */
   float distantAt(float x, float z) const;
+  /** Whether there's a tile at (x, z) whose floor isn't held yet. */
+  bool groundToCome(float x, float z) const {
+    const int tx = int(std::floor(x / tileSize_)) - tx0_, tz = int(std::floor(z / tileSize_)) - tz0_;
+    if (tx < 0 || tz < 0 || tx >= tw_ || tz >= th_) return false;
+    const size_t c = size_t(tz) * tw_ + tx;
+    return tiled_[c] && tileIndex_[c] < 0;
+  }
   /** Whether the world is in sectors (sectors.json): its floor then comes and goes with them (addFloor, dropFloor). */
   bool sectored() const { return sectored_; }
   /** Which of the joined worlds has the tile at (x, z), or -1. */
@@ -132,14 +143,17 @@ class Pack {
   DistantHeights heights_;
   /** A unit's meshes: those kept, or (a newer pack's) read from pack-meta.bin. */
   std::vector<PackMesh> meshesOf(int unit);
+  /** A unit's blocks sent for, all together (`now`, or after whatever's wanted sooner). */
+  void sendFor(const std::vector<PackMesh>& meshes, int unit, bool now);
   void run();
   struct Source {
     Place at;
-    std::vector<std::FILE*> parts;
+    std::vector<std::unique_ptr<MapFile>> parts;
     std::vector<uint64_t> partAt;
-    std::FILE* meta = nullptr;  // pack-meta.bin (a newer pack's)
+    std::unique_ptr<MapFile> meta;  // pack-meta.bin (a newer pack's)
     size_t firstTile = 0;       // where its tiles start in the map's list of them
   };
+  static size_t partOf(const Source& from, uint64_t at);
   /** Distant land (mesh `m` of the world `source`, `position` its points) kept below the other worlds' ground. */
   void sinkBackdrop(const PackMesh& m, int source, std::vector<float>& position) const;
   std::unordered_map<int, std::vector<DistantPiece>> distant_;  // by the unit it came with
@@ -168,7 +182,6 @@ class Pack {
   std::vector<int> freeFloor_;  // slots in floor_ let go, to be used again
   bool sectored_ = false;
   // the loader
-  std::mutex fileLock_;
   // pack.bin, in parts (pack.bin, pack.1.bin, ...) each under 4 GB: an SD card's FAT32 holds no bigger file.
   // Each part's first byte's place in the whole; a block never spans two.
   std::vector<Source> sources_;
@@ -185,5 +198,5 @@ class Pack {
   }
   std::string error_;
   std::atomic<bool> stop_{false};
-  std::thread thread_;
+  std::vector<std::thread> threads_;
 };

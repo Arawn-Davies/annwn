@@ -1,5 +1,5 @@
 #include "map.h"
-#include "files.h"
+#include "mapfiles.h"
 
 #include <atomic>
 #include <thread>
@@ -96,12 +96,7 @@ unsigned compile(unsigned kind, const char* src, const char* shared = "") {
   return s;
 }
 
-std::string readAll(const std::string& path) {
-  std::ifstream f(filePath(path), std::ios::binary);
-  std::stringstream ss;
-  ss << f.rdbuf();
-  return ss.str();
-}
+std::string readAll(const std::string& path) { return mapfiles::read(path); }
 
 /** Whether it's sea at a place past the worlds' ground. */
 bool seaPast(float x, float z, const Land& land, const DistantHeights& distant, float seaLevel) {

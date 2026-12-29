@@ -1,5 +1,5 @@
 #include "audio.h"
-#include "files.h"
+#include "mapfiles.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -11,13 +11,7 @@
 
 namespace {
 
-std::string readAll(const std::string& path) {
-  std::ifstream f(filePath(path), std::ios::binary);
-  if (!f) return "";
-  std::stringstream ss;
-  ss << f.rdbuf();
-  return ss.str();
-}
+std::string readAll(const std::string& path) { return mapfiles::read(path); }
 
 }  // namespace
 

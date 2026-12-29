@@ -1,5 +1,5 @@
 #include "text.h"
-#include "files.h"
+#include "mapfiles.h"
 
 #include <algorithm>
 #include <cmath>
@@ -64,8 +64,8 @@ unsigned nextCode(const std::string& s, size_t& i) {
 }  // namespace
 
 Text::Text(const std::string& ttf) {
-  std::ifstream f(filePath(ttf), std::ios::binary);
-  std::vector<unsigned char> font((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  const std::string file = mapfiles::read(ttf);
+  const std::vector<unsigned char> font(file.begin(), file.end());
   if (font.empty()) return;
   std::vector<unsigned char> atlas(size_t(ATLAS) * ATLAS);
   stbtt_pack_context pack;
