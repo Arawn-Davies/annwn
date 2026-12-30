@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { afterEach, expect, test } from "vitest";
 import { clearDevastation, devastate, devastated, devastation, diedAt, parseDevastation, restoreDevastation, stepDevastation } from "../world/devastation";
-import { MOST, OUTLINES, bodyShadows, cutOut, stoodAbout } from "./bodyShadows";
+import { MOST, OUTLINES, ROOM, SOFT, bodyShadows, cutOut, stoodAbout } from "./bodyShadows";
 
 afterEach(clearDevastation);
 
@@ -148,4 +148,12 @@ test("who died where is in the saved game, near enough; not those found dead the
   expect(s.all()[0].foot.x).toBeCloseTo(120);
   expect(parseDevastation([{ ...kept[0], dead: [1, "x"] }])[0].dead).toBeUndefined();
   expect(parseDevastation([{ ...kept[0], dead: [1] }])[0].dead).toBeUndefined();
+});
+
+test("there's just the room kept for the biggest outline there is, so they needn't all be cut out to know", () => {
+  const most = (edge: number) => {
+    const cuts = OUTLINES.map((l) => cutOut(l, edge));
+    return { points: Math.max(...cuts.map((c) => c.from.length)), corners: Math.max(...cuts.map((c) => c.triangles.length)) };
+  };
+  expect(ROOM).toEqual({ core: most(0), rim: most(SOFT) });
 });

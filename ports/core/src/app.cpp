@@ -66,6 +66,13 @@ App::App(const AppConfig& cfg) {
     const float secs = std::chrono::duration<float>(std::chrono::steady_clock::now() - began).count();
     cfg.progress(f, script_->loadingLine(secs, lineStart, cfg.lang));
   };
+  // (where the time goes, starting: minutes of it on a console)
+  double marked = 0;
+  auto mark = [&](const char* what) {
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    std::printf("start: %5.1f s  %s (to %.1f)\n", now - marked, what, now);
+    marked = now;
+  };
   script_ = std::make_unique<Script>(cfg.logicSource, [this](float x, float z) { return floorAt(x, z); }, cfg.saveDir, cfg.region);
   script_->starting(true);
   script_->drawnTop = [this](float x, float z, float low, float high) { return underfoot_.topAt(x, z, low, high); };
@@ -73,6 +80,7 @@ App::App(const AppConfig& cfg) {
   // your settings, God Mode and language, as you left them
   const std::string storedLang = script_->loadSettings();
   const std::string lang = cfg.langGiven ? cfg.lang : storedLang;
+  mark("the rules read");
   stage(0.02f);
   worlds_ = {{cfg.worldDir}};
   // (joined.json: the worlds beside this one, each its folder from here and how far it's moved)
@@ -96,6 +104,7 @@ App::App(const AppConfig& cfg) {
     mapfiles::soon(all, true);
   }
   pack_ = std::make_unique<Pack>(worlds_, [&](float part) { stage(0.02f + part * 0.20f); });
+  mark("the pack");
   if (const auto sites = nlohmann::json::parse(script_->text("LANDMARK_SITES"), nullptr, false); sites.is_array()) pack_->leaveOutAt(sites.get<Sites>());
   if (pack_->land().given()) script_->setLand(pack_->landRuns(), pack_->tileSize());
   stage(0.22f);
@@ -153,6 +162,7 @@ App::App(const AppConfig& cfg) {
       mapfiles::soon(Skins::files(cfg.worldDir, script_->text("SKIN_TABLE")));
     }
 #endif
+    mark("the ground, roads and buildings round you");
     stage(0.48f);
   } else {
     // every deck stood on, exactly (an older bake has none: the floor grid alone, as before)
@@ -181,6 +191,7 @@ App::App(const AppConfig& cfg) {
   if (cfg.straightIn) script_->menuCommand("skipTitle");
   menu_ = script_->menuView();
   // the people: the web game's walkers, near you
+  mark("you, the sky and the menu");
   stage(0.55f);
   // everything solid, so you (and everyone) walk round walls and buildings, not through them
   if (!sectored_) {
@@ -200,6 +211,7 @@ App::App(const AppConfig& cfg) {
   if (!sectored_)
     if (const std::string bj = readText(cfg.worldDir + "buildings.json"); !bj.empty()) std::printf("buildings: %d\n", script_->setBuildings(bj));
   // (in sectors, the town's roads are the held sectors' already: "null")
+  mark("the airfield and the water");
   script_->createTown(sectored_ ? std::string("null") : readText(cfg.worldDir + "roads-public.json"));
   for (const Script::Shape& sh : script_->townShapes()) {
     townShapes_.emplace_back();
@@ -208,6 +220,7 @@ App::App(const AppConfig& cfg) {
     townShapes_.back().surface = {sh.roughness, sh.metalness, sh.detailKind};
   }
   town_.resize(townShapes_.size());
+  mark("the town");
   stage(0.85f);
   // the buildings: their doors, and the rooms behind them
   // the trains, on the railway the bake cut to the built world
@@ -216,6 +229,7 @@ App::App(const AppConfig& cfg) {
   for (size_t k = 1; k < worlds_.size(); k++)
     if (const std::string rail = readText(worlds_[k].dir + "railway-built.json"); !rail.empty())
       std::printf("railway: %d stations more\n", script_->joinRailway(rail, worlds_[k].x, worlds_[k].z));
+  mark("the railways");
   // carry on where you left off (and read the world round there, not round the start)
   float startX = regionX, startZ = regionZ;
   if (script_->loadGame(startX, startZ)) std::printf("save: carrying on at %.0f, %.0f\n", startX, startZ);
@@ -251,8 +265,10 @@ App::App(const AppConfig& cfg) {
 #endif
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
+  mark("your save, and round there");
   renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL") + "\n" + script_->text("FOLIAGE_GLSL") + "\n" + script_->text("SURFACE_GLSL") + "\n" + script_->text("FIRE_GLSL"), script_->text("FALLEN_GLSL") + "\n" + script_->text("WASTE_GLSL") + "\n" + script_->text("FIRE_GLSL") + "\n" + script_->text("TURF_GLSL"), script_->text("UNDER_GLSL"));
 #ifdef ARDUDWY_LOOKS
+  mark("the shaders");
   // what the surfaces are made of (the web game's photos and details), where this build draws them
   looks_ = std::make_unique<Looks>(cfg.worldDir);
   skinsDir_ = worlds_[0].dir;  // (the first of the joined worlds baked with them: one from before draws plain)
@@ -271,6 +287,7 @@ App::App(const AppConfig& cfg) {
   renderer_->setLooks(looks_.get());
 #endif
   {
+    mark("the photographs");
     // the trees and bushes in leaf (src/world/foliage.ts)
     const Script::Foliage f = script_->foliage();
     if (f.shapes.size() == size_t(Plants::KINDS) * Plants::STRENGTHS) {
@@ -287,6 +304,7 @@ App::App(const AppConfig& cfg) {
     renderer_->setLeaves(plants_.leaves);
   }
   applyVideo();  // Restore streaming distance before choosing the initial units.
+  mark("the leaves");
   stage(0.89f);
   sea_.upload(seaMesh(45000, seaLevel_));
 #ifdef ARDUDWY_CONSOLE
@@ -299,6 +317,7 @@ App::App(const AppConfig& cfg) {
   script_->field = [this](float x, float z) { return field(x, z); };
   map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); }, pack_->land(), pack_->takeDistantHeights(), seaLevel_, script_->text("WASTED_MAP_GLSL"));
 
+  mark("the map");
   // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
   // start, read before play so you never stand in an empty world
   const auto t0 = std::chrono::steady_clock::now();
@@ -353,6 +372,7 @@ App::App(const AppConfig& cfg) {
   if (!cfg.serverUrl.empty() && net::able()) mail_ = std::make_unique<Mail>(cfg.serverUrl, cfg.serverKey);
   script_->starting(false);
   stage(1.f);
+  mark("the world round you");
   std::printf("world: read in %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
 }
 
@@ -1637,10 +1657,16 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   const auto f6 = Clock::now();
   busy_ = float(ms(f0, f6) / 1000);
   perf_.busy += ms(f0, f6);
-  // a frame that took long enough to be seen: logged with where the time went (ARDUDWY_HITCHES)
-  if (static const bool hitches = std::getenv("ARDUDWY_HITCHES") != nullptr; hitches) {
+  // a frame that took long enough to be seen: logged with where the time went (ARDUDWY_HITCHES; always, the worst of them
+  // on a console, where nobody can ask for it)
+#ifdef ARDUDWY_CONSOLE
+  constexpr double WORST = 120;
+#else
+  constexpr double WORST = 0;
+#endif
+  if (static const double over = std::getenv("ARDUDWY_HITCHES") ? 10 : WORST; over > 0) {
     const size_t due = told_.cleanUpAt;
-    if (ms(f0, f6) > 10 || due != cleanUpDueAt_)
+    if (ms(f0, f6) > over || due != cleanUpDueAt_)
       std::printf("hitch: %.1f ms  script %.1f other %.1f town %.1f world %.1f (sectors %.1f, uploads %d, %.1f ms) movers %.1f (script %.1f, %d new %.1f, %d bodies %.1f, %d drawn of %d, %d sent) hud %.1f%s\n", ms(f0, f6),
                   told_.stepMs, told_.otherMs, told_.townMs, streamMs + ms(f3, f4), sectorMs_, uploads_, uploadMs_, ms(f4, f5) + told_.shownMs, told_.shownMs, moversAdded_, moversFormMs_, moversBent_, moversBendMs_, moversDrawn_, moversListed_, moversSent_, ms(f5, f6),
                   due != cleanUpDueAt_ ? (" CLEAN-UP, next at " + std::to_string(due >> 20) + " MB").c_str() : "");

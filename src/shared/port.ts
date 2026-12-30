@@ -70,7 +70,7 @@ import { suspensionBridge } from "../world/suspensionBridge";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Road } from "../world/roads";
-import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeJob, spawnPedestrians, stepPedestrians, stranded } from "../npc/pedestrians";
+import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createFallen, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeJob, spawnPedestrians, stepPedestrians, stranded } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
 import { CROWD_BONES, REACHES } from "../npc/likeness";
 import type { Piece as ThrongPiece, Throng } from "../npc/throng";
@@ -4521,6 +4521,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   };
 
   let clockSeconds = 0;
+  /** Frames between the log's lines of what each part takes, and how long one step takes (ms) before it has a line of its own. */
+  const TIMED = 600, SLOW_STEP = 80;
   const timing = { people: 0, grass: 0, scenery: 0, lamps: 0, walk: 0, draw: 0, traffic: 0, combat: 0, all: 0, trains: 0, air: 0, rest: 0, out: 0, frames: 0 };
   return {
     shapes: (): Shape[] => [...people.parts.map((m) => shapeOf(m)), ...traffic.meshes.map((m, k) => shapeOf(m, k === 3 ? 1 : 0))],
@@ -4529,7 +4531,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       dt *= slowTime;
       clockSeconds += dt;
       clockNow = clockSeconds;
-      const tAll = Date.now();
+      const tAll = Date.now(), before = { ...timing };
       // the fight: what you asked for (an attack, another weapon slot), then everyone's reactions and the police
       if (combat && you) {
         const mount = you.mount();
@@ -4631,8 +4633,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       timing.traffic += t2 - t1;
       timing.frames++;
       timing.all += Date.now() - tAll;
-      if (timing.frames === 1800) {
-        const f = (v: number) => (v / 1800).toFixed(2);
+      if (timing.frames === TIMED) {
+        const f = (v: number) => (v / TIMED).toFixed(2);
         console.log(`town: people ${f(timing.people)} ms (grass ${f(timing.grass)}, scenery ${f(timing.scenery)}, lamps ${f(timing.lamps)}, walking ${f(timing.walk)}, posing ${f(timing.draw)}), traffic ${f(timing.traffic)} ms, combat ${f(timing.combat)} ms, all ${f(timing.all)} ms (before the trains); trains ${f(timing.trains)}, air ${f(timing.air)}, rest ${f(timing.rest)}, out ${f(timing.out)} ms a frame`);
         timing.people = timing.grass = timing.scenery = timing.lamps = timing.walk = timing.draw = timing.traffic = timing.combat = timing.all = timing.trains = timing.air = timing.rest = timing.out = timing.frames = 0;
       }
@@ -4802,6 +4804,10 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       timing.rest += tOut - tRest;
       const out = [...people.parts, ...traffic.meshes].map(instancesOf);
       timing.out += Date.now() - tOut;
+      if (Date.now() - tAll > SLOW_STEP && timing.frames > before.frames) {
+        const took = (Object.keys(timing) as (keyof typeof timing)[]).filter((k) => k !== "frames" && k !== "all" && timing[k] - before[k] > 4).map((k) => `${k} ${timing[k] - before[k]}`);
+        console.log(`town: a slow step, ${Date.now() - tAll} ms: ${took.join(", ")}; at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+      }
       return out;
     },
   };
@@ -4853,7 +4859,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
   let since = Infinity;
   let posing = 0;
   let lived = 0; // seconds of the town so far
-  let looking = 0, fallen: Actor[] = [], found: Actor[] = []; // whoever's down, anywhere
+  const lying = createFallen<Pedestrian>(FALLEN_FRAMES); // whoever's down, anywhere
   return {
     parts,
     peds,
@@ -4936,11 +4942,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
       // anyone knocked down further off still gets up in time (a knocked-out officer otherwise held his place
       // in the chase for ever, and no fresh police came)
       // (looked for among everybody, some at a time)
-      for (let n = Math.ceil(peds.length / FALLEN_FRAMES); n > 0; n--) {
-        if (--looking < 0 || looking >= peds.length) (looking = peds.length - 1), (fallen = found), (found = []);
-        if (peds[looking]?.down && !laidToRest(peds[looking])) found.push(peds[looking]);
-      }
-      for (const p of fallen) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, drawn, kept);
+      lying(peds, near, dt, (p) => laidToRest(p as Actor), (p, since) => stepPedestrians([p], graph, since, drawn, kept));
       // the named characters run their haunts wherever you are (they're on the map), not only when they're near
       for (const i of named.keys()) if (!peds[i].down && near.indexOf(peds[i]) < 0) stepPedestrians([peds[i]], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
       const t = Date.now();

@@ -338,6 +338,31 @@ export function stepPedestrians(
 }
 
 // where they're drawn, moved in place (not a new object every frame for every walker)
+/**
+ * Whoever's been knocked down away from you, `near` being those already stepped: they lie there, get up in time, or are
+ * dead. Everybody's looked at once in `frames` frames, and anyone lying still is moved on by all the time since: after a
+ * bomb that's a whole county, and every one of them every frame was a third of it on a console. Only those still being
+ * thrown are moved on each frame. `over`: nothing more to work out for this one.
+ */
+export function createFallen<P extends Pedestrian>(frames: number) {
+  let at = 0, clock = 0, thrown: P[] = [], found: P[] = [];
+  let looked: number[] = [];
+  return (peds: P[], near: P[], dt: number, over: (p: P) => boolean, step: (p: P, dt: number) => void): void => {
+    clock += dt;
+    if (looked.length !== peds.length) looked = peds.map((_, k) => looked[k] ?? clock - dt);
+    for (const p of thrown) if (p.down && near.indexOf(p) < 0) step(p, dt);
+    for (let n = Math.ceil(peds.length / frames); n > 0; n--) {
+      if (--at < 0 || at >= peds.length) (at = peds.length - 1), (thrown = found), (found = []);
+      const p = peds[at], since = clock - looked[at];
+      looked[at] = clock;
+      if (!p?.down || over(p)) continue;
+      const rag = p.down.rag;
+      if (rag && !rag.settled) found.push(p);
+      else if (thrown.indexOf(p) < 0 && near.indexOf(p) < 0) step(p, since);
+    }
+  };
+}
+
 const setShown = (p: Pedestrian, x: number, z: number) => {
   if (p.shown) {
     p.shown.x = x;
