@@ -13,13 +13,12 @@ import { type MenuItem, type MenuPage, addOptions, createMenuModel } from "./men
 
 const CSS = `
 .amenu { position:fixed; inset:0; display:none; z-index:40; align-items:center; justify-content:center;
-  background:radial-gradient(ellipse at 30% 20%, rgba(18,28,38,.55), rgba(4,6,8,.82));
-  backdrop-filter:blur(10px) saturate(.8); -webkit-backdrop-filter:blur(10px) saturate(.8);
+  background:rgba(4,6,8,.12); /* (the game in plain sight behind it: on a server it's still going on) */
   font:500 15px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:#eef2f5; }
 .amenu .page { display:none; flex-direction:column; align-items:stretch; width:min(720px,94%); max-height:90%;
-  background:rgba(14,18,22,.78); border:1px solid rgba(255,255,255,.08); border-radius:14px;
+  background:rgba(14,18,22,.45); border:1px solid rgba(255,255,255,.08); border-radius:14px;
   box-shadow:0 24px 60px rgba(0,0,0,.55); padding:26px 28px 22px; box-sizing:border-box; }
-.amenu.character { background:none; backdrop-filter:none; -webkit-backdrop-filter:none; justify-content:flex-end; }
+.amenu.character { background:none; justify-content:flex-end; }
 .amenu.character .page { width:min(46%,455px); margin-right:3%; }
 .amenu.character .btn { font-size:clamp(11px,1.6vw,15px); }
 .amenu .page.on { display:flex; }

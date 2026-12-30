@@ -355,7 +355,8 @@ Weapons come in six slots: melee, pistols, shotguns, submachine guns, rifles and
   wreck any vehicle well inside the blast.
 - **Homing launcher.** Point it near an aircraft or a vehicle: a ring goes round what it's locked on to, and its missile
   goes after that.
-- **Flamethrower.** Burns whoever's within 14 metres, and a vehicle after a few seconds of it.
+- **Flamethrower.** One long stream of flame for as long as it's held. Burns whoever's within 14 metres, and a vehicle
+  after a few seconds of it (a tank takes a lot longer).
 - **Proximity mine.** Throw it and walk away: it's live after a moment, and goes off when anyone, or anything driven,
   comes near. Up to eight at once.
 - **Nuclear launcher.** One slow, heavy round, and no more unless you find another. Where it lands, everything within 25
@@ -596,6 +597,10 @@ same world as everyone else on that server, whatever each is playing on: Windows
 Switch). There's nothing to press: you see them where they are, dressed as they are, walking, swimming, driving, riding
 and flying, with their name over their head and on the maps. The chat says who comes and goes. **T** talks to everyone;
 `/who` says who's on, `/name NAME` changes what you're called, and `/tp NAME` goes to someone.
+
+It doesn't stop for anyone's menu: with yours up, or the large map open, you're still there. What you were driving rolls on
+with nobody at the controls, you still fall, and you can still be hurt; the game shows behind the menu, which goes away if
+you're killed. (On your own, with no server, the menu stops everything.)
 
 It's one world. Your health, sanity, money, weapons, packets, wanted level and garage are your own; the rest is the same
 for everyone:

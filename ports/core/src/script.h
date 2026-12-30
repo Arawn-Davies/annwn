@@ -157,6 +157,8 @@ class Script {
   void saveGame();
   /** True once after the menu's "Command console": ask for a line. */
   bool wantsConsole();
+  /** Whether the game goes on with its menu up: on a server it does. */
+  bool carriesOn();
   /** What's sounding now, for the mixer (mixer.h VoiceAsked, one after another). Call it every frame, `paused` with
    * the menu up; `away`: another window's in front. */
   std::vector<float> soundFrame(float dt, bool paused, bool away);

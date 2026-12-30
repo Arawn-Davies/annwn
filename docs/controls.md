@@ -136,7 +136,7 @@ was, even in mid-air (and you fall from there).
 
 | | Keyboard and mouse | Controller |
 |---|---|---|
-| Large map (pauses the game) | M | D-pad up |
+| Large map (pauses the web game, except on a server) | M | D-pad up |
 | Corner map on or off | N | D-pad down |
 | Map key, to find one kind of thing: open or away | K | D-pad down on the large map; B |
 | In the key: pick a kind | up / down arrows | D-pad up / down |
@@ -158,7 +158,7 @@ pause menu saves and comes back to it.
 
 ## The pause menu
 
-Esc (Menu on a controller) pauses and opens it: Back to Game, New Game, Save Game, Load Game, Character, Garage & boot,
+Esc (Menu on a controller) pauses and opens it (on a [server](gameplay.md#playing-with-others) the game goes on behind it): Back to Game, New Game, Save Game, Load Game, Character, Garage & boot,
 Options (controller settings, sound, language, blood and gore, and Video Settings), God Mode, Controls, and About & Credits. Esc (B) goes back a page; the D-pad moves
 between buttons, left and right change a slider or step a choice (Weather, Wanted level...), A
 presses.

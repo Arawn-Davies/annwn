@@ -760,7 +760,9 @@ export function createCombat(opts: {
         // thrown, or launched: it does its harm where it lands (mounted.ts), and a grenade's heard only then
         const eye = camera.getWorldPosition(new THREE.Vector3()), along = camera.getWorldDirection(new THREE.Vector3());
         const yaw = controls.heading(), out = controls.mode() === "drive" ? 3 : 0.6;
-        opts.launch?.(w.round, { x: me.x + along.x * out + Math.cos(yaw) * 0.25, y: me.y + 1.45 + along.y * out, z: me.z + along.z * out - Math.sin(yaw) * 0.25 }, eye, along, now);
+        // (a flamethrower's stream is from the end of it, that you're looking at; the rest from about there)
+        const end = w.round === "flame" ? opts.muzzle?.() : undefined, there = end && Math.hypot(end.x - me.x, end.y - me.y - 1.2, end.z - me.z) < 2.5;
+        opts.launch?.(w.round, there ? end : { x: me.x + along.x * out + Math.cos(yaw) * 0.25, y: me.y + 1.45 + along.y * out, z: me.z + along.z * out - Math.sin(yaw) * 0.25 }, eye, along, now);
         if (w.loud) {
           crime(wanted, CRIME.shooting, witnessed(me.x, me.z, true));
           alarm(actors, graph, me.x, me.z, GUN_ALARM, rand);

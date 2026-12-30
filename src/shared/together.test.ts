@@ -82,6 +82,20 @@ test("they're told who's there, what's said and who's gone", () => {
   expect(b.said[b.said.length - 1]).toBe("Dai left");
 });
 
+test("on a server the world goes on whatever you're doing; at the title, or with the server gone, it's only yours", () => {
+  const { a, run } = two();
+  expect(a.them.live()).toBe(false);
+  run(1, () => on(0));
+  expect(a.them.live()).toBe(true);
+  run(0.5, (g) => (g === a ? undefined : on(0)));
+  expect(a.them.live()).toBe(false);
+  run(3, () => on(0));
+  expect(a.them.live()).toBe(true);
+  a.down = true;
+  run(3, () => on(0));
+  expect(a.them.live()).toBe(false);
+});
+
 test("what's said while the server's away is said when it's back", () => {
   const { a, b, run } = two();
   run(3, () => on(0));

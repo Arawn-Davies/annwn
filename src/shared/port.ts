@@ -3755,6 +3755,8 @@ export const toOthers = (dt: number): string => {
   if (!toldOthers) (toldOthers = true), gameMenuModel?.refresh(); // (the title says there's a server)
   return word;
 };
+/** Whether the game goes on with the menu up: on a server the world's everyone's, and doesn't stop for one of them. */
+export const carriesOn = (): boolean => others.live() && !gameMenuModel?.atTitle();
 /** What it answered (0: nothing). */
 export function othersSaid(status: number, text: string) {
   toChat.push(...others.heard(status, text));
@@ -4154,6 +4156,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         }
         if (!busted) online.died(cause);
         downed = { word: busted ? bustedWord(lang()) : wastedWord(Math.random(), lang()), cause: t(cause), until: clockNow + WASTED_FOR, comeRound };
+        if (gameMenuModel?.isOpen()) gameMenuModel.close(); // (on a server, behind your menu: you see what's become of you)
       },
       releasedAt: () => releasedAt(me.places, people.graph, me.controls.player()),
       stopped: (who) => {
@@ -4287,6 +4290,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       combat: fight,
       explode: (x, y, z) => explode(x, y, z, clockNow),
       nuke: (at) => nuke?.detonate(at),
+      muzzle: me.muzzle,
       burn: (at, seconds) => void airport?.fires.push({ ...at, until: clockNow + seconds }),
       sound: (name, at) => hearing.play(name, at),
       did: others.did,

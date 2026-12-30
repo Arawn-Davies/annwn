@@ -550,6 +550,8 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
     },
     /** Which of the server's players you are, and what you're called; undefined till it's said. */
     me: (): { key: string; name: string; came: number } | undefined => (key && you ? { key, name: you, came } : undefined),
+    /** Whether you're in a world others can be in: it goes on whatever you're doing, your menu up or not. */
+    live: (): boolean => !!key && !!you,
     /** Whether you've been there longest: what comes by itself (a disaster) comes in that one's game, for all of them. */
     eldest: (): boolean => [...others.values()].every((o) => o.came > came),
     anyone: (): boolean => others.size > 0,

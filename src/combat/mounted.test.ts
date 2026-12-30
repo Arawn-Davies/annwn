@@ -10,7 +10,7 @@ import { response } from "./response";
 
 type P = { x: number; y: number; z: number };
 /** A range: what's on it, and a tank at the origin facing north (-z), the camera behind it looking along `yaw`, `pitch`. */
-const range = (o: { cars?: P[]; hostiles?: P[]; people?: P[]; wall?: number[]; high?: number; did?: (d: Deed) => void } = {}) => {
+const range = (o: { cars?: P[]; hostiles?: P[]; people?: P[]; wall?: number[]; high?: number; parked?: (P & { r: number; theirs?: boolean })[]; did?: (d: Deed) => void } = {}) => {
   const fires: P[] = [], bursts: P[] = [], blasts: P[] = [], cars = [...(o.cars ?? [])], shown: THREE.Object3D[] = [];
   const index = o.wall ? buildObstacleIndex([o.wall], 32) : undefined;
   const mounted = createMounted({
@@ -19,7 +19,7 @@ const range = (o: { cars?: P[]; hostiles?: P[]; people?: P[]; wall?: number[]; h
     solids: () => (index ? { index, spans: new Map([[o.wall!, { bottom: 0, top: o.high ?? 8 }]]) } : undefined),
     cars: () => cars,
     wreckCar: (i) => void cars.splice(i, 1),
-    parked: () => [],
+    parked: () => (o.parked ?? []).map((p) => ({ ...p, wreck: () => {} })),
     combat: { blast: (at) => void blasts.push({ ...at }), hostiles: () => o.hostiles ?? [], standing: () => o.people ?? [] },
     explode: (x, y, z) => bursts.push({ x, y, z }),
     burn: (at) => fires.push({ ...at }),
@@ -279,6 +279,15 @@ test("a car's on fire after a second or two in the flames, and goes up", () => {
   for (let i = 0; i < 24; i++) send("flame", new THREE.Vector3(0, -0.05, -1)), wait(0.07);
   expect(cars.length).toBe(0);
   expect(bursts.length).toBe(1);
+});
+
+test("another player's tank in the flames takes the harm of them, with no explosion each time", () => {
+  const told: Deed[] = [], { send, wait, bursts } = range({ parked: [{ x: 0, y: 1, z: -7, r: 3, theirs: true }], did: (d) => told.push(d) });
+  for (let i = 0; i < 60; i++) send("flame", new THREE.Vector3(0, -0.05, -1)), wait(0.07);
+  const harm = told.filter((d) => d.is === "burst" && d.harm);
+  expect(harm.length).toBeGreaterThan(2);
+  expect(harm.every((d) => d.is === "burst" && d.round === "flame")).toBe(true);
+  expect(bursts.length).toBe(0);
 });
 
 test("a mine lies where it's dropped till someone comes near it, and isn't set off by what's already there", () => {

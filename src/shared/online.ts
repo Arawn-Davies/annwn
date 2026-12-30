@@ -234,7 +234,7 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
       if (d.is === "round" || d.is === "turn") return g.mounted.theirs(d, by, g.now);
       if (d.is === "burst") {
         const at = { x: d.at[0], y: d.at[1], z: d.at[2] }, { radius = 0, harm = 0 } = d, far = (p: V3) => Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z);
-        if (radius && far(g.you) < radius + 4) blow = { by, how: "Blown up", at: clock };
+        if (radius && far(g.you) < radius + 4) blow = { by, how: d.round === "flame" ? "Flamethrower" : "Blown up", at: clock };
         g.mounted.theirs(d, by, g.now, `Killed by ${name(by)}`);
         g.wrecks.blastYours(at, radius, harm);
         if (g.plane && far(g.plane) < 4 + radius * 0.4) planeHit(by, "Shot down", harm, g);
@@ -301,7 +301,7 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
       if (now.ride?.what !== "plane" || now.how !== "in") return [];
       const [x, y, z] = now.ride.at;
       // (what goes off there, their own game's told of)
-      return [{ x, y, z, r: Math.min(8, AIRCRAFT[now.ride.kind as AircraftKind].length * 0.45), wreck: () => {} }];
+      return [{ x, y, z, r: Math.min(8, AIRCRAFT[now.ride.kind as AircraftKind].length * 0.45), theirs: true, wreck: () => {} }];
     }),
 
     /** You've died: whoever last hit you did it, or `cause`. */

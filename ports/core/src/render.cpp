@@ -498,7 +498,7 @@ void main() {
   if (uSurface.z > 11.5 && uSurface.z < 19.5) {
     // flames, and what's soft at its edges: smoke, dust, a fireball (world/fire.ts)
     float facing = abs(dot(normalize(vNormal), normalize(uEye - vWorld)));
-    vec4 fire = uSurface.z < 12.5 ? flameShade(vColour.r, facing) : uSurface.z < 13.5 ? vec4(vColour, softEdge(facing)) : smokeShade(vColour, facing, uLight.z);
+    vec4 fire = uSurface.z < 12.5 ? flameShade(vColour.r, facing) : uSurface.z < 13.5 ? vec4(vColour, softEdge(facing)) : uSurface.z < 14.5 ? smokeShade(vColour, facing, uLight.z) : jetShade(vColour, facing, vDetailPosition, uTime);
     float haze = fogAmount(uFog.x, uFog.y, length(vWorld - uEye), uEye.y - uFog.z, vWorld.y - uFog.z);
     outColour = vec4(pow(mix(fire.rgb, uSky, haze), vec3(1.0 / 2.2)), uMat.x * fire.a);
     return;

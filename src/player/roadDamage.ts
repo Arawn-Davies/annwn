@@ -368,7 +368,7 @@ export function createRoadDamage(o: {
       shotAt(u, from, { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z }, harm);
     },
     /** What a rocket or a shell of yours meets. */
-    targets: (): Target[] => loose.list().filter((l) => !l.burnt).map((l) => ({ x: l.x, y: l.y + 1, z: l.z, r: l.length / 2, wreck: (from) => loose.blow(l, 5, from) })),
+    targets: (): Target[] => loose.list().filter((l) => !l.burnt).map((l) => ({ x: l.x, y: l.y + 1, z: l.z, r: l.length / 2, theirs: !!l.theirs, wreck: (from) => loose.blow(l, 5, from) })),
     /** A car in the traffic blown up. */
     wreckTraffic(i: number, from?: { x: number; z: number }) {
       const l = outOfTraffic(i);

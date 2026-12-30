@@ -905,6 +905,7 @@ async function start(): Promise<void> {
         const c = controls.car()!;
         controls.respawn(c.x, c.z);
       }
+      if (menu.isOpen()) menu.close(); // (on a server, behind your menu: you see what's become of you)
       wastedScreen.show(busted ? bustedWord(lang()) : wastedWord(Math.random(), lang()), t(cause), comeRound);
     },
     releasedAt: () => releasedAt(places, walkGraph, controls.player()),
@@ -1885,6 +1886,7 @@ async function start(): Promise<void> {
     combat,
     explode: (x, y, z) => explode(x, y, z, performance.now() / 1000),
     nuke: (at) => nuke.detonate(at),
+    muzzle: () => muzzleOf(figure),
     burn: (at, seconds) => void airport.fires.push({ ...at, until: performance.now() / 1000 + seconds }),
     sound: (name, at) => hearing.play(name, at),
     did: (d) => others.did(d),
@@ -2742,6 +2744,8 @@ async function start(): Promise<void> {
       return;
     }
     if (menu.isOpen()) {
+      controls.setPad({ x: 0, y: 0, throttle: 0, brake: 0 });
+      padAiming = false;
       for (const b of down) {
         if (b === 12) menu.move(-1);
         if (b === 13) menu.move(1);
@@ -3611,6 +3615,10 @@ async function start(): Promise<void> {
   let hintsAt = 0;
   let boardsAt = 0;
   const NO_BOARDS: typeof boards = [];
+  /** The menu or the large map has the keys, the mouse and the controller. */
+  const handsOff = () => menu.isOpen() || minimap.bigOpen();
+  /** The game goes on all the same: on a server the world's everyone's, and doesn't stop for one of them. */
+  const goesOn = () => others.live() && !menu.model.atTitle();
   /** How things stand, as the sounds need to know it. */
   const lookNow = new THREE.Vector3();
   let boatPull = 0; // (its throttle, as of the last step)
@@ -3621,7 +3629,7 @@ async function start(): Promise<void> {
     const wanted = v.wanted;
     return {
       camera: camera.position, look: lookNow, you: me, mode: controls.mode(), minutes: clock.minutes,
-      paused: menu.isOpen() || minimap.bigOpen(),
+      paused: handsOff() && !goesOn(),
       volume: settings.soundAway || document.hasFocus() ? settings.volume : 0, ambience: settings.ambience, engines: settings.engines, effects: settings.effects,
       indoors, grounded: controls.grounded(), swimming: controls.swimming(), canopy: controls.parachuting(),
       jetpack: controls.onFoot.flying() ? controls.onFoot.pack.lit : 0,
@@ -3669,7 +3677,8 @@ async function start(): Promise<void> {
     }
     const real = Math.min((now - last) / 1000, 0.1);
     // paused in the menu; time slows while you choose a weapon
-    const dt = menu.isOpen() || minimap.bigOpen() ? 0 : real * (wheel.isOpen() ? 0.25 : 1) * wastedScreen.timeScale(); // the big map pauses, as GTA's does
+    const dt = handsOff() && !goesOn() ? 0 : real * (wheel.isOpen() ? 0.25 : 1) * wastedScreen.timeScale(); // the big map pauses, as GTA's does
+    if (handsOff() && dt) controls.releaseKeys(), (mouseAiming = mouseFiring = false); // (going on behind them: with nothing held)
     if (displayRatio !== window.devicePixelRatio) resize();
     if (gfx.adaptive && dt > 0 && !document.hidden) {
       const next = budget.frame(real * 1000, gfx.frameCap || 60);
@@ -4590,14 +4599,16 @@ async function start(): Promise<void> {
 
     // the guns of what you drive and fly, and the crosshairs
     {
-      const mode = controls.mode(), tank = inTank(), firing = mouseFiring || padHeld.has(1), rapid = god.on && god.rapidFire;
+      const mode = controls.mode(), tank = inTank(), firing = !handsOff() && (mouseFiring || padHeld.has(1)), rapid = god.on && god.rapidFire;
+      // (held down it keeps firing, as the controller's trigger and the desktop game do: a flamethrower's one stream)
+      if (mouseFiring && !handsOff()) (firingUntil = combatClock + 0.25), combat.attack(combatClock);
       if (tank && !wasTank) overlay.say(navigator.getGamepads?.().some(Boolean) ? "Right stick: turret · B: fire · Y: get out" : "Q/E or the mouse: turret · click: fire · X: get out");
       wasTank = tank;
       if ((firing || mouseAiming) && (mode === "drive" || mode === "pilot")) controls.keepLook();
       camera.updateMatrixWorld();
       const mount: Mount | undefined = wastedScreen.active() ? undefined
         : tank && (controls.car()?.damage ?? 0) < 100 ? { camera, fire: firing, rapid, tank: { mesh: carMesh } }
-        : mode === "pilot" && armedAircraft(ownPlane.kind) && !tow ? { camera, aim: planeAim, fire: firing, second: mouseAiming || padHeld.has(5), rapid, plane: ownPlane }
+        : mode === "pilot" && armedAircraft(ownPlane.kind) && !tow ? { camera, aim: planeAim, fire: firing, second: !handsOff() && (mouseAiming || padHeld.has(5)), rapid, plane: ownPlane }
         : undefined;
       const homes = !mount && combat.current().homes && (mode === "walk" || mode === "drive");
       mounted.step(dt, combatClock, mount, homes ? camera : undefined);

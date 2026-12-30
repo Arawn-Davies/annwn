@@ -543,8 +543,8 @@ static float surfaceValue(JSContext* ctx, JSValueConst m, const char* name, floa
 // silently turn every patterned surface into cloth.
 static float detailKind(JSContext* ctx, JSValueConst m) {
   const double v = num(ctx, m, "detailKind");
-  // (10 to 14: LAMPLIGHT's, world/lampPools.ts, and flames' and smoke's, world/fire.ts; 20 to 28, a room's: render/roomShade.ts)
-  return ((v >= 1 && v <= 14) || (v >= 20 && v <= 28)) && v == std::floor(v) ? float(v) : 0.f;
+  // (10 to 15: LAMPLIGHT's, world/lampPools.ts, and flames' and smoke's, world/fire.ts; 20 to 28, a room's: render/roomShade.ts)
+  return ((v >= 1 && v <= 15) || (v >= 20 && v <= 28)) && v == std::floor(v) ? float(v) : 0.f;
 }
 
 void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed, std::vector<MoverSkin>* skins) {
@@ -1076,6 +1076,13 @@ std::vector<float> Script::soundFrame(float dt, bool paused, bool away) {
 
 bool Script::wantsConsole() {
   JSValue r = callMethod(impl_->ctx, impl_->game, "wantsConsole", 0, nullptr);
+  const bool b = JS_ToBool(impl_->ctx, r);
+  JS_FreeValue(impl_->ctx, r);
+  return b;
+}
+
+bool Script::carriesOn() {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "carriesOn", 0, nullptr);
   const bool b = JS_ToBool(impl_->ctx, r);
   JS_FreeValue(impl_->ctx, r);
   return b;

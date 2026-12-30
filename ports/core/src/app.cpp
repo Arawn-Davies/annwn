@@ -952,7 +952,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   pointerX_ = pad.pointerX;
   pointerY_ = pad.pointerY;
   keyboard_ = pad.keyboard;
-  // the menu: + opens and shuts it; while it's open the game stands still
+  // the menu: + opens and shuts it; while it's open the game stands still (but for on a server)
   const bool mUp = pad.up || kUp, mDown = pad.down || kDown, mLeft = pad.left || kLeft, mRight = pad.right || kRight;
   const char* cmd = escBack ? "back" : pad.plus && !escDialog ? "toggle" : !menu_.open ? nullptr : pad.b ? "back" : pad.a ? "choose" : mUp ? "up" : mDown ? "down" : mLeft ? "left" : mRight ? "right" : nullptr;
   if (cmd) {
@@ -1038,11 +1038,18 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       in.lookY = pad.lookY;
     }
   }
-  if (!menu_.open && !waitForGround(dt)) {
+  // on a server it goes on behind the menu, with nothing pressed: you're still there to be hurt, to fall and to roll on
+  const bool live = menu_.open && script_->carriesOn();
+  if (live) {
+    in = PadInput{};
+    in.keyboard = pad.keyboard;
+  }
+  if ((!menu_.open || live) && !waitForGround(dt)) {
     const std::string was = view_.place;
     const bool began = view_.x != 0 || view_.z != 0;
     const glm::vec2 stood(view_.x, view_.z);
     view_ = script_->step(in, std::min(dt, 0.1f));
+    if (live) menu_ = script_->menuView();  // (shut, if that's been the end of you)
     if (began && std::hypot(view_.x - stood.x, view_.z - stood.y) > 150) jumpedFor_ = 0;  // (somewhere else altogether, in one step)
     // flown past this region's edge: what you carry left for the next (travel.json), where you're going said for a
     // moment, then the host starts it (travelTo)
@@ -1117,9 +1124,9 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     f3 = Clock::now();
   } else
     f1 = f2 = f3 = Clock::now();
-  // what's sounding now (with the menu up, only its own)
+  // what's sounding now (with the game stood still behind the menu, only the menu's own)
   if (playVoices_) {
-    const std::vector<float> voices = script_->soundFrame(std::min(dt, 0.1f), menu_.open, pad.away);
+    const std::vector<float> voices = script_->soundFrame(std::min(dt, 0.1f), menu_.open && !live, pad.away);
     playVoices_(voices.data(), voices.size() / kVoiceNumbers);
     soundMs_ += std::chrono::duration<double, std::milli>(Clock::now() - f3).count();
     if (++soundFrames_ == 1800) {
@@ -1167,8 +1174,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   // an earthquake: the camera shakes, as the web game's
   float roll = view_.roll;
   auto jitter = [] { return float(std::rand()) / float(RAND_MAX) - 0.5f; };
-  const glm::vec3 groundShake = menu_.open ? glm::vec3(0) : glm::vec3(jitter(), jitter() * 0.7f, jitter()) * sky_.groundQuake;
-  if (sky_.quake > 0 && !menu_.open) {  // (nothing shakes behind the menu)
+  const glm::vec3 groundShake = menu_.open && !live ? glm::vec3(0) : glm::vec3(jitter(), jitter() * 0.7f, jitter()) * sky_.groundQuake;
+  if (sky_.quake > 0 && (!menu_.open || live)) {  // (nothing shakes with the game stood still)
     eye.x += jitter() * sky_.quake;
     eye.y += jitter() * sky_.quake;
     roll += jitter() * sky_.quake * 0.05f;
@@ -1783,12 +1790,12 @@ void App::hud(int width, int height) {
 }
 
 void App::drawMenu(int width, int height) {
-  // as the web game's menu (src/ui/menu.ts): the game darkened behind a card; a title with a red
+  // as the web game's menu (src/ui/menu.ts): the game seen behind a card; a title with a red
   // rule under it; buttons in one or two columns, the highlighted one lit with a red edge; Done last
   const float s = height / 720.0f * uiScale_;
   const glm::vec3 white(0.93f, 0.95f, 0.96f), red(0.784f, 0.063f, 0.18f), muted(0.62f, 0.69f, 0.74f);
   text_->begin(width, height);
-  if (!menu_.portrait) text_->rect(0, 0, float(width), float(height), glm::vec3(0.02f, 0.03f, 0.04f), menu_.atTitle ? 0.2f : 0.7f);  // (the title's scenery shows round its pages)
+  if (!menu_.portrait) text_->rect(0, 0, float(width), float(height), glm::vec3(0.02f, 0.03f, 0.04f), menu_.atTitle ? 0.2f : 0.12f);  // (the game's in plain sight behind it: on a server it's still going on)
   const float cw = menu_.portrait ? std::min(454 * s, width * 0.46f) : std::min(720 * s, width * 0.94f);
   const float x0 = menu_.portrait ? width * 0.96f - cw : (width - cw) / 2, pad = 26 * s;
   const float bh = 44 * s, gap = 6 * s;
@@ -1906,7 +1913,7 @@ void App::drawMenu(int width, int height) {
   revealFocus_ = false;
   scroll = std::clamp(scroll, 0.f, limit);
   menuScroll_ = scroll / s;
-  text_->rect(x0, y0, cw, cardH, glm::vec3(0.055f, 0.07f, 0.086f), 0.9f);
+  text_->rect(x0, y0, cw, cardH, glm::vec3(0.055f, 0.07f, 0.086f), menu_.atTitle ? 0.9f : 0.42f);
   const float ts = (menu_.h1 ? 30 : 21) * s;
   text_->write(menu_.title, x0 + pad, y0 + pad + ts * 0.8f, ts, white);
   text_->rect(x0 + pad, y0 + pad + ts + 8 * s, 56 * s, 3 * s, red);
