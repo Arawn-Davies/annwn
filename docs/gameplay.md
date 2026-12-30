@@ -97,7 +97,7 @@ from OpenStreetMap. The hills beyond come from OS Terrain 50.
   often small than great, and `/earthquake 1` to `10` sets one off. Under 5 it's a shaking, broken windows and
   fallen bins. From 5 up the ground splits open in cracks that run across fields, roads and tracks, buildings come
   down in heaps you can climb on, bricks and slates fall off the ones still standing, and gas mains and cars go up.
-  What's burning burns for a minute or so, and burns you if you stand in it. From 6.5 there are aftershocks. People
+  What's burning burns for a minute or so, and sets you alight if you stand in it, as any fire does: get into water, or it burns itself out. From 6.5 there are aftershocks. People
   run for it, and are killed by all of this; so are you, unless God Mode's on. None of it counts as your crime. At
   the end you're told how many were hurt or killed and how many buildings are down. The building you're in, and the
   landmarks, are always left standing. At most 12 are down at once; the first is up again for a 13th, and all of
