@@ -551,8 +551,8 @@ static float surfaceValue(JSContext* ctx, JSValueConst m, const char* name, floa
 // silently turn every patterned surface into cloth.
 static float detailKind(JSContext* ctx, JSValueConst m) {
   const double v = num(ctx, m, "detailKind");
-  // (10 to 15: LAMPLIGHT's, world/lampPools.ts, and flames' and smoke's, world/fire.ts; 20 to 28, a room's: render/roomShade.ts)
-  return ((v >= 1 && v <= 15) || (v >= 20 && v <= 28)) && v == std::floor(v) ? float(v) : 0.f;
+  // (10 to 15: LAMPLIGHT's, world/lampPools.ts, and flames' and smoke's, world/fire.ts; 20 to 28, a room's: render/roomShade.ts; 29, a shop's goods: world/goods.ts; 30, turf: world/meadow.ts)
+  return ((v >= 1 && v <= 15) || (v >= 20 && v <= 30)) && v == std::floor(v) ? float(v) : 0.f;
 }
 
 void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed, std::vector<MoverSkin>* skins) {

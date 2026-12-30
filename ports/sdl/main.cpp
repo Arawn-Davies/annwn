@@ -92,6 +92,7 @@ static const char* WORLD_DIR = "sdmc:/switch/ardudwy/world/";
 static const char* LOGIC_FILE = "romfs:/logic.js";
 static const char* LOGO_FILE = "romfs:/logo.png";
 static const char* FONT_FILE = "romfs:/DejaVuSans-Bold.ttf";
+static const char* GOODS_FILE = "romfs:/goods.jpg";
 static const char* SOUND_DIR = "romfs:/sounds/";
 static const char* BENCH_VIEWS = "romfs:/views.json";
 #else
@@ -128,6 +129,7 @@ static const std::string WORLD_DIR = dataPath("world/", "ports/build/world/");  
 static const std::string LOGIC_FILE = dataPath("logic.js", "ports/build/logic.js");
 static const std::string LOGO_FILE = dataPath("logo.png", "public/logo.png");
 static const std::string FONT_FILE = dataPath("DejaVuSans-Bold.ttf", "ports/core/assets/DejaVuSans-Bold.ttf");
+static const std::string GOODS_FILE = dataPath("goods.jpg", "public/goods.jpg");  // scripts/goods.ts
 static const std::string SOUND_DIR = dataPath("sounds/", "ports/build/sounds/");  // ports/core/js/sounds.ts
 static const std::string BENCH_VIEWS = dataPath("views.json", "ports/views.json");  // the reference views
 #endif
@@ -334,6 +336,7 @@ int main(int argc, char** argv) {
   AppConfig cfg;
   cfg.worldDir = WORLD_DIR;
   cfg.fontFile = FONT_FILE;
+  cfg.goodsFile = GOODS_FILE;
 #ifndef __SWITCH__
   cfg.tailor = true;
 #endif

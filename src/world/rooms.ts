@@ -48,8 +48,8 @@ export function pubNamesOf(buildings: Building[]): Map<number, string> {
  * (`room.userData.people`, by what they're there for), or else a barman and regulars in a pub, one or two at home
  * (some are empty) and whoever's at work, facing the door as you come in. `now` is in seconds. Shared by the web game and the native ports.
  */
-export function furnishRoom(b: Building, ground: (x: number, z: number) => number, pubName: string | undefined, now: number, folk: RoomPeople, random = Math.random) {
-  const room: THREE.Object3D = buildInterior(b, ground, { lights: false });
+export function furnishRoom(b: Building, ground: (x: number, z: number) => number, pubName: string | undefined, now: number, folk: RoomPeople, random = Math.random, real = false) {
+  const room: THREE.Object3D = buildInterior(b, ground, { lights: false, real });
   const plan = room.userData.plan as Plan;
   const light = roomLight(b, room, plan, ground);
   roomFinish(room, light);

@@ -1,17 +1,19 @@
 import * as THREE from "three";
+import { goodsMaterial } from "../render/goodsPrint";
+import { GOOD_NAMES, type GoodName, shapeOf } from "./goods";
 
 /**
  * What the insides of buildings are made of: boxes and turned pieces in vertex colours, gathered into one mesh for each
  * material, so a room full of things costs a handful of draws. A material is a pattern the surface shader draws
  * (userData.detailKind), with how rough and how metallic it is.
  */
-export const MAT = { plain: 0, boards: 20, tiles: 21, carpet: 22, plaster: 23, wood: 24, brick: 25, cloth: 26, metal: 27, glass: 90, glow: 91 } as const;
+export const MAT = { plain: 0, boards: 20, tiles: 21, carpet: 22, plaster: 23, wood: 24, brick: 25, cloth: 26, metal: 27, goods: 29, glass: 90, glow: 91 } as const;
 const SURFACE: Record<number, [roughness: number, metalness: number]> = {
   0: [0.75, 0], 20: [0.6, 0], 21: [0.3, 0], 22: [1, 0], 23: [0.95, 0], 24: [0.38, 0], 25: [0.95, 0], 26: [0.95, 0], 27: [0.35, 0.65], 90: [0.08, 0], 91: [1, 0],
 };
 
-/** Upright box; round and upright (`w` across its foot, `d` across its top); round, lying along x, or along z (`w` long, `h` across). */
-type Shape = 0 | 1 | 2 | 3;
+/** Upright box; round and upright (`w` across its foot, `d` across its top); round, lying along x, or along z (`w` long, `h` across); something off a shelf (`good`). */
+type Shape = 0 | 1 | 2 | 3 | 4;
 /** A piece of a thing: x, y (its foot), z, w, h, d, colour, in the thing's own place (z to its front); then its shape, its material (else by its colour) and how many sides, if round. */
 export type Part = [x: number, y: number, z: number, w: number, h: number, d: number, hex: number, shape?: Shape, mat?: number, sides?: number];
 export type Thing = { w: number; d: number; parts: Part[] };
@@ -24,6 +26,8 @@ export const box = (x: number, y: number, z: number, w: number, h: number, d: nu
 export const turned = (x: number, y: number, z: number, r: number, h: number, hex: number, mat?: number, top = r, sides = 10): Part => [x, y, z, r * 2, h, top * 2, hex, 1, mat, sides];
 /** Round and lying down, `long` along x (or z): y is its underside. */
 export const lying = (x: number, y: number, z: number, r: number, long: number, hex: number, mat?: number, along: "x" | "z" = "x", sides = 10): Part => [x, y, z, long, r * 2, r * 2, hex, along === "x" ? 2 : 3, mat, sides];
+/** Something with a printed front (goods.ts), turned by `turn` from facing +z; `plainer` in a big hall. */
+export const good = (name: GoodName, x: number, y: number, z: number, turn = 0, plainer = false): Part => [x, y, z, 0, 0, turn, GOOD_NAMES.indexOf(name), 4, plainer ? 1 : 0];
 /** Things on a thing: its parts moved. */
 export const on = (parts: Part[], x: number, y: number, z: number): Part[] => parts.map(([a, b, c, ...rest]) => [a + x, b + y, c + z, ...rest] as Part);
 
@@ -44,6 +48,31 @@ class Batch {
     g.setIndex(this.index);
     return g;
   }
+}
+
+/** One of the goods (goods.ts) as arrays to copy from, and its normals for each way it's been turned. */
+type Ready = { place: Float32Array; normal: Float32Array; colour: Float32Array; faces: number[]; turned: Map<number, Float32Array> };
+const ready = [new Map<GoodName, Ready>(), new Map<GoodName, Ready>()];
+function readied(name: GoodName, plainer: boolean): Ready {
+  const of = ready[plainer ? 1 : 0];
+  let r = of.get(name);
+  if (r) return r;
+  const { points, faces } = shapeOf(name, plainer), n = points.length / 9;
+  r = { place: new Float32Array(n * 3), normal: new Float32Array(n * 3), colour: new Float32Array(n * 3), faces, turned: new Map() };
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) (r.place[i * 3 + k] = points[i * 9 + k]), (r.normal[i * 3 + k] = points[i * 9 + 3 + k]), (r.colour[i * 3 + k] = points[i * 9 + 6 + k]);
+  of.set(name, r);
+  return r;
+}
+const WAYS = 48; // (its light worked out to the nearest 7.5 degrees)
+function turnedNormals(of: Ready, fx: number, fz: number): Float32Array {
+  const way = (Math.round((Math.atan2(fx, fz) / (Math.PI * 2)) * WAYS) + WAYS) % WAYS;
+  let to = of.turned.get(way);
+  if (to) return to;
+  const s = Math.sin((way / WAYS) * Math.PI * 2), c = Math.cos((way / WAYS) * Math.PI * 2), from = of.normal;
+  to = new Float32Array(from.length);
+  for (let i = 0; i < from.length; i += 3) (to[i] = c * from[i] + s * from[i + 2]), (to[i + 1] = from[i + 1]), (to[i + 2] = c * from[i + 2] - s * from[i]);
+  of.turned.set(way, to);
+  return to;
 }
 
 /** Everything in a building, by material. `count`: how much there is of it, in boxes' worth. */
@@ -115,11 +144,48 @@ export class Pieces {
       if (r0 > 0) face(caps[0][0], caps[0][i + 1], caps[0][i]);
     }
   }
+  private onShelves: { of: Ready; x: number; y: number; z: number; fx: number; fz: number }[] = [];
+  /** Something off a shelf, its foot at (x, y, z) and its front to (fx, fz): put in the one mesh of them at the end. */
+  good(name: GoodName, x: number, y: number, z: number, fx: number, fz: number, plainer: boolean) {
+    const of = readied(name, plainer);
+    this.count += of.faces.length / 36;
+    this.onShelves.push({ of, x, y, z, fx, fz });
+  }
+  /** All that's on the shelves as one mesh: into arrays the size they'll be, what doesn't change from one to the next copied whole (a shop has a couple of thousand things in it). */
+  private goods(): THREE.Mesh {
+    let points = 0, corners = 0;
+    for (const { of } of this.onShelves) (points += of.place.length), (corners += of.faces.length);
+    const place = new Float32Array(points), normal = new Float32Array(points), colour = new Float32Array(points), index = new Uint32Array(corners);
+    let p = 0, i = 0;
+    for (const { of, x, y, z, fx, fz } of this.onShelves) {
+      const from = of.place, faces = of.faces, base = p / 3, many = faces.length;
+      colour.set(of.colour, p);
+      normal.set(turnedNormals(of, fx, fz), p);
+      for (let k = 0, n = from.length; k < n; k += 3, p += 3) {
+        const a = from[k], c = from[k + 2];
+        place[p] = x + fz * a + fx * c;
+        place[p + 1] = y + from[k + 1];
+        place[p + 2] = z - fx * a + fz * c;
+      }
+      for (let k = 0; k < many; k++) index[i++] = base + faces[k];
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(place, 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+    g.setAttribute("color", new THREE.BufferAttribute(colour, 3));
+    g.setIndex(new THREE.BufferAttribute(index, 1));
+    const mesh = new THREE.Mesh(g, goodsMaterial());
+    mesh.name = "goods";
+    return mesh;
+  }
   /** A thing at (px, py, pz), its x along (X.x, X.z) and its front to (Z.x, Z.z). */
   thing(thing: Thing, px: number, py: number, pz: number, X: { x: number; z: number }, Z: { x: number; z: number }) {
     for (const [bx, by, bz, w, h, d, hex, shape, mat, sides] of thing.parts) {
       const x = px + X.x * bx + Z.x * bz, z = pz + X.z * bx + Z.z * bz;
-      if (!shape) this.add(x, py + by + h / 2, z, X.x, X.z, w, h, d, hex, mat);
+      if (shape === 4) {
+        const s = Math.sin(d), c = Math.cos(d);
+        this.good(GOOD_NAMES[hex], x, py + by, z, X.x * s + Z.x * c, X.z * s + Z.z * c, !!mat);
+      } else if (!shape) this.add(x, py + by + h / 2, z, X.x, X.z, w, h, d, hex, mat);
       else if (shape === 1) this.round(new THREE.Vector3(x, py + by, z), new THREE.Vector3(0, 1, 0), h, w / 2, d / 2, hex, mat, sides);
       else {
         const a = shape === 2 ? X : Z;
@@ -128,7 +194,7 @@ export class Pieces {
     }
   }
   meshes(): THREE.Mesh[] {
-    return [...this.batches].map(([mat, batch]) => {
+    const all = [...this.batches].map(([mat, batch]) => {
       const [roughness, metalness] = SURFACE[mat];
       const m = mat === MAT.glow
         ? new THREE.MeshBasicMaterial({ vertexColors: true })
@@ -138,5 +204,7 @@ export class Pieces {
       mesh.name = mat === MAT.plain ? "fitout" : mat === MAT.glow ? "roomGlow" : `fitout:${mat}`;
       return mesh;
     });
+    if (this.onShelves.length) all.push(this.goods() as (typeof all)[number]);
+    return all;
   }
 }

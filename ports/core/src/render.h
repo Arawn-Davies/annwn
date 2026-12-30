@@ -10,6 +10,7 @@
 #include <glm/glm.hpp>
 
 #include "looks.h"
+#include "pictures.h"
 
 struct Vertex {
   float x, y, z;
@@ -184,6 +185,8 @@ class Renderer {
   void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false, int look = -1, bool trees = false);
   /** The world's looks (their photos and details), for draws that name one; none: everything plain. */
   void setLooks(const Looks* looks);
+  /** What the goods in the shops are printed with (public/goods.jpg): grey, if there's no such picture. */
+  void setGoods(const Picture& p);
   /** Where everybody's bones are (Poses::send), for the bodies drawn next. */
   void setPoses(unsigned texture);
   /** So many of the crowd in one shape (throng.h): their strides in the texture `still`, and `from` in there and in the poses. */
@@ -227,6 +230,7 @@ class Renderer {
   std::vector<float> lamps_, lampPixels_;
   float lampsK_[3] = {0, 0, 1};  // its west and north edges, 1/width
   float groundK_[4] = {0, 0, 1, 1};  // its west and north edges, 1/step, size
+  unsigned goods_ = 0;
   const Looks* looks_ = nullptr;
   glm::mat4 lastPlainModel_{1};
   bool plainModelSet_ = false;

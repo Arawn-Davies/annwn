@@ -226,6 +226,7 @@ import { GLASS_GLSL, damagedPanes } from "../world/glass";
 import { CLOSE_DETAIL_GLSL as patterns } from "../render/closeDetail";
 import { CONTACT_GLSL } from "../render/contactShade";
 import { ROOM_GLSL } from "../render/roomShade";
+import { GOODS_GLSL } from "../world/goods";
 import { PLANTS, PLANT_GREENS, plantShape } from "../world/foliage";
 /** The buildings' and streets' scans and the rooms behind their windows, for the native renderer (skins.ts, glass.ts). */
 export { FALLEN_GLSL } from "../world/ruins";
@@ -234,7 +235,7 @@ export { WASTED_MAP_GLSL } from "../ui/wastedMap";
 export { FIRE_GLSL } from "../world/fire";
 export const SURFACE_GLSL = "uniform sampler2D uLeaves;\n#define SKIN_LEAVES uLeaves\n" + MATTER_GLSL + SKIN_GLSL + GLASS_GLSL;
 export const SKIN_TABLE = JSON.stringify(skinTable());
-export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL + LAMPLIGHT_GLSL + ROOM_GLSL;
+export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL + LAMPLIGHT_GLSL + ROOM_GLSL + GOODS_GLSL;
 /** The trees and bushes for the native renderer (foliage.ts): their leaves' picture, and every kind's shape near to far. */
 export { FOLIAGE_GLSL, LEAF_ATLAS, PLANT_REACH, leafAtlas } from "../world/foliage";
 export const plantGreens = () => new Uint32Array(PLANTS.map((p) => PLANT_GREENS[p]));
@@ -2721,7 +2722,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const me0 = walker.pos;
       const b = doorNear(me0.x, me0.z, buildings);
       if (b) {
-        const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow, folk);
+        const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow, folk, Math.random, video.engine === "eryri");
         placedWhereItStands(f.room);
         movers.add(f.room);
         indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub, light: f.light };
@@ -3244,7 +3245,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           onFoot.vehicleRules(god);
           const stood = { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z };
           onFoot.step(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, overWater, climbs: atBridge, superJump: god.superJump, moonGravity: god.moonGravity, indoors: !!indoors, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere,
-            (x, z, over) => (indoors ? keepInRoom(x, z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls) : solidAt(x, z, WALKER_RADIUS, over ? "hop" : false)));
+            (x, z, over) => (indoors ? keepInRoom(x, z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls, indoors.plan.solids, walker.pos.y) : solidAt(x, z, WALKER_RADIUS, over ? "hop" : false)));
           underCeiling(unders, stood, walker); // (a jump in an underpass: your head stops at its ceiling)
           swimming = !indoors && inWater(walker.pos.y, swimHere(walker.pos.x, walker.pos.z)); // (come down into it this frame: you're in it)
           // coming down too hard on your feet hurts, and from high enough it kills
@@ -3253,7 +3254,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           if (chute === "packed" && canopyUp()) say(t("Parachute open"));
           // (in the air from a jump, over a fence: fences aren't in your way)
           const hopping = !walker.grounded && walker.pos.y - floorHere(me.x, me.z) > HOP_CLEAR;
-          const clear = indoors ? keepInRoom(me.x, me.z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls) : solidAt(me.x, me.z, WALKER_RADIUS, hopping ? "hop" : false);
+          const clear = indoors ? keepInRoom(me.x, me.z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls, indoors.plan.solids, me.y) : solidAt(me.x, me.z, WALKER_RADIUS, hopping ? "hop" : false);
           me.x = clear.x;
           me.z = clear.z;
         }
@@ -3269,7 +3270,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         if (indoors) {
           c = followCamera(me, yaw, Math.max(pitch, -0.6), ROOM_DISTANCE * walkScale, ROOM_SHOULDER);
           c.lerp(new THREE.Vector3(me.x, c.y, me.z), 1 - clearToWalls(me, c, indoors.plan.walls)); // (never in the next room)
-          const held = keepInRoom(c.x, c.z, 0.15, indoors.building.points, indoors.plan.walls);
+          const held = keepInRoom(c.x, c.z, 0.15, indoors.building.points, indoors.plan.walls, indoors.plan.solids, me.y, c.y - 0.12);
           c.x = held.x;
           c.z = held.z;
           c.y = Math.max(me.y + CAMERA_CLEARANCE, Math.min(c.y, me.y + INDOOR_HEIGHT));

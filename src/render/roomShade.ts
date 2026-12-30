@@ -6,7 +6,7 @@ import { ROOM_LAMPS, ROOM_NUMBERS, ROOM_WINDOWS } from "../world/roomLight";
  * sky's, from each, and the sun's own where it falls straight through one; the rest is its lamps, and what comes back
  * off its walls.
  */
-export const ROOM_KINDS = { boards: 20, tiles: 21, carpet: 22, plaster: 23, wood: 24, brick: 25, cloth: 26, metal: 27, ceiling: 28 } as const;
+export const ROOM_KINDS = { boards: 20, tiles: 21, carpet: 22, plaster: 23, wood: 24, brick: 25, cloth: 26, metal: 27, ceiling: 28, goods: 29 } as const;
 
 export const ROOM_GLSL = `
 uniform vec4 uRoom[${ROOM_NUMBERS / 4}];
@@ -78,6 +78,8 @@ void roomSurface(float kind, vec3 p, inout vec3 n, inout vec3 base, inout float 
   } else if (kind < 27.5) {
     base *= 1.0 + 0.03 * stoneGrain(q * 5.0);
     rough = 0.42;
+  } else if (kind > 28.5) {
+    rough = 0.48; // (what's on the shelves: their print's their colour already, world/goods.ts)
   } else {
     // a suspended ceiling: its panels, and the rails between them
     vec2 in1 = abs(fract(q / 0.6) - 0.5) * 0.6;

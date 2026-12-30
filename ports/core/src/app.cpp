@@ -281,6 +281,11 @@ App::App(const AppConfig& cfg) {
   applyVideo();  // Restore streaming distance before choosing the initial units.
   stage(0.89f);
   sea_.upload(seaMesh(45000, seaLevel_));
+#ifdef __SWITCH__
+  renderer_->setGoods(Pictures({{cfg.goodsFile, 2}}).next());
+#else
+  renderer_->setGoods(Pictures({{cfg.goodsFile, 1}}).next());
+#endif
   text_ = std::make_unique<Text>(cfg.fontFile);
   script_->wooded = [this](float x, float z, bool bare) { return (map_ && map_->wooded(x,z,bare)) || (bare && !grassy(x, z)); };
   map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); }, pack_->land(), pack_->takeDistantHeights(), seaLevel_, script_->text("WASTED_MAP_GLSL"));

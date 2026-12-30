@@ -6,7 +6,7 @@ import type { FlightInput } from "../air/flight";
 import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { reachOf } from "./carKinds";
-import { type Wall, clearToWalls } from "../world/fitout";
+import { type Solid, type Wall, clearToWalls } from "../world/fitout";
 import { keepInRoom } from "../world/interiors";
 import { type Probe, holdClear } from "../camera/clearView";
 import { type OnFoot, STEP_OUT, createOnFoot, leftAt, thrownFrom } from "./onFoot";
@@ -104,7 +104,7 @@ export function attachControls(
   /** Called first when E is pressed; returning true means it was used (a door). */
   setUse(fn: () => boolean): void;
   /** The footprint you are inside, which the camera stays within, or undefined outdoors. */
-  setIndoors(points: number[] | undefined, walls?: Wall[]): void;
+  setIndoors(points: number[] | undefined, walls?: Wall[], solids?: Solid[]): void;
   /** What can be in the camera's way about here (the world's solids and the vehicles near you), for it to stop short of. */
   setCameraProbe(probe: () => Probe): void;
   /** While true the mouse does not turn the view (something else, such as the weapon wheel, has it). */
@@ -179,7 +179,7 @@ export function attachControls(
   let pace = 1, superJump = false, moonGravity = false;
   let flyPace = 1;
   let indoors: number[] | undefined;
-  let innerWalls: Wall[] | undefined;
+  let innerWalls: Wall[] | undefined, innerSolids: Solid[] | undefined;
   let cameraProbe: () => Probe = () => ({});
   /** The camera out from `pivot` towards where it is (`p`), as far as the first thing in the way allows, eased. */
   const clearOut = (pivot: { x: number; y: number; z: number }, p: THREE.Vector3, dt: number) => {
@@ -548,9 +548,10 @@ export function attachControls(
     setCameraProbe: (probe: () => Probe) => {
       cameraProbe = probe;
     },
-    setIndoors: (points: number[] | undefined, walls?: Wall[]) => {
+    setIndoors: (points: number[] | undefined, walls?: Wall[], solids?: Solid[]) => {
       indoors = points;
       innerWalls = walls;
+      innerSolids = solids;
     },
     snapshot: (): ControlState => ({
       mode: mode === "pilot" ? "walk" : mode, // saved in the air, you come back on foot
@@ -761,7 +762,7 @@ export function attachControls(
           // close in over the shoulder, and never through the walls
           p.copy(followCamera(walker.pos, yaw, Math.max(pitch, -0.6), ROOM_DISTANCE * walkScale, ROOM_SHOULDER));
           p.lerp(new THREE.Vector3(walker.pos.x, p.y, walker.pos.z), 1 - clearToWalls(walker.pos, p, innerWalls)); // (never in the next room)
-          const held = keepInRoom(p.x, p.z, 0.15, indoors, innerWalls);
+          const held = keepInRoom(p.x, p.z, 0.15, indoors, innerWalls, innerSolids, walker.pos.y, p.y - 0.12); // (nor inside a set of shelves)
           p.x = held.x;
           p.z = held.z;
           p.y = Math.max(walker.pos.y + CAMERA_CLEARANCE, Math.min(p.y, walker.pos.y + INDOOR_HEIGHT));

@@ -558,7 +558,7 @@ async function start(): Promise<void> {
     (x, z, y) => floorAt(x, z, y),
     (x, z, radius, probe, feet) => {
       if (probe === "buildings") return buildingIndex ? resolve(x, z, radius, buildingIndex) : { x, z };
-      if (indoors && radius < ON_FOOT) return keepInRoom(x, z, radius, indoors.building.points, indoors.plan.walls);
+      if (indoors && radius < ON_FOOT) return keepInRoom(x, z, radius, indoors.building.points, indoors.plan.walls, indoors.plan.solids, feet ?? controls.player().y);
       // your body against the blocks, as drawn (obstacles.ts): over, under or stood on them, else in your way;
       // the move judged as one, from where you were (in a jump: over the fences, nothing else)
       const index = probe === "hop" && hopIndex ? hopIndex : obstacles;
@@ -1160,7 +1160,7 @@ async function start(): Promise<void> {
       disposeTree(glimpse);
       glimpses.delete(b.id);
     }
-    const furnished = furnishRoom(b, world.groundHeight, pubNames.get(b.id), combatClock, folk);
+    const furnished = furnishRoom(b, world.groundHeight, pubNames.get(b.id), combatClock, folk, Math.random, eryri());
     hearing.play("door", { x: me.x, y: me.y + 1, z: me.z });
     const room = furnished.room;
     litByRoom(room);
@@ -1185,7 +1185,7 @@ async function start(): Promise<void> {
     }
     const plan = furnished.plan;
     indoors = { building: b, room, plan, people: furnished.people, pub: furnished.pub, light: furnished.light };
-    controls.setIndoors(b.points, plan.walls);
+    controls.setIndoors(b.points, plan.walls, plan.solids);
     // (the hill a house on a steep plot holds back: not drawn up through its rooms)
     world.setGroundCut({ points: b.points, floor: plan?.floor0 ?? (b as { floor?: number }).floor ?? b.base });
     const at = stepInside(b, me);
@@ -1793,7 +1793,7 @@ async function start(): Promise<void> {
     // build at most one a check, nearest first, so walking about never stutters
     const next = near.find((b) => !glimpses.has(b.id));
     if (next) {
-      const room = buildInterior(next, world.groundHeight, { lights: false });
+      const room = buildInterior(next, world.groundHeight, { lights: false, real: eryri() });
       room.traverse((o) => {
         if (o.name === "panes" || o.name === "door") o.visible = false; // the outside glass and door are already there
       });

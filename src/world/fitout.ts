@@ -1,7 +1,7 @@
 import type * as THREE from "three";
 import { BLACK, BLUE, CREAM, DARK, GREEN, GREY, type Part, Pieces, RED, STEEL, type Thing, WHITE, WOOD, vary } from "./fitParts";
 import { type Role, type Room as ShopRoom, hasRoom, layOut } from "./shopRooms";
-import { pendant, spot, strip } from "./shopThings";
+import { pendant, spot, strip, withPrintedGoods } from "./shopThings";
 import type { Use } from "./usage";
 
 /**
@@ -14,6 +14,11 @@ type Pt = { x: number; z: number };
 /** An inner wall, from a to b on the ground plan, the same on every storey. */
 export type Wall = { x0: number; z0: number; x1: number; z1: number };
 export const WALL_T = 0.12; // metres thick
+/** Something you can't walk through (a counter, a run of shelves, a table): its middle, `w` along the unit (ux, uz) and
+ * `d` across, from the floor at `y` up to `top`. ERYRI's rooms have them; Classic's you walk through, as ever. */
+export type Solid = { x: number; z: number; ux: number; uz: number; w: number; d: number; y: number; top: number };
+const STEP_OVER = 0.35, HEADROOM = 1.5; // metres: lower than the one, or up over the other, it isn't in your way
+const LEAST_SOLID = 0.55; // metres: a stool or a chair you push past
 const BODY = 0.36; // metres from a wall's middle a body stands, at the nearest
 const MOST_PLANNED = 16000; // square metres: past this, one open floor
 const HEAD = 2.05; // metres to a doorway's top
@@ -43,7 +48,7 @@ export type Shell = {
 export type Place = Pt & { yaw?: number; role?: Role; seat?: number };
 export type Lamp = { x: number; y: number; z: number; colour: number; power: number; reach: number; kind: "pendant" | "strip" | "spot" };
 /** `tills`: how many counters there are with someone behind them. `bar`, `tables`: a pub's. */
-export type Fitout = { walls: Wall[]; meshes: THREE.Mesh[]; people: Place[]; tills: number; lamps: Lamp[]; bar?: Pt & { yaw: number }; tables: Pt[] };
+export type Fitout = { walls: Wall[]; solids: Solid[]; meshes: THREE.Mesh[]; people: Place[]; tills: number; lamps: Lamp[]; bar?: Pt & { yaw: number }; tables: Pt[] };
 
 const GOODS = [0x9e4a3c, 0xc2a057, 0x55785a, 0x47678c, 0xd6d1c2, 0x75567a, 0xb87a4c, 0x6a979b, 0x3a3f4a, 0xb9b2a2, 0x7f3238];
 const goods = (seed: number, k: number, j: number) => GOODS[Math.floor(vary(seed, k + 9, j) * GOODS.length)];
@@ -86,9 +91,11 @@ const basin: Thing = { w: 0.6, d: 0.5, parts: [[0, 0.7, 0, 0.5, 0.16, 0.4, WHITE
 /** A place on the plan to set things out from: an origin, and which way its x and z run. */
 type Frame = { x: number; z: number; ux: number; uz: number; vx: number; vz: number };
 
-export function fitOut(what: Use, s: Shell, floors: number[], ceilings: number[], seed: number): Fitout {
+/** `real` (ERYRI): what stands in it is solid, and a shop's shelves have printed goods on them (goods.ts). */
+export function fitOut(what: Use, s: Shell, floors: number[], ceilings: number[], seed: number, real = false): Fitout {
   const use = what;
   const boxes = new Pieces();
+  const solids: Solid[] = [];
   const people: Place[] = [], lamps: Lamp[] = [], tables: Pt[] = [];
   let bar: Fitout["bar"];
   const doorway = (x: number, z: number, r: number) => s.doors.some((d) => Math.hypot(d.x - x, d.z - z) < r);
@@ -99,7 +106,7 @@ export function fitOut(what: Use, s: Shell, floors: number[], ceilings: number[]
   /** `thing` at (x, z) of the frame, its front to +z (`turn` 1: to +x, 2: to -z, 3: to -x); left out where it doesn't fit. */
   let tills = 0;
   const kept: { x: number; z: number; y: number; r: number }[] = []; // (a counter that had to be found a place, and whoever's behind it: nothing else there)
-  const set = (f: Frame, thing: Thing, x: number, z: number, turn = 0): Pt | undefined => {
+  const set = (f: Frame, thing: Thing, x: number, z: number, turn = 0, stands = true): Pt | undefined => {
     if (boxes.count > (hasRoom(use) ? MOST_IN_SHOP : MOST_BOXES)) return undefined;
     const c = [1, 0, -1, 0][turn & 3], n = [0, -1, 0, 1][turn & 3];
     const X = { x: f.ux * c + f.vx * n, z: f.uz * c + f.vz * n }, Z = { x: -f.ux * n + f.vx * c, z: -f.uz * n + f.vz * c };
@@ -110,6 +117,11 @@ export function fitOut(what: Use, s: Shell, floors: number[], ceilings: number[]
     }
     for (const t of kept) if (t.y === y && Math.hypot(px - t.x, pz - t.z) < t.r + Math.hypot(thing.w, thing.d) / 2) return undefined;
     boxes.thing(thing, px, y, pz, X, Z);
+    if (real && stands) {
+      const { x0, x1, z0, z1, top } = inTheWay(thing);
+      const w = x1 - x0, d = z1 - z0, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+      if (Math.max(w, d) >= LEAST_SOLID) solids.push({ x: px + X.x * mx + Z.x * mz, z: pz + X.z * mx + Z.z * mz, ux: X.x, uz: X.z, w, d, y, top: y + top });
+    }
     return { x: px, z: pz };
   };
   // the inner walls, on the plan
@@ -167,7 +179,7 @@ export function fitOut(what: Use, s: Shell, floors: number[], ceilings: number[]
     }
     for (const part of parts) part(k);
   }
-  return { walls, meshes: boxes.meshes(), lamps, bar, tables, tills, people: people.filter((p) => s.inside(p.x, p.z, 0.4) && s.clear(p.x, p.z, 0.4)) };
+  return { walls, solids, meshes: boxes.meshes(), lamps, bar, tables, tills, people: people.filter((p) => s.inside(p.x, p.z, 0.4) && s.clear(p.x, p.z, 0.4)) };
 
   /** The walls between wing `w` and the rest of the building, a way through at its corridor's end. */
   function border(w: Shell) {
@@ -459,7 +471,7 @@ export function fitOut(what: Use, s: Shell, floors: number[], ceilings: number[]
         const p = on(f, head * x, z), t = turned(turn);
         if (s.windows.some((w) => Math.hypot(w.x - p.x, w.z - p.z) < (w.w + thing.w) / 2 + 0.1)) return false;
         if (thing.parts.some(([, py, , , h]) => py + h > tall - 0.05)) return false;
-        return !!set(f, thing, head * x, z, t);
+        return !!set(f, thing, head * x, z, t, false);
       },
       serve(make, w, x, z, turn, o = {}) {
         const { back = 0.8, role = "till" } = o;
@@ -510,7 +522,7 @@ export function fitOut(what: Use, s: Shell, floors: number[], ceilings: number[]
       return p;
     };
     if (hasRoom(use)) {
-      if (k === 0) layOut(shopRoom(f, L, H, head));
+      if (k === 0) withPrintedGoods(real ? use : undefined, () => layOut(shopRoom(f, L, H, head)));
     } else if (use === "library") {
       staff(counter(2.2, WOOD), -head * (L - 3), H - 2, 2, 0.8);
       for (let x = -L + 0.9, i = 0; x < L - 0.7; x += 1.25, i++) set(f, books(i + seed), x, -H + 0.3), set(f, books(i + 5), x, H - 0.3, 2);
@@ -561,6 +573,21 @@ export function fitOut(what: Use, s: Shell, floors: number[], ceilings: number[]
     }
   }
   }
+}
+
+/** The part of a thing that's in your way, in its own place, and how high it stands: none, and it's all noughts. */
+function inTheWay(thing: Thing) {
+  const at = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, top: 0 };
+  for (const [x, py, z, w, h, d, , shape] of thing.parts) {
+    if (shape === 4 || py > HEADROOM || py + h < STEP_OVER) continue;
+    const [across, deep] = shape === 3 ? [d, w] : shape === 1 ? [Math.max(w, d), Math.max(w, d)] : [w, d];
+    at.x0 = Math.min(at.x0, x - across / 2);
+    at.x1 = Math.max(at.x1, x + across / 2);
+    at.z0 = Math.min(at.z0, z - deep / 2);
+    at.z1 = Math.max(at.z1, z + deep / 2);
+    at.top = Math.max(at.top, py + h);
+  }
+  return at.x1 > at.x0 ? at : { x0: 0, x1: 0, z0: 0, z1: 0, top: 0 };
 }
 
 /** Which way a shell's a and b run on the map, and a point of the map in them. */
@@ -627,6 +654,37 @@ export function holdOffWalls(x: number, z: number, radius: number, walls: Wall[]
       p.x += (dx / d) * (r - d);
       p.z += (dz / d) * (r - d);
     }
+  return p;
+}
+
+/** (x, z) held `radius` off what stands in the room, on the storey whose floor's nearest under `y`; only what's `taller` than so high, given. */
+export function holdOffSolids(x: number, z: number, radius: number, solids: Solid[] | undefined, y: number, taller = -Infinity): Pt {
+  const p = { x, z };
+  if (!solids?.length) return p;
+  // (twice: off one thing and into the next beside it, and off that too)
+  for (let pass = 0; pass < 3; pass++) {
+    let moved = false;
+    for (const s of solids) {
+      const dx = p.x - s.x, dz = p.z - s.z, reach = s.w / 2 + s.d / 2 + radius;
+      if (dx > reach || dx < -reach || dz > reach || dz < -reach || y < s.y - 0.6 || y > s.y + 2.2 || s.top <= taller) continue;
+      const a = dx * s.ux + dz * s.uz, b = dz * s.ux - dx * s.uz, hw = s.w / 2, hd = s.d / 2;
+      const ca = Math.max(-hw, Math.min(hw, a)), cb = Math.max(-hd, Math.min(hd, b));
+      let oa = a - ca, ob = b - cb;
+      const off = Math.hypot(oa, ob);
+      if (off >= radius) continue;
+      if (off > 1e-6) (oa *= radius / off - 1), (ob *= radius / off - 1);
+      else {
+        // (in it: out by the nearest side)
+        const ea = hw - Math.abs(a), eb = hd - Math.abs(b);
+        if (ea < eb) (oa = (a < 0 ? -1 : 1) * (ea + radius)), (ob = 0);
+        else (oa = 0), (ob = (b < 0 ? -1 : 1) * (eb + radius));
+      }
+      p.x += oa * s.ux - ob * s.uz;
+      p.z += oa * s.uz + ob * s.ux;
+      moved = true;
+    }
+    if (!moved) break;
+  }
   return p;
 }
 

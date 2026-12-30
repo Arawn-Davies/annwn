@@ -43,6 +43,7 @@ struct AppConfig {
   Script::Crossing flight;  // arriving out of the flight between regions, as the host last drew it (scene 0: not)
   std::string region;       // the region played (its pack's id: the logic's ?region=); empty: the default
   std::string fontFile;     // a TrueType font for the HUD
+  std::string goodsFile;    // what the shops' goods are printed with
   std::string lang = "en";
   float startX = NAN, startZ = NAN;  // where a new game starts (not given: the region's)
   float startYaw = NAN;              // facing (radians), if given

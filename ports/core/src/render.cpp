@@ -429,6 +429,7 @@ uniform vec2 uMat;    // the material: its opacity, and 1 if unlit (as three.js'
 uniform int uPhoto;
 uniform int uPhotoTone;   // 1: its brightness only (the grass), keeping the surface's own colour
 uniform vec4 uPhotoK;     // 1/metres, wash, relief, gain
+uniform sampler2D uGoods;
 uniform sampler2D uPhotoColour;
 uniform sampler2D uPhotoNormal;
 uniform int uDetail;
@@ -511,6 +512,7 @@ void main() {
     outColour = vec4(pow(vColour, vec3(1.0 / 2.2)), uMat.x * lampLight(out1) * (1.0 - haze));
     return;
   }
+  if (uSurface.z > 28.5 && uSurface.z < 29.5) base = goodsColour(uGoods, vColour);  // (what's on a shop's shelves: src/world/goods.ts)
   float surfaceLight = uSurface.z > 0.5 && uSurface.z < 19.5 ? closeDetail(vDetailPosition, uSurface.z) : 1.0;
   base *= surfaceLight;
 #endif
@@ -927,6 +929,7 @@ Renderer::Program Renderer::make(bool instanced, bool eryri, int bent) const {
     glUniform1i(glGetUniformLocation(p.id, "uWasteGround"), 13);
     glUniform1i(glGetUniformLocation(p.id, "uLamps"), 11);
     glUniform1i(glGetUniformLocation(p.id, "uLeaves"), 12);
+    glUniform1i(glGetUniformLocation(p.id, "uGoods"), 16);
     if (bent) glUniform1i(glGetUniformLocation(p.id, "uPoses"), 14);
     if (bent == 2) glUniform1i(glGetUniformLocation(p.id, "uStill"), 15);
     p.from = glGetUniformLocation(p.id, "uFrom");
@@ -1040,6 +1043,27 @@ bool Renderer::useEryri(bool on, std::string& why) {
 }
 
 void Renderer::setLooks(const Looks* looks) { looks_ = looks; }
+
+void Renderer::setGoods(const Picture& p) {
+  static const unsigned char grey[4] = {128, 128, 128, 255};
+  const bool none = p.px.empty();
+  if (!goods_) glGenTextures(1, &goods_);
+  glActiveTexture(GL_TEXTURE16);
+  glBindTexture(GL_TEXTURE_2D, goods_);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, none ? 1 : p.w, none ? 1 : p.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, none ? grey : p.px.data());
+  glGenerateMipmap(GL_TEXTURE_2D);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  float best = 0;
+  glGetFloatv(0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY */, &best);
+  if (glGetError() == GL_NO_ERROR && best > 1) glTexParameterf(GL_TEXTURE_2D, 0x84FE, best < 4 ? best : 4);
+  while (glGetError() != GL_NO_ERROR) {
+  }
+  glActiveTexture(GL_TEXTURE0);
+}
 
 void Renderer::setPoses(unsigned texture) {
   glActiveTexture(GL_TEXTURE14);

@@ -1,4 +1,5 @@
-import { BLACK, BLUE, CREAM, GLASS, GOLD, GREY, MAT, type Part, STEEL, type Thing, WHITE, WOOD, box, lying, on, pick, turned, vary } from "./fitParts";
+import { BLACK, BLUE, CREAM, GLASS, GOLD, GREY, MAT, type Part, STEEL, type Thing, WHITE, WOOD, box, good, lying, on, pick, turned, vary } from "./fitParts";
+import { GOODS, type Good, type GoodName, PAINTS, bayOf } from "./goods";
 
 /**
  * What stands in the shops and the pubs, each a thing made of parts (fitParts.ts): its front to +z, its back to a wall or
@@ -77,13 +78,52 @@ export const shopCounter = (w: number, front: number, kind: "plain" | "glass" | 
       ...row(n, (i) => on([...what(seed, i)], cx + (i + 0.5) * (cw / n) - cw / 2, 0.75, 0.08)).flat(), ...row(n, (i) => on([...what(seed + 3, i)], cx + (i + 0.5) * (cw / n) - cw / 2, 0.75, -0.14)).flat()] : []),
     ...(cabinet ? !served ? [] : [box(w / 2 - 0.36, 1, 0, 0.74, 0.04, 0.72, WOOD), ...till(w / 2 - 0.42, 1.04, -0.05)] : [box(0, 1, 0, w + 0.05, 0.045, 0.72, WOOD), ...till(w * 0.24, 1.045, -0.05)]),
     ...(kind === "screen" ? [box(0, 1.2, 0.12, w, 0.8, 0.014, GLASS), ...[-1, 1].map((e): Part => box((e * w) / 2, 1.045, 0.12, 0.04, 0.96, 0.05, STEEL)), box(0, 2, 0.12, w, 0.05, 0.06, STEEL)] : []),
-    ...(kind === "plain" && w > 1.2 ? [box(-w * 0.3, 1.045, 0.16, 0.34, 0.16, 0.2, pick(PACKS, seed, 1, 1)), ...row(5, (i, at): Part => box(-w * 0.3 + at * 0.28, 1.2, 0.16, 0.05, 0.06, 0.16, pick(PACKS, seed, 2, i)))] : []),
+    ...(kind === "plain" && w > 1.2 ? [box(-w * 0.3, 1.045, 0.16, 0.34, 0.16, 0.2, pick(PACKS, seed, 1, 1)), ...printedFor ? row(6, (i): Part => good((["chocMilk", "chocDark", "chocOrange"] as const)[(i + seed) % 3], -w * 0.3 + (i % 2 ? 0.085 : -0.085), 1.205 + Math.floor(i / 2) * 0.03, 0.25 - Math.floor(i / 2) * 0.05)) : row(5, (i, at): Part => box(-w * 0.3 + at * 0.28, 1.2, 0.16, 0.05, 0.06, 0.16, pick(PACKS, seed, 2, i)))] : []),
   ] };
 };
 
 // --- shops: shelves. Packets, tins and bottles in rows, a few gone
+/** The shop being filled with printed goods (goods.ts), under ERYRI; none, and its shelves have plain blocks on them. */
+let printedFor: string | undefined;
+/** Whatever `f` lays out, with printed goods of the sort a shop for `use` has. */
+export function withPrintedGoods<T>(use: string | undefined, f: () => T): T {
+  const was = printedFor;
+  printedFor = use;
+  try {
+    return f();
+  } finally {
+    printedFor = was;
+  }
+}
+/** A shelf of goods, their fronts `z` forward of its middle: a few of each side by side, what's low stacked, and one here and there sold. */
+export function printedShelf(range: readonly GoodName[], seed: number, k: number, w: number, y: number, z: number, tall: number, plainer: boolean): Part[] {
+  const fit = range.filter((n) => GOODS[n].h <= tall), out: Part[] = [];
+  if (!fit.length) return out;
+  let next = Math.floor(vary(seed, k, 0) * fit.length);
+  for (let x = -w / 2 + 0.03, i = 0; i < 40; i++) {
+    const name = fit[next++ % fit.length], g: Good = GOODS[name], step = g.w + (g.kind === "box" ? 0.006 : 0.012), room = w / 2 - 0.02 - x;
+    if (room < step) { if (fit.some((n) => GOODS[n].w + 0.012 < room) && i < 39) continue; break; }
+    const n = Math.max(1, Math.min(Math.floor(room / step), Math.round((0.24 + vary(seed, k + 1, i) * 0.3) / step)));
+    const stacks = g.kind === "tin" || g.kind === "can" || (g.kind === "box" && g.h < 0.13), high = stacks ? Math.max(1, Math.min(4, Math.floor((tall - 0.02) / g.h))) : 1;
+    for (let j = 0; j < n; j++) {
+      const some = high - (high > 1 && vary(seed, k + 2, i * 9 + j) < 0.35 ? 1 : 0);
+      if (vary(seed, k + 3, i * 9 + j) < 0.05) continue;
+      for (let q = 0; q < some; q++) {
+        const askew = g.kind === "box" || g.kind === "bag" ? (vary(seed + q, k + 4, i * 9 + j) - 0.5) * (plainer ? 0 : 0.09) : (vary(seed + q, k + 4, i * 9 + j) - 0.5) * 0.7;
+        out.push(good(name, x + (j + 0.5) * step, y + q * g.h, z - g.d / 2 - vary(seed + q, k + 5, i * 9 + j) * 0.018, askew, plainer));
+      }
+    }
+    // (its price, on the shelf's edge)
+    if (!plainer) out.push(box(x + (n * step) / 2, y - 0.03, z + 0.052, 0.062, 0.034, 0.003, vary(seed, k + 6, i) < 0.22 ? 0xf2d43a : 0xfafaf6));
+    x += n * step + 0.012;
+  }
+  return out;
+}
+/** A shelf's edge: yellow, or behind printed prices grey. */
+const edge = () => (printedFor ? 0xb9bfc4 : 0xf2d43a);
 type Sort = "packets" | "tins" | "bottles" | "small";
-const stock = (seed: number, k: number, w: number, y: number, z: number, tall: number, deep: number, sort: Sort, hexes: readonly number[] = PACKS, coarse = false): Part[] => {
+const stock = (seed: number, k: number, w: number, y: number, z: number, tall: number, deep: number, sort: Sort, hexes: readonly number[] = PACKS, coarse = false, cold = false): Part[] => {
+  if (printedFor) return printedShelf(bayOf(printedFor, seed, cold), seed, k, w, y, z + deep / 2 + 0.03, tall, coarse);
   const out: Part[] = [];
   // (a hall's worth of shelves: a run of the same thing is one block)
   if (coarse) return row(Math.max(1, Math.round(w / 0.3)), (i): Part => { const n = Math.max(1, Math.round(w / 0.3)); return box((i + 0.5) * (w / n) - w / 2, y, z, w / n - 0.03, tall * (0.55 + vary(seed, k, i) * 0.4), deep, pick(hexes, seed, k + 1, Math.floor(i / 3))); });
@@ -100,16 +140,17 @@ const stock = (seed: number, k: number, w: number, y: number, z: number, tall: n
 /** Shelves against a wall, `shelves` of them. */
 export const wallShelves = (w: number, seed: number, sort: Sort = "packets", hexes: readonly number[] = PACKS, frame = WHITE, coarse = false, shelves = 5): Thing => ({ w, d: 0.45, parts: [
   box(0, 0, -0.19, w, 2.05, 0.03, frame), box(0, 0, 0, w, 0.12, 0.4, frame), box(-w / 2 + 0.012, 0, 0, 0.024, 2.05, 0.4, frame), box(w / 2 - 0.012, 0, 0, 0.024, 2.05, 0.4, frame),
-  ...row(shelves, (k): Part[] => { const gap = 1.85 / shelves, y = 0.14 + k * gap; return [box(0, y - 0.02, 0, w - 0.04, 0.02, 0.36, frame), box(0, y - 0.03, 0.185, w - 0.04, 0.035, 0.008, 0xf2d43a), ...stock(seed, k * 7, w - 0.06, y, 0.04, gap - 0.05, 0.2, sort, hexes, coarse)]; }).flat()] });
+  ...row(shelves, (k): Part[] => { const gap = 1.85 / shelves, y = 0.14 + k * gap; return [box(0, y - 0.02, 0, w - 0.04, 0.02, 0.36, frame), box(0, y - 0.03, 0.185, w - 0.04, 0.035, 0.008, edge()), ...stock(seed, k * 7, w - 0.06, y, 0.04, gap - 0.05, 0.2, sort, hexes, coarse)]; }).flat()] });
 /** Shelves in the middle of the floor, stocked on both sides, with a full end. */
 export const island = (w: number, seed: number, sort: Sort = "packets", hexes: readonly number[] = PACKS, coarse = false): Thing => ({ w, d: 0.95, parts: [
   box(0, 0, 0, w, 0.14, 0.88, GREY), box(0, 0.14, 0, w, 1.36, 0.04, WHITE), ...[-1, 1].map((e): Part => box((e * w) / 2, 0, 0, 0.03, 1.5, 0.5, STEEL)),
-  ...[0, 1, 2].flatMap((k): Part[] => { const y = 0.16 + k * 0.45; return [-1, 1].flatMap((e): Part[] => [box(0, y - 0.02, e * 0.21, w, 0.02, 0.38, WHITE), box(0, y - 0.03, e * 0.405, w, 0.035, 0.008, 0xf2d43a), ...stock(seed + e, k * 7 + 3, w - 0.04, y, e * 0.27, 0.36, 0.18, sort, hexes, coarse).map((p): Part => (e < 0 ? [p[0], p[1], 2 * e * 0.27 - p[2], ...(p.slice(3) as [number, number, number, number])] : p) as Part)]); })] });
+  ...[0, 1, 2].flatMap((k): Part[] => { const y = 0.16 + k * 0.45; return [-1, 1].flatMap((e): Part[] => [box(0, y - 0.02, e * 0.21, w, 0.02, 0.38, WHITE), box(0, y - 0.03, e * 0.405, w, 0.035, 0.008, edge()), ...stock(seed + e, k * 7 + 3, w - 0.04, y, e * 0.27, 0.36, 0.18, sort, hexes, coarse).map((p): Part => (e < 0 && p[7] === 4 ? [p[0], p[1], 2 * e * 0.27 - p[2], 0, 0, p[5] + Math.PI, p[6], 4, p[8]] : e < 0 ? [p[0], p[1], 2 * e * 0.27 - p[2], ...(p.slice(3) as [number, number, number, number])] : p) as Part)]); })] });
 export const drinksFridge = (w: number, seed: number, coarse = false): Thing => ({ w, d: 0.75, parts: [
   box(0, 0, -0.3, w, 2.05, 0.06, WHITE), box(-w / 2 + 0.03, 0, 0, 0.06, 2.05, 0.66, WHITE), box(w / 2 - 0.03, 0, 0, 0.06, 2.05, 0.66, WHITE), box(0, 0, 0, w - 0.13, 0.22, 0.64, GREY), box(0, 1.85, 0, w + 0.004, 0.204, 0.68, pick([0xc23b2e, 0x2f5f9e, 0x2f7a45], seed, 1, 1)), box(0, 1.835, 0.24, w - 0.14, 0.015, 0.05, 0xf4f8ff, glow),
-  ...[0, 1, 2, 3].flatMap((k): Part[] => [box(0, 0.24 + k * 0.4, -0.04, w - 0.12, 0.015, 0.48, STEEL), ...stock(seed, k * 5, w - 0.16, 0.255 + k * 0.4, 0.1, 0.33, 0.1, k === 3 ? "tins" : "bottles", [0xc23b2e, 0xd9782f, 0x3f7d4c, 0x2b2b30, 0xcfe0ea, 0x2f5f9e, 0xe8c02c], coarse)]),
+  ...[0, 1, 2, 3].flatMap((k): Part[] => [box(0, 0.24 + k * 0.4, -0.04, w - 0.12, 0.015, 0.48, STEEL), ...stock(seed, k * 5, w - 0.16, 0.255 + k * 0.4, 0.1, 0.33, 0.1, k === 3 ? "tins" : "bottles", [0xc23b2e, 0xd9782f, 0x3f7d4c, 0x2b2b30, 0xcfe0ea, 0x2f5f9e, 0xe8c02c], coarse, true)]),
   ...row(Math.max(1, Math.round(w / 0.7)), (i): Part[] => { const n = Math.max(1, Math.round(w / 0.7)), x = (i + 0.5) * ((w - 0.1) / n) - (w - 0.1) / 2; return [box(x, 0.23, 0.33, (w - 0.1) / n - 0.02, 1.6, 0.012, GLASS), box(x + (w - 0.1) / n / 2 - 0.04, 0.8, 0.35, 0.02, 0.4, 0.03, STEEL)]; }).flat()] });
-export const papers = (seed: number): Thing => ({ w: 1.1, d: 0.5, parts: [box(0, 0, -0.1, 1.1, 1.5, 0.2, 0xb3261e), ...[0, 1, 2].flatMap((k) => row(4, (i): Part[] => [box((i - 1.5) * 0.26, 0.2 + k * 0.42, 0.06 + (2 - k) * 0.05, 0.23, 0.32, 0.05, 0xece8de), box((i - 1.5) * 0.26, 0.42 + k * 0.42, 0.088 + (2 - k) * 0.05, 0.2, 0.07, 0.004, pick([0xb3261e, BLACK, 0x24408c], seed, k, i)), box((i - 1.5) * 0.26, 0.24 + k * 0.42, 0.088 + (2 - k) * 0.05, 0.13, 0.14, 0.004, pick(PACKS, seed, k + 4, i))]).flat())] });
+const PAPERS: GoodName[][] = [["newspaper", "tabloid", "newspaper"], ["magWalks", "magCars", "magFood", "magGarden", "magRugby"], ["magGarden", "magRugby", "magWalks", "magFood", "magCars"]];
+export const papers = (seed: number): Thing => printedFor ? { w: 1.3, d: 0.6, parts: [box(0, 0, -0.18, 1.3, 1.62, 0.1, 0x3a3f45), ...PAPERS.flatMap((names, k): Part[] => { const y = 0.18 + k * 0.46, z = 0.2 - k * 0.09, step = k ? 0.235 : 0.36, n = k ? 5 : 3; return [box(0, y - 0.03, z - 0.09, 1.24, 0.025, 0.24, WOOD), box(0, y - 0.03, z + 0.03, 1.24, 0.075, 0.012, WOOD), ...row(n, (i): Part[] => [0, 1].map((q) => good(names[(i + seed) % names.length], (i - (n - 1) / 2) * step, y, z - q * 0.03))).flat()]; })] } : ({ w: 1.1, d: 0.5, parts: [box(0, 0, -0.1, 1.1, 1.5, 0.2, 0xb3261e), ...[0, 1, 2].flatMap((k) => row(4, (i): Part[] => [box((i - 1.5) * 0.26, 0.2 + k * 0.42, 0.06 + (2 - k) * 0.05, 0.23, 0.32, 0.05, 0xece8de), box((i - 1.5) * 0.26, 0.42 + k * 0.42, 0.088 + (2 - k) * 0.05, 0.2, 0.07, 0.004, pick([0xb3261e, BLACK, 0x24408c], seed, k, i)), box((i - 1.5) * 0.26, 0.24 + k * 0.42, 0.088 + (2 - k) * 0.05, 0.13, 0.14, 0.004, pick(PACKS, seed, k + 4, i))]).flat())] });
 export const poster = (seed: number, hexes: readonly number[] = PACKS): Thing => ({ w: 0.9, d: 0.06, parts: [box(0, 1.15, 0, 0.84, 1.15, 0.02, STEEL), box(0, 1.18, 0.008, 0.78, 1.09, 0.012, pick(hexes, seed, 1, 1)), box(0, 1.98, 0.016, 0.6, 0.12, 0.004, 0xf6f3e8), box(0, 1.8, 0.016, 0.44, 0.05, 0.004, 0xf6f3e8), turned(0, 1.35, 0.012, 0.13, 0.32, pick(hexes, seed, 1, 5), MAT.plain, 0.09, 12)].map((p, i) => (i === 4 ? box(0, 1.32, 0.016, 0.42, 0.38, 0.004, pick(hexes, seed, 2, 5)) : p)) });
 export const plantPot = (seed: number): Thing => ({ w: 0.55, d: 0.55, parts: [turned(0, 0, 0, 0.14, 0.34, pick([CREAM, 0x8a5a44, 0x3a3f45], seed, 1, 1), MAT.plain, 0.19, 12), turned(0, 0.33, 0, 0.17, 0.015, 0x33251b), ...row(9, (i): Part => { const a = i * 2.4, r = 0.05 + vary(seed, 2, i) * 0.14; return turned(Math.cos(a) * r, 0.34 + (i % 3) * 0.06, Math.sin(a) * r, 0.012, 0.5 + vary(seed, 3, i) * 0.4, i % 2 ? 0x4f7d46 : 0x6a9656, MAT.plain, 0.06, 5); })] });
 const seatBack = (hex: number): Part[] => [box(0, 0.46, 0, 0.46, 0.07, 0.46, hex, cloth), box(0, 0.53, -0.21, 0.46, 0.45, 0.06, hex, cloth)];
@@ -150,7 +191,7 @@ export const cakes = (seed: number, i: number): Part[] => { const t = Math.floor
 export const meat = (seed: number, i: number): Part[] => { const t = Math.floor(vary(seed, 1, i) * 4); return [box(0, 0, 0, 0.22, 0.015, 0.18, WHITE), ...(t === 0 ? row(4, (j): Part => box((j - 1.5) * 0.05, 0.015, 0, 0.042, 0.05, 0.14, 0xa8323a)) : t === 1 ? row(5, (j): Part => lying(0, 0.015, (j - 2) * 0.033, 0.016, 0.18, 0xb86a5a, MAT.plain, "x", 6)) : t === 2 ? [lying(0, 0.015, 0, 0.055, 0.2, 0x8c2a30, MAT.plain, "x", 10), lying(0, 0.012, 0, 0.058, 0.03, 0xf0e4d4, MAT.plain, "x", 10)] : [box(0, 0.015, 0, 0.18, 0.05, 0.13, 0xc4584f), box(0, 0.065, 0, 0.18, 0.012, 0.13, 0xf0d8c8)])]; };
 export const hangingMeat = (w: number): Thing => ({ w, d: 0.4, parts: [lying(0, 1.95, 0, 0.018, w, STEEL, metal, "x", 6), ...row(Math.floor(w / 0.3), (i): Part[] => { const x = -w / 2 + 0.2 + i * 0.3; return [turned(x, 1.82, 0, 0.006, 0.13, STEEL, metal, 0.006, 4), ...(i % 3 === 1 ? row(4, (k): Part => turned(x, 1.24 + k * 0.145, 0, 0.02, 0.14, 0xa8584a, MAT.plain, 0.02, 7)) : [turned(x, 1.2, 0, 0.09, 0.3, 0xa8323a, MAT.plain, 0.12, 9), turned(x, 1.5, 0, 0.12, 0.32, 0xb8564c, MAT.plain, 0.03, 9)])]; }).flat()] });
 export const flowers = (seed: number, w = 1.5): Thing => ({ w, d: 0.95, parts: [box(0, 0, -0.28, w, 0.6, 0.36, WOOD), box(0, 0, 0.12, w, 0.3, 0.44, WOOD), ...row(Math.floor(w / 0.3) * 2, (i): Part[] => { const n = Math.floor(w / 0.3), back = i < n, x = ((i % n) + 0.5) * (w / n) - w / 2, y = back ? 0.6 : 0.3, z = back ? -0.28 : 0.14, hex = pick([0xd9486a, 0xf2c83a, 0xf4f0e6, 0x8a4aa8, 0xe8743a, 0xc42f3a, 0xf0a6c0], seed, 1, i); return [turned(x, y, z, 0.075, 0.24, pick([STEEL, 0x3a4a44, CREAM], seed, 2, i), undefined, 0.11, 10), ...row(7, (j): Part[] => { const a = j * 2.4, r = j ? 0.035 + (j % 3) * 0.03 : 0, h = 0.2 + vary(seed, i, j) * 0.12; return [turned(x + Math.cos(a) * r, y + 0.2, z + Math.sin(a) * r, 0.005, h, 0x4f7d46, MAT.plain, 0.005, 4), turned(x + Math.cos(a) * r, y + 0.18 + h, z + Math.sin(a) * r, 0.012, 0.035, hex, MAT.plain, 0.036, 6)]; }).flat()]; }).flat()] });
-export const paintWall = (w: number, seed: number): Thing => ({ w, d: 0.45, parts: [box(0, 0, -0.19, w, 2.05, 0.03, GREY), ...[0.1, 0.55, 1, 1.45].flatMap((y, k): Part[] => [box(0, y, 0, w, 0.025, 0.38, STEEL), ...row(Math.floor(w / 0.2), (i): Part[] => (vary(seed, k, i) < 0.1 ? [] : [turned(-w / 2 + 0.11 + i * 0.2, y + 0.025, 0.03, 0.085, 0.19, 0xe8e8e4, metal, 0.085, 12), box(-w / 2 + 0.11 + i * 0.2, y + 0.07, 0.112, 0.11, 0.1, 0.008, pick(PACKS, seed, k + 4, i))])).flat()])] });
+export const paintWall = (w: number, seed: number): Thing => ({ w, d: 0.45, parts: [box(0, 0, -0.19, w, 2.05, 0.03, GREY), ...[0.1, 0.55, 1, 1.45].flatMap((y, k): Part[] => [box(0, y, 0, w, 0.025, 0.38, STEEL), ...printedFor ? printedShelf(PAINTS, seed, k * 9, w - 0.04, y + 0.025, 0.17, 0.41, false) : row(Math.floor(w / 0.2), (i): Part[] => (vary(seed, k, i) < 0.1 ? [] : [turned(-w / 2 + 0.11 + i * 0.2, y + 0.025, 0.03, 0.085, 0.19, 0xe8e8e4, metal, 0.085, 12), box(-w / 2 + 0.11 + i * 0.2, y + 0.07, 0.112, 0.11, 0.1, 0.008, pick(PACKS, seed, k + 4, i))])).flat()])] });
 export const carpetRolls = (w: number, seed: number): Thing => ({ w, d: 0.7, parts: row(Math.floor(w / 0.28), (i): Part => turned(-w / 2 + 0.15 + i * 0.28, 0, (i % 2) * 0.1 - 0.05, 0.13, 1.7 + vary(seed, 1, i) * 0.4, pick([0x8c8272, 0x6a7a88, 0x7a4a42, 0xa89a80, 0x4c5a4a], seed, 2, i), MAT.carpet, 0.13, 12)) });
 export const roomSet = (seed: number): Thing => { const hex = pick([0x6a7f8c, 0x8c5a4a, 0x5f6f5a, 0xb0a48c], seed, 1, 1); return { w: 2.6, d: 2.4, parts: [box(0, 0.002, 0.1, 2.4, 0.012, 2.1, pick([0x9a8f7c, 0x7a3f3a, 0x4a5a6a], seed, 1, 2), MAT.carpet), box(0, 0.1, -0.7, 2, 0.32, 0.85, hex, cloth), box(0, 0.42, -1.05, 2, 0.46, 0.18, hex, cloth), ...[-0.48, 0.48].map((x): Part => box(x, 0.42, -0.66, 0.9, 0.12, 0.72, hex, cloth)), ...[-1, 1].map((e): Part => box(e * 0.94, 0.42, -0.7, 0.16, 0.22, 0.85, hex, cloth)), box(-0.62, 0.56, -0.92, 0.36, 0.34, 0.12, pick(CLOTH, seed, 2, 2), cloth), box(0, 0.38, 0.4, 1, 0.04, 0.55, WOOD), ...on(legs(0.95, 0.5, 0.38, OAK), 0, 0, 0.4), turned(0, 0.42, 0.4, 0.05, 0.16, 0x3f6470, MAT.plain, 0.07), turned(1.12, 0, -0.95, 0.13, 0.02, BLACK), turned(1.12, 0.02, -0.95, 0.012, 1.4, BLACK, metal, 0.012, 6), turned(1.12, 1.38, -0.95, 0.17, 0.22, WARM, glow, 0.11, 14)] }; };
 export const bedSet = (seed: number): Thing => ({ w: 2.3, d: 2.2, parts: [box(0, 0, 0, 1.5, 0.32, 2, OAK, wood), box(0, 0.32, 0.02, 1.46, 0.2, 1.94, 0xf2efe6, cloth), box(0, 0.5, 0.32, 1.54, 0.09, 1.34, pick(CLOTH, seed, 1, 1), cloth), ...[-0.36, 0.36].map((x): Part => box(x, 0.52, -0.72, 0.6, 0.13, 0.38, 0xfaf8f2, cloth)), box(0, 0, -1.03, 1.6, 1.1, 0.07, OAK, wood), box(0.98, 0, -0.85, 0.42, 0.5, 0.38, OAK, wood), turned(0.98, 0.5, -0.85, 0.05, 0.18, CREAM), turned(0.98, 0.66, -0.85, 0.13, 0.17, WARM, glow, 0.08, 12)] });
