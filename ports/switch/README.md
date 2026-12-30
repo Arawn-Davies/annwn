@@ -36,8 +36,8 @@ are in `sd:/switch/ardudwy/builds/`, the last two of them; hold L as it opens fo
 
 For trying one build after another, put each up with `restart` (`node server/release.ts game abc1234 restart`). A game the
 launcher started asks the server for one every ten seconds. When there is, it says so, saves, closes, and opens the launcher,
-which fetches the new build and starts it. It does that once for each build. One put up without `restart` leaves everybody
-playing.
+which fetches the new build and starts it. That one goes straight back into the game, not to its title. It does that once
+for each build. One put up without `restart` leaves everybody playing, and started by hand it's the title as ever.
 
 A copy made for you by the server (`Annwn-NAME.nro`) has both inside it already, and needs no `server.txt`. The console
 has to be on Wi-Fi.

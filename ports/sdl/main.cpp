@@ -267,8 +267,8 @@ float axis(SDL_GameController* pad, SDL_GameControllerAxis a) {
 #ifdef __SWITCH__
 /** The last of what's been printed, kept in memory as well as on the card: a debugger can read it while the game's played
  * (it goes round: logAt is how much there's been in all). */
-char logKept[1 << 16];
-size_t logAt = 0;
+__attribute__((used)) char logKept[1 << 16];  // (nothing here reads it: it'd be left out of the program)
+__attribute__((used)) size_t logAt = 0;
 static ssize_t (*toCard)(struct _reent*, void*, const char*, size_t) = nullptr;
 static ssize_t keepLog(struct _reent* r, void* card, const char* s, size_t n) {
   for (size_t k = 0; k < n; k++) logKept[(logAt + k) % sizeof logKept] = s[k];
@@ -448,10 +448,12 @@ int main(int argc, char** argv) {
   setvbuf(stderr, nullptr, _IONBF, 0);
   toCard = stdout->_write, stdout->_write = keepLog;
   if (std::ifstream was(BEFORE, std::ios::binary | std::ios::ate); was) {
-    const std::streamoff size = was.tellg(), from = std::max<std::streamoff>(0, size - 1500);
-    was.seekg(from);
+    // (how it started and how it ended)
+    const std::streamoff size = was.tellg();
     std::string line;
-    if (from) std::getline(was, line);
+    was.seekg(0);
+    while (was.tellg() < 8000 && std::getline(was, line)) std::printf("before: %s\n", line.c_str());
+    if (const std::streamoff at = was.tellg(); at >= 0 && at < size - 3000) was.seekg(size - 3000), std::getline(was, line), std::puts("before: ...");
     while (std::getline(was, line)) std::printf("before: %s\n", line.c_str());
   }
   {
@@ -787,6 +789,9 @@ int main(int argc, char** argv) {
   const char *as = std::getenv("ARDUDWY_RUNNING"), *shelf = std::getenv("ARDUDWY_BUILDS");  // (a check of it, not on a Switch)
   const std::string thisFile = as ? as : "", buildsDir = shelf ? shelf : "";
 #endif
+  // (started again for this build while someone was playing: straight back into the game, not to its title)
+  const bool back = builds::startedAgain({buildsDir, "", "", ""}, builds::numberIn(thisFile));
+  if (back) std::printf("started again for this build: straight in\n"), cfg.straightIn = true;
   auto newBuild = std::make_unique<NewBuild>(thisFile, buildsDir, cfg.serverUrl, cfg.serverKey);
   double againAt = 0;
   bool startAgain = false;
@@ -1370,6 +1375,9 @@ int main(int argc, char** argv) {
     }
     cfg.startX = cfg.startZ = cfg.startYaw = NAN;
     cfg.startMinutes = -1;
+#ifdef ARDUDWY_CONSOLE
+    if (back) cfg.straightIn = false;  // (that was for the first of them)
+#endif
     cfg.commands.clear();
     presses.clear();
   }

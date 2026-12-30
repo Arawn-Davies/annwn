@@ -51,4 +51,8 @@ uint64_t numberIn(const std::string& file);
  * or 0. Once for each, or one that won't come would have it start again for ever. */
 uint64_t again(const Shelf& shelf, const std::string& server, const std::string& key, uint64_t running);
 
+/** For the game as it starts (build number `running`): whether it's the one a game's just been started again for, and so
+ * goes straight in and not to its title. The first time it's asked, and within minutes: not one started by hand. */
+bool startedAgain(const Shelf& shelf, uint64_t running);
+
 }  // namespace builds

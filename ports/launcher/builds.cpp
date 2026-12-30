@@ -1,5 +1,6 @@
 #include "builds.h"
 
+#include <ctime>
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -115,6 +116,21 @@ uint64_t builds::numberIn(const std::string& file) {
   return end == std::string::npos || end < name ? 0 : numbered(file.substr(name, end - name), "");
 }
 
+// The last build a game was told to start again for, and when that was ("came", once it's been started): asked.txt
+static uint64_t askedFor(const builds::Shelf& shelf, std::string* when = nullptr) {
+  std::string said;
+  if (!wholeFile(shelf.dir + "asked.txt", said)) return 0;
+  const size_t end = said.find(' ');
+  if (when && end != std::string::npos) *when = said.substr(end + 1);
+  return std::strtoull(said.c_str(), nullptr, 10);
+}
+static bool noteAsked(const builds::Shelf& shelf, uint64_t number, const std::string& when) {
+  const std::string said = std::to_string(number) + " " + when;
+  std::FILE* f = openFile(shelf.dir + "asked.txt", "wb");
+  const bool wrote = f && std::fwrite(said.data(), 1, said.size(), f) == said.size();
+  return f && std::fclose(f) == 0 && wrote;
+}
+
 uint64_t builds::again(const Shelf& shelf, const std::string& server, const std::string& key, uint64_t running) {
   if (!running) return 0;
   const net::Reply list = net::get(server + "game/latest.json", key);
@@ -124,12 +140,7 @@ uint64_t builds::again(const Shelf& shelf, const std::string& server, const std:
   const auto word = [&](const char* name) { return mine.contains(name) && mine[name].is_string() ? mine[name].get<std::string>() : std::string(); };
   const Build b = read(shelf, word("text"), word("sig"));
   if (!b.restart || b.number <= running) return 0;
-  const std::string at = shelf.dir + "asked.txt", number = std::to_string(b.number);
-  std::string before;
-  if (wholeFile(at, before) && before == number) return 0;
-  std::FILE* f = openFile(at, "wb");
-  const bool wrote = f && std::fwrite(number.data(), 1, number.size(), f) == number.size();
-  return (f && std::fclose(f) != 0) || !wrote ? 0 : b.number;
+  return askedFor(shelf) == b.number || !noteAsked(shelf, b.number, std::to_string(std::time(nullptr))) ? 0 : b.number;
 }
 
 builds::Got builds::fetch(const Shelf& shelf, const std::string& server, const std::string& key, Going& going) {
@@ -194,4 +205,13 @@ builds::Got builds::fetch(const Shelf& shelf, const std::string& server, const s
     return {true, ""};
   }
   return {false, "The new build came damaged, twice."};
+}
+
+bool builds::startedAgain(const Shelf& shelf, uint64_t running) {
+  std::string when;
+  if (!running || askedFor(shelf, &when) != running || when == "came") return false;
+  noteAsked(shelf, running, "came");
+  // (no time: a build from before this one was asked)
+  const long long since = when.empty() ? 0 : std::time(nullptr) - std::atoll(when.c_str());
+  return since >= 0 && since < 600;
 }

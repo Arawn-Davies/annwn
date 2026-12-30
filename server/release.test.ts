@@ -134,6 +134,25 @@ test.skipIf(!hasCurl)("the launcher fetches the latest, once, and keeps the one 
   expect(await run()).toBe("not|The new build came damaged, twice.|five sound|four sound");
 }, 60_000);
 
+test.skipIf(!hasCurl)("the build a game was started again for goes straight in, that once and not when it's started by hand", async () => {
+  const shelf = `${mkdtempSync(join(dir, "shelf-"))}/`;
+  const run = async (what: string[]) => (await promisify(execFile)(program(), what)).stdout.trim();
+  const came = (number: string) => run(["came", shelf, `sdmc:/switch/ardudwy/builds/${number}.nro`]);
+  const again = () => run(["again", shelf, "switch", ".nro", modulus, root, friend, "sdmc:/switch/ardudwy/builds/93000.nro"]);
+  writeFileSync(join(game, "Annwn.nro"), build(24));
+  release(game, "now", key, 94_000, true);
+  expect(await came("94000")).toBe("no");  // (nobody was started again for it)
+  expect(await again()).toBe("again 94000");
+  expect(await came("93000")).toBe("no");  // (the one before, started instead)
+  expect(await came("94000")).toBe("straight in");
+  expect(await came("94000")).toBe("no");
+  expect(await again()).toBe("no");  // (and that it was asked for once is still known)
+  writeFileSync(join(shelf, "asked.txt"), "94000");  // (as the builds before this one left it)
+  expect(await came("94000")).toBe("straight in");
+  writeFileSync(join(shelf, "asked.txt"), `94000 ${Math.floor(Date.now() / 1000) - 3600}`);  // (it never came, an hour ago)
+  expect(await came("94000")).toBe("no");
+});
+
 test.skipIf(!hasCurl)("a game that's running starts again for a newer build that says to, once", async () => {
   const shelf = `${mkdtempSync(join(dir, "shelf-"))}/`;
   const run = async (running: string) => (await promisify(execFile)(program(), ["again", shelf, "switch", ".nro", modulus, root, friend, running])).stdout.trim();
