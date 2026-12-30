@@ -1,3 +1,4 @@
+import { createBlaze } from "../combat/ablaze";
 import { gardens, gardenSolids } from "../world/gardens";
 import { infillBlocks } from "./infill";
 import { contactShade } from "../render/contactShade";
@@ -989,12 +990,14 @@ const others = createTogether({ add: (o) => movers.add(o), remove: (o) => movers
 });
 /** What you're called, to them; and what you and they do to each other and each other's vehicles (online.ts). */
 const called = nameKept(() => store());
+const onSomeone = createBlaze(() => airport?.fires, () => clockNow); // (someone alight: combat/ablaze.ts)
 const online = createOnline({
   others,
   game: () => combat && mounted && wrecks && you && { wrecks, combat, mounted, now: clockNow, ...you.online(), street: sameStreet },
   scene: { add: (o) => movers.add(o), remove: (o) => movers.remove(o) },
   sound: (name, at) => hearing.play(name, at),
   tell: (line) => void toChat.push([line, COLOUR]),
+  blaze: onSomeone,
 });
 /** The people and the traffic, for everyone on the server to have the same (sharedStreet.ts). */
 let sameStreet: Online["street"];
@@ -3425,7 +3428,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // you're where your car is while you drive it (so getting out is a step from there, not from where you got in)
       if (mode === "drive") lastWalkerAt = { x: car.x, z: car.z };
-      asSeen = { ...seen(at, !orbiting || !!you?.attack), dead: !!downed || undefined };
+      asSeen = { ...seen(at, !orbiting || !!you?.attack), dead: !!downed || undefined, alight: combat?.alight() || undefined };
       const until = Date.now() + 4;
       others.work(() => Date.now() >= until);
       toChat.push(...others.step(dt, cam.x, cam.z));
@@ -4136,6 +4139,9 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       },
       vehicles: () => [...(wrecks?.boxes(me.hitBoxes(), coaches?.coaches ?? []) ?? []), ...online.boxes(inHand)],
       rivals: online.rivals,
+      water: (px, pz) => surfaceOver(floorAt, px, pz),
+      dry: () => !!indoors || boating >= 0,
+      blaze: onSomeone,
       hole: (at, facing, now, scale, vehicle) => {
         if (facing) return holes.mark(at, facing, now, scale, vehicle);
         if (wetAt(floorAt, at.x, at.z)) return;
@@ -4291,6 +4297,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       explode: (x, y, z) => explode(x, y, z, clockNow),
       nuke: (at) => nuke?.detonate(at),
       muzzle: me.muzzle,
+      water: (px, pz) => surfaceOver(floorAt, px, pz),
       burn: (at, seconds) => void airport?.fires.push({ ...at, until: clockNow + seconds }),
       sound: (name, at) => hearing.play(name, at),
       did: others.did,

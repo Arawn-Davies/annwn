@@ -45,6 +45,8 @@ test("a big quake splits the ground, brings buildings down, sets off explosions 
   expect(q.cars).toBeGreaterThan(0);
   expect(q.trees).toBeGreaterThan(0);
   expect(q.burnt).toBeGreaterThan(100); // (stood in a fire the whole while)
+  // (alight yourself, the fire's on you: that's burning you already, ablaze.ts)
+  expect(run(4.5, { fires: () => [{ x: 0, y: 0, z: 0, until: 99, size: 1, car: true }] }).burnt).toBe(0);
   const causes = new Set(q.harmed.map((h) => h.cause));
   expect(causes).toEqual(new Set(["A building came down on you", "The ground opened under you", "Blown up in the earthquake", "Falling masonry"]));
   expect([...q.meshes].sort()).toEqual(["crack", "rubble"]);

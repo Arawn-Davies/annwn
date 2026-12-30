@@ -32,7 +32,7 @@ function two(kinds: { dai?: CarKind; gwen?: CarKind } = {}) {
     const kept = nameKept(() => undefined);
     const them = createTogether({ add: (o) => scene.add(o), remove: (o) => scene.remove(o), placeOf: () => ({ x: 0, z: 0 }), floor: () => 0, deed: (d, by) => online.deed(d, by), called: () => kept.get() });
     const online: ReturnType<typeof createOnline> = createOnline({
-      others: them, sound: (n) => void heard.push(n), tell: (l) => void told.push(l),
+      others: them, sound: (n) => void heard.push(n), tell: (l) => void told.push(l), blaze: (_at, left) => ((g.fires = left), { x: 0, y: 0, z: 0, until: left }),
       game: () => ({
         wrecks, combat, mounted, now: time, you: { x: me.x, y: 0, z: me.z, open: me.mode === "walk" && !me.down },
         car: { car: me.car, kind: me.kind, paint: 0xb4202a, driven: me.mode === "drive" },
@@ -46,7 +46,7 @@ function two(kinds: { dai?: CarKind; gwen?: CarKind } = {}) {
     const combat = createCombat({
       scene, camera, actors, graph, crowd: { capacity: 20, dress() {} }, groundHeight: () => 0, obstacles: () => undefined,
       controls: { mode: () => me.mode, player: () => me, heading: () => 0, car: () => (me.mode === "drive" ? me.car : undefined), respawn() {} },
-      respawnAt: () => ({ x, z, name: "Harlech" }), message: (t) => void said.push(t), did: them.did, rivals: online.rivals, vehicles: () => [...wrecks.boxes([], []), ...online.boxes(inHand)],
+      respawnAt: () => ({ x, z, name: "Harlech" }), message: (t) => void said.push(t), did: them.did, water: () => (g.wet ? 1 : undefined), rivals: online.rivals, vehicles: () => [...wrecks.boxes([], []), ...online.boxes(inHand)],
       wasted: (cause) => ((me.down = cause), online.died(cause)),
     });
     const wrecks = createRoadDamage({
@@ -55,7 +55,8 @@ function two(kinds: { dai?: CarKind; gwen?: CarKind } = {}) {
       units: () => undefined, shotTheirs: online.shotTheirs(inHand), tookTheirs: online.tookTheirs,
     });
     const mounted = createMounted({ add: (o) => scene.add(o), ground: () => 0, solids: () => undefined, cars: () => [], wreckCar: () => {}, parked: () => [...wrecks.targets(), ...online.targets()], combat, explode: () => void bangs.push(time), sound: () => {}, did: them.did });
-    return { name, me, scene, camera, them, online, combat, wrecks, mounted, vehicles, poses, said, told, heard, bangs, call: kept.set, coming: [] as { at: number; text: string }[], on: true };
+    const g = { wet: false, fires: 0 };
+    return { name, g, me, scene, camera, them, online, combat, wrecks, mounted, vehicles, poses, said, told, heard, bangs, call: kept.set, coming: [] as { at: number; text: string }[], on: true };
   };
   const dai = game("Dai", 0, 0, kinds.dai ?? "hatchback"), gwen = game("Gwen", 0, -10, kinds.gwen ?? "suv"), both = [dai, gwen];
   const run = (seconds: number, each: (t: number) => void = () => {}) => {
@@ -74,7 +75,7 @@ function two(kinds: { dai?: CarKind; gwen?: CarKind } = {}) {
         mesh.position.set(me.car.x, 0, me.car.z);
         mesh.rotation.y = me.car.heading;
         const seen = { map: "a", ...(driving ? { how: "in" as const, ...footOf(me.car, 0, 0), ride: rideOf("car", me.kind, mesh, { paint: 0xb4202a }) } : { how: "walk" as const, ...footOf({ x: me.x, y: 0, z: me.z }, 0, 0) }), cars: g.online.cars(), dead: !!me.down || undefined };
-        const text = g.them.next(1 / 60, g.on ? seen : undefined, defaultLook("Female"));
+        const text = g.them.next(1 / 60, g.on ? { ...seen, alight: g.combat.alight() || undefined } : undefined, defaultLook("Female"));
         if (text) g.coming.push({ at: time + 0.05, text: server.hear(g.name, text) ?? "" });
         while (g.coming[0]?.at <= time) g.told.push(...g.them.heard(200, g.coming.shift()!.text).map(([l]) => l));
         g.told.push(...g.them.step(1 / 60, 0, 0).map(([l]) => l));
@@ -108,6 +109,38 @@ test("a shot that hits another player hurts them, and it's said who killed who",
   expect(dai.told).toContain("You killed Gwen · Pistol");
   // (down: there's nobody to hit)
   expect(dai.online.rivals()).toEqual([]);
+});
+
+test("another player's flamethrower sets you alight: seen burning, out in the water, and killed only if it's kept on you", () => {
+  const { dai, gwen, run, now } = two();
+  gwen.me.z = -7;
+  run(5);
+  let due = 0;
+  const flame = (t: number) => {
+    if (t < due) return;
+    due = t + 0.07;
+    dai.mounted.send("flame", { x: 0, y: 1.4, z: 0 }, new THREE.Vector3(0, 1.4, 0), new THREE.Vector3(0, 0, -1), now());
+  };
+  run(0.3, flame);
+  run(1.5);
+  expect(gwen.combat.alight()).toBe(true);
+  expect(gwen.combat.view().health).toBeGreaterThan(75);
+  expect(dai.g.fires).toBeGreaterThan(0); // (seen on her)
+  gwen.g.wet = true;
+  run(1.5);
+  expect(gwen.combat.alight()).toBe(false);
+  expect(dai.g.fires).toBe(0);
+  run(0.5, flame);
+  run(0.5);
+  expect(gwen.combat.alight()).toBe(false);
+  expect(gwen.me.down).toBe("");
+  gwen.g.wet = false;
+  run(2, flame);
+  expect(gwen.me.down).toBe("");
+  run(5, flame);
+  expect(gwen.me.down).toBe("Killed by Dai");
+  run(1);
+  expect(dai.told).toContain("You killed Gwen · Flamethrower");
 });
 
 test("fists too, but not through a car, nor from across the road", () => {

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { SOFT, fireMaterial } from "../world/fire";
+import { soaked } from "./ablaze";
 import { createFlameJet } from "./flameJet";
 import type { SoundName } from "../audio/catalogue";
 import { type Deed, type RoundKind, placed, pointed } from "./deeds";
@@ -85,9 +86,13 @@ export function createMounted(o: {
   parked: () => readonly Target[];
   combat: {
     blast: (at: V3, radius: number, harm: number, now: number, cause?: string, by?: string) => void;
+    /** A flame on whoever's there: they're set alight (ablaze.ts). */
+    scorch: (at: V3, now: number) => void;
     hostiles: () => readonly V3[];
     standing: () => readonly V3[];
   };
+  /** The water's surface at a place, none where it's dry: nothing's left burning on it. */
+  water?: (x: number, z: number) => number | undefined;
   explode: (x: number, y: number, z: number) => void;
   /** A nuclear bomb going off (nuke.ts). */
   nuke?: (at: V3) => void;
@@ -188,7 +193,7 @@ export function createMounted(o: {
   /** Where a flame ends: on someone, on a vehicle (enough of them and it goes up), or on what's there, which burns. */
   const lick = (at: THREE.Vector3, r: Round, met: "vehicle" | "person" | undefined, now: number) => {
     if (met === "vehicle") return riddle(at, r, met, now);
-    if (met || licked++ % 5 === 0) o.combat.blast({ x: at.x, y: at.y, z: at.z }, r.burst.radius, r.burst.harm, now);
+    if (met || licked++ % 5 === 0) o.combat.scorch({ x: at.x, y: at.y, z: at.z }, now);
     if (!met && licked % 5 === 1) show(at, r.is), tell(at, r);
   };
   const worn: { x: number; y: number; z: number; n: number; at: number }[] = [];
@@ -208,11 +213,15 @@ export function createMounted(o: {
     if (w.n % 4 === 1) heard("bump", at);
     if (w.n < MINIGUN.worth) return;
     worn.splice(worn.indexOf(w), 1);
-    burst(at, { ...r, is: r.is === "flame" ? "flame" : "rocket", burst: { radius: 4, harm: 90 } }, now);
+    const blow = { ...r, is: "rocket" as const, burst: { radius: 4, harm: 90 } };
+    // (in the flames, another player's takes the harm of them, and there's no explosion till it goes up)
+    if (r.is === "flame" && !ends(at, blow.burst.radius)) return tell(at, { ...blow, is: "flame" });
+    burst(at, blow, now);
   };
 
   /** What's seen and heard of one going off, yours or another player's. */
   const show = (at: V3, is: Model) => {
+    if (is === "flame" && soaked(at.y - 0.4, o.water?.(at.x, at.z))) return;
     if (is === "flame") return o.burn?.({ x: at.x, y: Math.max(at.y - 0.4, o.ground(at.x, at.z, at.y)), z: at.z }, 5);
     if (is !== "petrol") return o.explode(at.x, at.y, at.z);
     // (a bottle broken: fire where it lands, and round about)
@@ -229,20 +238,24 @@ export function createMounted(o: {
     tell(at, r);
     if (r.is === "nuke") return o.nuke?.({ x: at.x, y: at.y, z: at.z });
     show(at, r.is);
-    if (!harmed(at, r.burst.radius, r.burst.harm, now) || r.is !== "flame") return;
-    // (a flame's no explosion of its own: something's gone up in it)
-    show(at, "rocket");
-    o.did?.({ is: "burst", round: "rocket", at: placed(at) });
+    harmed(at, r.burst.radius, r.burst.harm, now);
   };
-  /** What it does to whoever and whatever's about: how many vehicles that's the end of. `cause`: it's another player's
-   * (no crime of yours). */
-  const harmed = (at: V3, radius: number, harm: number, now: number, cause?: string, by?: string): number => {
-    let went = 0;
+  const reached = (at: V3, radius: number) => ({
+    car: (c: V3) => Math.hypot(c.x - at.x, c.y + 1 - at.y, c.z - at.z) < radius * 0.75,
+    parked: (p: Target) => Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < p.r + radius * 0.3,
+  });
+  /** Whether something going off there would be the end of any vehicle (another player's is for their game to say). */
+  const ends = (at: V3, radius: number): boolean => {
+    const { car, parked } = reached(at, radius);
+    return o.cars().some(car) || o.parked().some((p) => !p.theirs && parked(p));
+  };
+  /** What it does to whoever and whatever's about. `cause`: it's another player's (no crime of yours). */
+  const harmed = (at: V3, radius: number, harm: number, now: number, cause?: string, by?: string) => {
+    const near = reached(at, radius);
     o.combat.blast({ x: at.x, y: at.y, z: at.z }, radius, harm, now, cause, by);
     const cars = [...o.cars()];
-    for (let i = cars.length - 1; i >= 0; i--) if (Math.hypot(cars[i].x - at.x, cars[i].y + 1 - at.y, cars[i].z - at.z) < radius * 0.75) o.wreckCar(i, at), went++;
-    for (const p of o.parked()) if (Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < p.r + radius * 0.3) p.wreck(at), (went += p.theirs ? 0 : 1);
-    return went;
+    for (let i = cars.length - 1; i >= 0; i--) if (near.car(cars[i])) o.wreckCar(i, at);
+    for (const p of o.parked()) if (near.parked(p)) p.wreck(at);
   };
 
   /** What a homing missile goes after: the aircraft after you, and whatever's about that's driven or flown. */
@@ -484,7 +497,7 @@ export function createMounted(o: {
       if (r) r.until = now;
       const at = { x: d.at[0], y: d.at[1], z: d.at[2] };
       show(at, d.round);
-      if (d.radius && d.harm) harmed(at, d.radius, d.harm, now, cause, by);
+      if (d.radius && d.harm && d.round !== "flame") harmed(at, d.radius, d.harm, now, cause, by);
     },
     /** This frame: what you're in laid on where you look, and fired; and everything in the air. `now`: game seconds.
      * `homing`: the camera you aim along, with a homing launcher in your hands. */

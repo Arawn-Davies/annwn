@@ -362,7 +362,7 @@ export function createUpheaval(o: UpheavalHost) {
         singed = 0;
         for (const b of fallen()) o.lower(b, heapTop(b)); // (its square of the map let go and come again: solid as it was)
         const me = o.player();
-        if (o.fires().some((f) => f.size && Math.abs(f.y - me.y) < 2.5 && Math.hypot(f.x - me.x, f.z - me.z) < 0.5 + f.size * 0.7)) o.scorch(7);
+        if (o.fires().some((f) => f.size && !f.car && Math.abs(f.y - me.y) < 2.5 && Math.hypot(f.x - me.x, f.z - me.z) < 0.5 + f.size * 0.7)) o.scorch(7);
       }
       stepRuins(dt);
       if (moving && rubble) {

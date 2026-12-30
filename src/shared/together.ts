@@ -82,6 +82,8 @@ export type Seen = {
   ride?: Ride;
   /** Killed, and not up yet. */
   dead?: boolean;
+  /** On fire. */
+  alight?: boolean;
   /** The vehicles their game has the running of: their own, and what's been knocked out of the traffic (online.ts). */
   cars?: CarSeen[];
   /** The people and the traffic near you both that their game has the running of (sharedStreet.ts). */
@@ -118,6 +120,7 @@ export function seenFrom(raw: unknown): Seen | undefined {
   }
   if (out.how === "in" && !out.ride) return undefined;
   if (s.dead === true) out.dead = true;
+  if (s.alight === true) out.alight = true;
   const cars = carsFrom(s.cars);
   if (cars.length) out.cars = cars;
   const street = streetFrom(s.street);

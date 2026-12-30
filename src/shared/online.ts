@@ -3,6 +3,8 @@
  * what they've done; here that's done to yours, and their vehicles are stood in your world as solid as any other
  * (loose.ts), dented, shot at and taken like them. The same for both games; together.ts carries it all there and back.
  */
+import { type Blaze, BURNS } from "../combat/ablaze";
+import type { Fire } from "../world/explosions";
 import * as THREE from "three";
 import { AIRCRAFT, type AircraftKind } from "../air/types";
 import type { Aircraft } from "../air/flight";
@@ -62,6 +64,7 @@ export type Yours = {
   wrecks: RoadDamage;
   combat: {
     hurt(amount: number, now: number, cause?: string): void;
+    light(harm: number, now: number, cause: string): void;
     theirs(d: Deed & { is: "bullet" }, now: number): void;
     join(a: Actor): boolean;
     leave(a: Actor): void;
@@ -87,6 +90,7 @@ export type Yours = {
 };
 
 export function createOnline(o: { others: Together; game: () => Yours | undefined; sound: (name: SoundName, at: V3) => void; tell: (line: string) => void;
+  /** The fire on one of them who's alight (combat/ablaze.ts). */ blaze?: Blaze;
   /** Where what's in the air after the others is drawn. */ scene?: { add: (o: THREE.Object3D) => unknown; remove: (o: THREE.Object3D) => unknown } }) {
   const { others } = o;
   let playing: { of: NonNullable<Yours["street"]>; is: StreetGame } | undefined;
@@ -108,6 +112,8 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
   const stood = new Map<string, Loose>(), left = new Map<string, number>(), ranDown = new Map<string, number>();
   /** What's on each of theirs, as last told; and how many marks the one stood here was last given. */
   const known = new Map<string, { marks: number; worn: NonNullable<CarSeen["worn"]> }>(), given = new WeakMap<Loose, number>();
+  /** The fires on those of them who're alight. */
+  const lit = new Map<string, Fire | undefined>();
   const numberOf = (l: Loose) => numbers.get(l) ?? (numbers.set(l, ++next), next);
   const keyOf = (l: Loose) => `${l.theirs!.by}/${l.theirs!.id}`;
   const name = (by: string) => others.nameOf(by);
@@ -130,7 +136,8 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
   /** Struck by `by`: what's said of you if it's the end of you. */
   const struck = (by: string, how: string, harm: number, g: Yours) => {
     blow = { by, how, at: clock };
-    g.combat.hurt(harm, g.now, `Killed by ${name(by)}`);
+    // (a flamethrower's sets you alight: it's the burning that does it, if anything does)
+    g.combat[how === "Flamethrower" && g.you.open ? "light" : "hurt"](harm, g.now, `Killed by ${name(by)}`);
   };
   const planeHit = (by: string, how: string, harm: number, g: Yours) => {
     if (!g.plane || g.plane.wrecked) return;
@@ -177,6 +184,8 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
       clock += dt;
       street.step(dt);
       sky?.show(street.aircraft(), dt);
+      for (const { key, now } of others.here()) if (now.alight && now.how !== "away") lit.set(key, o.blaze?.({ x: now.at[0], y: now.at[1], z: now.at[2] }, BURNS.lasts, lit.get(key)));
+      for (const [key, fire] of lit) if (!others.here().some((t) => t.key === key && t.now.alight && t.now.how !== "away")) o.blaze?.({ x: 0, y: 0, z: 0 }, 0, fire), lit.delete(key);
       const g = o.game();
       if (!g) return;
       const { loose } = g.wrecks, seen = new Set<string>();

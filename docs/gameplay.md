@@ -355,8 +355,10 @@ Weapons come in six slots: melee, pistols, shotguns, submachine guns, rifles and
   wreck any vehicle well inside the blast.
 - **Homing launcher.** Point it near an aircraft or a vehicle: a ring goes round what it's locked on to, and its missile
   goes after that.
-- **Flamethrower.** One long stream of flame for as long as it's held. Burns whoever's within 14 metres, and a vehicle
-  after a few seconds of it (a tank takes a lot longer).
+- **Flamethrower.** One long stream of flame for as long as it's held, reaching 14 metres. Whoever it touches is set
+  alight, and it's the burning that hurts: about half their health if it's left to burn out, all of it in four or five
+  seconds if the flames are kept on them. Going into any water puts it out, and in the water you can't be set alight. The
+  same goes for you when it's another player's. A vehicle takes a few seconds of it (a tank a lot longer).
 - **Proximity mine.** Throw it and walk away: it's live after a moment, and goes off when anyone, or anything driven,
   comes near. Up to eight at once.
 - **Nuclear launcher.** One slow, heavy round, and no more unless you find another. Where it lands, everything within 25

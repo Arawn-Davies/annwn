@@ -1,3 +1,4 @@
+import type { Alight } from "../combat/ablaze";
 import { ARMY, SHOOT } from "../combat/wanted";
 import { devastated } from "../world/devastation";
 import { newRagdoll } from "./ragdoll";
@@ -17,6 +18,8 @@ export type Actor = Pedestrian & {
   post?: {x:number;z:number};
   /** Time (s) when they can next punch or shoot. */
   readyAt?: number;
+  /** On fire (combat/ablaze.ts). */
+  alight?: Alight;
   /** An officer's number, the same in every game on the server; and who has the running of this one, if that's another
    * player's game (shared/sharedStreet.ts). `taken`: they're to be yours, for you've had to do with them. */
   id?: number;

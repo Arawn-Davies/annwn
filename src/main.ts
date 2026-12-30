@@ -1,3 +1,4 @@
+import { createBlaze } from "./combat/ablaze";
 import { gardens, gardenSolids } from "./world/gardens";
 import { setFurnished } from "./world/glass";
 import { contactShade } from "./render/contactShade";
@@ -865,6 +866,7 @@ async function start(): Promise<void> {
   /** The ground to a shot: an underpass's floor for one that's down in it. */
   const shotGround = (x: number, z: number, y?: number) => (y === undefined ? undefined : underpassFloor(unders, x, z, y)) ?? Math.max(world.groundHeight(x, z), SEA_LEVEL);
   const inHand = () => combat.current().name;
+  const onSomeone = createBlaze(() => airport.fires, () => performance.now() / 1000); // (someone alight: combat/ablaze.ts)
   const combat: ReturnType<typeof createCombat> = createCombat({
     scene,
     muzzle: () => muzzleOf(figure),
@@ -886,6 +888,9 @@ async function start(): Promise<void> {
     },
     vehicles: () => [...(wrecks?.boxes(ownBox(true), coachService.coaches) ?? []), ...online.boxes(inHand)],
     rivals: () => online.rivals(),
+    water: surfaceOver,
+    dry: () => !!indoors || boating >= 0,
+    blaze: onSomeone,
     hole: (at, facing, now, scale, vehicle) => {
       if (facing) return holes.mark(at, facing, now, scale, vehicle);
       if (wet(at.x, at.z)) return;
@@ -1887,6 +1892,7 @@ async function start(): Promise<void> {
     explode: (x, y, z) => explode(x, y, z, performance.now() / 1000),
     nuke: (at) => nuke.detonate(at),
     muzzle: () => muzzleOf(figure),
+    water: surfaceOver,
     burn: (at, seconds) => void airport.fires.push({ ...at, until: performance.now() / 1000 + seconds }),
     sound: (name, at) => hearing.play(name, at),
     did: (d) => others.did(d),
@@ -2455,6 +2461,7 @@ async function start(): Promise<void> {
     scene,
     sound: (name, at) => hearing.play(name, at),
     tell: (line) => consoleUi.print(t(line), COLOUR),
+    blaze: onSomeone,
   });
   const post = createPost((status, text) => others.heard(status, text).forEach(([line, colour]) => consoleUi.print(t(line), colour)), () => menu.model.refresh());
   titleMenu(menu.model, { saved: () => !!games.current(), load: gamesPage.load, status: gamesPage.status, save: saveNow, others: () => others.about(post.on()) });
@@ -2605,7 +2612,7 @@ async function start(): Promise<void> {
   };
   const withOthers = (dt: number, aiming: boolean) => {
     if (!post.on()) return;
-    const word = others.next(dt, menu.model.atTitle() ? undefined : { ...asSeen(aiming), dead: wastedScreen.active() || undefined }, appearance, () => online.telling()), until = performance.now() + 4;
+    const word = others.next(dt, menu.model.atTitle() ? undefined : { ...asSeen(aiming), dead: wastedScreen.active() || undefined, alight: combat.alight() || undefined }, appearance, () => online.telling()), until = performance.now() + 4;
     if (word) post.send(word);
     others.work(() => performance.now() >= until);
     for (const [line, colour] of others.step(dt, camera.position.x, camera.position.z)) consoleUi.print(t(line), colour);

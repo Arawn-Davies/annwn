@@ -1,3 +1,4 @@
+import { type Alight, type Blaze, BURNS, burn, soaked } from "./ablaze";
 import { createBulletFlight } from "./bulletFlight";
 import { POSTED } from "../shared/sharedStreet";
 import { type Deed, placed } from "./deeds";
@@ -5,7 +6,7 @@ import type { Levels } from "../world/underpass";
 import type { By, createWounds } from "./wounds";
 import * as THREE from "three";
 import type { DriveGraph } from "../npc/traffic";
-import { type Actor, type CombatEvent, HOLD, alarm, damage, newPlayer, spawnPolice, stepBehaviour } from "../npc/behaviour";
+import { type Actor, type CombatEvent, FLEE_TIME, HOLD, alarm, damage, newPlayer, spawnPolice, stepBehaviour } from "../npc/behaviour";
 import { haulOut, someDriver } from "../npc/hauledOut";
 import { type WalkGraph, knockDown, pedestrianPose } from "../npc/pedestrians";
 import { newRagdoll } from "../npc/ragdoll";
@@ -138,6 +139,11 @@ export function createCombat(opts: {
   rivals?: () => readonly Rival[];
   /** What you've fired, for the others playing (deeds.ts). */
   did?: (d: Deed) => void;
+  /** The water's surface at a place, none where it's dry; and whether you're out of it whatever's there (in a boat, or a room). */
+  water?: (x: number, z: number) => number | undefined;
+  dry?: () => boolean;
+  /** The fire on someone who's alight (ablaze.ts). */
+  blaze?: Blaze;
   /** A sound made: at a place, or (without one) by you. */
   sound?: (name: SoundName, at?: { x: number; y: number; z: number }) => void;
 }) {
@@ -159,6 +165,8 @@ export function createCombat(opts: {
   let arrested = false; // (down for it, but not hurt)
   let dying = false; // gone down: the screen is up, and you come round when it says
   let lastHurt = -Infinity;
+  let ablaze: (Alight & { cause: string }) | undefined; // on fire, and what of
+  let alarmedAt = -Infinity; // when anybody was last frightened by a flamethrower
   /** What you have taken does to you: damage taken, healing and aim. */
   let mods = { resist: 1, regen: 1, spread: 1 };
   let aimingDown = false;
@@ -311,6 +319,61 @@ export function createCombat(opts: {
   };
   /** The police's helicopter brought down is an officer killed; a jet, the armed forces'. */
   const shotDownCrime = (kind: keyof typeof SHOT_DOWN) => (kind === "helicopter" ? CRIME.policeKilling : CRIME.military);
+
+  const hurtYou = (amount: number, now: number, cause: string) => {
+    if (invincible) return;
+    player.health = Math.max(0, player.health - amount);
+    if (amount > 0) lastCause = cause;
+    lastHurt = now;
+  };
+  const inWater = () => {
+    const at = controls.player();
+    return controls.mode() === "walk" && !opts.dry?.() && soaked(at.y, opts.water?.(at.x, at.z));
+  };
+  /** Set alight (and it's `cause`, if you die of it): not in the water. */
+  const lightYou = (cause: string) => {
+    if (invincible || dying || inWater()) return;
+    if (!ablaze) opts.message("You're on fire! Get into water");
+    ablaze = { ...ablaze, left: BURNS.lasts, cause };
+  };
+  /** A flame on `a`, stood at `p`: whether that's the end of them. */
+  const lightUp = (a: Actor, p: { x: number; z: number; heading: number }): boolean => {
+    if (!(a.health >= 0)) return false; // (nothing hurts them)
+    if (damage(a, BURNS.lick, p, graph)) return true;
+    if (soaked(footing(a, p.x, p.z), opts.water?.(p.x, p.z))) return false;
+    if (!a.alight) opts.sound?.("hurt", { x: p.x, y: footing(a, p.x, p.z) + 1, z: p.z });
+    a.alight = { ...a.alight, left: BURNS.lasts, mine: true };
+    if (a.police) return false;
+    a.mood = "flee"; // (whatever they'd have done about you otherwise)
+    a.moodLeft = FLEE_TIME;
+    a.free ??= { x: p.x, z: p.z, heading: p.heading };
+    return false;
+  };
+  /** Whoever's alight burns, till it's out: burnt out, or in the water. */
+  const stepBurning = (dt: number, now: number) => {
+    if (ablaze) {
+      const wet = inWater();
+      if (dying || invincible || wet) ablaze.left = 0;
+      else hurtYou(burn(ablaze, dt), now, ablaze.cause);
+      if (wet && !dying) opts.message("The water's put you out");
+      const { x, y, z } = controls.player();
+      ablaze.fire = opts.blaze?.({ x, y, z }, ablaze.left, ablaze.fire);
+      if (ablaze.left <= 0) ablaze = undefined;
+    }
+    for (const a of actors) {
+      if (!a.alight) continue;
+      const p = pedestrianPose(a, graph), y = footing(a, p.x, p.z);
+      if (soaked(y, opts.water?.(p.x, p.z))) a.alight.left = 0;
+      const harm = burn(a.alight, dt);
+      // (one that another player's game has the running of burns there)
+      if (harm > 0 && !a.down && a.health >= 0 && (!a.theirs || a.theirs.taken) && damage(a, harm, p, graph)) {
+        opts.onKnockOut?.(p.x, p.z);
+        if (a.alight.mine) crime(wanted, against(a, true), witnessed(p.x, p.z, true));
+      }
+      a.alight.fire = opts.blaze?.({ x: p.x, y, z: p.z }, a.alight.left, a.alight.fire);
+      if (a.alight.left <= 0) delete a.alight;
+    }
+  };
 
   /** Down, or `busted`: the screen for it, and then you come round. */
   const goDown = (cause: string, busted = false) => {
@@ -523,10 +586,10 @@ export function createCombat(opts: {
         if (out) opts.onKnockOut?.(p.x, p.z), went++;
         worst = worse(worst, against(a, out));
       }
-      // (one of a minigun's bullets, or a lick of flame, that's found another player. What goes off, their own game's told of)
+      // (one of a minigun's bullets that's found another player. What goes off, their own game's told of)
       if (!cause && radius < 2) for (const r of opts.rivals?.() ?? []) {
         const h = harm(r.x, Math.max(r.y, Math.min(r.y + 1.7, at.y)), r.z);
-        if (h > 0) r.hit(h, radius > 1 ? "Flamethrower" : "Minigun"), opts.wounds?.other({ x: r.x, y: r.y + 1.1, z: r.z }, { x: 0, y: 0.5, z: 0 }, h);
+        if (h > 0) r.hit(h, "Minigun"), opts.wounds?.other({ x: r.x, y: r.y + 1.1, z: r.z }, { x: 0, y: 0.5, z: 0 }, h);
       }
       const heard = cause ? false : hit || actors.some((a) => {
         const p = pedestrianPose(a, graph);
@@ -538,6 +601,41 @@ export function createCombat(opts: {
       if (mine > 0 && controls.mode() === "walk") this.hurt(mine, now, cause ?? "Blown up");
       return went;
     },
+
+    /** Your flamethrower's flame, ending at `at`: whoever it's on is set alight. */
+    scorch(at: { x: number; y: number; z: number }, now: number) {
+      const on = (x: number, y: number, z: number, reach = BURNS.reach) => Math.hypot(x - at.x, Math.max(y, Math.min(y + 1.7, at.y)) - at.y, z - at.z) < reach;
+      const met = actors.flatMap((a) => {
+        const p = a.down ? undefined : pedestrianPose(a, graph);
+        return p && on(p.x, footing(a, p.x, p.z), p.z) ? [{ a, p }] : [];
+      });
+      const fresh = met.some(({ a }) => !a.alight);
+      if (fresh || now - alarmedAt >= 1 || now < alarmedAt) {
+        alarmedAt = now;
+        alarm(actors, graph, at.x, at.z, BLAST_ALARM, Math.random);
+      }
+      let worst: Crime = CRIME.shooting;
+      for (const { a, p } of met) {
+        const lit = !!a.alight, out = lightUp(a, p);
+        if (out) opts.onKnockOut?.(p.x, p.z);
+        if (out || !lit) worst = worse(worst, against(a, out));
+      }
+      crime(wanted, worst, met.length > 0 || actors.some((a) => {
+        if (a.down) return false;
+        const p = pedestrianPose(a, graph);
+        return Math.hypot(p.x - at.x, p.z - at.z) <= BLAST_HEARD;
+      }));
+      for (const r of opts.rivals?.() ?? []) if (on(r.x, r.y, r.z)) r.hit(BURNS.lick, "Flamethrower");
+      const me = controls.player();
+      if (controls.mode() === "walk" && on(me.x, me.y, me.z, BURNS.yours)) hurtYou(BURNS.lick, now, "Set yourself on fire"), lightYou("Set yourself on fire");
+    },
+    /** Another player's flame on you: `cause`, if you die of it. */
+    light(harm: number, now: number, cause: string) {
+      hurtYou(harm, now, cause);
+      lightYou(cause);
+    },
+    /** Whether you're on fire. */
+    alight: () => !!ablaze,
 
     /** A bomb's front has been over (world/devastation.ts): everyone where it's been is dead, and what was after you
      * there is wrecked. How many people, and how many vehicles. */
@@ -642,12 +740,7 @@ export function createCombat(opts: {
     },
 
     /** Lose health directly, from overdoing it. */
-    hurt(amount: number, now: number, cause = "Hurt") {
-      if (invincible) return;
-      player.health = Math.max(0, player.health - amount);
-      if (amount > 0) lastCause = cause;
-      lastHurt = now;
-    },
+    hurt: (amount: number, now: number, cause = "Hurt") => hurtYou(amount, now, cause),
 
     /** A crime that someone saw. */
     offend(c: Crime) {
@@ -906,6 +999,7 @@ export function createCombat(opts: {
         }
       }
 
+      stepBurning(dt, now);
       const before = player.health;
       let shotAt = false;
       youBelow = !!opts.under?.holds(me.x, me.z, me.y);

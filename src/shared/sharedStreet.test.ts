@@ -140,6 +140,21 @@ test("someone shot dead by one player is dead for the other, whoever had them", 
   expect(gwen.combat.view().wanted).toBe(0);
 });
 
+test("someone set alight by one player burns in the other's game too, and dies there of it no more than here", () => {
+  const { dai, gwen, run, at, near, now } = two();
+  run(8);
+  const i = near(dai, 60).find((k) => !!dai.actors[k].theirs && !dai.actors[k].down && !dai.actors[k].mood)!, p = at(dai, i);
+  dai.combat.scorch({ x: p.x, y: 1, z: p.z }, now());
+  run(1);
+  expect(dai.actors[i].theirs).toBeUndefined();
+  expect(gwen.actors[i].alight).toBeTruthy();
+  expect(gwen.blood.length).toBe(0); // (burning's no bleeding)
+  run(8);
+  expect([dai.actors[i].alight, gwen.actors[i].alight]).toEqual([undefined, undefined]);
+  expect(dai.actors[i].health).toBeGreaterThan(30);
+  expect(Math.abs(gwen.actors[i].health - dai.actors[i].health)).toBeLessThanOrEqual(1);
+});
+
 test("whoever one player's frightened runs from them, in the other's game too", () => {
   const { dai, gwen, run, at, near } = two();
   run(8);

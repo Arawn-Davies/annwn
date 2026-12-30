@@ -7,6 +7,7 @@
  * they're first told of. The more times one's changed hands the newer the word of it; between equals, whoever's been on
  * the server longest has it.
  */
+import { BURNS } from "../combat/ablaze";
 import { type Aloft, kindOf } from "../combat/response";
 import type { Actor } from "../npc/behaviour";
 import { calmDown, sendFar } from "../npc/behaviour";
@@ -33,7 +34,7 @@ export type StreetSeen = {
 };
 const PERSON = 7, DOWN = 6, CAR = 8, AIR = 6;
 const UNHURT = 1e6; // the health told of someone nothing hurts (who may have none)
-const FLAG = { down: 1, police: 2, aims: 4, below: 8, post: 16, busy: 32 }, SERVICE = 64, GUN = 256; // (two bits each)
+const FLAG = { down: 1, police: 2, aims: 4, below: 8, post: 16, busy: 32, alight: 1024 }, SERVICE = 64, GUN = 256; // (two bits each)
 const SERVICES = [undefined, "swat", "army", "raf"] as const, GUNS = [undefined, "pistol", "carbine", "assault_rifle"] as const;
 const KINDS = Object.keys(CAR_KINDS) as CarKind[];
 /** The named characters' numbers, those stood at a base, and officers and cars, from here on. */
@@ -194,6 +195,8 @@ export function createStreet(o: { others: Pick<Together, "here" | "me">; game: (
       times.set(id, Math.max(w.times, had));
       a.gun = GUNS[(flags / GUN) & 3];
       a.aims = !!(flags & FLAG.aims);
+      if (flags & FLAG.alight) (a.alight ??= { left: 0 }).left = BURNS.lasts;
+      else if (a.alight) a.alight.left = 0;
       if (flags & FLAG.post) a.post ??= { x, z };
       if (g.under && g.under.below(a, x, z) !== !!(flags & FLAG.below)) g.under.put(a, !!(flags & FLAG.below));
       const lost = f.health - health, dl = t.b.d ?? [], d = flags & FLAG.down ? placesIn(dl, DOWN).get(id) : undefined;
@@ -214,7 +217,7 @@ export function createStreet(o: { others: Pick<Together, "here" | "me">; game: (
         if (a.down) delete a.down, (f.off = 0);
         a.free ??= { x, z, heading };
         a.health = health;
-        if (here && lost > 0) g.hurt?.(a, stood, lost, 0);
+        if (here && lost > 0 && !(flags & FLAG.alight)) g.hurt?.(a, stood, lost, 0); // (burning's no bleeding)
       }
       f.down = !!a.down;
       f.health = health;
@@ -363,7 +366,7 @@ export function createStreet(o: { others: Pick<Together, "here" | "me">; game: (
         const d = far(pose.x, pose.z);
         if (!named && d > NEAR) return;
         const id = numberOf(g, a, i), { down } = a;
-        const flags = (down ? FLAG.down : 0) | (a.police ? FLAG.police : 0) | (a.aims ? FLAG.aims : 0) | (g.under?.below(a, pose.x, pose.z) ? FLAG.below : 0) | (a.post ? FLAG.post : 0) | (a.mood || a.free ? FLAG.busy : 0)
+        const flags = (down ? FLAG.down : 0) | (a.police ? FLAG.police : 0) | (a.aims ? FLAG.aims : 0) | (g.under?.below(a, pose.x, pose.z) ? FLAG.below : 0) | (a.post ? FLAG.post : 0) | (a.mood || a.free ? FLAG.busy : 0) | (a.alight ? FLAG.alight : 0)
           | (Math.max(0, SERVICES.indexOf(a.service)) * SERVICE) | (Math.max(0, GUNS.indexOf(a.gun)) * GUN);
         const rag = down?.rag;
         found.push({ d: named ? 0 : d, n: [id, times.get(id) ?? 0, dm(pose.x - ox), dm(pose.z - oz), Math.round(pose.heading * 100), a.health < UNHURT ? Math.round(a.health) : UNHURT, flags],
