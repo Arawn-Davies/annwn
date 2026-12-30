@@ -3,7 +3,7 @@ import { SPAWNS } from "../game/spawnKinds";
 
 const places = { places: [{ name: "Harlech", kind: "town", x: 0, z: 0 }], areas: [] };
 const still = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, run: false, jump: false };
-type Step = { x: number; z: number; mode: string; yaw: number; vehicle?: string; sight?: Float32Array; camera: { x: number; y: number; z: number }; target: { x: number; y: number; z: number } };
+type Step = { x: number; z: number; mode: string; hint: string; yaw: number; vehicle?: string; sight?: Float32Array; camera: { x: number; y: number; z: number }; target: { x: number; y: number; z: number } };
 let game: typeof import("./port"), p: ReturnType<typeof game.createPlayer>, town: ReturnType<typeof game.createTown>;
 const command = (line: string) => game.command(line);
 const step = (o: object = {}, frames = 1) => {
@@ -128,10 +128,16 @@ const downBy = (people: { down?: { x: number; z: number } }[], at: { x: number; 
 
 test("a car taken from the traffic: its driver's out on the road before you're in it", async () => {
   const { cars, people } = await inTown();
-  // (the one with most room round it: chance puts two side by side now and then, and you'd take the nearer)
-  const all = cars.poses(), room = all.map((a, k) => Math.min(...all.map((b, j) => (j === k ? Infinity : Math.hypot(a.x - b.x, a.z - b.z)))));
-  const at = room.indexOf(Math.max(...room)), c = all[at], theirs = cars.vehicles[at];
-  command(`/tp ${c.x + 1.9} ${c.z}`);
+  // (the one with most room round it, chance putting two side by side now and then, that the key would take: not one
+  // with a dealer stood by it, who you'd buy from)
+  const all = [...cars.poses()], who = [...cars.vehicles], room = all.map((a, k) => Math.min(...all.map((b, j) => (j === k ? Infinity : Math.hypot(a.x - b.x, a.z - b.z)))));
+  let theirs = who[0];
+  for (const k of all.map((_, k) => k).sort((a, b) => room[b] - room[a])) {
+    const c = cars.poses()[cars.vehicles.indexOf((theirs = who[k]))];
+    if (!c) continue;
+    command(`/tp ${c.x + 1.9} ${c.z}`);
+    if (/steal/.test(step().hint)) break;
+  }
   expect(step({ use: true }).mode).toBe("walk");
   expect(cars.vehicles).not.toContain(theirs);
   const watching = step({}, 20);

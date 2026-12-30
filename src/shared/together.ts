@@ -218,6 +218,7 @@ function embody(add: (o: THREE.Object3D) => void, remove: (o: THREE.Object3D) =>
   let ride: { of: Ride; mesh: THREE.Object3D; flash?: (seconds: number | undefined) => void; /** A car's, without whoever's in it. */ body?: THREE.Group } | undefined;
   let top = 0; // how high what they're in is
   let held = "fists", clock = 0, stroke = 0, crank = 0, wheel = 0, dressing: ReturnType<typeof dressPlayer> | undefined;
+  let dressed = false; // (till they first are, it's nobody's body, and not shown)
   const last = new THREE.Vector3(NaN);
   const build = (r: Ride): NonNullable<typeof ride> => {
     // (its turret turns, so it isn't drawn all in one as the others are)
@@ -246,7 +247,7 @@ function embody(add: (o: THREE.Object3D) => void, remove: (o: THREE.Object3D) =>
     /** On with dressing them: false when there's nothing to do (for now). */
     work(): boolean {
       const now = dressing?.();
-      if (now === "done") dressing = undefined;
+      if (now === "done") (dressing = undefined), (dressed = true);
       return now === "more";
     },
     pose(s: Seen, shown: boolean, dt: number, floor: World["floor"], lift?: World["lift"]) {
@@ -261,7 +262,7 @@ function embody(add: (o: THREE.Object3D) => void, remove: (o: THREE.Object3D) =>
       const astride = ride?.of.kind === "helibike", bike = ride?.of.what === "bike", car = ride?.of.what === "car";
       const seen = shown && s.how !== "away";
       // (nobody's seen in a vehicle with a body of its own, or an aircraft: as you aren't in yours)
-      g.visible = seen && (s.how !== "in" || astride || bike || (car && !CAR_KINDS[ride!.of.kind as CarKind].own));
+      g.visible = seen && dressed && (s.how !== "in" || astride || bike || (car && !CAR_KINDS[ride!.of.kind as CarKind].own));
       const inside = s.how === "in" && (bike || car) ? ride!.mesh : undefined;
       if (inside ? g.parent !== inside : ride && g.parent === ride.mesh) {
         g.removeFromParent();

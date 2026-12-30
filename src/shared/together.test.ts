@@ -56,6 +56,25 @@ test("each sees the other where they are, a moment behind and without a jump", (
   expect(b.them.groups()[0].userData.bodyKey).toContain("Female");
 });
 
+test("till their own body's ready there's their name and nobody under it, not somebody else's body", () => {
+  const { a, b, run } = two(), wide = globalThis as { tailored?: unknown };
+  let made = false;
+  wide.tailored = () => (made ? false : null); // (still being made, on the other thread)
+  try {
+    run(3, (g) => on(g === a ? 5 : 50));
+    expect(b.them.names().map((n) => n.name)).toEqual(["Dai"]);
+    const body = b.them.groups()[0];
+    expect(body.visible).toBe(false);
+    expect(b.world.children.filter((o) => o.visible)).toEqual([]);
+    made = true;
+    run(2, (g) => on(g === a ? 5 : 50));
+    expect(body.visible).toBe(true);
+    expect(body.userData.bodyKey).toContain("Female");
+  } finally {
+    delete wide.tailored;
+  }
+});
+
 test("they're told who's there, what's said and who's gone", () => {
   const { a, b, run } = two();
   run(3, (g) => (g === a ? on(0) : undefined));
