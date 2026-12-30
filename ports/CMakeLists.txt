@@ -35,7 +35,7 @@ else()
 endif()
 
 add_library(core STATIC
-  core/src/app.cpp core/src/body.cpp core/src/cloudnoise.cpp core/src/clouds.cpp core/src/distant.cpp core/src/dress.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/mapfiles.cpp core/src/mapshapes.cpp core/src/mixer.cpp core/src/net.cpp core/src/onefile.cpp core/src/moverwalk.cpp core/src/pack.cpp core/src/people.cpp core/src/pictures.cpp core/src/plants.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/skirt.cpp core/src/tailor.cpp core/src/threads.cpp core/src/splash.cpp core/src/text.cpp core/src/together.cpp core/src/throng.cpp core/src/underfoot.cpp core/src/underpass.cpp
+  core/src/apart.cpp core/src/app.cpp core/src/body.cpp core/src/cloudnoise.cpp core/src/clouds.cpp core/src/distant.cpp core/src/dress.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/mapfiles.cpp core/src/mapshapes.cpp core/src/mixer.cpp core/src/net.cpp core/src/onefile.cpp core/src/moverwalk.cpp core/src/pack.cpp core/src/people.cpp core/src/pictures.cpp core/src/plants.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/skirt.cpp core/src/tailor.cpp core/src/threads.cpp core/src/splash.cpp core/src/text.cpp core/src/together.cpp core/src/throng.cpp core/src/underfoot.cpp core/src/underpass.cpp
   ${GLAD_SOURCE})
 if(ARDUDWY_DESKTOP_GL)
   target_compile_definitions(core PUBLIC ARDUDWY_DESKTOP_GL)
@@ -110,6 +110,10 @@ endif()
 # (the logic bundle, the font, the logo, the sounds and the world) goes beside it: see the install rules.
 add_executable(ardudwy MACOSX_BUNDLE WIN32 sdl/main.cpp sdl/audio.cpp sdl/fullspeed.cpp)
 target_link_libraries(ardudwy PRIVATE core)
+if(NINTENDO_SWITCH OR ARDUDWY_CONSOLE)
+  # (a newer build, put up while it's played: the launcher's own look at what the server has)
+  target_sources(ardudwy PRIVATE launcher/builds.cpp launcher/signed.cpp)
+endif()
 if(NINTENDO_SWITCH)
   # the console's own malloc has one lock for every thread, and takes it several times a block: ours in its place
   target_sources(ardudwy PRIVATE switch/heap.cpp core/src/fastheap.cpp)

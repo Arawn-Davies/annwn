@@ -27,7 +27,9 @@ int main() {
   Worker quick(Work::Read, [&did] { did++; });
   quick.join();
   check(!ended && did == 301, "one that's still going holds nobody up");
+  check(!Worker::allOver(0.05), "and it's known not to be over");
   go = true;
+  check(Worker::allOver(5) && ended && !Worker::putBy(), "till it is");
   while (!ended) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   std::printf("%d failed\n", bad);
   return bad ? 1 : 0;

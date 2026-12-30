@@ -341,6 +341,12 @@ App::App(const AppConfig& cfg) {
       lastProgress = std::chrono::steady_clock::now();
     }
   }
+#ifdef ARDUDWY_CONSOLE
+  apart_ = true;
+#endif
+  if (const char* say = std::getenv("ARDUDWY_APART")) apart_ = *say == '1';  // (to see one against the other)
+  waterWindow_ = {int(script_->look("WATER_WINDOW_SIZE")), float(script_->look("WATER_WINDOW_STEP"))};
+  wasteWindow_ = {int(script_->look("WASTE_WINDOW_SIZE")), float(script_->look("WASTE_WINDOW_STEP"))};
   askText_ = cfg.askText;
   playVoices_ = cfg.playVoices;
   pendingCommands_ = cfg.commands;
@@ -351,6 +357,10 @@ App::App(const AppConfig& cfg) {
 }
 
 App::~App() {
+  try {
+    rules_.finish();
+  } catch (...) {  // (it's over either way)
+  }
   mapfiles::letGo();  // (nothing more's waited for: the loaders end)
   if (sectorReader_.joinable()) sectorReader_.join();
   // what's on the GPU, let go (the Switch goes to another region, or another game, in the same program)
@@ -918,13 +928,224 @@ bool App::waitForGround(float dt) {
   return wait;
 }
 
-void App::frame(const PadInput& input, float dt, int width, int height) {
-  const PadInput idle{};
-  const PadInput& pad = bigOpen_ && !menu_.open && mapSearch(input, width, height) ? idle : input;
-  using Clock = std::chrono::steady_clock;
-  const auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+namespace {
+using Clock = std::chrono::steady_clock;
+double ms(Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); }
+}  // namespace
+
+App::Turn App::turnFor(const PadInput& in, float dt, bool steps, bool live, bool scene, bool away) {
+  Turn t;
+  t.in = in;
+  t.dt = dt;
+  t.steps = steps;
+  t.live = live;
+  t.scene = scene;
+  t.away = away;
+  t.menuOpen = menu_.open;
+  t.bigMap = bigOpen_;
+  t.sounds = bool(playVoices_);
+  if (steps) {
+    t.leaving = !travelGoing_.empty();
+    hudDt_ = dt;
+    if ((t.saves = (saveAge_ += dt) > 2)) saveAge_ = 0;
+    if ((t.wantsBoards = (boardsAge_ += dt) > 1)) boardsAge_ = 0;
+    if ((t.wantsMarks = (marksAge_ += dt) > 0.25f)) {
+      if (bigOpen_ && (t.wantsShops = (shopsAge_ += marksAge_) > 3)) shopsAge_ = 0;  // (some of them may have been blown up)
+      marksAge_ = 0;
+    }
+  }
+  t.hudDt = hudDt_;
+  t.online = mail_ != nullptr;
+  if (mail_) t.heard = mail_->answered(t.reply);
+  t.tellsMenu = menu_.open && (live || (mail_ && (t.heard || !toldMenu_)));
+  if (t.tellsMenu && mail_) toldMenu_ = true;
+  return t;
+}
+
+void App::turnOn(Turn& t) {
+  const float dt = std::min(t.dt, 0.1f);
   const auto f0 = Clock::now();
   auto f1 = f0, f2 = f0, f3 = f0;
+  if (t.steps) {
+    t.view = script_->step(t.in, dt);
+    // flown past this region's edge: what you carry, left for the next
+    if (!t.leaving) t.travel = script_->travelPending();
+    f1 = Clock::now();
+    t.sky = script_->tickSky(dt);
+    if (t.saves) script_->saveGame();
+    if (t.wantsBoards) {
+      t.boards = script_->boards(t.view.x, t.view.z);
+      t.shopSigns = script_->shopSigns(t.view.x, t.view.z);
+    }
+    if (t.wantsMarks) {
+      t.marks = t.bigMap ? script_->mapMarks() : script_->mapMarks(t.view.x, t.view.z);
+      t.way = script_->mapWay();
+    }
+    if (t.wantsShops) t.shopMarks = script_->shopMarks();
+    f2 = Clock::now();
+    t.town = script_->stepTown(t.view.x, t.view.z, dt, t.sky.minutes, t.view.camX, t.view.camZ, t.sky.lampsOn);
+    f3 = Clock::now();
+  }
+  // what's sounding now (with the game stood still behind the menu, only the menu's own)
+  if (t.sounds) t.voices = script_->soundFrame(dt, t.menuOpen && !t.live, t.away);
+  t.soundMs = ms(f3, Clock::now());
+  if (t.online) {
+    if (t.heard) script_->othersSaid(t.reply.status, t.reply.body);
+    t.word = script_->toOthers(t.dt);
+    t.lines = script_->newLines();
+  }
+  // (shut, if that's been the end of you; and the title says how the server stands)
+  if (t.tellsMenu) t.menu = script_->menuView();
+  t.stepMs = ms(f0, f1), t.otherMs = ms(f1, f2) + ms(f3, Clock::now()), t.townMs = ms(f2, f3);
+}
+
+void App::turnShown(Turn& t, const View& from) {
+  const auto f0 = Clock::now();
+  if (t.scene) {
+    t.room = script_->roomLight(from.camX, from.camY, from.camZ);
+    t.cuts = script_->groundCut(t.cut);
+  }
+  script_->moversFrame(t.added, t.draws, from.camX, from.camZ, &t.gone, &t.skins, t.turf);
+  t.crowd = script_->throngFrame();
+  t.people = script_->crowd;
+  if (t.scene) t.hud = script_->hud(t.hudDt);
+  t.cleanUpAt = script_->cleanUpDueAt();
+  t.shownMs = ms(f0, Clock::now());
+}
+
+void App::hear(Turn& t) {
+  const float dt = t.dt;
+  if (t.tellsMenu && menu_.open) menu_ = std::move(t.menu);
+  if (t.steps) {
+    const std::string was = view_.place;
+    const bool began = view_.x != 0 || view_.z != 0;
+    const glm::vec2 stood(view_.x, view_.z);
+    view_ = std::move(t.view);
+    if (began && std::hypot(view_.x - stood.x, view_.z - stood.y) > 150) jumpedFor_ = 0;  // (somewhere else altogether, in one step)
+    // flown past this region's edge: what you carry left for the next (travel.json), where you're going said for a
+    // moment, then the host starts it (travelTo)
+    if (travelGoing_.empty()) {
+      if (!t.travel.empty()) {
+        const nlohmann::json j = nlohmann::json::parse(t.travel, nullptr, false);
+        if (j.is_object() && j.contains("to")) {
+          std::ofstream(filePath(saveDir_ + "travel.json"), std::ios::binary) << t.travel;
+          travelGoing_ = j["to"].get<std::string>();
+          travelClock_ = 0;
+        }
+      }
+    } else {
+      // leaving: the fade to black, the flight between over the clouds, then the host starts the other region
+      crossing_ = script_->crossingFrame(travelClock_ += dt, float(screenW_));
+      // (as soon as you're up over the clouds: the flight goes on over the other region's loading, main.cpp)
+      if ((crossing_.go || crossing_.scene >= 1) && travelTo_.empty()) travelTo_ = travelGoing_;
+    }
+    // arriving: in from black over a second and a half
+    fade_ = std::max(0.0f, fade_ - dt / 1.5f);
+    if (view_.place != was) std::printf("%s\n", view_.place.c_str());
+    sky_ = t.sky;
+    if (sky_.lightning) lightning_ = 0.12f;
+    lightning_ = std::max(0.0f, lightning_ - dt);
+    // the command console: from the menu, a line on the Switch's keyboard, run by the web game's commands
+    if (script_->wantsConsole() && askText_) {
+      const std::string line = askText_("Chat or /help for commands");
+      if (!line.empty()) submitLine(line);
+    }
+    if (!pendingCommands_.empty() && worldReady()) {
+      for (const auto& c : pendingCommands_) runConsole(c);
+      pendingCommands_.clear();
+    }
+    for (auto& l : chatLog_) l.age += dt;
+    caretBlink_ += dt;
+    if (t.wantsBoards) boards_ = std::move(t.boards), shopSigns_ = std::move(t.shopSigns);
+    if (t.wantsMarks) marks_ = std::move(t.marks), way_ = std::move(t.way);
+    if (t.wantsShops) shopMarks_ = std::move(t.shopMarks);
+    const auto tu = Clock::now();
+    for (size_t k = 0; k < t.town.size() && k < town_.size(); k++) town_[k].update(townShapes_[k], t.town[k].matrices, t.town[k].colours);
+    const double sending = ms(tu, Clock::now());
+    townMs_ += t.townMs + sending;
+    townUploadMs_ += sending;
+    if (++townFrames_ == 1800) {
+      std::printf("town: %.2f ms a frame (of it, uploading the instances %.2f ms)\n", townMs_ / townFrames_, townUploadMs_ / townFrames_);
+      townMs_ = 0;
+      townUploadMs_ = 0;
+      townFrames_ = 0;
+    }
+  }
+  if (t.sounds) {
+    playVoices_(t.voices.data(), t.voices.size() / kVoiceNumbers);
+    soundMs_ += t.soundMs;
+    if (++soundFrames_ == 1800) {
+      std::printf("sound: %.2f ms a frame\n", soundMs_ / soundFrames_);
+      soundMs_ = 0;
+      soundFrames_ = 0;
+    }
+  }
+  if (t.online) {
+    if (!t.word.empty()) mail_->send(std::move(t.word));
+    for (const auto& [text, colour] : t.lines) say(text, rgb(colour));
+  }
+}
+
+void App::takeMovers(Turn& t) {
+  const auto t0 = Clock::now();
+  renderer_->setTurf(t.turf);
+  moversAdded_ = int(t.added.size());
+  // shapes no longer in the scene: freed on the GPU
+  for (int id : t.gone) {
+    if (auto it = movers_.find(id); it != movers_.end()) {
+      it->second.free();
+      movers_.erase(it);
+    }
+    if (auto it = moverShapes_.find(id); it != moverShapes_.end()) {
+      if (auto b = bodies_.find(id); b != bodies_.end()) {
+        if (it->second.pose >= 0) poses_.give(it->second.pose, b->second);
+        bodies_.erase(b);
+      }
+      it->second.free();
+      moverShapes_.erase(it);
+    }
+  }
+  for (auto& a : t.added) {
+    Geometry shape = fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow);
+    dress(shape, a.name, a.shape.hex);  // (a branch's track, a joined region's platforms)
+    // (one that's changed its form, a skirt in a stride: into the buffers it has, which its copies draw from)
+    if (moverShapes_[a.id].refill(shape)) continue;
+    moverShapes_[a.id].upload(shape);
+    moverShapes_[a.id].twoSided = a.shape.twoSided;
+    moverShapes_[a.id].worldLook = looks_ && !a.look.empty() ? looks_->index(a.look) : -1;
+    moverShapes_[a.id].surface = {a.shape.roughness, a.shape.metalness, a.shape.detailKind};
+    if (goodBones(a.bone, a.share, shape.v.size())) {
+      moverShapes_[a.id].bend(a.bone, a.share);
+      bodies_.try_emplace(a.id, 0);
+    }
+  }
+  const auto formed = Clock::now();
+  // the bodies that have moved, bent to how they stand now
+  for (const auto& s : t.skins)
+    if (auto it = bodies_.find(s.id); it != bodies_.end()) {
+      Mesh& body = moverShapes_[s.id];
+      if (body.pose < 0) body.pose = poses_.take(it->second = int(s.matrices.size() / 16));
+      if (int(s.matrices.size() / 16) == it->second) poses_.set(body.pose, s.matrices);
+    }
+  throng_.poses = &poses_;
+  throng_.take(t.crowd);
+  moversFormMs_ = ms(t0, formed);
+  moversBendMs_ = ms(formed, Clock::now());
+  moversBent_ = int(t.skins.size());
+}
+
+void App::frame(const PadInput& input, float dt, int width, int height) {
+  const auto f0 = Clock::now();
+  // what the rules worked out while the last frame was drawn
+  if (due_) {
+    due_ = false;
+    rules_.finish();
+    std::swap(told_, coming_);
+    hear(told_);
+    takeMovers(told_);
+  }
+  const PadInput idle{};
+  const PadInput& pad = bigOpen_ && !menu_.open && mapSearch(input, width, height) ? idle : input;
   // a keyboard's keys, pressed and held, as the menu's and the large map's moves (the rules see them as
   // they are, for what you're doing): the arrows and W A S D
   bool kUp = false, kDown = false, kLeft = false, kRight = false;
@@ -1084,102 +1305,22 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     in = PadInput{};
     in.keyboard = pad.keyboard;
   }
-  if ((!menu_.open || live) && !waitForGround(dt)) {
-    const std::string was = view_.place;
-    const bool began = view_.x != 0 || view_.z != 0;
-    const glm::vec2 stood(view_.x, view_.z);
-    view_ = script_->step(in, std::min(dt, 0.1f));
-    if (live) menu_ = script_->menuView();  // (shut, if that's been the end of you)
-    if (began && std::hypot(view_.x - stood.x, view_.z - stood.y) > 150) jumpedFor_ = 0;  // (somewhere else altogether, in one step)
-    // flown past this region's edge: what you carry left for the next (travel.json), where you're going said for a
-    // moment, then the host starts it (travelTo)
-    if (travelGoing_.empty()) {
-      const std::string out = script_->travelPending();
-      if (!out.empty()) {
-        const nlohmann::json j = nlohmann::json::parse(out, nullptr, false);
-        if (j.is_object() && j.contains("to")) {
-          std::ofstream(filePath(saveDir_ + "travel.json"), std::ios::binary) << out;
-          travelGoing_ = j["to"].get<std::string>();
-          travelClock_ = 0;
-        }
-      }
-    } else {
-      // leaving: the fade to black, the flight between over the clouds, then the host starts the other region
-      crossing_ = script_->crossingFrame(travelClock_ += dt, float(screenW_));
-      // (as soon as you're up over the clouds: the flight goes on over the other region's loading, main.cpp)
-      if ((crossing_.go || crossing_.scene >= 1) && travelTo_.empty()) travelTo_ = travelGoing_;
-    }
-    // arriving: in from black over a second and a half
-    fade_ = std::max(0.0f, fade_ - dt / 1.5f);
-    f1 = Clock::now();
-    if (view_.place != was) std::printf("%s\n", view_.place.c_str());
-    sky_ = script_->tickSky(std::min(dt, 0.1f));
-    if (sky_.lightning) lightning_ = 0.12f;
-    lightning_ = std::max(0.0f, lightning_ - dt);
-    // the command console: from the menu, a line on the Switch's keyboard, run by the web game's commands
-    if (script_->wantsConsole() && askText_) {
-      const std::string line = askText_("Chat or /help for commands");
-      if (!line.empty()) submitLine(line);
-    }
-    if (!pendingCommands_.empty() && worldReady()) {
-      for (const auto& c : pendingCommands_) runConsole(c);
-      pendingCommands_.clear();
-    }
-    for (auto& l : chatLog_) l.age += dt;
-    caretBlink_ += dt;
-    hudDt_ = dt;
-    saveAge_ += dt;
-    if (saveAge_ > 2) {
-      script_->saveGame();
-      saveAge_ = 0;
-    }
-    boardsAge_ += dt;
-    if (boardsAge_ > 1) {
-      boards_ = script_->boards(view_.x, view_.z);
-      shopSigns_ = script_->shopSigns(view_.x, view_.z);
-      boardsAge_ = 0;
-    }
-    marksAge_ += dt;
-    if (marksAge_ > 0.25f) {
-      marks_ = bigOpen_ ? script_->mapMarks() : script_->mapMarks(view_.x, view_.z);
-      way_ = script_->mapWay();
-      if (bigOpen_ && (shopsAge_ += marksAge_) > 3) {  // (some of them may have been blown up)
-        shopMarks_ = script_->shopMarks();
-        shopsAge_ = 0;
-      }
-      marksAge_ = 0;
-    }
-    const auto tp = std::chrono::steady_clock::now();
-    f2 = tp;
-    const auto shapes = script_->stepTown(view_.x, view_.z, std::min(dt, 0.1f), sky_.minutes, view_.camX, view_.camZ, sky_.lampsOn);
-    const auto tu = std::chrono::steady_clock::now();
-    for (size_t k = 0; k < shapes.size() && k < town_.size(); k++) town_[k].update(townShapes_[k], shapes[k].matrices, shapes[k].colours);
-    townMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count();
-    townUploadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tu).count();
-    if (++townFrames_ == 1800) {
-      std::printf("town: %.2f ms a frame (of it, uploading the instances %.2f ms)\n", townMs_ / townFrames_, townUploadMs_ / townFrames_);
-      townMs_ = 0;
-      townUploadMs_ = 0;
-      townFrames_ = 0;
-    }
-    f3 = Clock::now();
-  } else
-    f1 = f2 = f3 = Clock::now();
-  // what's sounding now (with the game stood still behind the menu, only the menu's own)
-  if (playVoices_) {
-    const std::vector<float> voices = script_->soundFrame(std::min(dt, 0.1f), menu_.open && !live, pad.away);
-    playVoices_(voices.data(), voices.size() / kVoiceNumbers);
-    soundMs_ += std::chrono::duration<double, std::milli>(Clock::now() - f3).count();
-    if (++soundFrames_ == 1800) {
-      std::printf("sound: %.2f ms a frame\n", soundMs_ / soundFrames_);
-      soundMs_ = 0;
-      soundFrames_ = 0;
-    }
+  for (const auto& c : castlesToLight_) script_->castleAt(c.x, c.y, c.z, c.w);
+  castlesToLight_.clear();
+  const bool steps = (!menu_.open || live) && !waitForGround(dt);
+  const bool shows = !(menu_.open && (menu_.atTitle || menu_.portrait > 0));  // (the world itself, not the title or the fitting room)
+  // On a core of its own the rules work out the next frame while this one's drawn, from what they said last (which is there
+  // once they've done one like it here).
+  const bool apart = apart_ && steps && shows && told_.scene;
+  Turn turn = turnFor(in, dt, steps, live, shows, pad.away);
+  if (!apart) {
+    told_ = std::move(turn);
+    turnOn(told_);
+    hear(told_);
   }
   // the title: the game stood still, and the camera flying round where it'll start, on a fine evening (view_ and the
   // sky are the game's own again with its first step)
   const bool title = menu_.open && menu_.atTitle;
-  withOthers(dt);
   if (title) {
     if (titleAge_ < 0) titleSky_ = script_->titleSky();
     titleAge_ = titleAge_ < 0 ? 0 : titleAge_ + std::min(dt, 0.1f);
@@ -1208,7 +1349,22 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   const float wanted = std::max(altitude, 0.65f * glm::smoothstep(0.12f, 1.f, detailPressure_));
   flightLod_ = glm::mix(flightLod_, wanted, 1.f - std::exp(-3.f * dt));
   if (std::abs(flightLod_ - wanted) < 0.001f) flightLod_ = wanted;
+  const auto fs = Clock::now();
   stream(view_.x, view_.z, dt);
+  const double streamMs = ms(fs, Clock::now());
+  // (all that the rules look at is changed above here, and only looked at below: the ground, the roads, the fields)
+  if (apart) {
+    coming_ = std::move(turn);
+    due_ = true;
+    rules_.begin([this] {
+      turnOn(coming_);
+      turnShown(coming_, coming_.view);
+    });
+  } else {
+    turnShown(told_, view_);
+    takeMovers(told_);
+  }
+  const auto f3 = Clock::now();
 
   Frame f;
   glm::vec3 eye(view_.camX, view_.camY, view_.camZ);
@@ -1266,8 +1422,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   // the ground round the camera, for the water's depth (waterLook.ts groundWindow and windowStale, the same
   // numbers): filled again once the camera's a quarter of it from its middle
   {
-    const int n = int(script_->look("WATER_WINDOW_SIZE"));
-    const float step = float(script_->look("WATER_WINDOW_STEP"));
+    const int n = waterWindow_.first;
+    const float step = waterWindow_.second;
     if (n > 0 && step > 0 && (!groundFilled_ || std::max(std::abs(eye.x - groundAt_.x), std::abs(eye.z - groundAt_.y)) > n * step / 4)) {
       const float x0 = std::floor(eye.x / step) * step - n / 2 * step, z0 = std::floor(eye.z / step) * step - n / 2 * step;
       std::vector<float> h(size_t(n) * size_t(n));
@@ -1283,8 +1439,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   }
   // and closer in, once a bomb's been, for the rubble to lie on (wasteLook.ts drawWaste, the web game's)
   if (!f.waste.empty()) {
-    const int n = int(script_->look("WASTE_WINDOW_SIZE"));
-    const float step = float(script_->look("WASTE_WINDOW_STEP"));
+    const int n = wasteWindow_.first;
+    const float step = wasteWindow_.second;
     if (n > 0 && step > 0 && (!wasteFilled_ || std::max(std::abs(eye.x - wasteAt_.x), std::abs(eye.z - wasteAt_.y)) > n * step / 4)) {
       const float x0 = std::floor(eye.x / step) * step - n / 2 * step, z0 = std::floor(eye.z / step) * step - n / 2 * step;
       std::vector<float> h(size_t(n) * size_t(n));
@@ -1321,7 +1477,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     f.night = f.fogBeta = 0;
     f.lamps = false;
   }
-  std::vector<float> room = preview || title ? std::vector<float>() : script_->roomLight(eye.x, eye.y, eye.z);
+  std::vector<float> room = preview || title ? std::vector<float>() : told_.room;
   const bool inRoom = !room.empty();
   const bool inClouds = !preview && !inRoom && renderer_->marchClouds(f, rw, rh);
   const bool filtered = !preview && (title || view_.filtered() || scale < 1 || inRoom || inClouds);
@@ -1330,9 +1486,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   renderer_->begin(f, preview ? width : rw, preview ? height : rh);
   {
     // indoors: the ground not drawn in the room (a hill behind a house on a steep plot came up through it)
-    float box[7];
-    const bool in = !preview && !title && script_->groundCut(box);
-    renderer_->setCut(in, box);
+    renderer_->setCut(!preview && !title && told_.cuts, told_.cut);
   }
 
   if (!preview) {
@@ -1381,7 +1535,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       if (pm.name.rfind("structure", 0) == 0) {
         // a castle: floodlit after dark (main.ts world.floodlit), its lamps placed the first time it's seen
         const float cx = (pm.lo.x + pm.hi.x) / 2, cz = (pm.lo.z + pm.hi.z) / 2;
-        if (pm.name[9] == ':' && castlesSeen_.insert({int(pm.lo.x), int(pm.lo.z)}).second) script_->castleAt(pm.lo.x, pm.lo.z, pm.hi.x, pm.hi.z);
+        if (pm.name[9] == ':' && castlesSeen_.insert({int(pm.lo.x), int(pm.lo.z)}).second) castlesToLight_.emplace_back(pm.lo.x, pm.lo.z, pm.hi.x, pm.hi.z);
         renderer_->setFlood(cx, cz, floorAt(cx, cz), sky_.lampsOn ? std::min(1.f, 0.4f + sky_.night) : 0.f);
       } else renderer_->setFlood(0, 0, 0, 0);
       if (dr.instanced.count) {
@@ -1441,65 +1595,13 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   const auto f4 = Clock::now();
   // you and your car, as the web game builds them
   {
-    std::vector<Script::MoverShape> added;
-    std::vector<Script::MoverDraw> draws;
-    std::vector<int> gone;
-    std::vector<Script::MoverSkin> skins;
-    float turf[4] = {0, -1e4f, 0, 24};
-    script_->moversFrame(added, draws, view_.camX, view_.camZ, &gone, &skins, turf);
-    renderer_->setTurf(turf);
-    moversScriptMs_ = std::chrono::duration<double, std::milli>(Clock::now() - f4).count();
-    moversAdded_ = int(added.size());
-    // shapes no longer in the scene: freed on the GPU
-    for (int id : gone) {
-      if (auto it = movers_.find(id); it != movers_.end()) {
-        it->second.free();
-        movers_.erase(it);
-      }
-      if (auto it = moverShapes_.find(id); it != moverShapes_.end()) {
-        if (auto b = bodies_.find(id); b != bodies_.end()) {
-          if (it->second.pose >= 0) poses_.give(it->second.pose, b->second);
-          bodies_.erase(b);
-        }
-        it->second.free();
-        moverShapes_.erase(it);
-      }
-    }
-    for (auto& a : added) {
-      Geometry shape = fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow);
-      dress(shape, a.name, a.shape.hex);  // (a branch's track, a joined region's platforms)
-      // (one that's changed its form, a skirt in a stride: into the buffers it has, which its copies draw from)
-      if (moverShapes_[a.id].refill(shape)) continue;
-      moverShapes_[a.id].upload(shape);
-      moverShapes_[a.id].twoSided = a.shape.twoSided;
-      moverShapes_[a.id].worldLook = looks_ && !a.look.empty() ? looks_->index(a.look) : -1;
-      moverShapes_[a.id].surface = {a.shape.roughness, a.shape.metalness, a.shape.detailKind};
-      if (goodBones(a.bone, a.share, shape.v.size())) {
-        moverShapes_[a.id].bend(a.bone, a.share);
-        bodies_.try_emplace(a.id, 0);
-      }
-    }
-    const auto formed = Clock::now();
-    // the bodies that have moved, bent to how they stand now
-    for (const auto& s : skins)
-      if (auto it = bodies_.find(s.id); it != bodies_.end()) {
-        Mesh& body = moverShapes_[s.id];
-        if (body.pose < 0) body.pose = poses_.take(it->second = int(s.matrices.size() / 16));
-        if (int(s.matrices.size() / 16) == it->second) poses_.set(body.pose, s.matrices);
-      }
-    auto crowd = script_->throngFrame();
-    throng_.poses = &poses_;
-    throng_.take(crowd);
     renderer_->setPoses(poses_.send());
-    moversFormMs_ = std::chrono::duration<double, std::milli>(formed - f4).count() - moversScriptMs_;
-    moversBendMs_ = std::chrono::duration<double, std::milli>(Clock::now() - formed).count();
-    moversBent_ = int(skins.size());
-    moversListed_ = int(draws.size());
+    moversListed_ = int(told_.draws.size());
     moversDrawn_ = moversSent_ = 0;
-    moversDrawn_ += throng_.draw(*renderer_, script_->crowd);
+    moversDrawn_ += throng_.draw(*renderer_, told_.people);
     // the solid ones first, then the see-through (flames, smoke) over them
     for (int pass = 0; pass < 2; pass++)
-      for (auto& d : draws) {
+      for (auto& d : told_.draws) {
         if ((d.alpha < 1) != (pass == 1)) continue;
         auto shape = moverShapes_.find(d.id);
         if (shape == moverShapes_.end() || !shape->second.ready()) continue;
@@ -1534,22 +1636,25 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   else if (menu_.open) drawMenu(width, height);
   const auto f6 = Clock::now();
   busy_ = float(ms(f0, f6) / 1000);
+  perf_.busy += ms(f0, f6);
   // a frame that took long enough to be seen: logged with where the time went (ARDUDWY_HITCHES)
   if (static const bool hitches = std::getenv("ARDUDWY_HITCHES") != nullptr; hitches) {
-    const size_t due = script_->cleanUpDueAt();
+    const size_t due = told_.cleanUpAt;
     if (ms(f0, f6) > 10 || due != cleanUpDueAt_)
       std::printf("hitch: %.1f ms  script %.1f other %.1f town %.1f world %.1f (sectors %.1f, uploads %d, %.1f ms) movers %.1f (script %.1f, %d new %.1f, %d bodies %.1f, %d drawn of %d, %d sent) hud %.1f%s\n", ms(f0, f6),
-                  ms(f0, f1), ms(f1, f2), ms(f2, f3), ms(f3, f4), sectorMs_, uploads_, uploadMs_, ms(f4, f5), moversScriptMs_, moversAdded_, moversFormMs_, moversBent_, moversBendMs_, moversDrawn_, moversListed_, moversSent_, ms(f5, f6),
+                  told_.stepMs, told_.otherMs, told_.townMs, streamMs + ms(f3, f4), sectorMs_, uploads_, uploadMs_, ms(f4, f5) + told_.shownMs, told_.shownMs, moversAdded_, moversFormMs_, moversBent_, moversBendMs_, moversDrawn_, moversListed_, moversSent_, ms(f5, f6),
                   due != cleanUpDueAt_ ? (" CLEAN-UP, next at " + std::to_string(due >> 20) + " MB").c_str() : "");
     cleanUpDueAt_ = due;
   }
   uploads_ = 0;
   uploadMs_ = 0;
-  perf_.step += ms(f0, f1);
-  perf_.other += ms(f1, f2);
-  perf_.town += ms(f2, f3);
-  perf_.world += ms(f3, f4);
-  perf_.movers += ms(f4, f5);
+  perf_.step += told_.stepMs;
+  perf_.other += told_.otherMs;
+  perf_.town += told_.townMs;
+  perf_.world += streamMs + ms(f3, f4);
+  perf_.movers += ms(f4, f5) + told_.shownMs;
+  perf_.waited += rules_.waited() * 1000;
+  rules_.forget();
   perf_.hud += ms(f5, f6);
   perf_.frame += dt * 1000;
   perf_.n++;
@@ -1561,8 +1666,13 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
                   1000.0 / std::max(1e-3, perf_.frame / n), perf_.frame / n, perf_.triangles / n / 1e6, long(perf_.draws / n), perf_.step / n, perf_.town / n, perf_.other / n, perf_.world / n,
                   perf_.movers / n, perf_.hud / n);
     perfText_ = line;
+    // (on a core of their own: how long this one waited for them, and how long it took itself but for that)
+    if (apart_) {
+      std::snprintf(line, sizeof line, "\napart: waited %.1f of %.1f ms", perf_.waited / n, perf_.busy / n);
+      perfText_ += line;
+    }
     static int logged = 0;
-    if (++logged % 10 == 0) std::printf("perf: %s%s%s%s\n", line, inRoom ? "  indoors" : "", bigOpen_ ? "  map" : "", missing_ ? ("  still to come " + std::to_string(missing_) + " (" + std::to_string(missingNear_) + " near)").c_str() : "");  // every five seconds, to the card's log
+    if (++logged % 10 == 0) std::printf("perf: %s%s%s%s\n", perfText_.c_str(), inRoom ? "  indoors" : "", bigOpen_ ? "  map" : "", missing_ ? ("  still to come " + std::to_string(missing_) + " (" + std::to_string(missingNear_) + " near)").c_str() : "");  // every five seconds, to the card's log
 #ifdef ARDUDWY_CONSOLE
     if (logged % 60 == 30) std::printf("memory: %s\n", memoryReport().c_str());  // (what there's least of on one)
 #endif
@@ -1608,7 +1718,7 @@ void App::benchView(float x, float z, float yaw, const std::string& time, const 
 void App::hud(int width, int height) {
   screenH_ = height;
   screenW_ = width;
-  const HudView h = script_->hud(hudDt_);
+  const HudView& h = told_.hud;
   // the corner map, top right; under it where you are, the date, the time and the weather, as the web game's
   if (uiScale_ != h.scale) {
     uiScale_ = h.scale;
@@ -2829,18 +2939,6 @@ void App::submitLine(const std::string& line) {
 }
 
 /** Word to and from the others' games, whatever this one's doing (you're still there with the menu up). */
-void App::withOthers(float dt) {
-  if (!mail_) return;
-  net::Reply r;
-  const bool heard = mail_->answered(r);
-  if (heard) script_->othersSaid(r.status, r.body);
-  std::string word = script_->toOthers(dt);
-  // (the title says how that stands: it was read before there was a server, and is otherwise read again as you use it)
-  if (menu_.open && (heard || !toldMenu_)) menu_ = script_->menuView(), toldMenu_ = true;
-  if (!word.empty()) mail_->send(std::move(word));
-  for (const auto& [text, colour] : script_->newLines()) say(text, rgb(colour));
-}
-
 void App::runConsole(const std::string& line) {
   const std::string said = script_->command(line);
   std::printf("console: %s\n", line.c_str());

@@ -51,6 +51,7 @@ It only starts what's been signed, on the machine the game's built on, with a ke
 ```sh
 node server/release.ts key              # once: makes ~/.annwn/signing-key.pem, and says its public half
 node server/release.ts game abc1234     # each new build: signs what's in game/, and puts it up as abc1234
+node server/release.ts game abc1234 restart     # …and has anyone playing an older one on a Switch start again for it
 ```
 
 The public half goes in `ports/launcher/publickey.h` before the launchers are built. Keep a copy of the key: without it no

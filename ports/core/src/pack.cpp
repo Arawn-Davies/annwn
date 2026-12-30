@@ -744,11 +744,6 @@ std::string Pack::error() const {
 }
 
 void Pack::run() {
-#ifdef __SWITCH__
-  // a core of its own (Horizon never moves threads, nor shares a core between equal priorities)
-  svcSetThreadCoreMask(threadGetCurHandle(), 2, 1u << 2);
-  svcSetThreadPriority(threadGetCurHandle(), 0x2D);
-#endif
   for (;;) {
     int unit;
     {

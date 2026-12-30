@@ -3,11 +3,9 @@
 A native build for a Switch running homebrew (the Homebrew Menu). It's the same game as the browser
 version, its rules run in QuickJS. See `ports/README.md`.
 
-**State, 2026-12-30:** it plays the whole joined map, streamed from a [server](../../server/README.md), with everyone else
-who's on it, and has the web game's photographs and surface detail. It builds, but **none of that has been tried on a
-console**: how fast it runs there isn't known, and its processor is a small part of a desktop's. What has been checked is a
-Mac copy held to a console's limits (`ARDUDWY_CONSOLE`, below): 2.3 GB in the middle of Leicester, where a Switch gives a
-game about 3.2.
+**State, 2026-12-30:** it plays the whole joined map on a console, streamed from a [server](../../server/README.md), with
+everyone else who's on it and the web game's photographs and surface detail. **It's slow**: 18 to 21 frames a second stood in
+Harlech, 13 to 15 on the move, and about four minutes to start. The rules are most of a frame, not the drawing.
 
 Nintendo can ban a modded console that goes online from its own services. The game talks only to the server you give it,
 but the console's own software may not.
@@ -35,6 +33,11 @@ Or put the **launcher** there once, and never copy a build again: `ports/switch/
 server if there's a new one, checks it's signed, and starts it ([how builds are put up](../../server/README.md)). The builds
 are in `sd:/switch/ardudwy/builds/`, the last two of them; hold L as it opens for the one before. What it had to say is in
 `launcher.log`.
+
+For trying one build after another, put each up with `restart` (`node server/release.ts game abc1234 restart`). A game the
+launcher started asks the server for one every ten seconds. When there is, it says so, saves, closes, and opens the launcher,
+which fetches the new build and starts it. It does that once for each build. One put up without `restart` leaves everybody
+playing.
 
 A copy made for you by the server (`Annwn-NAME.nro`) has both inside it already, and needs no `server.txt`. The console
 has to be on Wi-Fi.
@@ -71,6 +74,10 @@ the desktop's code. With `-DARDUDWY_CONSOLE=ON` a Mac or Linux build keeps to th
   to 12 km rather than 20.
 - The map's roads, buildings and solid things are held to 2 km rather than 4, the scanned skins and the shops' goods are
   half the size, and four threads read the map rather than sixteen.
+- The rules work out the next frame on the second core while the first draws the last one (`ports/core/src/apart.h`); a
+  desktop does one and then the other. `ARDUDWY_APART=0` or `1` says which, to compare them. What the rules look at (the
+  ground, the roads, the woods) is changed only between the two.
+- Its memory's shared out by the game itself (`ports/core/src/fastheap.h`): the console's own has one lock for every thread.
 - The nearest 40 people are walked and drawn, not 80: posing them is most of what the town costs a processor.
 
 ## Controls

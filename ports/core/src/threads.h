@@ -1,6 +1,7 @@
 // A thread for work behind the picture: fetching, reading, unpacking. On a desktop the system shares its cores out by
 // itself. The Switch's doesn't: a thread stays on the core it's put on, and two of the same priority there take turns only
-// when one waits, so each is put on one of its own, below what draws; and its stack's 128 KB unless it's asked for bigger.
+// when one waits, so the rules have the second core and the rest are below both, on the third or whichever's idle; and its
+// stack's 128 KB unless it's asked for bigger.
 #pragma once
 #include <functional>
 #include <memory>
@@ -12,8 +13,8 @@
 #include <atomic>
 #endif
 
-/** What a thread's for, the most pressing first (the picture and the rules are on the first core, the sound with them). */
-enum class Work { Talk, Fetch, Read, Sew };
+/** What a thread's for, the most pressing first (the picture's on the first core, the sound with it; Rules: apart.h). */
+enum class Work { Rules, Talk, Fetch, Read, Sew };
 
 #if defined(__SWITCH__) || defined(ARDUDWY_CONSOLE)
 class Worker {
@@ -32,6 +33,9 @@ class Worker {
   /** Left to finish by itself. (The Switch's pthread_detach does nothing: a thread that's finished keeps its stack and its
    * place among the few a game may have till it's joined. So it's put by, and joined, once it's over, as others start.) */
   void detach();
+  /** Whether all that were left to finish by themselves have, within so many seconds: before the program's ended, on the
+   * Switch, where the next one's put where this was, and whatever's still going in it brings the console down. */
+  static bool allOver(double seconds);
   /** How many have been left and not joined yet. */
   static size_t putBy();
 

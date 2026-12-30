@@ -1,6 +1,7 @@
 #include "threads.h"
 
 #if defined(__SWITCH__) || defined(ARDUDWY_CONSOLE)
+#include <chrono>
 #include <mutex>
 #include <stdexcept>
 #include <vector>
@@ -19,11 +20,14 @@ struct Job {
 void* begin(void* at) {
   std::unique_ptr<Job> job(static_cast<Job*>(at));
 #ifdef __SWITCH__
-  // (what draws is on the first core, at 0x2C; the pack's loader puts itself on the third: pack.cpp)
-  // Its priority before its core: it starts with the lowest there is, and on the second core that's behind the tailor,
+  // (what draws is on the first core, at 0x2C)
+  // Its priority before its core: it starts with the lowest there is, and on the third core that's behind the tailor,
   // who doesn't stop till everyone's dressed. The other way about, each picture waited there to say it was more pressing.
   svcSetThreadPriority(CUR_THREAD_HANDLE, u32(0x2C + int(job->what)));
-  svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, 1u << 1);
+  // The rules have the second core. The rest are the third's, and any other's that has nothing to do: what draws waits a
+  // good part of each frame for the rules or the screen, and anything as pressing as those two takes its core back at once.
+  if (job->what == Work::Rules) svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, 1u << 1);
+  else svcSetThreadCoreMask(CUR_THREAD_HANDLE, 2, 7);
 #endif
   job->does();
   const auto over = job->over;
@@ -68,6 +72,16 @@ void Worker::detach() {
   std::lock_guard<std::mutex> g(Left::all().lock);
   Left::all().them.emplace_back(id_, std::move(over_));
   on_ = false;
+}
+
+bool Worker::allOver(double seconds) {
+  const auto till = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+  for (;;) {
+    Left::all().joinFinished();
+    if (!putBy()) return true;
+    if (std::chrono::steady_clock::now() > till) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
 }
 
 size_t Worker::putBy() {

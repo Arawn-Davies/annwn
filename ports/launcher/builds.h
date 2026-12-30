@@ -14,6 +14,7 @@ struct Build {
   uint64_t number = 0, size = 0;  // (its number's when it was put up, in seconds)
   std::string version, sha256;
   std::string text, sig;  // what was said of it, and that signed
+  bool restart = false;   // whoever's playing an older one is to start again for it
 };
 
 /** Where they're kept, for which system, and whose signature is taken. */
@@ -43,5 +44,11 @@ struct Got {
 };
 /** Ask the server, and fetch the latest if it's newer than what's here. Takes as long as it takes: never on the thread that draws. */
 Got fetch(const Shelf& shelf, const std::string& server, const std::string& key, Going& going);
+
+/** The number of the build a file is ("…/builds/123.nro"), or 0: it isn't one of a shelf's. */
+uint64_t numberIn(const std::string& file);
+/** For the game, while it's played (build number `running`): the newer build on the server that says to start again for it,
+ * or 0. Once for each, or one that won't come would have it start again for ever. */
+uint64_t again(const Shelf& shelf, const std::string& server, const std::string& key, uint64_t running);
 
 }  // namespace builds

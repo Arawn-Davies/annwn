@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -196,6 +197,8 @@ class Script {
   std::string chatOffers(const std::string& line);
   void chatTyping();
   ~Script();
+  /** Told before it's used from another thread than the last (apart.h): how deep it may go is measured from there. */
+  void onThisThread();
   Script(const Script&) = delete;
   Script& operator=(const Script&) = delete;
 
@@ -467,4 +470,5 @@ class Script {
  private:
   struct Impl;  // the QuickJS runtime and values, kept out of this header
   Impl* impl_ = nullptr;
+  std::thread::id thread_ = std::this_thread::get_id();
 };

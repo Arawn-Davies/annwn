@@ -13,6 +13,10 @@ c++ -std=c++17 -O1 -Wall -Wextra -o ports/build/tests/captured ports/core/test/c
 ports/build/tests/captured
 c++ -std=c++17 -O1 -Wall -Wextra -DARDUDWY_CONSOLE -o ports/build/tests/threads ports/core/test/threads_test.cpp ports/core/src/threads.cpp
 ports/build/tests/threads
+c++ -std=c++17 -O1 -Wall -Wextra -o ports/build/tests/apart ports/core/test/apart_test.cpp ports/core/src/apart.cpp ports/core/src/threads.cpp -lpthread
+ports/build/tests/apart
+c++ -std=c++17 -O1 -Wall -Wextra -DARDUDWY_CONSOLE -o ports/build/tests/apart ports/core/test/apart_test.cpp ports/core/src/apart.cpp ports/core/src/threads.cpp -lpthread
+ports/build/tests/apart
 c++ -std=c++17 -O1 -Wall -Wextra -o ports/build/tests/fastheap ports/core/test/fastheap_test.cpp ports/core/src/fastheap.cpp -lpthread
 ports/build/tests/fastheap
 # (glm as a build here fetched it)

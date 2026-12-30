@@ -80,7 +80,7 @@ builds::Build builds::read(const Shelf& shelf, const std::string& text, const st
   Build b;
   b.number = std::strtoull(line("number").c_str(), nullptr, 10);
   b.size = std::strtoull(line("size").c_str(), nullptr, 10);
-  b.version = line("version"), b.sha256 = line("sha256"), b.text = text, b.sig = sig;
+  b.version = line("version"), b.sha256 = line("sha256"), b.text = text, b.sig = sig, b.restart = line("restart") == "now";
   return b.size && b.sha256.size() == 64 ? b : Build{};
 }
 
@@ -108,6 +108,28 @@ bool builds::sound(const Shelf& shelf, const Build& b) {
   while (const size_t n = std::fread(bytes.data(), 1, bytes.size(), f)) h.add(bytes.data(), n);
   std::fclose(f);
   return signedby::hex(h.done()) == b.sha256;
+}
+
+uint64_t builds::numberIn(const std::string& file) {
+  const size_t name = file.find_last_of("/\\") + 1, end = file.rfind('.');
+  return end == std::string::npos || end < name ? 0 : numbered(file.substr(name, end - name), "");
+}
+
+uint64_t builds::again(const Shelf& shelf, const std::string& server, const std::string& key, uint64_t running) {
+  if (!running) return 0;
+  const net::Reply list = net::get(server + "game/latest.json", key);
+  const auto all = nlohmann::json::parse(list.status == 200 ? list.body : "", nullptr, false);
+  if (!all.is_object() || !all.contains(shelf.system) || !all[shelf.system].is_object()) return 0;
+  const auto& mine = all[shelf.system];
+  const auto word = [&](const char* name) { return mine.contains(name) && mine[name].is_string() ? mine[name].get<std::string>() : std::string(); };
+  const Build b = read(shelf, word("text"), word("sig"));
+  if (!b.restart || b.number <= running) return 0;
+  const std::string at = shelf.dir + "asked.txt", number = std::to_string(b.number);
+  std::string before;
+  if (wholeFile(at, before) && before == number) return 0;
+  std::FILE* f = openFile(at, "wb");
+  const bool wrote = f && std::fwrite(number.data(), 1, number.size(), f) == number.size();
+  return (f && std::fclose(f) != 0) || !wrote ? 0 : b.number;
 }
 
 builds::Got builds::fetch(const Shelf& shelf, const std::string& server, const std::string& key, Going& going) {

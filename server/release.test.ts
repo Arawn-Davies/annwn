@@ -134,6 +134,27 @@ test.skipIf(!hasCurl)("the launcher fetches the latest, once, and keeps the one 
   expect(await run()).toBe("not|The new build came damaged, twice.|five sound|four sound");
 }, 60_000);
 
+test.skipIf(!hasCurl)("a game that's running starts again for a newer build that says to, once", async () => {
+  const shelf = `${mkdtempSync(join(dir, "shelf-"))}/`;
+  const run = async (running: string) => (await promisify(execFile)(program(), ["again", shelf, "switch", ".nro", modulus, root, friend, running])).stdout.trim();
+  const from = (number: string) => `sdmc:/switch/ardudwy/builds/${number}.nro`;
+  writeFileSync(join(game, "Annwn.nro"), build(21));
+  release(game, "plain", key, 90_000);
+  expect(await run(from("80000"))).toBe("no");  // (newer, but it doesn't say to: whoever's playing is left alone)
+  writeFileSync(join(game, "Annwn.nro"), build(23));
+  release(game, "now", key, 91_000, true);
+  expect(readLatest(game).switch!.text).toContain("\nrestart now\n");
+  expect(await run(from("91000"))).toBe("no");  // (it's the one that's running)
+  expect(await run("sdmc:/switch/ardudwy/annwn.nro")).toBe("no");  // (not one of the launcher's)
+  expect(await run(from("90000"))).toBe("again 91000");
+  expect(await run(from("90000"))).toBe("no");  // (it was started again for it, and it didn't come: not over and over)
+  // …and not for one that isn't signed
+  const was = readLatest(game);
+  writeFileSync(join(game, "latest.json"), JSON.stringify({ switch: { ...was.switch, text: was.switch!.text.replace("91000", "92000") } }));
+  expect(await run(from("90000"))).toBe("no");
+  writeFileSync(join(game, "latest.json"), JSON.stringify(was));
+}, 60_000);
+
 test("a build's only given to those with a key, and only by what it is", async () => {
   writeFileSync(join(game, "Annwn.nro"), build(3));
   release(game, "one", key);

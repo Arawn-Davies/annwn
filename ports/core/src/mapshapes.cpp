@@ -162,9 +162,10 @@ void MapShapes::letGo(Entry& e) {
   glDeleteVertexArrays(1, &e.fills);
   glDeleteVertexArrays(1, &e.lines);
   e.vbo = e.fills = e.lines = 0;
+  held_--;
+  std::lock_guard<std::mutex> g(woodsLock_);
   std::vector<int16_t>().swap(e.woods);
   std::vector<int16_t>().swap(e.bare);
-  held_--;
 }
 
 // The same woodland triangles as the corner map. Never read a cell for wildlife.
@@ -174,6 +175,7 @@ bool MapShapes::wooded(float x, float z, bool bare) const {
   const int cx = int(std::floor(x/l.cell)), cz = int(std::floor(z/l.cell));
   const float u = (x/l.cell - cx - 0.5f)*16384, v = (z/l.cell - cz - 0.5f)*16384;
   const auto [first, end] = l.cells.equal_range(key(cx,cz));
+  std::lock_guard<std::mutex> g(woodsLock_);
   for (auto it=first; it!=end; ++it) {
     const auto& pts = bare ? it->second.bare : it->second.woods;
     for (size_t i=0; i+5<pts.size(); i+=6) {
@@ -207,6 +209,7 @@ void MapShapes::read(Entry& e) {
   }
   if (good) {
     const auto* vertices = reinterpret_cast<const int16_t*>(b.data() + head);
+    std::lock_guard<std::mutex> g(woodsLock_);
     // Exclude sand, water and airfield pavement from nearby grass.
     if (e.fillAt[3] <= e.fillAt[6] && e.fillAt[6] <= e.fillAt[FILLS])
       e.bare.assign(vertices + 2 * e.fillAt[3], vertices + 2 * e.fillAt[6]);

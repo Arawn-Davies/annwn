@@ -32,6 +32,15 @@
 #endif
 
 #include "app.h"
+#ifdef ARDUDWY_CONSOLE
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+
+#include "../launcher/builds.h"
+#include "../launcher/publickey.h"
+#include "net.h"
+#endif
 #include "gl.h"
 #include "json.hpp"
 #include "mapfiles.h"
@@ -192,6 +201,7 @@ struct Online {
   }
 };
 std::string keepDir() { return CARD + "map/"; }
+const std::string LAUNCHER = CARD + "ardudwy.nro";
 #else
 struct LoadingSpeed {
   LoadingSpeed() {}
@@ -253,6 +263,44 @@ float axis(SDL_GameController* pad, SDL_GameControllerAxis a) {
   const float v = SDL_GameControllerGetAxis(pad, a) / 32767.0f;
   return v;  // (the dead zone is the shared settings', applied by the logic bundle)
 }
+
+#ifdef ARDUDWY_CONSOLE
+/** While the game's played: asks the server, a few times a minute, for a newer build that says to start again for it
+ * (server/release.ts … restart). Only for a build the launcher started: it's the launcher that fetches the new one. */
+class NewBuild {
+ public:
+  NewBuild(std::string file, std::string dir, std::string server, std::string key) {
+    const uint64_t running = builds::numberIn(file);
+    if (!running || server.empty()) return;
+    asker_ = Worker(Work::Fetch, [this, running, shelf = builds::Shelf{std::move(dir), "switch", ".nro", PUBLIC_KEY}, server = std::move(server), key = std::move(key)] {
+      std::unique_lock<std::mutex> g(lock_);
+      while (!changed_.wait_for(g, std::chrono::seconds(10), [&] { return over_; })) {
+        g.unlock();
+        const uint64_t n = builds::again(shelf, server, key, running);
+        g.lock();
+        if (n) return void(come_ = true);
+      }
+    });
+  }
+  /** (Whatever's being asked is given up: net::stop.) */
+  ~NewBuild() {
+    {
+      std::lock_guard<std::mutex> g(lock_);
+      over_ = true;
+    }
+    changed_.notify_all();
+    asker_.join();
+  }
+  bool come() const { return come_; }
+
+ private:
+  std::mutex lock_;
+  std::condition_variable changed_;
+  bool over_ = false;
+  std::atomic<bool> come_{false};
+  Worker asker_;
+};
+#endif
 
 #if !defined(__SWITCH__) && !defined(_WIN32)
 /** Set by SIGUSR1: the running game writes its next frame to its save folder (frame.ppm, and frame.txt for where). */
@@ -707,6 +755,17 @@ int main(int argc, char** argv) {
   for (const std::string region : {"gogledd-cymru", "leicestershire", "avalon"}) {
     if (mapfiles::there(worldFor(region) + "pack.json")) cfg.installedWorlds += region + " ";
   }
+#ifdef ARDUDWY_CONSOLE
+#ifdef __SWITCH__
+  const std::string thisFile = argc > 0 ? argv[0] : "", buildsDir = CARD + "builds/";
+#else
+  const char *as = std::getenv("ARDUDWY_RUNNING"), *shelf = std::getenv("ARDUDWY_BUILDS");  // (a check of it, not on a Switch)
+  const std::string thisFile = as ? as : "", buildsDir = shelf ? shelf : "";
+#endif
+  auto newBuild = std::make_unique<NewBuild>(thisFile, buildsDir, cfg.serverUrl, cfg.serverKey);
+  double againAt = 0;
+  bool startAgain = false;
+#endif
   // Going to another region, or another game: the same program and window, once the App you left has let its
   // world and its QuickJS runtime go.
   for (;;) {
@@ -1214,6 +1273,14 @@ int main(int argc, char** argv) {
         else SDL_StopTextInput();
       }
       if (app.quit()) running = false;
+#ifdef ARDUDWY_CONSOLE
+      if (newBuild && newBuild->come() && !againAt) {
+        againAt = seconds() + 4;
+        app.tell("There's a new build of Annwn: starting again to get it.");
+        std::printf("a new build's up: starting again for it\n");
+      }
+      if (againAt && seconds() > againAt) running = false, startAgain = true;
+#endif
       if (!app.travelTo().empty()) {
         travelTo = app.travelTo();
         cfg.flight = app.crossing();
@@ -1284,8 +1351,19 @@ int main(int argc, char** argv) {
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(win);
   SDL_Quit();
+#ifdef ARDUDWY_CONSOLE
+  // nothing of it still going once it's over: whatever's being asked is given up
+  net::stop(true);
+  newBuild.reset();
+  mapfiles::leave();
+  const bool clear = Worker::allOver(20);
+  std::printf("over: %s%s\n", clear ? "nothing left going" : "something's still going", startAgain ? ", and to the launcher" : "");
+#endif
 #ifdef __SWITCH__
   romfsExit();
+  if (startAgain && envHasNextLoad()) envSetNextLoad(LAUNCHER.c_str(), ("\"" + LAUNCHER + "\"").c_str());
+  std::fflush(stdout);
+  if (!clear) svcExitProcess();  // (back to the console's own menu)
 #endif
   return 0;
 }

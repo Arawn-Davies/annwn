@@ -5,6 +5,7 @@
 #include "pack.h"
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -20,6 +21,7 @@ class MapShapes {
  public:
   explicit MapShapes(const std::vector<Pack::Place>& worlds);
   ~MapShapes();
+  /** (Asked by the rules while the map's being drawn, on a console: apart.h. The woods come and go with the cells.) */
   bool wooded(float x, float z, bool bare = false) const;
   /**
    * The map centred on (cx, cz), `range` metres across, as a texture `w` x `h` px (the caller's own, by `target`: 0 the
@@ -58,6 +60,7 @@ class MapShapes {
   void letGo(Entry& e);
   void size(Target& t, int w, int h);
 
+  mutable std::mutex woodsLock_;  // the entries' woods and bare
   std::vector<std::unique_ptr<MapFile>> files_;
   std::vector<Level> levels_;
   Target targets_[2];

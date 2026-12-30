@@ -512,6 +512,12 @@ Script::Script(const std::string& source, std::function<float(float, float)> flo
 
 const Script::Names& Script::names() const { return impl_->names; }
 
+void Script::onThisThread() {
+  if (thread_ == std::this_thread::get_id()) return;
+  thread_ = std::this_thread::get_id();
+  JS_UpdateStackTop(impl_->rt);
+}
+
 Script::~Script() {
   JSContext* ctx = impl_->ctx;
   JS_FreeValue(ctx, impl_->stepFn);

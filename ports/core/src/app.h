@@ -16,6 +16,7 @@
 
 #include <glm/glm.hpp>
 
+#include "apart.h"
 #include "geometry.h"
 #include "map.h"
 #include "pack.h"
@@ -74,6 +75,8 @@ class App {
   void setRefresh(int hz) { frameBudget_ = 1.f / float(std::clamp(hz, 30, 60)); }
   /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
   void submitLine(const std::string& line);
+  /** Something said to you, in the chat. */
+  void tell(const std::string& text) { say(text, glm::vec3(1)); }
   /** The chat, open: the line being typed and where in it the caret is (bytes), and how many lines it's scrolled back. */
   struct Chat {
     bool open = false;
@@ -217,7 +220,54 @@ class App {
 
   std::unique_ptr<Pack> pack_;
   Underfoot underfoot_;  // the roads and pavements being drawn, to stand on
-  std::unique_ptr<Script> script_;
+  Apart rules_;
+  Held<Script> script_{rules_};
+  /** A frame of the rules: what they're told, and all they say of it. On a console it's worked out on a core of its own while
+   * the one before it is drawn (apart.h); elsewhere there and then. */
+  struct Turn {
+    PadInput in;
+    float dt = 0, hudDt = 0;
+    bool steps = false;  // the game goes on (else it's stood still behind the menu, or waiting for the ground)
+    bool live = false;   // with the menu up
+    bool scene = false;  // it's the world that's to be drawn, not the title or the fitting room
+    bool away = false, menuOpen = false, bigMap = false, leaving = false, sounds = false, online = false, heard = false;
+    bool saves = false, wantsBoards = false, wantsMarks = false, wantsShops = false, tellsMenu = false;
+    net::Reply reply;  // the others' server's
+    // and what they say
+    View view;
+    Sky sky;
+    MenuView menu;
+    std::string travel, word;
+    std::vector<std::pair<std::string, unsigned>> lines;
+    std::vector<Script::Board> boards;
+    std::vector<Script::ShopSign> shopSigns;
+    std::vector<Script::Mark> marks, shopMarks;
+    Script::Way way;
+    std::vector<Script::Instances> town;
+    std::vector<float> voices, room;
+    float cut[7] = {}, turf[4] = {0, -1e4f, 0, 24};
+    bool cuts = false;
+    std::vector<Script::MoverShape> added;
+    std::vector<Script::MoverDraw> draws;
+    std::vector<int> gone;
+    std::vector<Script::MoverSkin> skins;
+    Script::ThrongFrame crowd;
+    people::Crowd people;
+    HudView hud;
+    size_t cleanUpAt = 0;
+    double stepMs = 0, otherMs = 0, townMs = 0, soundMs = 0, shownMs = 0;
+  };
+  Turn told_, coming_;  // what's being drawn, and what's being worked out
+  bool apart_ = false, due_ = false;
+  Turn turnFor(const PadInput& in, float dt, bool steps, bool live, bool scene, bool away);
+  /** The rules' part of it: the step, the town, the sound, the others; and what's to be seen from there. */
+  void turnOn(Turn& t);
+  void turnShown(Turn& t, const View& from);
+  /** What they've said, taken up; and the shapes and the poses among it, sent to the card. */
+  void hear(Turn& t);
+  void takeMovers(Turn& t);
+  std::pair<int, float> waterWindow_{0, 0.f}, wasteWindow_{0, 0.f};  // (waterLook.ts, wasteLook.ts: squares across, and how big)
+  std::vector<glm::vec4> castlesToLight_;  // first drawn this frame: the rules told before their next turn
   std::unique_ptr<Renderer> renderer_;
   std::unique_ptr<Skins> skins_, eryriSkins_;  // the buildings' scans, at 512 and (ERYRI, full textures) 1024
   std::unique_ptr<Looks> looks_;  // what the surfaces are made of (photos, details), where drawn
@@ -319,7 +369,7 @@ class App {
   float lightning_ = 0;
   // the stats box, as the web game's (top left): frames a second, and where each frame's time goes (ms)
   struct Perf {
-    double step = 0, town = 0, other = 0, world = 0, movers = 0, hud = 0, frame = 0;
+    double step = 0, town = 0, other = 0, world = 0, movers = 0, hud = 0, frame = 0, waited = 0, busy = 0;
     long draws = 0, triangles = 0;
     int n = 0;
   } perf_;
@@ -332,7 +382,6 @@ class App {
   double uploadMs_ = 0;    // and what it cost
   double sectorMs_ = 0;    // the squares of the map taken in and indexed this frame, for the hitch log
   size_t cleanUpDueAt_ = 0;  // (the script's heap clean-up, seen to have happened when this moves)
-  double moversScriptMs_ = 0;  // the game's movers this frame, read from the script
   int moversAdded_ = 0;        // and how many shapes were new
   double moversFormMs_ = 0;    // making those
   int moversListed_ = 0, moversDrawn_ = 0, moversSent_ = 0;  // how many shapes there were to draw, were in view, and had moved
@@ -344,7 +393,6 @@ class App {
   std::vector<std::string> pendingCommands_;
   std::unique_ptr<Mail> mail_;  // to and from the others' games, if there's a server
   bool toldMenu_ = false;  // the menu's been read again since there was a server
-  void withOthers(float dt);
   /** Everything said in the chat and by its commands, oldest first: `age`, seconds since; and it wrapped to `wrapped_` px. */
   struct ChatLine {
     std::string text;
