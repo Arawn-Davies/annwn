@@ -1350,13 +1350,14 @@ int main(int argc, char** argv) {
   }
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(win);
-  SDL_Quit();
+  const bool silent = !audio || audio->close();
+  if (silent) SDL_Quit();  // (which would wait for the sound too)
 #ifdef ARDUDWY_CONSOLE
   // nothing of it still going once it's over: whatever's being asked is given up
   net::stop(true);
   newBuild.reset();
   mapfiles::leave();
-  const bool clear = Worker::allOver(20);
+  const bool clear = silent && Worker::allOver(20);
   std::printf("over: %s%s\n", clear ? "nothing left going" : "something's still going", startAgain ? ", and to the launcher" : "");
 #endif
 #ifdef __SWITCH__
