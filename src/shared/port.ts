@@ -39,6 +39,7 @@ import { fuelRules, fuelText, refuel } from "../game/fuel";
 import { streetCrowd } from "../npc/streetCrowd";
 import { TURF_GLSL, meadow } from "../world/meadow";
 import { woodlandWildlife } from "../world/wildlife";
+import { createSheep } from "../world/sheep";
 import { instruments } from "../air/instruments";
 import { roadside } from "../world/roadside";
 import { streetDamage, fragile } from "../world/breakables";
@@ -77,7 +78,7 @@ import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, raiseCharacters, steerCharacter } from "../region/characters";
 import { type Join, joinedSave } from "../region/joins";
 import { joinedPack, movedLandmarks } from "../region/joinedPack";
-import { type Sector, SectorSet, sectorKey } from "../world/sectors";
+import { type Sector, SectorSet, sectorKey, squaresIn } from "../world/sectors";
 import { type Land, landOf } from "../world/channel";
 import { type Squares, squaresOf, type At, joinedWorld, moveAll, moveFootprints, moveSector } from "../world/joined";
 import type { Character } from "../region/api";
@@ -185,7 +186,8 @@ import { hasRailway, parseRailway, type Railway } from "../world/railway";
 import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
 import { placeShown } from "../render/placeShown";
-import { type BusStop, COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
+import { COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, stopEncounter, timetableText } from "../world/busService";
+import { FLAG, createBusStops, flagWords } from "../world/busStops";
 import { SEATED_DROP, SWIM_LIFT, buildHumanFigure } from "../npc/human";
 import { createRoomPeople } from "../npc/roomPeople";
 import { BIKE_COLOURS, BIKES_PER_KM, BIKE_REACH, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "../items/bikes";
@@ -669,7 +671,6 @@ let passengers: ReturnType<typeof createPassengers> | undefined;
 /** The coach or bus you're riding (its index), as the web game's. */
 let onBus: number | undefined;
 /** The bus stops in the order the coast road passes them; minutes into the day the buses are sent out up to. */
-let busRoute: BusStop[] = [];
 let busesSentTo = -1;
 
 /** How much you've had to drink (the web game's, items/pubs.ts), and ordering at a bar. */
@@ -1236,6 +1237,8 @@ let inYou = false; // on foot, the camera drawn in to where you are: you're not 
 let camReach = 1; // how far out the third-person camera is, of its full distance (drawn in by what's behind you)
 let boatReach = 1; // the same, behind your boat
 let planeReach = 1; // and the plane's chase camera
+/** The sheep in the fields about you (world/sheep.ts), once the town's made. */
+let sheep: ReturnType<typeof createSheep> | undefined;
 let birdContact: ReturnType<typeof woodlandWildlife>["strike"] | undefined;
 const clearOf = (x: number, z: number, radius: number) => (obstacles ? resolve(x, z, radius, obstacles) : { x, z });
 
@@ -1379,6 +1382,9 @@ export function setSectors(json: string, radius: number): number {
   refresh = undefined;
   letGo.length = 0;
   sectorSet = new SectorSet(j.size, j.list, radius);
+  roadSquares = new Set();
+  squareKeys = new Map();
+  for (const s of j.list) squareKeys.set(`${s[0]}_${s[1]}`, [...(squareKeys.get(`${s[0]}_${s[1]}`) ?? []), sectorKey(s)]);
   // the held sectors' indices, empty till the first comes
   obstacles = buildObstacleIndex([], SECTOR_BUCKET);
   hopObstacles = { ...obstacles, except: new Set() }; // (a jump's: the same cells, the fences passed over)
@@ -1645,6 +1651,7 @@ function* mergeScenery(held: HeldSector[]): Job<{ decks: Record<string, number[]
 /** The held sectors, merged and handed to everything that uses them (after any added or dropped). */
 export function relayerSectors(tileSize: number): void {
   void tileSize; // (the solids' indices are merged a sector at a time, as they come and go: sectorWork, dropSector)
+  roadSquares = new Set(heldSectors.keys());
   refresh = bringUpToDate([...heldSectors.values()]);
   if (townPeople) return; // (a little a frame, by sectorWork)
   finish(refresh); // (before the first frame: there's nothing to hold up yet)
@@ -2439,7 +2446,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   /** Aboard: pay SKIP_FARE to be at the next stop now, the ride skipped (the train or bus goes on without you). */
   const skipRide = () => {
     const next = nextRideStop();
-    const at = riding && trainService ? nextStation(riding.train) : next ? busStops.find((st) => st.name === next) : undefined;
+    const at = riding && trainService ? nextStation(riding.train) : next ? busStops?.list.find((st) => st.name === next) : undefined;
     if (!next || !at) return say(t("No stop ahead"));
     if (!pay(wallet, SKIP_FARE)) return say(t(`Skipping costs £${SKIP_FARE} · you have £${wallet.cash.toFixed(2)}`));
     riding = undefined;
@@ -2897,11 +2904,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // the timetable for the nearest station (or the bus stop you're at): D-pad down, as the web game's J
       if (pad.down && !talking && !ordering && !wheelOpen && railway && skyClock) {
-        timetable = timetable ? undefined : `${t(timetableText(trainService?.at(walker.pos.x, walker.pos.z) ?? { name: "", lines: [railway] }, busStops, walker.pos.x, walker.pos.z, skyClock.minutes, skyClock.day ?? 0))}\n\n${keyboardLast ? t("(J or C to close)") : t("(D-pad down or B to close)")}`;
+        timetable = timetable ? undefined : `${t(timetableText(trainService?.at(walker.pos.x, walker.pos.z) ?? { name: "", lines: [railway] }, busStops?.list ?? [], walker.pos.x, walker.pos.z, skyClock.minutes, skyClock.day ?? 0))}\n\n${keyboardLast ? t("(J or C to close)") : t("(D-pad down or B to close)")}`;
       }
       // whoever's waiting at the bus stop you've come to may have a word
       if (mode === "walk" && skyClock) {
-        const stop = nearestStop(busStops, walker.pos.x, walker.pos.z, 6);
+        const stop = nearestStop(busStops?.list ?? [], walker.pos.x, walker.pos.z, 6);
         const said = stop && stopEncounter(stop, skyClock.day ?? 0, skyClock.minutes, wallet, habit);
         if (said) say(`${t(said)} · ${keyboardLast ? t("J: timetable") : t("D-pad down: timetable")}`);
       }
@@ -3540,7 +3547,20 @@ let trainService: Railways | undefined;
 /** The railway, its bus stops (the poles and who's waiting are in the captured scenery), the departure
  * boards and the replacement coaches: the web game's own (world/busService.ts). */
 let railway: Railway | undefined;
-let busStops: BusStop[] = [];
+/** The bus stops (world/busStops.ts, the web game's), the railways with stations they're by, and whether they've still to be
+ * looked for with the roads there are. */
+let busStops: ReturnType<typeof createBusStops> | undefined;
+let stationLines: Railway[] = [], stopsDue = false;
+/** The squares whose roads the town has (relayerSectors), and whether every road within `r` of a place is. */
+let roadSquares = new Set<string>(), squareKeys = new Map<string, string[]>();
+const roadsHeld = (x: number, z: number, r: number): boolean =>
+  !sectorSet || squaresIn(sectorSet.size, (i, j) => (squareKeys.get(`${i}_${j}`) ?? []).every((key) => roadSquares.has(key)))(x, z, r);
+/** The stops for the railways read so far and the places. */
+const wantStops = () => {
+  if (!busStops || !you) return;
+  busStops.want(stationLines, you.places);
+  stopsDue = true;
+};
 let boardAt: { name: string; x: number; y?: number; z: number; facing: number }[] = [];
 /** The stations the added lines call at that the map was built without, and their nameboards. */
 let newStations: ReturnType<typeof lineStations> | undefined;
@@ -3630,7 +3650,10 @@ export function joinRailway(railJson: unknown, hostFloor: FloorAt, x: number, z:
   for (const v of Object.values(rest)) moveAll(v, { x, z });
   for (let i = 0; heights && i + 2 < heights.length; i += 3) (heights[i] += x), (heights[i + 1] += z);
   const id = joins.find((j) => j.x === x && j.z === z)?.region;
-  return layRailway(railJson, hostFloor, id === undefined ? undefined : PACKS[id], { x, z }).stations.length;
+  const laid = layRailway(railJson, hostFloor, id === undefined ? undefined : PACKS[id], { x, z });
+  stationLines.push(laid);
+  wantStops();
+  return laid.stations.length;
 }
 
 /** The railway (the bake's railway-built.json): the web game's own trains, to its timetable. */
@@ -3643,8 +3666,10 @@ export function createTrains(railJson: unknown, hostFloor: FloorAt) {
   const ground = (x: number, z: number) => Math.max(onDecks(hostFloor)(x, z), look.SEA_LEVEL);
   const rail = (railway = layRailway(railJson, hostFloor, region()));
   if (town && you) {
-    busStops = placeBusStops(rail.stations, you.places, town.traffic.driveGraph, ground, () => {}).stops;
-    busRoute = stopsInOrder(busStops, rail);
+    busStops?.want([], { places: [], areas: [] }); // (another world's, put away)
+    busStops = createBusStops({ add: (o) => movers.add(o), remove: (o) => movers.remove(o), ground: (x, z) => { const y = ground(x, z); return y + underfoot(x, z, y); }, gone: devastated, folk: () => (video.engine === "eryri" ? folk : undefined) });
+    stationLines = [rail];
+    wantStops();
     coaches = createCoaches(() => town!.traffic.driveGraph, ground, (o) => movers.add(o));
   }
   return rail.stations.length;
@@ -3741,6 +3766,7 @@ export function soundFrame(dt: number, paused: boolean, away: boolean): Float32A
     trains: trainService?.trains.flatMap((tr) => (tr.done ? [] : [{ of: tr, x: tr.cars[0].position.x, y: tr.cars[0].position.y, z: tr.cars[0].position.z, speed: tr.t.speed }])),
     buses: coaches?.coaches.flatMap((c) => (c.done ? [] : [{ of: c, x: c.mesh.position.x, y: c.mesh.position.y, z: c.mesh.position.z, speed: c.wait > 0 ? 0 : COACH_SPEED }])),
     flights: airport?.flights.filter((f) => f.mesh.visible).map((f) => f.plane),
+    sheep: sheep?.near(),
     wanted: v?.wanted ?? 0,
     health: v?.health ?? 100,
     down: !!downed,
@@ -4086,7 +4112,7 @@ const instancesOf = (m: THREE.InstancedMesh) => ({
  * the bake wrote. Only the people near you are walked and drawn, in a fixed number of slots, each
  * dressed as themselves. `shapes()` once, then `step()` each frame: each shape's instances.
  */
-export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x:number,z:number,bare?:boolean)=>boolean) {
+export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x:number,z:number,bare?:boolean)=>boolean, field?: (x: number, z: number) => boolean | undefined) {
   // (a world in sectors: the held sectors' roads, merged already: relayerSectors)
   const roads = given ?? townRoads;
   const floorAt = onDecks(hostFloor);
@@ -4116,6 +4142,13 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   const wildlife = wooded && woodlandWildlife(o => movers.add(o), (x,z) => wooded(x,z) && !devastated(x,z)
     && !(town && onRoad(x,z,town.roadIndex)) && !(obstacles && insideAny(x,z,obstacles)), ground);
   birdContact = wildlife?.strike;
+  // the sheep in the fields, the web game's own: put by the same rule on the same ground, they're the same flocks
+  const fold = (sheep = field && createSheep({
+    add: (o) => movers.add(o), hasTile: () => true, tileSize: 256,
+    coverAt: (x, z) => { const is = field(x, z); return is === undefined ? undefined : is ? "field" : "grass"; },
+    blocked: (x, z) => wetAt(floorAt, x, z) || !!(town && onRoad(x, z, town.roadIndex)) || !!(obstacles && insideAny(x, z, obstacles)),
+    clear: (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }), ground, gone: devastated,
+  }));
   const meadowEye = new THREE.Vector3(), turfFrom = new THREE.Vector3();
   const paved = (x: number, z: number) => !!(decks?.platforms && deckAt(decks.platforms, x, z) !== undefined);
   const groundCover = wooded && meadow(movers, {
@@ -4421,6 +4454,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     resetHospitals(); // (the sectors held changed: their hospitals with them)
     yield;
     yield* traffic.setRoadsJob(next);
+    if (busStops) yield* busStops.lookJob(traffic.driveGraph, roadsHeld, sectorCentre ?? { x: 0, z: 0 });
     yield* placeBikes(next, ground);
     if (you) parkedForces?.set([...policePosts(next, you.places.places), ...(parkedForces.posts().filter((p) => p.kind !== "police"))]);
     yield* pools.setRoadsJob(next);
@@ -4510,6 +4544,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       scenery.update(x,z,dt,obstacles);
       roadsideDetail.update(x,z,video.distance);
       wildlife?.(x,z,dt);
+      fold?.step(dt, camX, camZ);
       const tScenery = Date.now();
       pools.update(x, z, lampsOn);
       floodlights?.update(x, z, lampsOn);
@@ -4555,11 +4590,16 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         const viewer = riding ? trainService.pose(riding.train, 0) : you?.controls.player();
         for (const { svc, minutesIn, stations } of wasteland ? [] : trainService.dispatch(skyClock.day ?? 0, skyClock.minutes, viewer)) if (minutesIn < 30) if (coaches) outings.push(coaches.sendViaJob(svc.dir === 1 ? stations : [...stations].reverse(), svc.id, false));
         // the regular bus, both ways every hour (only what's just due, as the web game's)
-        if (coaches && busRoute.length > 1 && !wasteland) {
+        if (coaches && busStops && viewer && !wasteland) {
           if (busesSentTo < 0 || skyClock.minutes < busesSentTo || skyClock.minutes - busesSentTo > 30) busesSentTo = skyClock.minutes;
-          for (const b of busesDue(skyClock.day ?? 0, busesSentTo, skyClock.minutes)) outings.push(coaches.sendViaJob(b.dir === 1 ? busRoute : [...busRoute].reverse(), b.id, true));
+          for (const b of busesDue(skyClock.day ?? 0, busesSentTo, skyClock.minutes)) {
+            const route = busStops.route(viewer.x, viewer.z);
+            outings.push(coaches.sendViaJob(b.dir === 1 ? route : route.reverse(), b.id, true));
+          }
           busesSentTo = skyClock.minutes;
         }
+        if (stopsDue && busStops) (stopsDue = false), outings.push(busStops.lookJob(traffic.driveGraph, roadsHeld, { x, z }));
+        busStops?.step(camX, camZ, dt);
         // (their ways worked out a millisecond or two a frame, one after another)
         for (const until = Date.now() + 2; outings.length && Date.now() < until; ) if (outings[0].next().done) outings.shift();
         const arrivedAt = coaches?.step(dt);
@@ -4854,6 +4894,9 @@ export function shopSigns(x: number, z: number): string {
   const names = nameBoards.filter(({ o }) => !indoors && o.visible && Math.hypot(o.position.x - x, o.position.z - z) < 90);
   return JSON.stringify([
     ...near.map((s) => [cm(s.x), cm(s.y), cm(s.z), s.facing, s.name, s.board, s.ink, s.stripe, cm(s.width)]),
+    // (and the bus stops' flags: what's on them and where they're for)
+    ...(indoors ? [] : (busStops?.shown() ?? [])).filter(({ stop }) => Math.hypot(stop.x - x, stop.z - z) < 60).flatMap(({ stop, y }) =>
+      flagWords(stop, y).map((w) => [cm(w.x), cm(w.y), cm(w.z), w.facing, w.text, w.board, w.ink, w.board, FLAG.width])),
     ...names.flatMap(({ name, facing, o }) => [facing, facing + Math.PI].map((f) => [cm(o.position.x), cm(o.position.y + 2.6), cm(o.position.z), f, name, 0xf4f4f4, 0x1a1a1a, 0xb8202a, 4])),
   ]);
 }
@@ -4877,7 +4920,7 @@ export function mapMarks(): string {
     police: people ? people.peds.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, people.graph)) : [],
     named: people ? [...people.named].filter(([i]) => !people.peds[i].down && !stranded(people.peds[i], people.graph)).map(([i, c]) => ({ at: pedestrianPose(people.peds[i], people.graph), name: c.name, colour: c.map.colour })) : [],
     stations: trainService?.stations,
-    busStops,
+    busStops: busStops?.list,
     coaches: coaches?.running(),
     trains: trainService ? trainService.trains.map((tr, k) => (tr.done ? undefined : trainService!.pose(k, 0))).filter((p): p is { x: number; z: number; heading: number } => !!p) : [],
     traffic: town?.traffic.poses(),

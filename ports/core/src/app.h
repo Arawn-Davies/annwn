@@ -138,6 +138,10 @@ class App {
   /** Where the ground is grassy, by the colours it's drawn in: a square of 2 m to a bit, a tile to an entry. */
   std::map<std::pair<int, int>, std::vector<bool>> grassy_;
   bool grassy(float x, float z) const;
+  /** Where it's farmland or meadow (cover.h), the same way: for the sheep. */
+  std::map<std::pair<int, int>, std::vector<bool>> fields_;
+  /** Whether (x, z) is a field: 1, 0, or -1 where the ground's not in yet at its finest. */
+  int field(float x, float z) const;
   std::set<std::pair<int, int>> piersInRoads_;  // (by half metre)
   float floorAt(float x, float z) const;
   /** A world in sectors: hold those round (x, z) (read the new ones, let the far ones go, and the script merges them). */

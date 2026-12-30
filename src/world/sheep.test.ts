@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { createFlocks, placeSheep, sheepNear, stepSheep } from "./sheep";
+import * as THREE from "three";
+import { createFlockMesh, createFlocks, createSheep, placeSheep, sheepNear, stepSheep } from "./sheep";
 
 const tiles = Array.from({ length: 16 }, (_, k) => ({ tx: k % 4, tz: Math.floor(k / 4) }));
 const allField = () => "field";
@@ -57,4 +58,40 @@ test("the flocks of the tiles round you, each placed once its land's known, and 
   expect(near(700)[0]).toBe(one); // (the same sheep, gone on where they are)
   near(50000);
   expect(flocks.all().some((s) => s.x < 5000)).toBe(false);
+});
+
+test("a grazing sheep isn't drawn again every frame, and one that walks is", () => {
+  const flock = placeSheep(tiles, 256, allField, () => false).slice(0, 50);
+  const mesh = createFlockMesh(100);
+  let asked = 0;
+  const ground = () => (asked++, 5);
+  mesh.update(flock, ground);
+  expect(asked).toBe(50);
+  asked = 0;
+  mesh.update(flock, ground);
+  expect(asked).toBeLessThanOrEqual(1);
+  flock[20].x += 0.01;
+  asked = 0;
+  mesh.update(flock, ground);
+  expect(asked).toBeGreaterThanOrEqual(1);
+  const m = new THREE.Matrix4();
+  (mesh.group.children[0] as THREE.InstancedMesh).getMatrixAt(20, m);
+  expect(m.elements[12]).toBeCloseTo(flock[20].x, 3);
+  // (and the ground they stand on, risen or fallen, is found again before long)
+  for (let k = 0; k < 60; k++) mesh.update(flock, () => 9);
+  (mesh.group.children[0] as THREE.InstancedMesh).getMatrixAt(33, m);
+  expect(m.elements[13]).toBeCloseTo(9.68, 3);
+});
+
+test("a map's sheep: those near you, none where the land's laid waste", () => {
+  const added: THREE.Object3D[] = [];
+  const sheep = createSheep({
+    add: (o) => added.push(o), hasTile: () => true, tileSize: 256, coverAt: allField, blocked: () => false,
+    clear: (x, z) => ({ x, z }), ground: () => 0, gone: (x) => x > 600,
+  });
+  sheep.step(0.02, 512, 512);
+  expect(added.map((o) => o.name)).toEqual(["sheep"]);
+  expect(sheep.near().length).toBeGreaterThan(0);
+  expect(sheep.near().every((s) => s.x <= 600 && Math.hypot(s.x - 512, s.z - 512) <= 260)).toBe(true);
+  expect((added[0].children[0] as THREE.InstancedMesh).count).toBe(sheep.near().length);
 });

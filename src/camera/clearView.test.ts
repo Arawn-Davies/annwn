@@ -172,3 +172,10 @@ test("at the edge of that you don't flicker: hidden, it takes a little more room
   expect(insideYou(edge, you, true)).toBe(true);
   expect(insideYou({ ...edge, z: 0.8 }, you, true)).toBe(false);
 });
+
+test("a moment with nowhere to be doesn't leave the camera's reach nowhere for good", () => {
+  const you = { x: 0, y: 1.6, z: 0 }, back = { x: 0, y: 2, z: 4 };
+  const lost = holdClear(you, { ...back, y: NaN }, 1, { ground: () => NaN }, 1 / 60);
+  expect(holdClear(you, back, lost.reach, {}, 1 / 60).z).toBeCloseTo(4, 5);
+  expect(easeReach(NaN, 0.5, 1 / 60)).toBe(0.5);
+});

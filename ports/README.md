@@ -13,7 +13,8 @@ Leicestershire are drawn, walked, flown and mapped together (see [One map](#one-
 | Layer | Where | Shared by |
 |---|---|---|
 | The world: terrain, roads, buildings, water, places | `public/regions/<id>/`, from the pipeline, baked for the ports by `ports/bake.sh` | the web game and every port |
-| The scenery `main.ts` builds (railway, platforms, lamps, clutter, bus stops, signs) | captured from a dev build in headless Chrome by `ports/capture.sh` | baked in with the world |
+| The scenery `main.ts` builds (railway, platforms, lamps, clutter, signs) | captured from a dev build in headless Chrome by `ports/capture.sh` | baked in with the world |
+| What moves or can be taken (sheep, boats, bus stops and who's waiting) | `src/world/`, made as you play; the copies in older captures are left out (`ports/core/src/captured.h`) | the web game and every port |
 | The rules: everything that plays | `src/` (TypeScript), entered through `src/shared/port.ts` | the web game directly; each port runs them as one bundle (`ports/build/logic.js`) in [QuickJS](https://github.com/quickjs-ng/quickjs) |
 | The look: colours, sea level, the fog's GLSL | `src/shared/look.ts`, `src/world/fog.ts` | the web game imports them; the ports read them from the bundle |
 | The sounds, and which are heard when | `src/audio/` | the web game makes them as it runs; the build writes them out for the ports (`ports/core/js/sounds.ts`) |

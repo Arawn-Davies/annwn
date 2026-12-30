@@ -145,8 +145,8 @@ export function createTrail(level: number, up: number, most: number, mostUp: num
       at = undefined;
     },
     step(p: { x: number; y: number; z: number }, dt: number): { x: number; y: number; z: number } {
-      // (put somewhere else: there at once)
-      if (!at || Math.hypot(p.x - at.x, p.z - at.z) > 4 || Math.abs(p.y - at.y) > 4) return { ...(at = { x: p.x, y: p.y, z: p.z }) };
+      // (put somewhere else, or last seen where there was no ground known: there at once)
+      if (!at || !(Math.hypot(p.x - at.x, p.z - at.z) <= 4 && Math.abs(p.y - at.y) <= 4)) return { ...(at = { x: p.x, y: p.y, z: p.z }) };
       const k = 1 - ease(level, dt);
       let dx = (at.x - p.x) * k, dz = (at.z - p.z) * k;
       const d = Math.hypot(dx, dz);

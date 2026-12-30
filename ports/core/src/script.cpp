@@ -907,9 +907,16 @@ void Script::createTown(const std::string& roadsJson) {
     if (count<2 || JS_ToFloat64(c,&x,values[0]) || JS_ToFloat64(c,&z,values[1])) return JS_FALSE;
     return JS_NewBool(c,self->wooded && self->wooded(float(x),float(z),count > 2 && JS_ToBool(c,values[2])));
   };
-  JSValue args[3] = {roads, JS_NewCFunction(ctx, floorAtJs, "floorAt", 2), JS_NewCFunction(ctx, wooded, "wooded", 2)};
+  auto field = [](JSContext* c, JSValueConst, int count, JSValueConst* values) -> JSValue {
+    auto* self = static_cast<Script*>(JS_GetContextOpaque(c));
+    double x=0, z=0;
+    if (count<2 || JS_ToFloat64(c,&x,values[0]) || JS_ToFloat64(c,&z,values[1])) return JS_UNDEFINED;
+    const int is = self->field ? self->field(float(x),float(z)) : -1;
+    return is < 0 ? JS_UNDEFINED : JS_NewBool(c, is == 1);
+  };
+  JSValue args[4] = {roads, JS_NewCFunction(ctx, floorAtJs, "floorAt", 2), JS_NewCFunction(ctx, wooded, "wooded", 2), JS_NewCFunction(ctx, field, "field", 2)};
   JS_FreeValue(ctx, impl_->town);
-  impl_->town = callMethod(ctx, impl_->game, "createTown", 3, args);
+  impl_->town = callMethod(ctx, impl_->game, "createTown", 4, args);
 }
 
 Script::Foliage Script::foliage() {

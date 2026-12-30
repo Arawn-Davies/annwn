@@ -13,7 +13,7 @@ export type MarkerSources = {
   weapons?: (At & { taken?: boolean })[];
   cash?: (At & { taken?: boolean })[];
   bikes?: (At & { shown: boolean })[];
-  busStops?: At[];
+  busStops?: readonly At[];
   airfield?: At; // where to name it
   parkedAircraft?: At[];
   coaches?: At[];

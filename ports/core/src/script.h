@@ -445,6 +445,8 @@ class Script {
   /** Makes the clothes of the people you pass, if the host has a thread for it (the script makes them itself otherwise). */
   std::unique_ptr<Tailor> tailor;
   std::function<bool(float, float, bool)> wooded;
+  /** Whether it's a field: 1, 0, or -1 where the ground isn't known yet. */
+  std::function<int(float, float)> field;
 
  private:
   struct Impl;  // the QuickJS runtime and values, kept out of this header

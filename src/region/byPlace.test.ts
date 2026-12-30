@@ -43,12 +43,12 @@ test("whoever's at a bus stop is from round there", () => {
   for (const id of IDS) {
     const all = PACKS[id].busEncounters!.map((e) => e.say);
     for (let h = 0; h < 12; h++) {
-      const s = stopEncounter({ ...at(id), name: "", waiting: [], spokeHour: -1 }, 0, h * 60, { cash: 10 }, { sanity: 50 })!;
+      const s = stopEncounter({ ...at(id), spokeHour: -1 }, 0, h * 60, { cash: 10 }, { sanity: 50 })!;
       expect(all.some((a) => s.includes(a)), s).toBe(true);
     }
   }
   // (a stop far to the west, by a large negative x, too)
-  expect(stopEncounter({ x: -40000, z: 0, name: "", waiting: [], spokeHour: -1 }, 0, 0, { cash: 10 }, { sanity: 50 })).toBeDefined();
+  expect(stopEncounter({ x: -40000, z: 0, spokeHour: -1 }, 0, 0, { cash: 10 }, { sanity: 50 })).toBeDefined();
 });
 
 test("a row is split into houses as wide as its own region's", () => {

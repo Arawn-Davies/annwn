@@ -1,4 +1,5 @@
 #include "app.h"
+#include "cover.h"
 
 #include "waste.h"
 #include "dress.h"
@@ -288,6 +289,7 @@ App::App(const AppConfig& cfg) {
 #endif
   text_ = std::make_unique<Text>(cfg.fontFile);
   script_->wooded = [this](float x, float z, bool bare) { return (map_ && map_->wooded(x,z,bare)) || (bare && !grassy(x, z)); };
+  script_->field = [this](float x, float z) { return field(x, z); };
   map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); }, pack_->land(), pack_->takeDistantHeights(), seaLevel_, script_->text("WASTED_MAP_GLSL"));
 
   // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
@@ -636,6 +638,13 @@ bool App::grassy(float x, float z) const {
   return tile->second[size_t(j) * 129 + i];
 }
 
+int App::field(float x, float z) const {
+  const auto tile = fields_.find({int(std::floor(x / 256)), int(std::floor(z / 256))});
+  if (tile == fields_.end()) return -1;
+  const int i = std::clamp(int((x - 256 * std::floor(x / 256)) / 2 + 0.5f), 0, 128), j = std::clamp(int((z - 256 * std::floor(z / 256)) / 2 + 0.5f), 0, 128);
+  return tile->second[size_t(j) * 129 + i];
+}
+
 void App::upload(LoadedUnit& l) {
   pack_->adopt(l);  // (its meshes, read with it, kept with it while it's loaded)
   Unit& u = units_[size_t(l.unit)];
@@ -713,13 +722,16 @@ void App::upload(LoadedUnit& l) {
     if (mesh.name.rfind("tile:", 0) == 0 && vertices.size() >= 129 * 129) {
       const glm::vec3 at(mesh.matrix[3]);
       const float x0 = std::floor((mesh.lo.x + mesh.hi.x) / 512) * 256, z0 = std::floor((mesh.lo.z + mesh.hi.z) / 512) * 256;
-      std::vector<bool> green(129 * 129, true);
+      std::vector<bool> green(129 * 129, true), fields(129 * 129, false);
       for (const auto& v : vertices) {
         const int i = int(std::lround((v.x + at.x - x0) / 2)), j = int(std::lround((v.z + at.z - z0) / 2));
-        if (i >= 0 && j >= 0 && i < 129 && j < 129) green[size_t(j) * 129 + i] = v.b < 0.62f * v.g;
+        if (i < 0 || j < 0 || i >= 129 || j >= 129) continue;
+        green[size_t(j) * 129 + i] = v.b < 0.62f * v.g;
+        fields[size_t(j) * 129 + i] = isField(v.r, v.g, v.b);
       }
-      if (grassy_.size() > 900) grassy_.clear();  // (a long way gone)
+      if (grassy_.size() > 900) grassy_.clear(), fields_.clear();  // (a long way gone)
       grassy_[{int(x0 / 256), int(z0 / 256)}] = std::move(green);
+      fields_[{int(x0 / 256), int(z0 / 256)}] = std::move(fields);
     }
     // (what you walk on, kept to stand on as it's drawn: the roads, the paths, the streets' pavements)
     if (mesh.name.rfind("roads:", 0) == 0) {

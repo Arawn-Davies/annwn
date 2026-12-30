@@ -107,7 +107,9 @@ import { type Mount, armedAircraft, createMounted } from "./combat/mounted";
 import { createSightOverlay } from "./ui/sightOverlay";
 import { freeze, streamChunks } from "./world/chunks";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "./world/fares";
-import { type BusStop, COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "./world/busService";
+import { COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, stopEncounter, timetableText } from "./world/busService";
+import { createBusStops } from "./world/busStops";
+import { sectorKey, squaresIn } from "./world/sectors";
 import { type Disaster, createDisasterRun, shaken } from "./world/disasters";
 import { createExplosions } from "./world/explosions";
 import { createSteam } from "./world/steam";
@@ -192,11 +194,9 @@ import { createShopSigns } from "./world/shopSigns";
 import { signBoard } from "./world/signBoard";
 import { CHARACTERS, makeCharacter, raiseCharacters, steerCharacter } from "./region/characters";
 import type { Character } from "./region/api";
-import { type Sheep, createFlockMesh, createFlocks, stepSheep } from "./world/sheep";
+import { createSheep } from "./world/sheep";
 
-const SHEEP_RANGE = 260; // metres: sheep further off aren't walked or drawn
 const CLUTTER_RANGE = 600; // metres (times the distance setting): the bins, bikes and gnomes by the houses drawn within this of you
-const SHEEP_DRAWN = 600;
 import { STEAL_REACH, TRAFFIC_NEAR, TRAFFIC_RADIUS, createTraffic } from "./npc/trafficSystem";
 import { buildWeaponMesh, muzzleOf } from "./combat/weaponMesh";
 import { loadManifest } from "./world/manifest";
@@ -1604,21 +1604,16 @@ async function start(): Promise<void> {
     return signBoard(tex, 2.4, 1.2, { facing: spot.facing, bottom: 1.1 });
   };
   // Bus stops: at every station (where the replacement coach calls) and on the main road through each town
-  // and village, a pole and a sign, with someone waiting who may have a word
-  let busStops: BusStop[] = [];
-  let stopsBuilt = false;
-  const buildStops = () => {
-    if (stopsBuilt || !rail || !places.places.length) return;
-    stopsBuilt = true;
-    const placed = placeBusStops(rail.stations, places, trafficSystem.driveGraph, (x, z) => Math.max(world.groundHeight(x, z), SEA_LEVEL), (o) => scene.add(o));
-    busStops = placed.stops;
-    busRoute = stopsInOrder(busStops, rail);
-    if (placed.poles && placed.flags) scene.add(placed.poles, placed.flags);
-  };
+  // and village, a pole and a sign, with someone waiting who may have a word (world/busStops.ts)
+  const busStops = createBusStops({ add: (o) => scene.add(o), remove: (o) => scene.remove(o), ground: (x, z) => drawnFloor(x, z), gone: devastated, folk: () => (eryri() ? folk : undefined) });
+  /** The map's squares, and those whose roads the traffic's on now (all of them, in a map that's not cut up). */
+  const mapSquares = new Set(manifest.sectors?.list.map(([i, j]) => sectorKey([i, j])));
+  const squaresLaid = () => new Set(world.laidGround()?.map((r) => sectorKey([r.x0 / (r.x1 - r.x0), r.z0 / (r.x1 - r.x0)])) ?? mapSquares);
+  let roadsLaid = squaresLaid();
+  const lookForStops = () => busStops.lookJob(trafficSystem.driveGraph, squaresIn(manifest.sectors?.size ?? 1000, (i, j) => !mapSquares.has(sectorKey([i, j])) || roadsLaid.has(sectorKey([i, j]))), controls.player());
   let riding: { train: number; from: string; car: number } | undefined;
   let passengers: ReturnType<typeof createPassengers> | undefined; // (made with the first trains)
   let onBus: number | undefined; // the coach or bus you're riding (its index)
-  let busRoute: BusStop[] = []; // the stops in the order the coast road passes them
   let busesSentTo = -1; // minutes into the day the bus timetable has been sent out up to
   /** Whether the ground at (x, z) is in, at its full detail (or the world has none there). */
   const groundIn = (x: number, z: number) => {
@@ -1671,8 +1666,9 @@ async function start(): Promise<void> {
     for (const a of changed) a.build();
     return true;
   };
-  joins.forEach((_, k) => {
-    void map
+  const joinedRails: (Railway | undefined)[] = [];
+  const awayRailsIn = joins.map((_, k) =>
+    map
       .railway(k + 1)
       .then((j) => {
         const away = awayRailway(scene, j, { ground: railGround, stand: onPlatform, keep: (x, z) => mapGround.at(x, z) >= 0 });
@@ -1681,6 +1677,7 @@ async function start(): Promise<void> {
         const more = laidLines(PACKS[joins[k].region]?.railLines, joins[k]);
         nearbyTracks.push(branchTracks(scene, { branches: [...away.branches, ...more.links] }, railGround, groundIn));
         layLines(away.rail, more);
+        joinedRails[k] = away.rail;
         setRailLines();
         if (away.line) {
           minimap.addLine(away.line, "#2a2a2a", 3);
@@ -1688,9 +1685,9 @@ async function start(): Promise<void> {
         }
         if (layAwayStations()) solidRebuild?.();
       })
-      .catch((e) => console.warn(e));
-  });
-  map
+      .catch((e) => console.warn(e)),
+  );
+  const railIn = map
     .railway(0)
     // (its track is laid on its own ground: read first, if you start in a region joined on)
     .then(async (j) => ((await world.near(0, 0)) ? j : Promise.reject(new Error("railway: no ground to lay it on"))))
@@ -1759,7 +1756,7 @@ async function start(): Promise<void> {
   /** Aboard: pay SKIP_FARE (G) to be at the next stop now, the ride skipped (as the ports' X). */
   const skipRide = () => {
     const next = nextRideStop();
-    const at = riding && next ? trainService.station(riding.train, next) : busStops.find((st) => st.name === next);
+    const at = riding && next ? trainService.station(riding.train, next) : busStops.list.find((st) => st.name === next);
     if (!next || !at) return overlay.say("No stop ahead");
     if (!pay(wallet, SKIP_FARE)) return overlay.say(`Skipping costs £${SKIP_FARE} · you have £${wallet.cash.toFixed(2)}`);
     riding = undefined;
@@ -1954,6 +1951,12 @@ async function start(): Promise<void> {
       placeForces();
     })
     .catch((e) => console.warn(e));
+  // (the bus stops, once every line's stations are known, and the towns: looked for in the frame after)
+  let stopsDue = false;
+  void Promise.all([placesReady, railIn, ...awayRailsIn]).then(() => {
+    busStops.want([rail, ...joinedRails].filter((r) => r !== undefined), places);
+    stopsDue = true;
+  });
   let district = "";
   const whereabouts = createWhereabouts();
   // smoke and fire from a damaged car
@@ -3417,7 +3420,7 @@ async function start(): Promise<void> {
         overlay.setDialogue(undefined);
       } else {
         const me = controls.player();
-        overlay.setDialogue(`${timetableText(trainService.at(me.x, me.z) ?? { name: "", lines: [rail] }, busStops, me.x, me.z, clock.minutes, clock.day ?? 0)}\n\n(J to close)`);
+        overlay.setDialogue(`${timetableText(trainService.at(me.x, me.z) ?? { name: "", lines: [rail] }, busStops.list, me.x, me.z, clock.minutes, clock.day ?? 0)}\n\n(J to close)`);
         timetableOpen = true;
       }
     }
@@ -3448,7 +3451,7 @@ async function start(): Promise<void> {
       roads: () => world.roads,
       barriers: () => world.barriers,
       peds: () => pedestrians,
-      flocks: () => flocks.all(),
+      flocks: () => sheep.all(),
       groundHeight: (x: number, z: number) => Math.max(world.floorHeight(x, z), SEA_LEVEL),
       trains: () => trains,
       rail: () => rail,
@@ -3463,9 +3466,9 @@ async function start(): Promise<void> {
       trainsAll: () => trains,
       coaches: () => coachService.coaches,
       coachService: () => coachService,
-      busRoute: () => busRoute,
+      busRoute: () => busStops.route(controls.player().x, controls.player().z),
       onBus: () => onBus,
-      busStops: () => busStops,
+      busStops: () => busStops.list,
       disaster: (kind: "surge" | "earthquake" | "gale") => startDisaster({ kind, start: gameMinute(), length: 0 }),
       indoors: () => indoors,
       weaponPickups: () => weaponPickups,
@@ -3488,12 +3491,11 @@ async function start(): Promise<void> {
   // not made at all on Classic
   const groundCover = eryri() && gfx.eryriGrass !== "off" ? meadow(scene, { groundHeight: world.laidHeight, coverAt: world.coverAt, layersVersion: () => world.layersVersion() + (upheaval.version() + 64 * passes(camera.position.x, camera.position.z)) / 1024 }, (x, z) => devastated(x, z) || upheaval.split(x, z) || !!(roadIndex && onRoad(x, z, roadIndex)) || world.pavedAt(x, z) || world.platformAt(x, z) !== undefined || !!(obstacles && insideAny(x, z, obstacles)) || onGrounds(region().landmarks ?? [], x, z), gfx.eryriGrass === "dense" ? 1.7 : 1) : undefined;
   // sheep in the fields: flocks over the farmland and meadows, not on a road, in a building or in water
-  const flocks = createFlocks(mapGround.has, manifest.tileSize, world.coverAt, (x, z) =>
-    wet(x, z) || (roadIndex ? onRoad(x, z, roadIndex) : false) || (obstacles ? insideAny(x, z, obstacles) : false));
-  const flockMesh = createFlockMesh(SHEEP_DRAWN);
-  scene.add(flockMesh.group);
-  let nearSheep: Sheep[] = [];
-  let sheepSince = Infinity;
+  const sheep = createSheep({
+    add: (o) => scene.add(o), hasTile: mapGround.has, tileSize: manifest.tileSize, coverAt: world.coverAt,
+    blocked: (x, z) => wet(x, z) || (roadIndex ? onRoad(x, z, roadIndex) : false) || (obstacles ? insideAny(x, z, obstacles) : false),
+    clear: (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }), ground: (x, z) => Math.max(world.floorHeight(x, z), SEA_LEVEL), gone: devastated,
+  });
   for (const f of world.failed) {
     const what = /^-?\d+_-?\d+$/.test(f.key)
       ? `Tile ${f.key}`
@@ -3536,6 +3538,7 @@ async function start(): Promise<void> {
   // people and the traffic put on the new networks where they were
   let seenLayers = world.layersVersion();
   // (each a job in small parts, slices.ts: see relayer)
+  let laidWith = roadsLaid; // (the squares the public roads are of)
   const relayerSteps: (() => Job)[] = [
     function* () {
       seenLayers = world.layersVersion();
@@ -3561,6 +3564,7 @@ async function start(): Promise<void> {
       const land = yield* publicLandJob(world);
       zone.setInside(land.inReservoir);
       publicRoads = land.publicRoads;
+      laidWith = squaresLaid();
     },
     function* () {
       groundedIndex = yield* indexJob(world.solid.filter((_, k) => world.solidBottoms[k] === -Infinity));
@@ -3572,6 +3576,8 @@ async function start(): Promise<void> {
     },
     function* () {
       yield* trafficSystem.setRoadsJob(publicRoads);
+      roadsLaid = laidWith;
+      yield* lookForStops();
       placeForces();
       roadIndex = yield* roadIndexJob(world.roads, manifest.tileSize);
     },
@@ -3684,7 +3690,7 @@ async function start(): Promise<void> {
       trains: trains.flatMap((tr) => (tr.done ? [] : [{ of: tr, x: tr.cars[0].position.x, y: tr.cars[0].position.y, z: tr.cars[0].position.z, speed: tr.t.speed }])),
       buses: coachService.coaches.flatMap((c) => (c.done ? [] : [{ of: c, x: c.mesh.position.x, y: c.mesh.position.y, z: c.mesh.position.z, speed: c.wait > 0 ? 0 : COACH_SPEED }])),
       flights: airport.flights.filter((f) => f.mesh.visible).map((f) => f.plane),
-      sheep: nearSheep,
+      sheep: sheep.near(),
       wanted, health: v.health, down: wastedScreen.active(), cash: wallet.cash,
       police: wanted ? [...combat.pursuers.list()].filter((u) => !u.leaving).map((u) => ({ x: u.x, y: u.y, z: u.z })).concat(pedestrians.filter((p) => (p as Actor).police && !p.down).map((p) => ({ ...pedestrianPose(p, walkGraph), y: me.y }))) : [],
       fires, flames: mounted.flames(), rain: weather.kind === "snow" ? 0 : light.rain /* (snow falls without a sound) */, storm: weather.kind === "thunderstorm", lightning: performance.now() < lightningUntil,
@@ -4064,7 +4070,7 @@ async function start(): Promise<void> {
         weapons: weaponPickups,
         cash: cashDrops,
         bikes: bikes.map((b) => ({ x: b.x, z: b.z, shown: b.mesh.visible })),
-        busStops,
+        busStops: busStops.list,
         airfield: world.airfield ? { x: airport.apron.x, z: airport.apron.z - 60 } : undefined,
         parkedAircraft: fleet.filter((f) => !f.craft.wrecked && f.craft.grounded).map((f) => f.craft),
         coaches: coachService.running(),
@@ -4379,10 +4385,11 @@ async function start(): Promise<void> {
     }
 
     // bus stops, and whoever's waiting at the one you've come to
-    buildStops();
+    if (stopsDue) (stopsDue = false), void spreadJob(lookForStops(), nextFrame, RELAYER_MS);
+    busStops.step(camera.position.x, camera.position.z, dt);
     if (controls.mode() === "walk") {
       const me = controls.player();
-      const stop = nearestStop(busStops, me.x, me.z, 6);
+      const stop = nearestStop(busStops.list, me.x, me.z, 6);
       const said = stop && stopEncounter(stop, clock.day ?? 0, clock.minutes, wallet, habit);
       if (said) overlay.say(`${said} · J: timetable`);
     }
@@ -4397,9 +4404,12 @@ async function start(): Promise<void> {
       }
       // the regular bus, both ways along the coast road every hour (only what's just due: a jump in the
       // clock doesn't send out a day's buses at once)
-      if (busRoute.length > 1 && !wasteland) {
+      if (!wasteland) {
         if (busesSentTo < 0 || clock.minutes < busesSentTo || clock.minutes - busesSentTo > 30) busesSentTo = clock.minutes;
-        for (const b of busesDue(day, busesSentTo, clock.minutes)) coachService.sendVia(b.dir === 1 ? busRoute : [...busRoute].reverse(), b.id, true);
+        for (const b of busesDue(day, busesSentTo, clock.minutes)) {
+          const route = busStops.route(viewer.x, viewer.z);
+          coachService.sendVia(b.dir === 1 ? route : route.reverse(), b.id, true);
+        }
         busesSentTo = clock.minutes;
       }
       // the coaches and buses drive on, waiting a while at each stop; you ride on yours, and get off at the next
@@ -4662,15 +4672,8 @@ async function start(): Promise<void> {
     kick = Math.max(upheaval.step(dt), nuke.step(dt));
     whiteout.style.display = nuke.flash() > 0 ? "" : "none";
     whiteout.style.opacity = String(nuke.flash());
-    // the sheep near the view: who's near looked at once a second, those walked and drawn
-    sheepSince += dt;
-    if (sheepSince > 1) {
-      sheepSince = 0;
-      nearSheep = flocks.near(camera.position.x, camera.position.z, SHEEP_RANGE, SHEEP_DRAWN).filter((s) => !devastated(s.x, s.z));
-    }
+    sheep.step(dt, camera.position.x, camera.position.z); // (those near the view)
     for (const c of clutterNear) c.update(camera.position.x, camera.position.z, CLUTTER_RANGE * gfx.distance);
-    stepSheep(nearSheep, dt, (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }));
-    flockMesh.update(nearSheep, (x, z) => Math.max(world.floorHeight(x, z), SEA_LEVEL));
     for (const [i, c] of NAMED) steerCharacter(c, pedestrians[i], combatClock); // (each haunt for a while, in turn)
     if (gettingIn > 0 && (gettingIn -= dt) <= 0 && !wastedScreen.active()) controls.enterCar();
     if (controls.mode() !== "fly" && controls.mode() !== "pilot") bustle(camera.position.x,camera.position.z,dt);

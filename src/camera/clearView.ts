@@ -198,9 +198,9 @@ export function clearView(pivot: V3, wanted: V3, probe: Probe): number {
   return Math.max(0, (first * len - CLEAR_GAP) / len);
 }
 
-/** The camera's reach eased: in at once, back out at EASE_OUT a second. */
+/** The camera's reach eased: in at once, back out at EASE_OUT a second (never known: there at once). */
 export function easeReach(now: number, target: number, dt: number): number {
-  return target <= now ? target : Math.min(target, now + EASE_OUT * dt);
+  return now < target ? Math.min(target, now + EASE_OUT * dt) : target;
 }
 
 /** The camera's own size, metres: kept this far off any wall beside it, so the picture's edge never cuts into one. */

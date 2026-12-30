@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import * as THREE from "three";
-import { DRIVE_PITCH, HOLD, LAG_MOST, createDriveView, createFlightView, createTrail, createWalkView, driveTilt } from "./followView";
+import { DRIVE_PITCH, HOLD, LAG_MOST, createDriveView, createFlightView, createTrail, createWalkView, driveTilt, walkTrail } from "./followView";
 
 const run = (n: number, f: () => void) => { for (let i = 0; i < n; i++) f(); };
 const at = (heading: number, speed = 15, slope = 0) => ({ heading, speed, slope });
@@ -139,4 +139,11 @@ test("flying, the view turns with the aircraft whatever way up it is, and settle
   expect(out.dot(F())).toBeCloseTo(Math.cos(0.5), 4);
   run(240, () => (out = v.step(F(), U(), 1 / 60)));
   expect(out.dot(F())).toBeGreaterThan(0.999);
+});
+
+test("a moment with no ground known (just put somewhere the map isn't in yet) doesn't leave the camera nowhere for good", () => {
+  const t = walkTrail();
+  t.step({ x: 0, y: 5, z: 0 }, 1 / 60);
+  t.step({ x: 0, y: NaN, z: 0 }, 1 / 60);
+  expect(t.step({ x: 0, y: 7, z: 0 }, 1 / 60)).toEqual({ x: 0, y: 7, z: 0 });
 });

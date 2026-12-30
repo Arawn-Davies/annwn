@@ -1,25 +1,20 @@
 import { type Parts, painted, rounded } from "../items/parts";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildHumanFigure } from "../npc/human";
 import { type Job, finish } from "../shared/slices";
-import { nearestNode, routeJob } from "../npc/busroute";
+import { routeJob } from "../npc/busroute";
 import { type DriveGraph, laneOffset } from "../npc/traffic";
-import type { Places } from "./districts";
-import { nearestAlong, PLATFORM_WIDTH, type Railway, type Station, stationSpot } from "./railway";
-import { signBoard } from "./signBoard";
+import type { BusStop } from "./busStops";
+import { PLATFORM_WIDTH, type Railway, type Station, stationSpot } from "./railway";
 import { boardFor, hhmm } from "./timetable";
 import { regionAt } from "../region/active";
 import type { BusEncounter } from "../region/api";
 
 /**
- * The buses: a stop at every station (where the rail replacement coach calls) and on the main road
- * through each town and village, with someone waiting who may have a word; the timetable you can read at
+ * The buses: whoever's waiting at a stop (busStops.ts), who may have a word; the timetable you can read at
  * a stop or a station; the departure boards on the platforms; and the coaches sent out by road for the
  * trains that are cancelled. Shared by the web game and the native ports.
  */
-
-export type BusStop = { x: number; z: number; name: string; station?: string; waiting: ReturnType<typeof buildHumanFigure>[]; spokeHour: number };
 
 /** What people waiting at a stop say or do, where the region it's in gives them nothing. */
 const PLAIN: BusEncounter[] = [{ say: "Bus is late again." }];
@@ -46,163 +41,13 @@ export function busesDue(day: number, from: number, to: number): { id: string; d
   return out;
 }
 
-/** The stops in the order the coast road passes them (as the railway does), for the bus to call at. */
-export function stopsInOrder(stops: BusStop[], rail: Railway): BusStop[] {
-  return [...stops].map((s) => ({ s, at: nearestAlong(rail, s.x, s.z) })).sort((a, b) => a.at - b.at).map((p) => p.s);
-}
-
-/** BUS STOP in yellow on the road: the bay's box, the words along it. */
-function stopMarking(): THREE.Texture {
-  const c = document.createElement("canvas");
-  c.width = 128;
-  c.height = 480;
-  const g = c.getContext("2d")!;
-  g.strokeStyle = "rgba(255,210,63,.9)";
-  g.lineWidth = 8;
-  g.setLineDash([24, 16]);
-  g.strokeRect(6, 6, 116, 468);
-  g.fillStyle = "rgba(255,210,63,.9)";
-  g.font = "bold 46px Helvetica, Arial, sans-serif";
-  g.textAlign = "center";
-  g.save();
-  g.translate(64, 240);
-  g.rotate(-Math.PI / 2);
-  g.fillText("BUS STOP", 0, 16);
-  g.restore();
-  return new THREE.CanvasTexture(c);
-}
-
-/** A bus stop's sign: "BWS · BUS" over the stop's name, as the flag on its pole. */
-function stopSign(name: string): THREE.Texture {
-  const c = document.createElement("canvas");
-  c.width = 256;
-  c.height = 320;
-  const g = c.getContext("2d")!;
-  g.fillStyle = "#ffd23f";
-  g.fillRect(0, 0, 256, 320);
-  g.fillStyle = "#1a1a1a";
-  g.fillRect(14, 14, 228, 150);
-  g.fillStyle = "#ffd23f";
-  g.font = "bold 64px Helvetica, Arial, sans-serif";
-  g.textAlign = "center";
-  g.fillText("BWS", 128, 80);
-  g.fillText("BUS", 128, 148);
-  g.fillStyle = "#1a1a1a";
-  g.font = "bold 34px Helvetica, Arial, sans-serif";
-  const words = name.split(" ");
-  const lines = words.length > 1 && name.length > 12 ? [words.slice(0, Math.ceil(words.length / 2)).join(" "), words.slice(Math.ceil(words.length / 2)).join(" ")] : [name];
-  lines.forEach((l, k) => g.fillText(l, 128, 220 + k * 44, 236));
-  return new THREE.CanvasTexture(c);
-}
-
-/** A stop's put no further than this from the station or the town it's for (metres). */
-const ROAD_REACH = 400;
-
-/**
- * The nearest point to each of `places` on a plain stretch of road (not a junction, where the kerb runs into the side
- * road), of those near enough for a stop. The roads are gone through once, each point asked about only by the places
- * round it: a joined map has 1,467 of them and 37,505 points held, and one by one that was 9 s of the desktop game's start.
- */
-function plainNear(graph: DriveGraph, places: { x: number; z: number }[]): (number | undefined)[] {
-  const cell = (i: number, j: number) => i * 65536 + j;
-  const round = new Map<number, number[]>(); // (each place in its square and the eight about it)
-  places.forEach((p, k) => {
-    const ci = Math.floor(p.x / ROAD_REACH), cj = Math.floor(p.z / ROAD_REACH);
-    for (let i = ci - 1; i <= ci + 1; i++)
-      for (let j = cj - 1; j <= cj + 1; j++) {
-        const list = round.get(cell(i, j));
-        if (list) list.push(k);
-        else round.set(cell(i, j), [k]);
-      }
-  });
-  const best: (number | undefined)[] = places.map(() => undefined), bestD = places.map(() => Infinity);
-  for (let n = 0; n < graph.count; n++) {
-    const x = graph.x(n), z = graph.z(n), near = round.get(cell(Math.floor(x / ROAD_REACH), Math.floor(z / ROAD_REACH)));
-    if (!near || graph.neighbours(n).length !== 2) continue;
-    for (const k of near) {
-      const d = (places[k].x - x) ** 2 + (places[k].z - z) ** 2;
-      if (d < bestD[k]) (bestD[k] = d), (best[k] = n);
-    }
-  }
-  if (best.some((n) => n !== undefined)) return best;
-  for (let n = 0; n < graph.count; n++) if (graph.neighbours(n).length === 2) return best;
-  return places.map((p) => nearestNode(graph, p.x, p.z)); // (nothing but ends and junctions)
-}
-
-/**
- * Place the stops by the kerb of a plain stretch of road near each station and town, with their poles and
- * flags (merged, one mesh each) and one or two people waiting (each added with `add`).
- */
-export function placeBusStops(
-  stations: Station[],
-  places: Places,
-  graph: DriveGraph,
-  ground: (x: number, z: number) => number,
-  add: (o: THREE.Object3D) => void,
-): { stops: BusStop[]; poles?: THREE.Mesh; flags?: THREE.Mesh } {
-  const stops: BusStop[] = [];
-  const wanted: { x: number; z: number; name: string; station?: string }[] = [
-    ...stations.map((st) => ({ x: st.x, z: st.z, name: `${st.name} station`, station: st.name })), // (not two stops called Harlech)
-    ...places.places.filter((p) => p.kind === "town" || p.kind === "village").map((p) => ({ x: p.x, z: p.z, name: p.name })),
-  ];
-  const at = plainNear(graph, wanted);
-  const poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.7, 6);
-  const markMaterial = typeof document !== "undefined" ? new THREE.MeshBasicMaterial({ map: stopMarking(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }) : undefined;
-  const flagGeo = new THREE.BoxGeometry(0.06, 0.45, 0.6);
-  const poleList: THREE.BufferGeometry[] = [];
-  const flagList: THREE.BufferGeometry[] = [];
-  for (const [k, w] of wanted.entries()) {
-    const n = at[k];
-    if (n === undefined) continue;
-    const rx = graph.x(n), rz = graph.z(n);
-    if (Math.hypot(rx - w.x, rz - w.z) > ROAD_REACH) continue; // no road anywhere near
-    if (stops.some((b) => Math.hypot(b.x - rx, b.z - rz) < 150)) continue;
-    // by the kerb: off the road to one side, however the road runs
-    const nb = graph.neighbours(n)[0];
-    const ex = nb !== undefined ? graph.x(nb) - rx : 1, ez = nb !== undefined ? graph.z(nb) - rz : 0;
-    const el = Math.hypot(ex, ez) || 1;
-    const out = (nb !== undefined ? graph.edge(n, nb).width : 5) / 2 + 1.5;
-    const x = rx - (ez / el) * out, z = rz + (ex / el) * out;
-    const y = ground(x, z);
-    poleList.push(poleGeo.clone().translate(x, y + 1.35, z));
-    // the flag: a proper sign, BWS · BUS and the stop's name, facing along the road (read from either way)
-    if (typeof document !== "undefined") {
-      const sign = signBoard(stopSign(w.name), 0.8, 1.0, { facing: Math.atan2(ex, ez), bottom: 1.75, posts: false });
-      sign.position.set(x, y, z);
-      add(sign);
-      // and BUS STOP painted on the road in yellow, in the lane beside it, as on the real road
-      const mark = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 9).rotateX(-Math.PI / 2), markMaterial!);
-      const mx = rx - (ez / el) * (out - 2.6), mz = rz + (ex / el) * (out - 2.6);
-      mark.position.set(mx, ground(mx, mz) + 0.04, mz);
-      mark.rotation.y = Math.atan2(ex, ez);
-      mark.renderOrder = 1;
-      add(mark);
-    } else flagList.push(flagGeo.clone().translate(x, y + 2.5, z + 0.3));
-    const waiting: ReturnType<typeof buildHumanFigure>[] = [];
-    for (let k = 0; k < 1 + (Math.abs(Math.round(x + z)) % 2); k++) {
-      const f = buildHumanFigure(Math.round(x * 3 + z) + k);
-      f.group.position.set(x + 0.8 + k * 0.7, y, z - 0.6);
-      f.group.rotation.y = Math.PI / 2;
-      add(f.group);
-      waiting.push(f);
-    }
-    stops.push({ x, z, name: w.name, station: w.station, waiting, spokeHour: -1 });
-  }
-  if (!poleList.length) return { stops };
-  const poles = new THREE.Mesh(mergeGeometries(poleList)!, new THREE.MeshStandardMaterial({ color: 0x555a60, roughness: 0.6 }));
-  const flags = new THREE.Mesh(flagList.length ? mergeGeometries(flagList)! : new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 }));
-  poles.name = "bus stop poles";
-  flags.name = "bus stop flags";
-  return { stops, poles, flags };
-}
-
-export const nearestStop = (stops: BusStop[], x: number, z: number, within: number) => stops.find((b) => Math.hypot(b.x - x, b.z - z) < within);
+export const nearestStop = (stops: readonly BusStop[], x: number, z: number, within: number) => stops.find((b) => Math.hypot(b.x - x, b.z - z) < within);
 
 /**
  * Whoever's waiting at the stop you've come to has a word, once an hour: what they say (and what it does
  * to your cash and sanity, done here), or undefined.
  */
-export function stopEncounter(stop: BusStop, day: number, minutes: number, wallet: { cash: number }, habit: { sanity: number }): string | undefined {
+export function stopEncounter(stop: Pick<BusStop, "x" | "z" | "spokeHour">, day: number, minutes: number, wallet: { cash: number }, habit: { sanity: number }): string | undefined {
   const hour = Math.floor((day * 1440 + minutes) / 60);
   if (stop.spokeHour === hour) return undefined;
   stop.spokeHour = hour;
@@ -214,7 +59,7 @@ export function stopEncounter(stop: BusStop, day: number, minutes: number, walle
 }
 
 /** The timetable for the nearest station (or the bus stop you're at), as the web game shows it. */
-export function timetableText(station: { name: string; lines: Railway[] }, stops: BusStop[], x: number, z: number, minutes: number, day: number): string {
+export function timetableText(station: { name: string; lines: Railway[] }, stops: readonly BusStop[], x: number, z: number, minutes: number, day: number): string {
   const stop = nearestStop(stops, x, z, 60);
   const rows = boardFor(stop?.station ?? station.name, minutes, day, station.lines, 6);
   const lines = rows.map((r) => `${hhmm(r.due)}  to ${r.to.padEnd(18)} ${r.status}`);

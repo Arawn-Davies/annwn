@@ -1,4 +1,6 @@
 #include "pack.h"
+
+#include "captured.h"
 #include "dress.h"
 #include "mapfiles.h"
 
@@ -372,7 +374,8 @@ std::vector<PackMesh> Pack::meshesOf(int unit) {
   std::vector<PackMesh> out;
   for (const auto& m : json::parse(text)) {
     out.push_back(moved(meshOf(m), from.at));
-    if (!from.at.backdrop && out.back().name.rfind("backdrop", 0) == 0) out.pop_back();
+    const PackMesh& pm = out.back();
+    if ((!from.at.backdrop && pm.name.rfind("backdrop", 0) == 0) || capturedLive(pm.name, pm.extent.x, pm.extent.y, pm.extent.z)) out.pop_back();
   }
   return out;
 }
