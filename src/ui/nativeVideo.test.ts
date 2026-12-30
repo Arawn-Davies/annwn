@@ -1,11 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_NATIVE_VIDEO, FAR_REACH, grassAmount, hostVideo, nativeVideoFailed, parseNativeVideo, resolutionTarget } from "./nativeVideo";
+import { peopleAtOnce, CONSOLE_VIDEO, DEFAULT_NATIVE_VIDEO, FAR_REACH, grassAmount, hostVideo, nativeVideoFailed, parseNativeVideo, resolutionTarget } from "./nativeVideo";
 
 describe("the native ports' renderer settings", () => {
   it("start on ERYRI, the scans at full size", () => {
     expect(DEFAULT_NATIVE_VIDEO).toEqual({ engine: "eryri", textures: 1 });
     expect(parseNativeVideo('{"engine":"classic"}').engine).toBe("classic");
     expect(parseNativeVideo(null)).toEqual(DEFAULT_NATIVE_VIDEO);
+  });
+
+  it("start on Classic on a console, as the web game does, with ERYRI's scans small if it's chosen", () => {
+    expect(CONSOLE_VIDEO.engine).toBe("classic");
+    expect(parseNativeVideo(null, CONSOLE_VIDEO)).toEqual(CONSOLE_VIDEO);
+    expect(parseNativeVideo('{"engine":"eryri"}', CONSOLE_VIDEO)).toEqual({ ...CONSOLE_VIDEO, engine: "eryri" });
+    expect(parseNativeVideo('{"engine":"eryri","textures":1}', CONSOLE_VIDEO).textures).toBe(1);
+    // (drawn less far, for its graphics card and memory, until you say)
+    expect(CONSOLE_VIDEO.distance).toBeLessThan(1);
+    expect(parseNativeVideo('{"distance":1}', CONSOLE_VIDEO).distance).toBe(1);
+    expect(parseNativeVideo("{}").distance).toBeUndefined();
+    // (and half as many people walked and posed, the most of what the town costs its processor)
+    const said = globalThis as { onConsole?: boolean };
+    const usual = peopleAtOnce();
+    said.onConsole = true;
+    expect(peopleAtOnce()).toBe(usual / 2);
+    delete said.onConsole;
   });
 
   it("keep what was chosen", () => {

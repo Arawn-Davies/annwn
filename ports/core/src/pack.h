@@ -11,13 +11,13 @@
 #include <cmath>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 #include <glm/glm.hpp>
 
+#include "threads.h"
 #include "channel.h"
 #include "distant.h"
 #include "mapfiles.h"
@@ -52,7 +52,8 @@ struct PackMesh {
 };
 
 struct PackUnit {
-  enum Kind { Always, Chunk, StandIn } kind = Always;
+  /** Horizon: a square of the ground out to the horizon, on a console: only those near enough to be seen are kept. */
+  enum Kind { Always, Chunk, StandIn, Horizon } kind = Always;
   float x = 0, z = 0, range = 0;
   int standIn = -1;  // the coarse ground this chunk replaces
   int source = 0;    // which of the joined worlds it's from (Pack::Source)
@@ -138,6 +139,7 @@ class Pack {
   DistantHeights distantHeights();
   /** Ground past the tiles where no world has any (distant.h groundPast), each square a unit that's always there. */
   void makeGround();
+  void partHorizon();
   LoadedUnit loadMade(int unit, const MadeGround& ground) const;
   std::unordered_map<int, MadeGround> made_;  // by its unit
   DistantHeights heights_;
@@ -198,5 +200,5 @@ class Pack {
   }
   std::string error_;
   std::atomic<bool> stop_{false};
-  std::vector<std::thread> threads_;
+  std::vector<Worker> threads_;
 };

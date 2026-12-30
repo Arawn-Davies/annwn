@@ -29,10 +29,7 @@ void Throng::add(Script::MoverShape& given, int look) {
   glBindVertexArray(p.vao);
   const auto at = [](size_t bytes) { return reinterpret_cast<void*>(uintptr_t(bytes)); };
   glBindBuffer(GL_ARRAY_BUFFER, p.shape.vbo);
-  for (int a = 0; a < 4; a++) {
-    glEnableVertexAttribArray(a);
-    glVertexAttribPointer(a, a < 3 ? 3 : 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), at(size_t(a) * 12));
-  }
+  layPoints();
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, p.shape.ibo);
   glBindBuffer(GL_ARRAY_BUFFER, p.shape.bones);
   glEnableVertexAttribArray(9);

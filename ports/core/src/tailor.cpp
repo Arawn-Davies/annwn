@@ -58,7 +58,7 @@ bool read(JSContext* ctx, JSValueConst sent, Tailor::Clothes& out) {
 
 }  // namespace
 
-Tailor::Tailor(std::string logic) : logic_(std::move(logic)) { thread_ = std::thread(&Tailor::run, this); }
+Tailor::Tailor(std::string logic) : logic_(std::move(logic)) { thread_ = Worker(Work::Sew, [this] { run(); }, 1024 * 1024); }
 
 Tailor::~Tailor() {
   {

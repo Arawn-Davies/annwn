@@ -6,6 +6,7 @@
 
 #include "mapfiles.h"
 #include "stb_image.h"
+#include "threads.h"
 
 namespace {
 
@@ -45,7 +46,11 @@ Picture unpacked(const Pictures::Wanted& f) {
 Pictures::Pictures(std::vector<Wanted> wanted) : wanted_(std::move(wanted)), atOnce_(std::clamp(std::thread::hardware_concurrency(), 2u, 12u)) {}
 
 Picture Pictures::next() {
-  while (sent_ < wanted_.size() && coming_.size() < atOnce_) coming_.push_back(std::async(std::launch::async, unpacked, wanted_[sent_++]));
+  while (sent_ < wanted_.size() && coming_.size() < atOnce_) {
+    auto one = std::make_shared<std::packaged_task<Picture()>>([f = wanted_[sent_++]] { return unpacked(f); });
+    coming_.push_back(one->get_future());
+    Worker(Work::Read, [one] { (*one)(); }).detach();
+  }
   if (coming_.empty()) return {};
   while (coming_.front().wait_for(std::chrono::milliseconds(50)) != std::future_status::ready) mapfiles::stillWaiting();
   Picture p = coming_.front().get();

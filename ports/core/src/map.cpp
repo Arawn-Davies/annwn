@@ -173,7 +173,7 @@ void MapView::pastGround(std::vector<unsigned char>& img, const std::function<in
   const auto x = [&](float i) { return x0_ + i / scale_; };
   const auto z = [&](float j) { return z0_ + j / scale_; };
   // (rows of it on as many threads as there are cores to spare)
-#ifdef __SWITCH__
+#ifdef ARDUDWY_CONSOLE
   const int threads = 1;
 #else
   const int threads = std::clamp(int(std::thread::hardware_concurrency()) - 1, 1, 8);

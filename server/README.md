@@ -4,7 +4,7 @@ One small program that lets a friend play the whole map from one file, and puts 
 
 - **The maps** (73 GB) stay here. A game asks for the pieces it needs as it goes and keeps them on its own disk (6 GB at
   most, or less if the disk's nearly full).
-- **Playing with others**: everyone on the server is in one world, on Windows, the Mac, Linux and the web alike. What's
+- **Playing with others**: everyone on the server is in one world, on Windows, the Mac, Linux, a Switch and the web alike. What's
   happened to it is only kept in memory: it's gone ten minutes after the last player leaves. (Restarted while they're
   playing, the server's told it all again by their games.)
 - **The web game**, if it's given one.
@@ -22,7 +22,8 @@ docker compose logs         # "Annwn's server: port 8080, maps in /maps"
 ```
 
 `game/` needs `Annwn.exe` (the one-file one, from `node server/onefile.ts`) for Windows and `Annwn-mac.zip` (from
-`sh ports/desktop/small.sh`) for the Mac; either on its own will do.
+`sh ports/desktop/small.sh`) for the Mac; either on its own will do. For a modded Switch, `ports/switch/out/ardudwy.nro` goes
+in as `Annwn.nro`.
 
 Then a reverse proxy with a certificate, sending a name of its own (not a folder of another site) to port 8080:
 
@@ -53,6 +54,7 @@ docker compose exec annwn node annwn.ts remove "Dai"
 | --- | --- |
 | `Annwn-Dai.exe` | Windows: the whole game in one file. Windows says it doesn't know who made it: More info, Run anyway |
 | `Annwn-Dai-mac.zip` | a Mac (macOS 11 or later). Open it once, then System Settings, Privacy & Security, Open Anyway |
+| `Annwn-Dai.nro` | a Switch with homebrew: `sd:/switch/ardudwy/ardudwy.nro` ([how](../ports/switch/README.md)) |
 | `Annwn-Dai-server.txt` | a game that has the maps already: put beside it, called `server.txt`, it's for playing with others |
 | `Annwn-Dai-web.txt` | a link to the web game, if there is one |
 
@@ -65,7 +67,8 @@ A new version of the game: put it in `game/`, and make everyone's copies again.
 ## What's shared
 
 Where everyone is, how they look, what they hold, ride, drive and fly, and what they say (T). `/tp NAME` goes to someone.
-Everything else is each game's own: traffic, people, police, weather, the time, damage. Players can't hurt each other.
+So are the people, the traffic, the police, the weather, the time and what's been damaged, and players can hurt each other
+([more](../docs/gameplay.md)). Planes, and the people inside shops, are each game's own.
 
 ## Changing the maps
 

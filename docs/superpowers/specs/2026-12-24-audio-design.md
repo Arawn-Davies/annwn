@@ -24,7 +24,7 @@ Before this, two sounds existed: a glass smashing and a pub cheering.
 - You can tell with your eyes shut where you are, what the weather's doing and what you're driving.
 - Every sound comes from its place: louder as you near it, to the left if it's on the left, muffled through a wall.
 - The web and native games sound the same, from the same code deciding what sounds.
-- The Switch keeps its frame rate and stays offline.
+- The Switch keeps its frame rate. (It was to stay offline as well, until 2026-12-30.)
 
 Not goals: spoken dialogue for every line, real radio stations, real brand names, the owner recording anything.
 

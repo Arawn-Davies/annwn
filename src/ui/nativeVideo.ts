@@ -22,10 +22,19 @@ export type NativeVideo = {
 };
 
 export const DEFAULT_NATIVE_VIDEO: NativeVideo = { engine: "eryri", textures: 1 };
+/** A console's (the Switch's), whose processor and memory are a small part of a desktop's: Classic, as the web game
+ * starts on, drawn to seven tenths the distance, and ERYRI's scans a quarter the size if it's chosen. */
+export const CONSOLE_VIDEO: NativeVideo = { engine: "classic", textures: 4, distance: 0.7 };
+/** Whether this build's a console's: the host says, before the rules are read (script.cpp). */
+const onConsole = () => !!(globalThis as { onConsole?: boolean }).onConsole;
+/** What this build starts on. */
+export const startingVideo = (): NativeVideo => (onConsole() ? CONSOLE_VIDEO : DEFAULT_NATIVE_VIDEO);
+/** How many people are walked and drawn at once, the nearest to you (the web game draws everyone within range). */
+export const peopleAtOnce = () => (onConsole() ? 40 : 80);
 export const NATIVE_VIDEO_KEY = "ardudwy-native-video";
 
 /** The settings as kept; anything not understood is the default, a field at a time. */
-export function parseNativeVideo(saved: string | null): NativeVideo {
+export function parseNativeVideo(saved: string | null, usual = startingVideo()): NativeVideo {
   let o: unknown;
   try {
     o = saved === null ? undefined : JSON.parse(saved);
@@ -34,14 +43,14 @@ export function parseNativeVideo(saved: string | null): NativeVideo {
   }
   const v = o && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, unknown>) : {};
   return {
-    engine: v.engine === "classic" || v.engine === "eryri" ? v.engine : DEFAULT_NATIVE_VIDEO.engine,
-    ...(typeof v.distance === "number" && Number.isFinite(v.distance) ? { distance: Math.max(0.5, Math.min(1.5, v.distance)) } : {}),
+    engine: v.engine === "classic" || v.engine === "eryri" ? v.engine : usual.engine,
+    ...(typeof v.distance === "number" && Number.isFinite(v.distance) ? { distance: Math.max(0.5, Math.min(1.5, v.distance)) } : usual.distance !== undefined ? { distance: usual.distance } : {}),
     ...(v.everything === true ? { everything: true } : {}),
     ...(v.clouds === false ? { clouds: false } : {}),
     ...(v.grass === "off" || v.grass === "light" ? { grass: v.grass } : {}),
     ...(v.fps === 0 || v.fps === 30 || v.fps === 60 ? { fps: v.fps } : {}),
     ...(v.target === 30 || v.target === 60 ? { target: v.target } : {}),
-    textures: v.textures === 2 || v.textures === 4 ? v.textures : 1,
+    textures: v.textures === 1 || v.textures === 2 || v.textures === 4 ? v.textures : usual.textures,
   };
 }
 

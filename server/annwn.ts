@@ -12,14 +12,14 @@ import { extname, join } from "node:path";
 import { pipeline } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { createGzip } from "node:zlib";
-import { copyFor } from "./onefile.ts";
+import { copyFor, oneFile } from "./onefile.ts";
 import { SAYS_MOST, together } from "./together.ts";
 import { zipWith } from "./zip.ts";
 
 type Places = {
   /** Where the keys and the friends' copies are kept. */
   data: string;
-  /** The folder the game's in: Annwn.exe (in one file) for Windows, Annwn-mac.zip. */
+  /** The folder the game's in: Annwn.exe (in one file) for Windows, Annwn-mac.zip, Annwn.nro for a Switch. */
   game: string;
   /** The folder the web game's in, as it's built, its regions with it, if there is one. */
   web?: string;
@@ -54,10 +54,12 @@ export function addFriend({ data, game, web }: Places, name: string, server: str
   const keys = readKeys(data);
   if (Object.values(keys).includes(name)) throw new Error(`${name} has a copy already (remove them first, for a new one)`);
   const key = randomBytes(32).toString("base64url"), copies: [string, Buffer][] = [], as = `Annwn-${name.replaceAll(" ", "-")}`;
-  const windows = join(game, "Annwn.exe"), mac = join(game, "Annwn-mac.zip");
+  const windows = join(game, "Annwn.exe"), mac = join(game, "Annwn-mac.zip"), nro = join(game, "Annwn.nro");
   if (existsSync(windows)) copies.push([`${as}.exe`, copyFor(readFileSync(windows), server, key)]);
   if (existsSync(mac)) copies.push([`${as}-mac.zip`, zipWith(readFileSync(mac), MAC_KEY, Buffer.from(JSON.stringify({ server, key })))]);
-  if (!copies.length) throw new Error(`there's no game in ${game} (Annwn.exe, Annwn-mac.zip)`);
+  // (all it reads is in it already, as every Switch program's is: only the server and the key are put after it)
+  if (existsSync(nro)) copies.push([`${as}.nro`, copyFor(oneFile(readFileSync(nro), {}), server, key)]);
+  if (!copies.length) throw new Error(`there's no game in ${game} (Annwn.exe, Annwn-mac.zip, Annwn.nro)`);
   // for a game that has the maps already: put beside it, as server.txt, it's for playing with the others
   copies.push([`${as}-server.txt`, Buffer.from(`${server}\n${key}\n`)]);
   // (after the #, which a browser never sends: the page there hands it over)

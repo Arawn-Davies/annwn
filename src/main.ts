@@ -139,7 +139,7 @@ import { createTouchPad, wantsTouch } from "./input/touch";
 import { type HearState, createHearing } from "./audio/hear";
 import { createSoundPlayer } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
-import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, type Settings, readPad, uiTriggers } from "./input/gamepad";
+import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, type Settings, readPad, uiTriggers, padOthers } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
 import { eryri, eryriFailed } from "./render/eryri";
 import { RoomCorners } from "./render/roomCorners";
@@ -2715,15 +2715,18 @@ async function start(): Promise<void> {
       if (e.code === "KeyT" || e.code === "Backquote" || e.code === "Slash") {
         e.preventDefault();
         e.stopImmediatePropagation();
-        controls.releaseKeys();
-        mapKeys.clear();
-        mouseAiming = mouseFiring = false;
-        consoleUi.open(e.code === "Slash" ? "/" : "");
+        openChat(e.code === "Slash" ? "/" : "");
       }
     },
     { capture: true },
   );
-  let listing = false;
+  const openChat = (line: string) => {
+    controls.releaseKeys();
+    mapKeys.clear();
+    mouseAiming = mouseFiring = false;
+    consoleUi.open(line);
+  };
+  let listing = false, padListing = false; // (Tab, or the controller's buttons for it)
   window.addEventListener("keyup", (e) => void (e.code === "Tab" && (listing = false)));
   window.addEventListener("blur", () => void (listing = false));
   let pointerWasLocked = false;
@@ -2759,6 +2762,7 @@ async function start(): Promise<void> {
     touch?.mapMode(minimap.bigOpen());
     touch?.setMode(controls.mode()); // (the triggers' labels: Gas and Brake in a car, the throttle in a plane)
     overlay.setHelp(gp ? PAD_HELP : KEYBOARD_HELP);
+    padListing = false;
     if (!gp || wastedScreen.active()) {
       for (const b of padHeld) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
       padHeld = new Set();
@@ -2802,6 +2806,12 @@ async function start(): Promise<void> {
       }
       return;
     }
+    const asked = padOthers(st.pressed, down);
+    padListing = asked.list && !minimap.bigOpen();
+    if (asked.chat && !minimap.bigOpen() && !consoleUi.isOpen()) {
+      for (const b of st.pressed) if (BUTTONS[b]?.key) key(BUTTONS[b].key!, false);
+      return openChat("");
+    }
     if (minimap.bigOpen()) {
       // the map open: the left stick moves it, A brings it back to you; the d-pad still zooms, M/Back closes
       if (Math.abs(st.move.x) > 0.15 || Math.abs(st.move.y) > 0.15) minimap.panBig(st.move.x * dt * MAP_PAN, -st.move.y * dt * MAP_PAN);
@@ -2815,6 +2825,7 @@ async function start(): Promise<void> {
     }
     for (const b of down) {
       if (minimap.bigOpen() && (b === 0 || b === 2)) continue;
+      if (padListing && b === 13) continue;
       if (b === 5) rbChoseAt = performance.now() / 1000;
       if (b === 2 && controls.mode() === "walk") {
         // X: take what RB has just chosen; else reload a gun in hand; else take what you're holding
@@ -4718,7 +4729,7 @@ async function start(): Promise<void> {
       PEDESTRIAN_RANGE,
       dt,
     );
-    listUi(listing && !menu.isOpen() && !consoleUi.isOpen() ? playerList(post.on() ? online.players() : [], t) : undefined);
+    listUi((listing || padListing) && !menu.isOpen() && !consoleUi.isOpen() ? playerList(post.on() ? online.players() : [], t) : undefined);
     withOthers(real, mouseAiming || padAiming || adsAmount>0.01 || combatClock<firingUntil);
     renderer.info.reset();
     const carY=carMesh.position.y, footY=figure.position.y;

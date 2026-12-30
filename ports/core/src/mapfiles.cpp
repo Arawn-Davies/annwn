@@ -1,6 +1,5 @@
 #include "mapfiles.h"
 
-#ifndef __SWITCH__
 #include <zlib.h>
 
 #include <algorithm>
@@ -8,7 +7,6 @@
 #include <condition_variable>
 #include <cstring>
 #include <deque>
-#include <filesystem>
 #include <fstream>
 #include <list>
 #include <mutex>
@@ -21,19 +19,20 @@
 #include "files.h"
 #include "json.hpp"
 #include "onefile.h"
+#include "threads.h"
 
+#ifndef __SWITCH__
 namespace fs = std::filesystem;
+#endif
 using Clock = std::chrono::steady_clock;
 using Bytes = std::shared_ptr<const std::string>;
 
 namespace {
 
-constexpr uint64_t PIECE = 64 * 1024;        // bytes: a big file's fetched and kept in pieces of this
-constexpr uint64_t RUN = 16;                 // pieces next to each other, asked for in one question at most
+constexpr uint64_t RUN = 1024 * 1024;        // bytes next to each other, asked for in one question at most
 constexpr uint64_t WHOLE = ~uint64_t(0);     // (a piece's number: all of a file)
 constexpr size_t RECENT = 32 * 1024 * 1024;  // bytes of what was last read, held in memory
 constexpr int BESIDE = 2;                    // of those, not for the ground, while the ground's being fetched
-constexpr int WORKERS = 12;                  // questions at once
 constexpr auto PATIENCE = std::chrono::seconds(30);  // at the start: how long a server's given to answer
 
 /** How soon something's wanted: waited for by the ground itself or the start; by the scenery; or for later on. */
@@ -101,11 +100,15 @@ struct Store {
   };
   std::unordered_map<std::string, Kept> kept;
   uint64_t total = 0, clock = 0;
+  std::FILE* list = nullptr;  // (listed: kept.txt, a line added for each thing put by or first wanted again)
   // and what was last read, in memory
   std::list<std::pair<std::string, Bytes>> recent;
   std::unordered_map<std::string, std::list<std::pair<std::string, Bytes>>::iterator> recentAt;
   size_t recentBytes = 0;
 
+  ~Store() {
+    if (list) std::fclose(list);
+  }
   std::string keyOf(const File& f, uint64_t k) const { return f.id + (k == WHOLE ? "-w" : "-" + std::to_string(k)); }
   std::string pathOf(const std::string& key) const { return server.keep + key.substr(0, 2) + "/" + key; }
 
@@ -127,7 +130,14 @@ struct Store {
     if (k == kept.end()) return;
     total -= k->second.bytes;
     kept.erase(k);
+    note(key, 0);
     removeFile(pathOf(key));
+  }
+  /** On the card's list: this many bytes of it are kept, as of now (none: it's gone). */
+  void note(const std::string& key, uint64_t bytes) {
+    if (!list) return;
+    std::fprintf(list, "%s %llu\n", key.c_str(), static_cast<unsigned long long>(bytes));
+    std::fflush(list);
   }
   /** Down to nine tenths of what it may keep, the longest unused gone first. */
   void trim() {
@@ -157,7 +167,7 @@ struct Store {
           queue[soon].push_back(j);
         }
       } else {
-        if (!run || run->count >= RUN) {
+        if (!run || run->count >= std::max<uint64_t>(1, RUN / server.piece)) {
           run = std::make_shared<Job>();
           run->name = name;
           run->first = k;
@@ -193,24 +203,24 @@ struct Store {
     return body.size() == size ? std::make_shared<const std::string>(body) : nullptr;
   }
   uint64_t toDisk(const std::string& key, char how, const char* data, size_t n) {
-    const std::string path = pathOf(key);
-    std::error_code no;
-    fs::create_directories(fs::path(filePath(path)).parent_path(), no);
+    const std::string path = pathOf(key), beside = server.listed ? path : path + ".new";
+    makeFolder(path.substr(0, path.rfind('/') + 1));
     uint32_t sum = uint32_t(crc32(0, reinterpret_cast<const Bytef*>(&how), 1));
     sum = uint32_t(crc32(sum, reinterpret_cast<const Bytef*>(data), uInt(n)));
     {
-      std::ofstream out(filePath(path + ".new"), std::ios::binary | std::ios::trunc);
+      std::ofstream out(filePath(beside), std::ios::binary | std::ios::trunc);
       out.put(how);
       out.write(data, std::streamsize(n));
       out.write(reinterpret_cast<const char*>(&sum), 4);
       out.close();
-      if (!out) return removeFile(path + ".new"), 0;  // (a full disk: held in memory, and fetched again another time)
+      if (!out) return removeFile(beside), 0;  // (a full disk: held in memory, and fetched again another time)
     }
+    if (server.listed) return n + 5;  // (cut off half-way, its sum's wrong, and it's fetched again)
     removeFile(path);  // (Windows won't rename over a file)
-    if (renameFile(path + ".new", path) != 0) return removeFile(path + ".new"), 0;
+    if (renameFile(beside, path) != 0) return removeFile(beside), 0;
     return n + 5;
   }
-  static uint64_t sizeOf(const File& f, uint64_t k) { return k == WHOLE ? f.size : std::min(PIECE, f.size - k * PIECE); }
+  uint64_t sizeOf(const File& f, uint64_t k) const { return k == WHOLE ? f.size : std::min(server.piece, f.size - k * server.piece); }
 
   /** A worker: takes the next thing wanted, asks till it's got, and puts it by. */
   void work() {
@@ -234,7 +244,7 @@ struct Store {
       } counted(going[job->soon]);
       const File f = files.at(job->name);
       const bool whole = job->first == WHOLE;
-      const uint64_t at = whole ? 0 : job->first * PIECE, size = whole ? f.size : std::min(f.size, (job->first + job->count) * PIECE) - at;
+      const uint64_t part = server.piece, at = whole ? 0 : job->first * part, size = whole ? f.size : std::min(f.size, (job->first + job->count) * part) - at;
       // (which file, as the list had it; and a piece of it by where it is: an address of its own, that nothing on the
       // way treats specially, as it might a request for a range)
       const std::string url = server.url + "map/" + job->name + "?v=" + f.stamp + (whole ? "" : "&from=" + std::to_string(at) + "&size=" + std::to_string(size));
@@ -258,7 +268,7 @@ struct Store {
               wrote.emplace_back(key, toDisk(key, r.squeezed ? 'g' : 'p', r.body.data(), r.body.size()));
               got.emplace_back(key, std::make_shared<const std::string>(std::move(body)));
             } else {
-              const size_t from = size_t(i * PIECE), n = std::min(size_t(PIECE), body.size() - from);
+              const size_t from = size_t(i * part), n = std::min(size_t(part), body.size() - from);
               wrote.emplace_back(key, toDisk(key, 'p', body.data() + from, n));
               got.emplace_back(key, std::make_shared<const std::string>(body, from, n));
             }
@@ -269,7 +279,11 @@ struct Store {
           fetched += came;
           trouble = false;
           for (auto& [key, bytes] : wrote)
-            if (bytes) kept[key] = {bytes, ++clock, true}, total += bytes;
+            if (bytes) {
+              total += bytes - kept[key].bytes;
+              kept[key] = {bytes, ++clock, true};
+              note(key, bytes);
+            }
           for (auto& [key, b] : got) remember(key, b), jobs.erase(key);
           trim();
           changed.notify_all();
@@ -311,12 +325,15 @@ struct Store {
         d->second.used = ++clock;
         const bool touch = !d->second.touched;
         d->second.touched = true;
+        if (touch) note(key, d->second.bytes);
         g.unlock();
         Bytes b = fromDisk(key, f, k);
-        if (b && touch) {  // (when it was last wanted, for the next time you play)
+#ifndef __SWITCH__
+        if (b && touch && !server.listed) {  // (when it was last wanted, for the next time you play)
           std::error_code no;
           fs::last_write_time(filePath(pathOf(key)), fs::file_time_type::clock::now(), no);
         }
+#endif
         g.lock();
         if (b) return remember(key, b), b;
         forget(key);  // (spoilt: fetched again)
@@ -334,12 +351,51 @@ struct Store {
     }
   }
 
+  /** What's on the card from before, by its list: each line a thing and its size, the last about it the one that counts,
+   * and the longest unused first. (What it names that isn't there, or not whole, is found out when it's wanted.) */
+  void lookThroughList(const std::set<std::string>& ids) {
+    const std::string at = server.keep + "kept.txt";
+    std::unordered_map<std::string, std::pair<uint64_t, uint64_t>> found;  // its size, and its line
+    uint64_t line = 0;
+    {
+      std::ifstream in(filePath(at));
+      std::string text;
+      for (; std::getline(in, text); line++) {
+        const size_t gap = text.find(' ');
+        if (gap == std::string::npos || gap < 18 || text[16] != '-' || text.find_first_not_of("0123456789", gap + 1) != std::string::npos || gap + 1 == text.size()) continue;
+        found[text.substr(0, gap)] = {std::strtoull(text.c_str() + gap + 1, nullptr, 10), line};
+      }
+    }
+    std::vector<std::pair<uint64_t, std::string>> order;
+    for (const auto& [key, is] : found) {
+      if (!is.first) continue;
+      if (ids.count(key.substr(0, 16))) order.emplace_back(is.second, key);
+      else removeFile(pathOf(key));  // (a file since changed on the server)
+    }
+    std::sort(order.begin(), order.end());
+    for (const auto& [when, key] : order) kept[key] = {found[key].first, ++clock, false}, total += found[key].first;
+    // (written out afresh: a line each)
+    if (std::FILE* fresh = openFile(at, "wb")) {
+      for (const auto& [when, key] : order) std::fprintf(fresh, "%s %llu\n", key.c_str(), static_cast<unsigned long long>(found[key].first));
+      std::fclose(fresh);
+    }
+    list = openFile(at, "ab");
+    server.most = std::min(server.most, total + (server.spare ? server.spare : bytesFree(server.keep)) / 2);
+  }
   /** What's on the disk from before. */
   void lookOver() {
-    std::error_code no;
-    fs::create_directories(filePath(server.keep), no);
+    makeFolder(server.keep);
     std::set<std::string> ids;
     for (const auto& [name, f] : files) ids.insert(f.id);
+    if (server.listed) lookThroughList(ids);
+#ifndef __SWITCH__
+    else lookThroughFolders(ids);
+#endif
+    trim();
+  }
+#ifndef __SWITCH__
+  void lookThroughFolders(const std::set<std::string>& ids) {
+    std::error_code no;
     std::vector<std::pair<fs::file_time_type, std::pair<std::string, uint64_t>>> found;
     for (const auto& dir : fs::directory_iterator(filePath(server.keep), no)) {
       if (!dir.is_directory(no)) continue;
@@ -356,8 +412,8 @@ struct Store {
     }
     std::sort(found.begin(), found.end());
     for (const auto& [when, k] : found) kept[k.first] = {k.second, ++clock, false}, total += k.second;
-    trim();
   }
+#endif
 };
 
 std::mutex storeLock;
@@ -418,7 +474,7 @@ void mapfiles::join(const Server& server, Ask ask) {
     s->files[name] = file;
   }
   s->lookOver();
-  for (int k = 0; k < WORKERS; k++) std::thread([s] { s->work(); }).detach();  // (never waited for: a question can take half a minute to give up)
+  for (int k = 0; k < s->server.askers; k++) Worker(Work::Fetch, [s] { s->work(); }).detach();  // (never waited for: a question can take half a minute to give up)
   std::lock_guard<std::mutex> g(storeLock);
   theStore = s;
 }
@@ -483,10 +539,7 @@ static bool own(const std::string& path) { return path.rfind("own:/", 0) == 0; }
 
 bool mapfiles::there(const std::string& path) {
   if (own(path)) return onefile::has(path.substr(5));
-  if (!remote(path)) {
-    std::error_code no;
-    return fs::is_regular_file(filePath(path), no);
-  }
+  if (!remote(path)) return fileThere(path);
   const auto s = store();
   return s && s->files.count(nameOf(*s, path));
 }
@@ -586,7 +639,7 @@ bool MapFile::read(uint64_t at, void* to, size_t n) {
   if (!s) return false;
   const auto f = s->files.find(name_);
   if (f == s->files.end() || at + n > f->second.size) return false;
-  const uint64_t a = at / PIECE, b = (at + n - 1) / PIECE;
+  const uint64_t part = s->server.piece, a = at / part, b = (at + n - 1) / part;
   if (b > a) {  // (all of it asked for together, not a piece at a time)
     std::lock_guard<std::mutex> g(s->lock);
     s->want(name_, f->second, a, b, NEXT);
@@ -594,8 +647,8 @@ bool MapFile::read(uint64_t at, void* to, size_t n) {
   for (uint64_t k = a; k <= b; k++) {
     const Bytes p = s->piece(name_, f->second, k);
     if (!p) return false;
-    const uint64_t from = std::max(at, k * PIECE), end = std::min(at + n, k * PIECE + p->size());
-    std::memcpy(static_cast<char*>(to) + (from - at), p->data() + (from - k * PIECE), size_t(end - from));
+    const uint64_t from = std::max(at, k * part), end = std::min(at + n, k * part + p->size());
+    std::memcpy(static_cast<char*>(to) + (from - at), p->data() + (from - k * part), size_t(end - from));
   }
   return true;
 }
@@ -608,7 +661,7 @@ bool MapFile::ask(uint64_t at, size_t n, bool now) {
   if (f == s->files.end() || at + n > f->second.size) return true;
   std::lock_guard<std::mutex> g(s->lock);
   bool all = true;
-  const uint64_t a = at / PIECE, b = (at + n - 1) / PIECE;
+  const uint64_t part = s->server.piece, a = at / part, b = (at + n - 1) / part;
   for (uint64_t k = a; k <= b; k++) all &= s->have(s->keyOf(f->second, k));
   if (!all) s->want(name_, f->second, a, b, now ? NEXT : LATER);
   return all;
@@ -616,59 +669,3 @@ bool MapFile::ask(uint64_t at, size_t n, bool now) {
 
 bool MapFile::here(uint64_t at, size_t n) { return ask(at, n, true); }
 void MapFile::soon(uint64_t at, size_t n) { ask(at, n, false); }
-
-#else  // the Switch: its map's on the card, always
-#include <fstream>
-#include <mutex>
-#include <sstream>
-
-#include "files.h"
-
-void mapfiles::join(const Server&, Ask) {}
-void mapfiles::letGo() {}
-void mapfiles::leave() {}
-void mapfiles::playing(bool) {}
-void mapfiles::whileWaiting(std::function<void()>) {}
-void mapfiles::stillWaiting() {}
-bool mapfiles::remote(const std::string&) { return false; }
-bool mapfiles::here(const std::vector<std::string>&) { return true; }
-void mapfiles::soon(const std::vector<std::string>&, bool) {}
-mapfiles::Progress mapfiles::progress() { return {}; }
-
-bool mapfiles::there(const std::string& path) {
-  std::FILE* f = openFile(path, "rb");
-  if (f) std::fclose(f);
-  return f != nullptr;
-}
-
-std::string mapfiles::read(const std::string& path) {
-  std::ifstream f(filePath(path), std::ios::binary);
-  std::stringstream ss;
-  ss << f.rdbuf();
-  return ss.str();
-}
-
-struct MapFile::Lock {
-  std::mutex m;
-};
-
-std::unique_ptr<MapFile> MapFile::open(const std::string& path) {
-  std::unique_ptr<MapFile> f(new MapFile());
-  f->file_ = openFile(path, "rb");
-  f->lock_ = std::make_unique<Lock>();
-  return f->file_ ? std::move(f) : nullptr;
-}
-
-MapFile::~MapFile() {
-  if (file_) std::fclose(file_);
-}
-
-bool MapFile::read(uint64_t at, void* to, size_t n) {
-  std::lock_guard<std::mutex> g(lock_->m);
-  return !n || (fseeko(file_, off_t(at), SEEK_SET) == 0 && std::fread(to, 1, n, file_) == n);
-}
-
-bool MapFile::ask(uint64_t, size_t, bool) { return true; }
-bool MapFile::here(uint64_t, size_t) { return true; }
-void MapFile::soon(uint64_t, size_t) {}
-#endif

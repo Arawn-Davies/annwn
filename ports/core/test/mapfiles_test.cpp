@@ -2,6 +2,7 @@
 // connection's bad. The server here is made up: a map of files, and what's wrong with it.
 #include "../src/mapfiles.h"
 #include "../src/onefile.h"
+#include "../src/together.h"
 
 #include <atomic>
 #include <chrono>
@@ -216,6 +217,66 @@ int main() {
   check(mapfiles::read(dir) == "0123456789" && mapfiles::there(dir) && !mapfiles::there(dir + "x") && mapfiles::read(dir + "x").empty(), "and whole");
   p.reset();
   fs::remove(dir);
+
+  // a console's card, where looking through a folder of thousands is slow: what's kept is in a list of its own (kept.txt)
+  {
+    files = {{"world/pack.bin", big}, {"world/small.json", "{\"a\":1}"}};
+    const std::string card = fs::temp_directory_path().generic_string() + "/annwn-card-test/";
+    fs::remove_all(card);
+    mapfiles::Server c{"https://here/", "k", card};
+    c.listed = true, c.piece = 256 * 1024, c.askers = 3;
+    const auto count = [&] {
+      int n = 0;
+      for (const auto& e : fs::recursive_directory_iterator(card)) n += e.is_regular_file() && e.path().filename() != "kept.txt";
+      return n;
+    };
+    std::vector<char> bit(100);
+    const auto look = [&](int piece) {
+      const auto m = MapFile::open("https://here/map/world/pack.bin");
+      return m->read(uint64_t(piece) * 262144 + 7, bit.data(), bit.size()) && !std::memcmp(bit.data(), &big[size_t(piece) * 262144 + 7], bit.size());
+    };
+    mapfiles::join(c, ask);
+    check(look(0) && look(1) && look(2) && mapfiles::read("https://here/map/world/small.json") == "{\"a\":1}", "pieces of another size");
+    check(count() == 4, "kept in as many files");
+    mapfiles::leave();
+    before = 0;
+    asked = 0;
+    mapfiles::join(c, ask);
+    check(look(1) && look(0) && asked == 1, "the next time they're there, known from the list");
+    mapfiles::leave();
+    // (less room now than they take: whichever was longest ago goes, the third)
+    c.most = 256 * 1024 * 5 / 2;
+    mapfiles::join(c, ask);
+    asked = 0;
+    check(look(0) && look(1) && asked == 0, "the ones last wanted are kept");
+    check(look(2) && asked == 1, "the one longest unused had gone");
+    mapfiles::leave();
+    // (cut off in the middle of a line, and with a file gone that it names)
+    std::ofstream(card + "kept.txt", std::ios::app) << "0123456789ab";
+    for (const auto& e : fs::recursive_directory_iterator(card))
+      if (e.is_regular_file() && e.path().filename() != "kept.txt") fs::remove(e.path());
+    c.most = uint64_t(1) << 30;
+    mapfiles::join(c, ask);
+    check(look(0) && look(1), "a list that's wrong does no harm");
+    mapfiles::leave();
+    // (half of what's free on the card at most)
+    c.spare = 256 * 1024 * 2 + 20000;
+    fs::remove_all(card);
+    mapfiles::join(c, ask);
+    check(look(0) && look(1) && look(2) && look(3), "read all the same");
+    check(count() <= 2, "no more kept than there's room for");
+    mapfiles::leave();
+    fs::remove_all(card);
+  }
+
+  // held up for a while (the Switch's keyboard is over the game): the server's told you're still here, and nothing twice
+  {
+    const std::string was = "{\"id\":\"a1\",\"t\":5,\"s\":{\"x\":1},\"say\":[\"hello\"],\"world\":{\"id\":\"w\",\"n\":4,\"tell\":[[\"b\",1]]},\"day\":{\"time\":3},\"after\":2}";
+    const std::string still = stillHere(was);
+    check(still.find("hello") == std::string::npos && still.find("tell") == std::string::npos && still.find("day") == std::string::npos, "nothing said again");
+    check(still.find("\"id\":\"a1\"") != std::string::npos && still.find("\"s\":{\"x\":1}") != std::string::npos && still.find("\"n\":4") != std::string::npos, "where you are, and what you've heard");
+    check(stillHere("").empty() && stillHere("{\"bye\":true,\"id\":\"a1\"}").empty(), "nothing before you've come, or once you've gone");
+  }
 
   std::printf(failed ? "%d failed\n" : "map files: all good\n", failed);
   return failed ? 1 : 0;

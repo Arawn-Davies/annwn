@@ -300,7 +300,8 @@ W A S D; let go and you come down. It never runs out, and wearing it, Space catc
   its map loads first, which takes a few seconds.
 - Your money, health, weapons and clothes are the same everywhere. A game saved in Leicestershire when it was a map of
   its own opens at the same spot on this one.
-- (Before 2026-12-25 the browser had separate maps, with a flight over the clouds between them. The Switch still does.)
+- (Before 2026-12-25 the browser had separate maps, with a flight over the clouds between them. A Switch
+  with a map on its card and no server still has one region.)
 
 ### The map
 
@@ -597,11 +598,12 @@ storage, the desktop app in your app folder, and the Switch on the SD card, all 
 ## Playing with others
 
 A game that came from someone's [server](../server/README.md), or has a `server.txt` from them beside it, puts you in the
-same world as everyone else on that server, whatever each is playing on: Windows, a Mac, Linux or a browser (not the
-Switch). There's nothing to press: you see them where they are, dressed as they are, walking, swimming, driving, riding
+same world as everyone else on that server, whatever each is playing on: Windows, a Mac, Linux, a Switch or a
+browser. There's nothing to press: you see them where they are, dressed as they are, walking, swimming, driving, riding
 and flying, with their name over their head and on the maps. The chat says who comes and goes. **T** talks to everyone;
 `/msg NAME` and something to say tells only them; `/who` says who's on, `/name NAME` changes what you're called, and
-`/tp NAME` goes to someone. **Tab**, held, lists everyone: how far off, how many they've killed and how often they've died.
+`/tp NAME` goes to someone. **Tab**, held, lists everyone: how far off, how many they've killed and how often they've died. (On a
+controller: hold LB, then D-pad up, to chat; LB and D-pad down, held, for the list. On the Switch, LB is L.)
 
 When a shot, a blast or your flamethrower lands on someone, four short strokes show round the crosshair, with a tick:
 white if it hurt them, red if it killed them, gold if nothing can (they have God Mode's infinite health).

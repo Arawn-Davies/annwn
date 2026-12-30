@@ -78,6 +78,12 @@ export const BUTTONS: Record<number, { does: string; key?: string; label: string
   14: { does: "previous weapon slot", label: "D-pad left" },
   15: { does: "next weapon slot", label: "D-pad right" },
 };
+/** For playing with others: LB and D-pad up opens the chat, LB and D-pad down shows who's on while they're held (the
+ * ports' is in ports/sdl/main.cpp). `down` is what's just been pressed. */
+export function padOthers(pressed: ReadonlySet<number>, down: readonly number[]): { chat: boolean; list: boolean } {
+  const lb = pressed.has(4);
+  return { chat: lb && down.includes(12), list: lb && pressed.has(13) };
+}
 /** Seconds after RB chooses something to take that X takes it, even with a gun in hand. */
 export const TAKE_WINDOW = 5;
 /**

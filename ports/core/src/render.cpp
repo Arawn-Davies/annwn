@@ -25,13 +25,65 @@ void Geometry::add(const Geometry& o) {
 
 long long gpuBytes = 0;
 
+#ifdef ARDUDWY_CONSOLE
+CardPoint onCard(const Vertex& v) {
+  const auto n = [](float f) { return uint32_t(int(std::lround(std::clamp(f, -1.f, 1.f) * 511))) & 1023; };
+  const auto c = [](float f) { return uint32_t(std::lround(std::clamp(f, 0.f, 1.f) * 1023)); };
+  return {v.x, v.y, v.z, n(v.nx) | n(v.ny) << 10 | n(v.nz) << 20, c(v.r) | c(v.g) << 10 | c(v.b) << 20, v.glow};
+}
+
+void layPoints() {
+  const auto part = [](GLuint a, int n, GLenum kind, GLboolean whole, size_t at) {
+    glEnableVertexAttribArray(a);
+    glVertexAttribPointer(a, n, kind, whole, sizeof(CardPoint), reinterpret_cast<void*>(uintptr_t(at)));
+  };
+  part(0, 3, GL_FLOAT, GL_FALSE, 0);
+  part(1, 4, GL_INT_2_10_10_10_REV, GL_TRUE, 12);
+  part(2, 4, GL_UNSIGNED_INT_2_10_10_10_REV, GL_TRUE, 16);
+  part(3, 1, GL_FLOAT, GL_FALSE, 20);
+}
+#else
+void layPoints() {
+  for (GLuint a = 0; a < 4; a++) {
+    glEnableVertexAttribArray(a);
+    glVertexAttribPointer(a, a < 3 ? 3 : 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(a * 12)));
+  }
+}
+#endif
+
+namespace {
+/** A mesh's points and triangles as the graphics card has them, handed to `put(bytes, data)`. */
+template <class Put>
+void givePoints(const std::vector<Vertex>& v, Put put) {
+#ifdef ARDUDWY_CONSOLE
+  std::vector<CardPoint> out;
+  out.reserve(v.size());
+  for (const Vertex& p : v) out.push_back(onCard(p));
+  put(GLsizeiptr(out.size() * sizeof(CardPoint)), out.data());
+#else
+  put(GLsizeiptr(v.size() * sizeof(Vertex)), v.data());
+#endif
+}
+template <class Put>
+void giveTriangles(const std::vector<uint32_t>& i, bool small, Put put) {
+  if (!small) return put(GLsizeiptr(i.size() * sizeof(uint32_t)), static_cast<const void*>(i.data()));
+  const std::vector<uint16_t> out(i.begin(), i.end());
+  put(GLsizeiptr(out.size() * sizeof(uint16_t)), static_cast<const void*>(out.data()));
+}
+#ifdef ARDUDWY_CONSOLE
+constexpr size_t FEW = 65536;  // points two bytes can tell apart
+#else
+constexpr size_t FEW = 0;
+#endif
+}  // namespace
+
 bool Mesh::refill(const Geometry& g) {
-  if (!ready() || g.v.size() * sizeof(Vertex) + g.i.size() * sizeof(uint32_t) != bytes) return false;
+  if (!ready() || (g.v.size() <= FEW) != small || g.v.size() * sizeof(CardPoint) + g.i.size() * (small ? 2 : 4) != bytes) return false;
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
-  glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(g.v.size() * sizeof(Vertex)), g.v.data());
+  givePoints(g.v, [](GLsizeiptr n, const void* d) { glBufferSubData(GL_ARRAY_BUFFER, 0, n, d); });
   // (its triangles too: a car that's lost its bumper has fewer. Not bound as the elements': that's the vertex array's)
   glBindBuffer(GL_ARRAY_BUFFER, ibo);
-  glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(g.i.size() * sizeof(uint32_t)), g.i.data());
+  giveTriangles(g.i, small, [](GLsizeiptr n, const void* d) { glBufferSubData(GL_ARRAY_BUFFER, 0, n, d); });
   glBindBuffer(GL_ARRAY_BUFFER, 0);
   return true;
 }
@@ -48,20 +100,16 @@ void Mesh::upload(const Geometry& g) {
   glBindVertexArray(vao);
   glGenBuffers(1, &vbo);
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
-  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(g.v.size() * sizeof(Vertex)), g.v.data(), GL_STATIC_DRAW);
+  givePoints(g.v, [](GLsizeiptr n, const void* d) { glBufferData(GL_ARRAY_BUFFER, n, d, GL_STATIC_DRAW); });
   glGenBuffers(1, &ibo);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
-  glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(g.i.size() * sizeof(uint32_t)), g.i.data(), GL_STATIC_DRAW);
-  bytes = g.v.size() * sizeof(Vertex) + g.i.size() * sizeof(uint32_t);
+  small = g.v.size() <= FEW;
+  giveTriangles(g.i, small, [](GLsizeiptr n, const void* d) { glBufferData(GL_ELEMENT_ARRAY_BUFFER, n, d, GL_STATIC_DRAW); });
+  bytes = g.v.size() * sizeof(CardPoint) + g.i.size() * (small ? 2 : 4);
   gpuBytes += (long long)bytes;
   lods = g.lods;
   gridStep = g.gridStep;
-  for (int a = 0; a < 3; a++) {
-    glEnableVertexAttribArray(a);
-    glVertexAttribPointer(a, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(a * 12)));
-  }
-  glEnableVertexAttribArray(3);
-  glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(36)));
+  layPoints();
   glBindVertexArray(0);
   count = g.lods.empty() ? int(g.i.size()) : g.lods[0].first;  // the full detail (the coarser versions follow it)
 }
@@ -85,7 +133,9 @@ GroundPages& groundPages() {
   return pages;
 }
 
-#ifndef __SWITCH__
+/** What a page takes. */
+static size_t roomIn(int vertices, int indices, bool small) { return GroundPages::SLOTS * (size_t(vertices) * sizeof(CardPoint) + size_t(indices) * (small ? 2 : 4)); }
+
 bool GroundPages::add(Mesh& m, const Geometry& g, const glm::vec3& shift, int look) {
   m.free();
   if (g.empty()) return false;
@@ -111,21 +161,19 @@ bool GroundPages::add(Mesh& m, const Geometry& g, const glm::vec3& shift, int lo
     Page& p = pages_[size_t(at = spare)];
     p = Page{};
     p.vertices = nv, p.indices = ni, p.look = look;
+    p.small = size_t(SLOTS) * size_t(nv) <= FEW;
     for (int s = SLOTS - 1; s >= 0; s--) p.open.push_back(s);
     glGenVertexArrays(1, &p.vao);
     glBindVertexArray(p.vao);
     glGenBuffers(1, &p.vbo);
     glBindBuffer(GL_ARRAY_BUFFER, p.vbo);
-    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(SLOTS) * nv * GLsizeiptr(sizeof(Vertex)), nullptr, GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(SLOTS) * nv * GLsizeiptr(sizeof(CardPoint)), nullptr, GL_STATIC_DRAW);
     glGenBuffers(1, &p.ibo);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, p.ibo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(SLOTS) * ni * 4, nullptr, GL_STATIC_DRAW);
-    for (int a = 0; a < 4; a++) {
-      glEnableVertexAttribArray(GLuint(a));
-      glVertexAttribPointer(GLuint(a), a < 3 ? 3 : 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(a * 12)));
-    }
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(SLOTS) * ni * (p.small ? 2 : 4), nullptr, GL_STATIC_DRAW);
+    layPoints();
     glBindVertexArray(0);
-    gpuBytes += (long long)(SLOTS) * (nv * (long long)(sizeof(Vertex)) + ni * 4LL);
+    gpuBytes += (long long)roomIn(nv, ni, p.small);
   }
   Page& p = pages_[size_t(at)];
   const int slot = p.open.back();
@@ -133,14 +181,14 @@ bool GroundPages::add(Mesh& m, const Geometry& g, const glm::vec3& shift, int lo
   const GLbitfield how = GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT;
   glBindVertexArray(0);
   glBindBuffer(GL_ARRAY_BUFFER, p.vbo);
-  auto* v = static_cast<Vertex*>(glMapBufferRange(GL_ARRAY_BUFFER, GLintptr(slot) * nv * GLintptr(sizeof(Vertex)), GLsizeiptr(g.v.size() * sizeof(Vertex)), how));
+  auto* v = static_cast<CardPoint*>(glMapBufferRange(GL_ARRAY_BUFFER, GLintptr(slot) * nv * GLintptr(sizeof(CardPoint)), GLsizeiptr(g.v.size() * sizeof(CardPoint)), how));
   bool sound = v != nullptr;
   glm::vec3 lo(1e9f), hi(-1e9f);
   if (v) {
     for (size_t k = 0; k < g.v.size(); k++) {
       Vertex a = g.v[k];
       a.x += shift.x, a.y += shift.y, a.z += shift.z;
-      v[k] = a;
+      v[k] = onCard(a);
       lo = glm::min(lo, glm::vec3(a.x, a.y, a.z));
       hi = glm::max(hi, glm::vec3(a.x, a.y, a.z));
     }
@@ -148,9 +196,11 @@ bool GroundPages::add(Mesh& m, const Geometry& g, const glm::vec3& shift, int lo
   }
   // (bound as an array buffer: which it is makes no odds to the copying, and no vertex array's in the way)
   glBindBuffer(GL_ARRAY_BUFFER, p.ibo);
-  if (void* i = sound ? glMapBufferRange(GL_ARRAY_BUFFER, GLintptr(slot) * ni * 4, GLsizeiptr(g.i.size() * 4), how) : nullptr) {
+  const int each = p.small ? 2 : 4;
+  if (void* i = sound ? glMapBufferRange(GL_ARRAY_BUFFER, GLintptr(slot) * ni * each, GLsizeiptr(g.i.size()) * each, how) : nullptr) {
     const uint32_t base = uint32_t(slot) * uint32_t(nv);
-    std::transform(g.i.begin(), g.i.end(), static_cast<uint32_t*>(i), [base](uint32_t k) { return base + k; });
+    if (p.small) std::transform(g.i.begin(), g.i.end(), static_cast<uint16_t*>(i), [base](uint32_t k) { return uint16_t(base + k); });
+    else std::transform(g.i.begin(), g.i.end(), static_cast<uint32_t*>(i), [base](uint32_t k) { return base + k; });
     sound = glUnmapBuffer(GL_ARRAY_BUFFER) == GL_TRUE;
   } else sound = false;
   glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -173,7 +223,7 @@ void GroundPages::remove(Mesh& m) {
   glDeleteVertexArrays(1, &p.vao);
   glDeleteBuffers(1, &p.vbo);
   glDeleteBuffers(1, &p.ibo);
-  gpuBytes -= (long long)(SLOTS) * (p.vertices * (long long)(sizeof(Vertex)) + p.indices * 4LL);
+  gpuBytes -= (long long)roomIn(p.vertices, p.indices, p.small);
   p = Page{};
 }
 
@@ -181,7 +231,7 @@ void GroundPages::queue(const Mesh& m, int lod) {
   Page& p = pages_[size_t(m.page)];
   const bool coarse = lod > 0 && lod <= int(m.lods.size());
   p.counts.push_back(coarse ? m.lods[size_t(lod - 1)].second : m.count);
-  p.starts.push_back(reinterpret_cast<const void*>((uintptr_t(m.slot) * uintptr_t(p.indices) + uintptr_t(coarse ? m.lods[size_t(lod - 1)].first : 0)) * 4));
+  p.starts.push_back(reinterpret_cast<const void*>((uintptr_t(m.slot) * uintptr_t(p.indices) + uintptr_t(coarse ? m.lods[size_t(lod - 1)].first : 0)) * (p.small ? 2 : 4)));
 }
 
 void Renderer::drawGround() {
@@ -201,21 +251,22 @@ void Renderer::drawGround() {
     glUniform3f(plainP_->origin, 0, 0, 0);  // (only walls and windows go by it)
     glBindVertexArray(p.vao);
 #ifdef ARDUDWY_DESKTOP_GL
-    glMultiDrawElements(GL_TRIANGLES, p.counts.data(), GL_UNSIGNED_INT, p.starts.data(), GLsizei(p.counts.size()));
+    glMultiDrawElements(GL_TRIANGLES, p.counts.data(), p.small ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, p.starts.data(), GLsizei(p.counts.size()));
 #else
-    for (size_t k = 0; k < p.counts.size(); k++) glDrawElements(GL_TRIANGLES, p.counts[k], GL_UNSIGNED_INT, p.starts[k]);
+    for (size_t k = 0; k < p.counts.size(); k++) glDrawElements(GL_TRIANGLES, p.counts[k], p.small ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, p.starts[k]);
 #endif
     draws++;
     for (int n : p.counts) triangles += n / 3;
     p.counts.clear(), p.starts.clear();
   }
 }
-#else
-bool GroundPages::add(Mesh&, const Geometry&, const glm::vec3&, int) { return false; }
-void GroundPages::remove(Mesh&) {}
-void GroundPages::queue(const Mesh&, int) {}
-void Renderer::drawGround() {}
-#endif
+
+size_t GroundPages::bytes() const {
+  size_t all = 0;
+  for (const Page& p : pages_)
+    if (p.vao) all += roomIn(p.vertices, p.indices, p.small);
+  return all;
+}
 
 void Mesh::free() {
   if (page >= 0) groundPages().remove(*this);
@@ -1370,7 +1421,7 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod,
   glBindVertexArray(m.vao);
   const bool coarse = lod > 0 && lod <= int(m.lods.size());
   const int n = coarse ? m.lods[size_t(lod - 1)].second : m.count;
-  glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_INT, reinterpret_cast<void*>(uintptr_t(coarse ? m.lods[size_t(lod - 1)].first : 0) * 4));
+  glDrawElements(GL_TRIANGLES, n, m.small ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, reinterpret_cast<void*>(uintptr_t(coarse ? m.lods[size_t(lod - 1)].first : 0) * (m.small ? 2 : 4)));
   draws++;
   triangles += n / 3;
   if (offset) glDisable(GL_POLYGON_OFFSET_FILL);
@@ -1409,12 +1460,7 @@ void Instanced::upload(const Mesh& s, const std::vector<float>& matrices, const 
   glGenVertexArrays(1, &vao);
   glBindVertexArray(vao);
   glBindBuffer(GL_ARRAY_BUFFER, shape.vbo);
-  for (int a = 0; a < 3; a++) {
-    glEnableVertexAttribArray(a);
-    glVertexAttribPointer(a, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(a * 12)));
-  }
-  glEnableVertexAttribArray(3);
-  glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(uintptr_t(36)));
+  layPoints();
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, shape.ibo);
   glGenBuffers(1, &instances);
   glBindBuffer(GL_ARRAY_BUFFER, instances);
@@ -1520,7 +1566,7 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
   glBindVertexArray(m.vao);
   if (m.shape.twoSided) glDisable(GL_CULL_FACE);  // (seen from either face, as three.js's DoubleSide)
   if (m.shape.surface.z == 30.f && p.turf >= 0) glUniform4fv(p.turf, 1, turf_);
-  glDrawElementsInstanced(GL_TRIANGLES, m.shape.count, GL_UNSIGNED_INT, nullptr, m.count);
+  glDrawElementsInstanced(GL_TRIANGLES, m.shape.count, m.shape.small ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, nullptr, m.count);
   if (m.shape.twoSided) glEnable(GL_CULL_FACE);
   draws++;
   triangles += long(m.shape.count / 3) * m.count;
@@ -1544,7 +1590,7 @@ void Renderer::drawThrong(const Mesh& shape, unsigned vao, int count, unsigned s
   glUniformMatrix4fv(p.model, 1, GL_FALSE, glm::value_ptr(relative(glm::mat4(1))));
   glUniform3fv(p.origin, 1, glm::value_ptr(shape.lo));
   glBindVertexArray(vao);
-  glDrawElementsInstanced(GL_TRIANGLES, shape.count, GL_UNSIGNED_INT, nullptr, count);
+  glDrawElementsInstanced(GL_TRIANGLES, shape.count, shape.small ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, nullptr, count);
   glBindVertexArray(0);
   draws++;
   triangles += long(shape.count / 3) * count;

@@ -1,5 +1,5 @@
 // Asking a web server for something (https), with what each system already has: WinHTTP on Windows, libcurl on a Mac
-// and on Linux. A call waits for its answer: never on the thread that draws.
+// and on Linux, and on the Switch (over the console's own https). A call waits for its answer: never on the thread that draws.
 #pragma once
 #include <string>
 
@@ -12,7 +12,7 @@ struct Reply {
   std::string error;     // no answer: why
 };
 
-/** Whether this build can (a Linux one without libcurl, or the Switch's, can't). */
+/** Whether this build can (a Linux one without libcurl can't). */
 bool able();
 /** What's at `url`, gzipped if the server likes. */
 Reply get(const std::string& url, const std::string& key);

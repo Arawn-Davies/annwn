@@ -282,6 +282,9 @@ Script::Script(const std::string& source, std::function<float(float, float)> flo
     JSValue console = JS_NewObject(impl_->ctx);
     for (const char* name : {"log", "info", "warn", "error"}) JS_SetPropertyStr(impl_->ctx, console, name, JS_NewCFunction(impl_->ctx, consoleLog, name, 1));
     JS_SetPropertyStr(impl_->ctx, global, "console", console);
+#ifdef ARDUDWY_CONSOLE
+    JS_SetPropertyStr(impl_->ctx, global, "onConsole", JS_TRUE);  // (what it starts on: src/ui/nativeVideo.ts)
+#endif
     JS_SetPropertyStr(impl_->ctx, global, "tailored", JS_NewCFunction(impl_->ctx, tailoredJs, "tailored", 1));
     JS_SetPropertyStr(impl_->ctx, global, "drapeSkirt", JS_NewCFunction(impl_->ctx, drapeSkirtJs, "drapeSkirt", 4));
     JSValue ls = JS_NewObject(impl_->ctx);

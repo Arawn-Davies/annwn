@@ -150,11 +150,19 @@ Pack::Pack(const std::vector<Place>& worlds, std::function<void(float)> progress
     }
   }
   if (land_.given()) makeGround();
+#ifdef ARDUDWY_CONSOLE
+  partHorizon();
+#endif
   size_t meshes = 0;
   for (const auto& u : units_) meshes += u.meshes.size();
   std::printf("pack: %zu units, %zu meshes, %zu worlds\n", units_.size(), meshes, sources_.size());
   // (from a server, several at once: each waits for its answer most of the time)
-  for (int k = sources_[0].parts[0]->remote() ? 16 : 1; k > 0; k--) threads_.emplace_back(&Pack::run, this);
+#ifdef ARDUDWY_CONSOLE
+  constexpr int ATONCE = 4;
+#else
+  constexpr int ATONCE = 16;
+#endif
+  for (int k = sources_[0].parts[0]->remote() ? ATONCE : 1; k > 0; k--) threads_.emplace_back(Work::Read, [this] { run(); });
 }
 
 void Pack::open(const Place& at, std::vector<std::pair<int, int>>& tiles, const std::function<void(float)>& progress) {
@@ -255,7 +263,7 @@ Pack::~Pack() {
     stop_ = true;
   }
   wake_.notify_all();
-  for (std::thread& t : threads_) t.join();
+  for (Worker& t : threads_) t.join();
 }
 
 void Pack::addFloor(const std::vector<std::pair<int, int>>& tiles, const std::vector<uint16_t>& heights) {
@@ -486,6 +494,45 @@ void Pack::makeGround() {
   std::printf("ground made past the land's edge: %zu squares\n", made_.size());
 }
 
+/**
+ * The ground out to the horizon, a unit to each square of it rather than a whole world's in one: at 23 km to a square
+ * and nothing seen past 30 (the far plane), most of a county's needn't be on the graphics card. A console's memory.
+ */
+void Pack::partHorizon() {
+  constexpr float SEEN = 30000;
+  const auto far = [](const PackMesh& m) { return m.name.rfind("backdrop", 0) == 0 && m.hi.x - m.lo.x > 1000; };
+  const auto place = [&](PackUnit& u, const PackMesh& m) {
+    u.kind = PackUnit::Horizon;
+    u.x = (m.lo.x + m.hi.x) / 2, u.z = (m.lo.z + m.hi.z) / 2;
+    u.range = SEEN + std::hypot(m.hi.x - m.lo.x, m.hi.z - m.lo.z) / 2;
+  };
+  // (and the counties' own ground, in 8 m and 16 m squares, to 3 and 12 km rather than 5 and 20: it's most of the rest)
+  for (PackUnit& u : units_)
+    if (u.kind == PackUnit::StandIn && u.range >= 5000) u.range *= 0.6f;
+  for (size_t k = 0, all = units_.size(); k < all; k++) {
+    if (units_[k].kind != PackUnit::Always) continue;
+    std::vector<PackMesh> kept;
+    for (PackMesh& m : meshesOf(int(k))) {
+      if (!far(m)) {
+        kept.push_back(std::move(m));
+        continue;
+      }
+      if (made_.count(int(k))) {  // (a square of its own already)
+        place(units_[k], m);
+        kept.push_back(std::move(m));
+        break;
+      }
+      PackUnit one;
+      one.source = units_[k].source;
+      place(one, m);
+      one.meshes.push_back(std::move(m));
+      units_.push_back(std::move(one));
+    }
+    units_[k].lazy = false;
+    units_[k].meshes = std::move(kept);
+  }
+}
+
 LoadedUnit Pack::loadMade(int unit, const MadeGround& ground) const {
   constexpr int N = MadeGround::N;
   constexpr float STEP = MadeGround::STEP, DOWN = 50;  // metres it's let down by under the tiles, from their edge in
@@ -583,7 +630,7 @@ LoadedUnit Pack::load(int unit) {
     dress(out.geometry.back(), m.name, m.hex);  // (dress.h)
     if (m.name.rfind("barriers:barbed:", 0) == 0) addFenceWire(out.geometry.back());
     // terrain grids (the tiles, the backdrop): their coarser versions for far away, made here off the main thread
-    if (!m.instance.present() && (m.name.rfind("tile", 0) == 0 || units_[size_t(unit)].kind == PackUnit::Always)) addGridLods(out.geometry.back());
+    if (!m.instance.present() && (m.name.rfind("tile", 0) == 0 || distant || units_[size_t(unit)].kind == PackUnit::Always)) addGridLods(out.geometry.back());
     if (distant) {
       out.distant.push_back(layDistant(out.geometry.back(), glm::vec3(m.matrix[3]), before, land_, SHORE));
     }
@@ -641,7 +688,7 @@ void Pack::warm(std::vector<int> units) {
     if (const PackUnit& unit = units_[size_t(u)]; unit.lazy) sources_[size_t(unit.source)].meta->soon(unit.metaAt, unit.metaSize);
   const auto next = std::make_shared<std::atomic<size_t>>(0);
   for (int k = 0; k < 4; k++)
-    threads_.emplace_back([this, list, next] {
+    threads_.emplace_back(Work::Read, [this, list, next] {
       try {
         for (size_t i; !stop_ && (i = (*next)++) < list->size();) sendFor(meshesOf((*list)[i]), (*list)[i], false);
       } catch (const std::exception&) {  // (loading them says what's wrong)

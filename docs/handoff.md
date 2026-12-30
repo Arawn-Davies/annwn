@@ -21,11 +21,11 @@ The measure of success is that someone who knows Harlech recognises it.
 | **Y Gororau** | Built: 63,844 tiles, from Newtown and Welshpool to Shrewsbury, Chester and the Wirral. No content of its own yet |
 | **Leicestershire** | Built: 51,920 tiles, 658,000 buildings. The Clock Tower and the city's own mix of house styles, an underpass you can go down into (natively without a bake), a coast of its own. The cathedral, the two stadiums and the market are models drawn as the game runs, with no new bake |
 | **Avalon** | A made-up island with towns, mountains, lakes and a railway round it, south of Leicestershire across a channel. Its files are made by code. It's meant to be the whole of an offline game with a small download; the online game has every region |
-| **One map** | In the browser and the native game: Leicestershire joined on east of Shrewsbury by the A5, Avalon south of it, and sea with a ragged coast wherever no region has ground. The Switch still has separate maps with a flight between them. Gogledd Cymru's and Avalon's trains run on one line each; Leicestershire's and Y Gororau's on several |
+| **One map** | In the browser and the native game: Leicestershire joined on east of Shrewsbury by the A5, Avalon south of it, and sea with a ragged coast wherever no region has ground. The Switch has the same map, from a server. Gogledd Cymru's and Avalon's trains run on one line each; Leicestershire's and Y Gororau's on several |
 | **Buildings and streets** | Scanned brick, stone, render and roofs by place; set-in windows with rooms; kerbs, pavements and markings; interiors by what a building is |
 | **The player** | One continuous MakeHuman body, five builds, both sexes, all clothes cut from it, a face with ready-made choices and sliders. Everyone out of doors has the same body, police and army too |
 | **macOS app** | The best version: the joined map, about 60 fps at 1280 × 720 in Harlech and Welshpool on an M1 Pro |
-| **Switch** | Builds in CI. Not tried on a console since the counties, the new buildings and the new body went in |
+| **Switch** | Builds in CI. The joined map streamed from a server, other players, and the web game's photographs, all written and checked in a Mac copy held to a console's limits. None of it tried on a console |
 | **Windows** | Builds in Docker (`ports/desktop/windows/build.sh`), and CI starts it on Windows. Plays the joined map on a laptop with Intel graphics. Nothing packaged |
 | **Linux** | Builds in Docker (`ports/desktop/build.sh`). Nothing packaged |
 | **Xbox** | The browser version runs in Edge; a native build is only a plan (`ports/xbox/README.md`) |
@@ -136,8 +136,9 @@ and named residents.
 - Bailing out of boats, trains and buses hasn't been tried.
 
 **The Switch**
-- Nothing since the counties went in has been measured on a console: memory, frame rate, and the cost of bending the new
-  body on its CPU.
+- Nothing since the counties went in has been measured on a console: frame rate, how long it takes to start, and the cost
+  of the rules and of bending the new body on its CPU. Its memory's been measured only in a Mac copy held to its limits
+  (2.3 GB in the middle of Leicester, of about 3.2).
 
 **Older, small**
 - The car collides as one 1.2 m circle; its nose and tail can sink into walls.
@@ -157,7 +158,7 @@ and named residents.
    across its roads again (`ports/INCREMENTAL.md`).
 3. **Bake Gogledd Cymru again** with today's code, and lay more roads over the joins, which can't be done without a
    build. Both take hours: only with the owner's yes to the time.
-4. **The joined map on the Switch,** and rules by place.
+4. **Rules by place.**
 5. **More sound** (`docs/superpowers/specs/2026-12-24-audio-design.md`): the effects are in, all made in code. Still to
    come: recordings where those sound like toys. No music or car radio: the owner doesn't want them. Ask before voices.
 6. **The rest of Leicester:** the National Space Centre, the universities, the Golden Mile. The county cricket ground and
@@ -179,7 +180,7 @@ The regions still to come are in the [roadmap](superpowers/specs/2026-12-15-regi
 - **Scope:** build what was asked. Report neighbouring problems; do not fix them unasked.
 - **Test first.** Every behaviour change has a failing test before the code. Follow the existing test files for style.
 - **Don't run Prettier** over the code; keep the style that's there.
-- **The Switch port stays offline.**
+- **The Switch port goes online** as the others do (since 2026-12-30; before that it was to stay offline).
 
 ## Practical notes
 

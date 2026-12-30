@@ -17,6 +17,12 @@ struct Server {
   std::string key;                      // yours, that it knows you by
   std::string keep;                     // the folder for what's been fetched, ending in '/'
   uint64_t most = uint64_t(6) << 30;    // bytes of it at most: the longest unused goes first
+  uint64_t piece = 64 * 1024;           // a big file's fetched and kept in pieces of this many bytes
+  int askers = 12;                      // questions at once
+  // A console's card is slow to look through a folder and to make a file: what's kept there is in a list of its own
+  // (kept.txt), a piece is written once, not beside itself and renamed, and half of what's free is the most it takes.
+  bool listed = false;
+  uint64_t spare = 0;                   // (what's free there, if it isn't to be asked: a test's)
 };
 /** How it asks (net::get; a test's own). */
 using Ask = std::function<net::Reply(const std::string& url)>;

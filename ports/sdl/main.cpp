@@ -5,7 +5,7 @@
 //   ardudwy [--world DIR/] [--logic FILE] [--lang en|cy] [--at X Z] [--time HH:MM] [--shot OUT.ppm [--frames N]] [--size WxH]
 //           [--press plus,down,a,...]   (buttons pressed one by one, for checking the menu in a shot)
 //           [--server FILE]   (play from a server: its address on the FILE's first line, your key on its second; else
-//           server.txt beside the program, or a friend's copy's own: core/src/onefile.h)
+//           server.txt beside the program, or a friend's copy's own: core/src/onefile.h. On the Switch, the card's folder)
 //           [--title]   (start at the title even so: --at, --shot, --bench and --command go straight into the game)
 #include <SDL.h>
 
@@ -88,7 +88,8 @@ static bool numberArg(const char* flag, const char* text, float& out) {
 #ifdef __SWITCH__
 #include <switch.h>
 #include <sys/stat.h>
-static const char* WORLD_DIR = "sdmc:/switch/ardudwy/world/";
+static const std::string CARD = "sdmc:/switch/ardudwy/";
+static const std::string WORLD_DIR = CARD + "world/";
 static const char* LOGIC_FILE = "romfs:/logic.js";
 static const char* LOGO_FILE = "romfs:/logo.png";
 static const char* FONT_FILE = "romfs:/DejaVuSans-Bold.ttf";
@@ -138,7 +139,51 @@ namespace {
 
 std::string readText(const std::string& path) { return mapfiles::read(path); }
 
-#ifndef __SWITCH__
+/** What's stopped the game, said on the screen: a program started from Finder, Explorer or the Homebrew Menu has nowhere
+ * else to say it. */
+void sayProblem(const std::string& what, SDL_Window* win = nullptr) {
+#ifdef __SWITCH__
+  (void)win;
+  ErrorApplicationConfig said;
+  if (R_SUCCEEDED(errorApplicationCreate(&said, what.c_str(), nullptr))) errorApplicationShow(&said);
+#else
+  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", what.c_str(), win);
+#endif
+}
+
+#ifdef __SWITCH__
+/** The console's processor at its loading speed for as long as this is held (its graphics are slowed meanwhile). */
+struct LoadingSpeed {
+  LoadingSpeed() { appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad); }
+  ~LoadingSpeed() { appletSetCpuBoostMode(ApmCpuBoostMode_Normal); }
+};
+/** Its network, for a map on a server and playing with others. (Each thread that's asking holds one of the sockets'
+ * sessions while it waits: the usual three would have the rest standing in line.) */
+struct Online {
+  Online() {
+    SocketInitConfig how = *socketGetDefaultInitConfig();
+    how.num_bsd_sessions = 6;
+    if (R_FAILED(socketInitialize(&how))) socketInitializeDefault();
+    sslInitialize(4);  // (as many as there are)
+    nifmInitialize(NifmServiceType_User);
+  }
+  ~Online() {
+    nifmExit();
+    sslExit();
+    socketExit();
+  }
+  static bool connected() {
+    NifmInternetConnectionType type;
+    u32 strength = 0;
+    NifmInternetConnectionStatus status;
+    return R_SUCCEEDED(nifmGetInternetConnectionStatus(&type, &strength, &status)) && status == NifmInternetConnectionStatus_Connected;
+  }
+};
+std::string keepDir() { return CARD + "map/"; }
+#else
+struct LoadingSpeed {
+  LoadingSpeed() {}
+};
 /** Where what's come from a server is kept: the system's own place for what can be fetched again. */
 std::string keepDir() {
   const auto env = [](const char* name) {
@@ -337,20 +382,20 @@ int main(int argc, char** argv) {
   cfg.worldDir = WORLD_DIR;
   cfg.fontFile = FONT_FILE;
   cfg.goodsFile = GOODS_FILE;
-#ifndef __SWITCH__
   cfg.tailor = true;
-#endif
 #ifdef __SWITCH__
+  const Online network;
   mkdir("sdmc:/switch/ardudwy/save", 0777);
   cfg.saveDir = "sdmc:/switch/ardudwy/save/";  // kept on the card, beside the world
   // the console's line, typed on the Switch's own keyboard
   cfg.askText = [](const std::string& header) -> std::string {
     SwkbdConfig kbd;
-    char out[256] = {0};
+    char out[801] = {0};  // (a letter can be four bytes)
     if (R_FAILED(swkbdCreate(&kbd, 0))) return "";
     swkbdConfigMakePresetDefault(&kbd);
     swkbdConfigSetHeaderText(&kbd, header.c_str());
-    swkbdConfigSetGuideText(&kbd, "tp barmouth · give all · spawn plane · time 21:00");
+    swkbdConfigSetGuideText(&kbd, "Say something, or /tp barmouth · /give all · /spawn plane · /time 21:00");
+    swkbdConfigSetStringLenMax(&kbd, 200);
     const Result rc = swkbdShow(&kbd, out, sizeof out);
     swkbdClose(&kbd);
     return R_SUCCEEDED(rc) ? std::string(out) : std::string();
@@ -407,10 +452,7 @@ int main(int argc, char** argv) {
   cfg.logicSource = readText(logic);
   if (cfg.logicSource.empty()) {
     std::fprintf(stderr, "can't read %s\n", logic.c_str());
-#ifndef __SWITCH__
-    if (shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr)
-      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", ("Annwn can't read its rules (" + logic + "): the download is incomplete.").c_str(), nullptr);
-#endif
+    if (shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr) sayProblem("Annwn can't read its rules (" + logic + "): the download is incomplete.");
     return 1;
   }
 
@@ -431,11 +473,15 @@ int main(int argc, char** argv) {
   const struct Leaving {
     ~Leaving() { mapfiles::leave(); }
   } leaving;
-#ifndef __SWITCH__
   const std::string home = cfg.worldDir;  // (the map this copy comes with, if there's no server)
   bool online = false;
   bool beside = false;  // (the server's only in a file put beside a game that has the maps: they're played from there, and it's for playing with others)
   if (cfg.worldDir == WORLD_DIR) {
+#ifdef __SWITCH__
+    if (argc > 0) onefile::open(argv[0]);  // (a friend's copy has whose it is after its end)
+    mapfiles::Server server{onefile::server(), onefile::key(), keepDir()};
+    if (serverFile.empty() && server.url.empty() && mapfiles::there(CARD + "server.txt")) serverFile = CARD + "server.txt", beside = mapfiles::there(cfg.worldDir + "pack.json");
+#else
     mapfiles::Server server{onefile::server(), onefile::key(), keepDir()};
     if (serverFile.empty() && server.url.empty())
       if (char* base = SDL_GetBasePath()) {
@@ -446,13 +492,21 @@ int main(int argc, char** argv) {
         else if (mapfiles::there(std::string(base) + "server.txt")) serverFile = std::string(base) + "server.txt", beside = mapfiles::there(cfg.worldDir + "pack.json");
         SDL_free(base);
       }
+#endif
     if (!serverFile.empty()) {
       std::istringstream lines(readText(serverFile));
       lines >> server.url >> server.key;
     }
     if (!server.url.empty()) {
       if (server.url.back() != '/') server.url += '/';
+#ifdef ARDUDWY_CONSOLE
+      server.listed = true;
+      server.most = uint64_t(4) << 30;
+      server.piece = 256 * 1024;  // (fewer files on the card)
+      server.askers = 3;          // (its https answers four at once: one's left for word of the others)
+#else
       server.most = keepMost(server.keep);
+#endif
       cfg.serverUrl = server.url;
       cfg.serverKey = server.key;
       if (!beside) try {
@@ -460,16 +514,16 @@ int main(int argc, char** argv) {
         cfg.worldDir = server.url + "map/world/";
         online = true;
       } catch (const std::exception& e) {
-        std::fprintf(stderr, "server: %s\n", e.what());
-        if (shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", e.what(), nullptr);
+        std::string said = e.what();
+#ifdef __SWITCH__
+        if (!Online::connected()) said = "This Switch isn't connected to the internet, and Annwn's map comes from its server.";
+#endif
+        std::fprintf(stderr, "server: %s\n", said.c_str());
+        if (shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr) sayProblem(said);
         return 1;
       }
     }
   }
-#else
-  const std::string home = cfg.worldDir;
-  const bool online = false;
-#endif
   const bool usual = online || home == WORLD_DIR;  // (not one given with --world)
   // a region's world, beside the one played
   auto worldFor = [&](const std::string& region) {
@@ -508,7 +562,14 @@ int main(int argc, char** argv) {
       cfg.region = "avalon";
     }
   }
-#ifndef __SWITCH__
+#ifdef __SWITCH__
+  if (!mapfiles::there(cfg.worldDir + "pack.json")) {
+    const std::string said = "Annwn has no map. Put server.txt, from whoever runs the server, in the switch/ardudwy folder of the SD card (or a map in switch/ardudwy/world).";
+    std::fprintf(stderr, "%s\n", said.c_str());
+    sayProblem(said);
+    return 1;
+  }
+#else
   // problems before the game starts are said in a box too (a program started from Finder or Explorer has no
   // console to read), unless it's a check run (a shot, the bench) or a build machine (ARDUDWY_NO_DIALOG)
   const bool dialogs = shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr;
@@ -519,7 +580,7 @@ int main(int argc, char** argv) {
     if (cfg.worldDir != WORLD_DIR) looked += "\n  " + cfg.worldDir;
     const std::string said = "Annwn can't find its world (looked in:" + looked + "\n). Download the full zip from the share.";
     std::fprintf(stderr, "%s\n", said.c_str());
-    if (dialogs) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", said.c_str(), nullptr);
+    if (dialogs) sayProblem(said);
     return 1;
   }
 #endif
@@ -608,7 +669,7 @@ int main(int argc, char** argv) {
     const char* offered = gl ? reinterpret_cast<const char*>(glGetString ? glGetString(GL_VERSION) : nullptr) : nullptr;
     const std::string said = std::string(needs) + " (this computer offers: " + (offered ? offered : "none") + "). " + SDL_GetError();
     std::fprintf(stderr, "%s\n", said.c_str());
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", said.c_str(), win);
+    sayProblem(said, win);
     return 1;
   }
   SDL_GL_SetSwapInterval(hidden && shot.empty() ? 0 : 1);  // (a hidden run in real time: no screen to wait for, and macOS makes it)
@@ -698,6 +759,7 @@ int main(int argc, char** argv) {
       } waiting;
       mapfiles::whileWaiting([&] { drawSplash(float(reached), std::string(said)); });
       const Uint64 began = SDL_GetPerformanceCounter();
+      const LoadingSpeed quick;
       made = std::make_unique<App>(cfg);
       mapfiles::playing(true);
       std::printf("ready in %.1f s", double(SDL_GetPerformanceCounter() - began) / double(SDL_GetPerformanceFrequency()));
@@ -805,8 +867,12 @@ int main(int argc, char** argv) {
             case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: pressed.rb = true; break;
             case SDL_CONTROLLER_BUTTON_A: pressed.a = true; break;
             case SDL_CONTROLLER_BUTTON_B: pressed.b = true; break;
-            case SDL_CONTROLLER_BUTTON_DPAD_UP: pressed.up = true; break;
-            case SDL_CONTROLLER_BUTTON_DPAD_DOWN: pressed.down = true; break;
+            // (with LB: the chat, and who's on for as long as they're held, below. As the web game's: src/input/gamepad.ts)
+            case SDL_CONTROLLER_BUTTON_DPAD_UP:
+              if (held(pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER) && !app.menuOpen() && !app.bigMapOpen()) pressed.keysPressed.push_back("console");
+              else pressed.up = true;
+              break;
+            case SDL_CONTROLLER_BUTTON_DPAD_DOWN: pressed.down = !held(pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER) || app.menuOpen() || app.bigMapOpen(); break;
             case SDL_CONTROLLER_BUTTON_DPAD_LEFT: pressed.left = true; break;
             case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: pressed.right = true; break;
             case SDL_CONTROLLER_BUTTON_RIGHTSTICK: pressed.summon = true; break;  // R3: your car, as the web pad's
@@ -1058,6 +1124,7 @@ int main(int argc, char** argv) {
       in.jump = held(pad, SDL_CONTROLLER_BUTTON_A);
       in.sink = held(pad, SDL_CONTROLLER_BUTTON_B);
       in.lb = held(pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+      if (in.lb && held(pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN) && !app.menuOpen() && !app.bigMapOpen()) in.keysHeld.push_back("players");
       // the keys held: buttons as the controller's, actions for the rules to read for what you're doing
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       for (const auto& b : keymap) {
@@ -1182,11 +1249,8 @@ int main(int argc, char** argv) {
   } catch (const std::exception& ex) {
     std::fprintf(stderr, "error: %s\n", ex.what());
     std::fflush(stdout);
-#ifndef __SWITCH__
-    // said in a box too, unless it's a check run (a shot or the bench): a desktop program started from Finder
-    // or Explorer has nowhere else to say it
-    if (shot.empty() && bench.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", (std::string("Annwn stopped: ") + ex.what()).c_str(), win);
-#endif
+    // said on the screen too, unless it's a check run (a shot or the bench)
+    if (shot.empty() && bench.empty()) sayProblem(std::string("Annwn stopped: ") + ex.what(), win);
     SDL_Quit();
     return 1;
   }

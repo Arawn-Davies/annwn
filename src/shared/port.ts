@@ -64,7 +64,7 @@ import { controlsPages } from "../ui/controlsPages";
 import { goStraightIn, takeStraightIn, titleMenu } from "../ui/titleMenu";
 import { adaptiveScale } from "../ui/adaptiveScale";
 import { TITLE_TIME, type TitleView, titleFlight } from "../ui/titleFlight";
-import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeGrass, type NativeVideo, grassAmount, hostVideo, nativeVideoFailed, parseNativeVideo, resolutionTarget } from "../ui/nativeVideo";
+import { NATIVE_VIDEO_KEY, type NativeEngine, type NativeGrass, type NativeVideo, grassAmount, hostVideo, nativeVideoFailed, parseNativeVideo, peopleAtOnce, resolutionTarget, startingVideo } from "../ui/nativeVideo";
 import { alignSpans } from "../world/spanGrade";
 import { suspensionBridge } from "../world/suspensionBridge";
 import * as THREE from "three";
@@ -1678,7 +1678,7 @@ function* bringUpToDate(held: HeldSector[]): Job {
 export const settings: Settings = { ...DEFAULT_SETTINGS };
 /** The renderer, Classic or ERYRI, and ERYRI's texture quality (nativeVideo.ts): the host reads it (nativeVideo). */
 const frameBudget = adaptiveScale();
-let video: NativeVideo = { ...DEFAULT_NATIVE_VIDEO };
+let video: NativeVideo = { ...startingVideo() };
 /** The renderer the host should draw with now, as JSON: {"engine":"classic"|"eryri","textures":1|2|4}. */
 export function nativeVideo(): string {
   return JSON.stringify(hostVideo(video));
@@ -3911,7 +3911,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
   // the renderer (docs/eryri.md): the host swaps it as soon as it's chosen, nothing reloaded
   model.addSection("Video Settings", (ui) => {
     const keepVideo = () => keep(NATIVE_VIDEO_KEY, JSON.stringify(video));
-    ui.cycle<NativeEngine>("Rendering Engine", ["classic", "eryri"], (v) => (v === "eryri" ? "ERYRI (Default)" : "Classic"), () => video.engine, (v) => ((video = { ...video, engine: v }), keepVideo()));
+    ui.cycle<NativeEngine>("Rendering Engine", ["classic", "eryri"], (v) => (v === "eryri" ? "ERYRI" : "Classic") + (v === startingVideo().engine ? " (Default)" : ""), () => video.engine, (v) => ((video = { ...video, engine: v }), keepVideo()));
     ui.cycle<0 | 30 | 60>("Frame rate limit (ERYRI)", [30, 60, 0], (v) => (v ? `${v} a second` : "off"), () => video.fps ?? 30, (fps) => {
       frameBudget.reset();
       video = { ...video, fps };
@@ -4065,8 +4065,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
   };
 }
 
-/** Figures drawn at once on the Switch: the people nearest you (the web game draws everyone within range). */
-const PEOPLE_SLOTS = 80;
+const PEOPLE_SLOTS = peopleAtOnce();
 /** How often (seconds) who's near is worked out again. */
 const PEOPLE_REFRESH = 0.5;
 

@@ -10,8 +10,9 @@
 #include <map>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <vector>
+
+#include "threads.h"
 
 class Tailor {
  public:
@@ -40,5 +41,5 @@ class Tailor {
   std::vector<int> refused_;
   bool failed_ = false;
   std::atomic<bool> stop_{false};
-  std::thread thread_;
+  Worker thread_;
 };

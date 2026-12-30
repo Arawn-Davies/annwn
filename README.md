@@ -60,7 +60,7 @@ Leicester. Drive it, fly it, take the train or a boat, or just wander about.
 |---|---|
 | Browser | the whole joined map |
 | macOS app | the whole joined map, and the fastest way to play |
-| Switch (homebrew) | the same game code; not yet tried on a console with the newest maps, buildings and figures ([details](ports/switch/README.md)) |
+| Switch (homebrew) | the same game code and the same map, streamed from a server, with the others who're on it; not yet tried on a console as it is now ([details](ports/switch/README.md)) |
 | Windows | the native game, with the whole joined map; built in Docker and started on Windows by CI. Nothing is packaged to download yet ([build it](docs/building.md#the-native-game-on-windows)) |
 | Linux | the native code builds in Docker; nothing is packaged |
 

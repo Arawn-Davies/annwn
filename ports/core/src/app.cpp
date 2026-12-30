@@ -29,7 +29,7 @@ namespace {
 
 // as the web game streams its chunks (src/world/chunks.ts): freed past range x 1.3 + 150 m
 // a unit read in is let go this far past its range (times it, and more): the Switch keeps less (its memory)
-#ifdef __SWITCH__
+#ifdef ARDUDWY_CONSOLE
 constexpr float FREE_FACTOR = 1.15f;
 #else
 constexpr float FREE_FACTOR = 1.3f;
@@ -37,9 +37,9 @@ constexpr float FREE_FACTOR = 1.3f;
 constexpr float FREE_MARGIN = 150;
 constexpr float STREAM_MARGIN = 256;
 // metres round you whose sectors of the map are held (as the web game's: what's drawn, 3.5 km, and a margin; the
-// Switch's nearer, for its memory: its world's buildings, solids and roads to 3 km)
-#ifdef __SWITCH__
-constexpr float SECTOR_RADIUS = 3000;
+// Switch's nearer, for its memory: its world's buildings, solids and roads to 2 km)
+#ifdef ARDUDWY_CONSOLE
+constexpr float SECTOR_RADIUS = 2000;
 #else
 constexpr float SECTOR_RADIUS = 4000;
 #endif
@@ -241,10 +241,12 @@ App::App(const AppConfig& cfg) {
     script_->nativeVideo(eryri, textures, distance, fpsLimit_, reach);
     pack_->warm(startUnits(startX, startZ, distance));
   }
-  if (sectored_) holdSectors(startX, startZ, true);  // (where the game carries on: its sectors before the first frame)
-#ifndef __SWITCH__
+  if (sectored_) holdSectors(startX, startZ, true);
   // (left to itself, the script's heap was gone through whole each time it grew by half, as squares of the map came in:
   // 180 ms, and nothing found to clear. What's let go of is freed as it goes; this is only for what goes round in circles)
+#ifdef ARDUDWY_CONSOLE
+  script_->cleanUpAt(size_t(1) << 30);  // (as much as it can spare)
+#else
   script_->cleanUpAt(size_t(2) << 30);
 #endif
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
@@ -259,7 +261,12 @@ App::App(const AppConfig& cfg) {
       skinsDir_ = w.dir;
       break;
     }
-  skins_ = std::make_unique<Skins>(skinsDir_, script_->text("SKIN_TABLE"), 512);
+#ifdef ARDUDWY_CONSOLE
+  constexpr int side = 256;
+#else
+  constexpr int side = 512;
+#endif
+  skins_ = std::make_unique<Skins>(skinsDir_, script_->text("SKIN_TABLE"), side);
   looks_->setSkins(skins_.get());
   renderer_->setLooks(looks_.get());
 #endif
@@ -282,7 +289,7 @@ App::App(const AppConfig& cfg) {
   applyVideo();  // Restore streaming distance before choosing the initial units.
   stage(0.89f);
   sea_.upload(seaMesh(45000, seaLevel_));
-#ifdef __SWITCH__
+#ifdef ARDUDWY_CONSOLE
   renderer_->setGoods(Pictures({{cfg.goodsFile, 2}}).next());
 #else
   renderer_->setGoods(Pictures({{cfg.goodsFile, 1}}).next());
@@ -300,7 +307,7 @@ App::App(const AppConfig& cfg) {
     const PackUnit& pu = pack_->units()[k];
     if (byDistance(pu)) {
       // (by its usual range: the ground's levels go 5 km and more, the buildings' plain blocks 3.5, trees and roads over 1)
-      const auto kind = pu.kind == PackUnit::StandIn ? (pu.range < 5000 ? Reach::Blocks : Reach::Ground) : pu.range >= 1200 ? Reach::Wide : Reach::Near;
+      const auto kind = pu.kind == PackUnit::Horizon ? Reach::Horizon : pu.kind == PackUnit::StandIn ? (pu.range == 3500 ? Reach::Blocks : Reach::Ground) : pu.range >= 1200 ? Reach::Wide : Reach::Near;
       distances_.push_back({pu.x, pu.z, pu.range, int(k), kind});
     } else {
       units_[k].shown = true;  // (what's always there, and an older pack's stand-ins, until a chunk over one is shown)
@@ -345,6 +352,7 @@ App::App(const AppConfig& cfg) {
 
 App::~App() {
   mapfiles::letGo();  // (nothing more's waited for: the loaders end)
+  if (sectorReader_.joinable()) sectorReader_.join();
   // what's on the GPU, let go (the Switch goes to another region, or another game, in the same program)
   for (Unit& u : units_)
     for (Drawn& d : u.drawn) {
@@ -374,7 +382,7 @@ std::vector<int> App::startUnits(float x, float z, float distance) const {
   std::vector<int> out;
   for (size_t k = 0; k < pack_->units().size(); k++) {
     const PackUnit& u = pack_->units()[k];
-    const bool start = byDistance(u) && std::hypot(u.x - x, u.z - z) <= u.range * distance;
+    const bool start = byDistance(u) && std::hypot(u.x - x, u.z - z) <= u.range * (u.kind == PackUnit::Horizon ? 1 : distance);
     if (byDistance(u) && !start) continue;
     // Keep the full landscape and nearby streets. Let the nearest-first
     // worker bring in distant chunks once their fallback is on screen.
@@ -386,7 +394,7 @@ std::vector<int> App::startUnits(float x, float z, float distance) const {
 
 bool App::byDistance(const PackUnit& u) {
   // (the chunks, and a newer pack's stand-ins: each tile's 8 m and 16 m ground, which have a range)
-  return u.kind == PackUnit::Chunk || (u.kind == PackUnit::StandIn && u.range > 0);
+  return u.kind == PackUnit::Chunk || u.kind == PackUnit::Horizon || (u.kind == PackUnit::StandIn && u.range > 0);
 }
 
 void App::applyVideo() {
@@ -522,7 +530,6 @@ App::SectorData App::sectorAt(const std::string& key) {
   return readSector(dir, at);
 }
 
-#ifndef __SWITCH__
 // One read in flight. The worker owns its bytes and never touches QuickJS
 // or the live floor. A cancelled read is discarded when it finishes.
 void App::pumpSector() {
@@ -537,10 +544,12 @@ void App::pumpSector() {
     waitingSectors_.erase(waitingSectors_.begin());
     sendForSector(placeOfSector(readingKey_).first);
     if (!waitingSectors_.empty()) sendForSector(placeOfSector(waitingSectors_.front()).first);  // (and the next: no more, or the one you're in comes no sooner than all of them)
-    sectorRead_ = std::async(std::launch::async, [this, key = readingKey_] { return sectorAt(key); });
+    auto read = std::make_shared<std::packaged_task<SectorData()>>([this, key = readingKey_] { return sectorAt(key); });
+    sectorRead_ = read->get_future();
+    if (sectorReader_.joinable()) sectorReader_.join();  // (done: its answer's been had)
+    sectorReader_ = Worker(Work::Read, [read] { (*read)(); });
   }
 }
-#endif
 
 void App::holdSectors(float x, float z, bool now) {
   const auto tRead = std::chrono::steady_clock::now();
@@ -549,10 +558,8 @@ void App::holdSectors(float x, float z, bool now) {
   bool changed = false;
   for (const auto& k : j.value("drop", nlohmann::json::array())) {
     const std::string key = k.get<std::string>();
-#ifndef __SWITCH__
     if (readingKey_ == key) readingKey_.clear();
     waitingSectors_.erase(std::remove(waitingSectors_.begin(), waitingSectors_.end(), key), waitingSectors_.end());
-#endif
     if (!sectorTiles_.count(key)) continue;
     script_->dropSector(key);
     pack_->dropFloor(sectorTiles_[key]);
@@ -563,12 +570,10 @@ void App::holdSectors(float x, float z, bool now) {
     for (const auto& k : j.value("fetch", nlohmann::json::array())) sendForSector(placeOfSector(k.get<std::string>()).first);
   for (const auto& k : j.value("fetch", nlohmann::json::array())) {
     const std::string key = k.get<std::string>();
-#ifndef __SWITCH__
     if (!now) {
       waitingSectors_.push_back(key);
       continue;
     }
-#endif
     adoptSector(key, sectorAt(key));
     changed = true;
   }
@@ -581,7 +586,25 @@ std::string App::memoryReport() const {
   char out[160];
   std::snprintf(out, sizeof out, "script heap %.0f MB, GPU buffers %.0f MB, floor %.0f MB, %zu sectors", double(script_->heapBytes()) / 1048576.0,
                 double(gpuBytes) / 1048576.0, double(pack_->floorBytes()) / 1048576.0, sectorTiles_.size());
-  return std::string(out) + "; " + script_->heapReport();
+  // the scenery on the graphics card, by how far off it's seen from: what's always there, then nearest first
+  static const char* const KINDS[] = {"always", "near", "wide", "blocks", "ground", "horizon"};
+  size_t bytes[6] = {}, held[6] = {};
+  const auto count = [&](size_t k, int kind) {
+    const Unit& u = units_[k];
+    if (u.state != Unit::In && u.drawn.empty()) return;
+    held[kind]++;
+    for (const Drawn& d : u.drawn) bytes[kind] += d.mesh.bytes + d.farMesh.bytes + d.instanced.bytes + d.farInstanced.bytes;
+  };
+  for (const int k : fixedUnits_) count(size_t(k), 0);
+  for (const Reach& r : distances_) count(size_t(r.id), 1 + int(r.kind));
+  std::string scenery;
+  for (int k = 0; k < 6; k++) scenery += std::string(k ? ", " : "") + KINDS[k] + " " + std::to_string(bytes[k] >> 20) + " MB in " + std::to_string(held[k]);
+  size_t town = 0, moving = 0;
+  for (const Mesh& m : townShapes_) town += m.bytes;
+  for (const auto& [id, m] : moverShapes_) moving += m.bytes;
+  scenery += ", far ground " + std::to_string(groundPages().bytes() >> 20) + " MB; the town's shapes " + std::to_string(town >> 20) + " MB in " + std::to_string(townShapes_.size()) + ", movers' " +
+             std::to_string(moving >> 20) + " MB in " + std::to_string(moverShapes_.size());
+  return std::string(out) + "; " + script_->heapReport() + "; scenery: " + scenery + "; " + std::to_string(units_.size() * (sizeof(PackUnit) + sizeof(Unit) + sizeof(Reach)) >> 20) + " MB of lists";
 }
 
 void App::relayerIfReady(double ms) {
@@ -775,9 +798,7 @@ void App::stream(float x, float z, float dt) {
     holdSectors(x, z, false);
     if (videoWaits_) applyVideo();
   }
-#ifndef __SWITCH__
   if (sectored_) pumpSector();
-#endif
   // a few milliseconds a frame indexing the sectors read
   if (sectored_) relayerIfReady(std::max(may.ms * 0.4, view_.flying || detailPressure_ > 0.25f ? 2.0 : SECTOR_WORK_MS));
   sectorMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tSectors).count();
@@ -1542,6 +1563,9 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     perfText_ = line;
     static int logged = 0;
     if (++logged % 10 == 0) std::printf("perf: %s%s%s%s\n", line, inRoom ? "  indoors" : "", bigOpen_ ? "  map" : "", missing_ ? ("  still to come " + std::to_string(missing_) + " (" + std::to_string(missingNear_) + " near)").c_str() : "");  // every five seconds, to the card's log
+#ifdef ARDUDWY_CONSOLE
+    if (logged % 60 == 30) std::printf("memory: %s\n", memoryReport().c_str());  // (what there's least of on one)
+#endif
     perf_ = Perf{};
     perfAge_ = 0;
   }

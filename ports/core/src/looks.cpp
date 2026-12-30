@@ -13,6 +13,14 @@
 
 namespace {
 
+#ifdef ARDUDWY_CONSOLE
+constexpr int CLASSIC_SHRINK = 2;  // (a quarter the memory, and drawn at 720p: nothing's lost but close by)
+constexpr float SLANTED = 4;       // how finely a surface seen edge-on is read, at most
+#else
+constexpr int CLASSIC_SHRINK = 1;
+constexpr float SLANTED = 8;
+#endif
+
 std::string readAll(const std::string& path) { return mapfiles::read(path); }
 
 /** A texture that repeats, mipmapped (and anisotropic where the GL offers it): 0 if there's no image. */
@@ -31,7 +39,7 @@ unsigned upload(const unsigned char* px, int w, int h, bool srgb) {
   // anisotropic filtering (the web game's 8), where the GL has it: the ground seen low doesn't blur
   float most = 0;
   glGetFloatv(0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY */, &most);
-  if (glGetError() == GL_NO_ERROR && most > 1) glTexParameterf(GL_TEXTURE_2D, 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY */, most < 8 ? most : 8);
+  if (glGetError() == GL_NO_ERROR && most > 1) glTexParameterf(GL_TEXTURE_2D, 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY */, std::min(most, SLANTED));
   while (glGetError() != GL_NO_ERROR) {
   }
   glBindTexture(GL_TEXTURE_2D, 0);
@@ -85,7 +93,7 @@ Skins::Skins(const std::string& worldDir, const std::string& table, int size) {
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     float best = 0;
     glGetFloatv(0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY */, &best);
-    if (glGetError() == GL_NO_ERROR && best > 1) glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, best < 8 ? best : 8);
+    if (glGetError() == GL_NO_ERROR && best > 1) glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(best, SLANTED));
     while (glGetError() != GL_NO_ERROR) {
     }
     glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
@@ -149,7 +157,7 @@ void Looks::read(const std::string& worldDir, int shrink, bool eryri) {
     if (const auto* e = scanOf(name)) {
       want(folder(*e, "set"), {"color.jpg", "normal.jpg", "roughness.jpg"}, shrink);
       if (e->contains("cliff")) want(folder(*e, "cliff"), {"color.jpg", "normal.jpg", "roughness.jpg"}, shrink);
-    } else if (spec.contains("photo")) want(folder(spec["photo"], "set"), {"color.jpg", "normal.jpg"}, 1);
+    } else if (spec.contains("photo")) want(folder(spec["photo"], "set"), {"color.jpg", "normal.jpg"}, CLASSIC_SHRINK);
   }
   Pictures pictures(std::move(wanted));
   // each texture once, however many looks use it

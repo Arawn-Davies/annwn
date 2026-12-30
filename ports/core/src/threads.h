@@ -1,0 +1,44 @@
+// A thread for work behind the picture: fetching, reading, unpacking. On a desktop the system shares its cores out by
+// itself. The Switch's doesn't: a thread stays on the core it's put on, and two of the same priority there take turns only
+// when one waits, so each is put on one of its own, below what draws; and its stack's 128 KB unless it's asked for bigger.
+#pragma once
+#include <functional>
+#include <memory>
+#include <thread>
+
+#ifdef __SWITCH__
+#include <pthread.h>
+#endif
+
+/** What a thread's for, the most pressing first (the picture and the rules are on the first core, the sound with them). */
+enum class Work { Talk, Fetch, Read, Sew };
+
+#ifdef __SWITCH__
+class Worker {
+ public:
+  Worker() = default;
+  Worker(Work what, std::function<void()> does, size_t stack = 512 * 1024);
+  Worker(Worker&& o) noexcept { *this = std::move(o); }
+  Worker& operator=(Worker&& o) noexcept {
+    std::swap(id_, o.id_), std::swap(on_, o.on_);
+    return *this;
+  }
+  bool joinable() const { return on_; }
+  void join() {
+    if (on_) pthread_join(id_, nullptr), on_ = false;
+  }
+  void detach() {
+    if (on_) pthread_detach(id_), on_ = false;
+  }
+
+ private:
+  pthread_t id_{};
+  bool on_ = false;
+};
+#else
+class Worker : public std::thread {
+ public:
+  Worker() = default;
+  Worker(Work, std::function<void()> does, size_t = 0) : std::thread(std::move(does)) {}
+};
+#endif

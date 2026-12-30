@@ -35,21 +35,26 @@ else()
 endif()
 
 add_library(core STATIC
-  core/src/app.cpp core/src/body.cpp core/src/cloudnoise.cpp core/src/clouds.cpp core/src/distant.cpp core/src/dress.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/mapfiles.cpp core/src/mapshapes.cpp core/src/mixer.cpp core/src/net.cpp core/src/onefile.cpp core/src/pack.cpp core/src/pictures.cpp core/src/plants.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/skirt.cpp core/src/tailor.cpp core/src/splash.cpp core/src/text.cpp core/src/together.cpp core/src/throng.cpp core/src/underfoot.cpp core/src/underpass.cpp
+  core/src/app.cpp core/src/body.cpp core/src/cloudnoise.cpp core/src/clouds.cpp core/src/distant.cpp core/src/dress.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/mapfiles.cpp core/src/mapshapes.cpp core/src/mixer.cpp core/src/net.cpp core/src/onefile.cpp core/src/pack.cpp core/src/pictures.cpp core/src/plants.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/skirt.cpp core/src/tailor.cpp core/src/threads.cpp core/src/splash.cpp core/src/text.cpp core/src/together.cpp core/src/throng.cpp core/src/underfoot.cpp core/src/underpass.cpp
   ${GLAD_SOURCE})
 if(ARDUDWY_DESKTOP_GL)
   target_compile_definitions(core PUBLIC ARDUDWY_DESKTOP_GL)
 endif()
-# the web game's materials (photos and surface detail: src/world/materials.ts) drawn natively; the Switch
-# keeps its plain look until its quality setting can turn them down
-if(NINTENDO_SWITCH)
-  set(_looks OFF)
-else()
-  set(_looks ON)
-endif()
-option(ARDUDWY_LOOKS "Draw the world's photos and surface detail" ${_looks})
+# the web game's materials (photos and surface detail: src/world/materials.ts) drawn natively
+option(ARDUDWY_LOOKS "Draw the world's photos and surface detail" ON)
 if(ARDUDWY_LOOKS)
   target_compile_definitions(core PUBLIC ARDUDWY_LOOKS)
+endif()
+# a console's limits: less held in memory, fewer threads, and what's fetched kept as suits a card. On for the Switch; a
+# desktop build with it on is for trying them out
+if(NINTENDO_SWITCH)
+  set(_console ON)
+else()
+  set(_console OFF)
+endif()
+option(ARDUDWY_CONSOLE "Keep to a console's memory, cores and card" ${_console})
+if(ARDUDWY_CONSOLE)
+  target_compile_definitions(core PUBLIC ARDUDWY_CONSOLE)
 endif()
 target_include_directories(core PUBLIC core/src core/third_party core/third_party/glad/include)
 find_package(Threads REQUIRED)
@@ -66,10 +71,15 @@ else()
   set(_zlib ZLIB::ZLIB)
 endif()
 target_link_libraries(core PUBLIC glm::glm qjs Threads::Threads ${_zlib})
-# a map on a server (core/src/net.cpp): Windows' own WinHTTP; elsewhere libcurl, which a Mac has and Linux may
+# a map on a server (core/src/net.cpp): Windows' own WinHTTP; elsewhere libcurl, which a Mac has and Linux may. The
+# Switch's is devkitPro's (switch-curl), which asks through the console's own https, with the certificates it trusts
 if(WIN32)
   target_link_libraries(core PUBLIC winhttp)
-elseif(NOT NINTENDO_SWITCH)
+elseif(NINTENDO_SWITCH)
+  find_library(SWITCH_CURL curl REQUIRED)
+  target_link_libraries(core PUBLIC ${SWITCH_CURL} nx ${_zlib} nx)
+  target_compile_definitions(core PRIVATE ARDUDWY_CURL)
+else()
   find_package(CURL)
   if(CURL_FOUND)
     target_link_libraries(core PUBLIC CURL::libcurl)

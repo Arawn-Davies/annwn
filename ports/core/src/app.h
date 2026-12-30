@@ -8,9 +8,7 @@
 #include <set>
 #include <chrono>
 #include <functional>
-#ifndef __SWITCH__
 #include <future>
-#endif
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -30,6 +28,7 @@
 #include "underpass.h"
 #include "text.h"
 #include "throng.h"
+#include "threads.h"
 #include "together.h"
 
 struct AppConfig {
@@ -168,12 +167,11 @@ class App {
   /** A whole-map file of the map's worlds, as one. */
   std::string joinedText(const std::string& kind);
   void adoptSector(const std::string& key, SectorData data);
-#ifndef __SWITCH__
   std::future<SectorData> sectorRead_;
+  Worker sectorReader_;
   std::vector<std::string> waitingSectors_;
   std::string readingKey_;
   void pumpSector();
-#endif
   /** Whether a unit is read in and let go by how far you are from it (else it's there from the start). */
   static bool byDistance(const PackUnit& u);
   /** The sectors read indexed for up to `ms` (0: all), and the held sectors laid out again once they're done. */
@@ -264,9 +262,10 @@ class App {
   float flightLod_ = 0, streamedLod_ = 0;
   // In pack order. Recompute the candidate list after moving through its
   // margin. A far terrain range must not force a county-wide sort per frame.
-  struct Reach { float x, z, range; int id; enum Kind : int { Near, Wide, Blocks, Ground } kind; };
+  struct Reach { float x, z, range; int id; enum Kind : int { Near, Wide, Blocks, Ground, Horizon } kind; };
   Script::FarReach farReach_;  // (Options, "Draw everything in view": src/ui/nativeVideo.ts)
   float reachOf(const Reach& r) const {
+    if (r.kind == Reach::Horizon) return r.range;
     return r.range * renderDistance_ * (r.kind == Reach::Wide ? farReach_.wide : r.kind == Reach::Blocks ? farReach_.blocks : 1.f);
   }
   float renderDistance_ = 1.f;

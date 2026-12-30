@@ -102,6 +102,16 @@ net::Reply net::post(const std::string& url, const std::string& key, const std::
 #include <curl/curl.h>
 
 namespace {
+std::string why(CURLcode e) {
+  switch (e) {
+    case CURLE_COULDNT_RESOLVE_HOST: return "its name isn't known (are you online?)";
+    case CURLE_COULDNT_CONNECT: return "nothing answers there";
+    case CURLE_OPERATION_TIMEDOUT: return "it took too long to answer";
+    case CURLE_PEER_FAILED_VERIFICATION: return "its certificate isn't trusted";
+    default: return curl_easy_strerror(e);
+  }
+}
+
 /** A thread's own connection, kept open from one question to the next. */
 struct Line {
   CURL* c = nullptr;
@@ -150,7 +160,7 @@ net::Reply ask(const std::string& url, const std::string& key, const std::string
   }
   const CURLcode e = curl_easy_perform(c);
   curl_slist_free_all(h);
-  if (e != CURLE_OK) return r.body.clear(), r.error = curl_easy_strerror(e), r;
+  if (e != CURLE_OK) return r.body.clear(), r.error = why(e), r;
   long status = 0;
   curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status);
   r.status = int(status);

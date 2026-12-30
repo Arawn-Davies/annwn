@@ -19,6 +19,22 @@ struct Vertex {
   float glow = 0;  // 1 for what lights up at night (window glass)
 };
 
+#ifdef ARDUDWY_CONSOLE
+/** A point as a console's graphics card is given it, 24 bytes rather than 40: ten bits to each part of its normal and
+ * its colour, which come out of the map in eight. */
+struct CardPoint {
+  float x, y, z;
+  uint32_t normal, colour;
+  float glow;
+};
+CardPoint onCard(const Vertex& v);
+#else
+using CardPoint = Vertex;
+inline const CardPoint& onCard(const Vertex& v) { return v; }
+#endif
+/** Where a point's parts are in the buffer that's bound, for the vertex array that is. */
+void layPoints();
+
 /** Triangles on the CPU, before upload. */
 struct Geometry {
   std::vector<Vertex> v;
@@ -37,6 +53,7 @@ extern long long gpuBytes;
 struct Mesh {
   unsigned vao = 0, vbo = 0, ibo = 0;
   int count = 0;
+  bool small = false;  // its indices in two bytes each, not four (a console's, of a mesh with few enough points)
   size_t bytes = 0;  // its buffers' size (counted in gpuBytes)
   std::vector<std::pair<int, int>> lods;  // coarser versions: offsets and counts in the index buffer
   float gridStep = 0;                     // their grid's spacing at full detail (m)
@@ -60,22 +77,26 @@ struct Mesh {
  * The far ground's buffers. It's thousands of small pieces out to the horizon (a hundred triangles each, 4,600 of them
  * round Harlech), each a draw of its own, and a draw costs a PC's driver far more than the triangles do. So they share
  * buffers, a page to so many, and what's to be seen of a page is drawn in one call (on ES in one each, but with nothing
- * set between them). Not on the Switch, where it's not been tried.
+ * set between them).
  */
 class GroundPages {
  public:
+  static constexpr int SLOTS = 64;  // pieces to a page
   /** Put a piece in a page, moved by `shift`, to be drawn with this look. False if it can't be (then upload it). */
   bool add(Mesh& m, const Geometry& g, const glm::vec3& shift, int look);
   void remove(Mesh& m);
   /** To be drawn this frame, at this level of detail. */
   void queue(const Mesh& m, int lod);
+  /** What they take on the graphics card. */
+  size_t bytes() const;
 
  private:
   friend class Renderer;
-  static constexpr int SLOTS = 64, REST = 4;  // (a slot's left this many frames before it's used again: it may be being drawn)
+  static constexpr int REST = 4;  // (a slot's left this many frames before it's used again: it may be being drawn)
   struct Page {
     unsigned vao = 0, vbo = 0, ibo = 0;
     int vertices = 0, indices = 0, look = -1, used = 0;  // the room in a slot, and how many slots are taken
+    bool small = false;  // (indices in two bytes)
     std::vector<int> open;
     std::vector<std::pair<int, long long>> resting;  // slots let go, and in which frame
     std::vector<int> counts;

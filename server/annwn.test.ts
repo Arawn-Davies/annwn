@@ -27,6 +27,7 @@ beforeAll(async () => {
   mkdirSync(join(dir, "game"));
   writeFileSync(join(dir, "game/Annwn.exe"), oneFile(Buffer.from("MZ"), { "logic.js": Buffer.from("rules") }));
   writeFileSync(join(dir, "game/Annwn-mac.zip"), zipWith(Buffer.concat([Buffer.from([0x50, 0x4b, 5, 6]), Buffer.alloc(18)]), "Annwn.app/Contents/Info.plist", Buffer.from("an app")));
+  writeFileSync(join(dir, "game/Annwn.nro"), "a Switch's program");
   mkdirSync(join(dir, "web/regions"), { recursive: true });
   writeFileSync(join(dir, "web/index.html"), "<p>the web game");
   writeFileSync(join(dir, "web/.env"), "hidden");
@@ -129,6 +130,13 @@ test("a friend has a copy for each system, both with the one key", () => {
   expect(statSync(join(dir, "data/friends/Annwn-Dai-mac.zip")).mode & 0o77).toBe(0);
   expect(() => addFriend({ data: join(dir, "data"), game: join(dir, "maps") + "/world" }, "Gwen", "https://annwn.test/")).toThrow(/no game/);
   expect(friends({ data: join(dir, "data") })).not.toContain("Gwen");
+});
+
+test("a friend's Switch copy is the program as it was built, with the server and their key after it", () => {
+  const at = join(dir, "data/friends/Annwn-Dai.nro"), nro = readFileSync(at);
+  expect(nro.subarray(0, 18).toString()).toBe("a Switch's program");
+  expect(inside(nro)).toEqual({ files: {}, server: "https://annwn.test/", key });
+  expect(statSync(at).mode & 0o77).toBe(0);
 });
 
 test("a friend's copy only goes to a server over https, and a name's only a name", () => {
