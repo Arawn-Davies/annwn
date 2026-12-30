@@ -1,4 +1,4 @@
-import { createBlaze } from "./combat/ablaze";
+import { createBlaze, inFire } from "./combat/ablaze";
 import { gardens, gardenSolids } from "./world/gardens";
 import { setFurnished } from "./world/glass";
 import { contactShade } from "./render/contactShade";
@@ -893,6 +893,7 @@ async function start(): Promise<void> {
     water: surfaceOver,
     dry: () => !!indoors || boating >= 0,
     blaze: onSomeone,
+    inFire: (at) => !indoors && inFire(airport.fires, at, performance.now() / 1000),
     hole: (at, facing, now, scale, vehicle) => {
       if (facing) return holes.mark(at, facing, now, scale, vehicle);
       if (wet(at.x, at.z)) return;
@@ -1866,8 +1867,6 @@ async function start(): Promise<void> {
       if (car) car.damage = Math.min(100, car.damage + Math.max(0, amount * 0.35 * (1 - Math.hypot(car.x - at.x, car.z - at.z) / radius)));
       return combat.blast(at, radius, amount, combatClock, cause);
     },
-    fires: () => airport.fires,
-    scorch: (amount) => void (controls.mode() === "walk" && combat.hurt(amount, combatClock, "Burned in the earthquake")),
     people: () => combat.standing(),
     panic: () => alarm(pedestrians, walkGraph, controls.player().x, controls.player().z, 170, () => 1),
     cars: carsNow,

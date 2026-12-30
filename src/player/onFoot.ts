@@ -24,10 +24,13 @@ const GOD_LANDING = 0.4; // seconds God Mode takes to be up again: down on its h
 /** The harm (0 to 100) of hitting the ground at `speed` m/s along it. */
 export const skidDamage = (speed: number): number => (speed <= 7 ? 0 : Math.min(100, ((speed - 7) / 40) * 100));
 
-/** The velocity you leave something at, going `speed` m/s along `heading`: that, and a push off to its right (or left, -1). */
-export const thrownFrom = (heading: number, speed: number, side = 1): { x: number; y: number; z: number } => {
-  const s = Math.sin(heading), c = Math.cos(heading);
-  return { x: -s * speed + c * side * 2.5, y: 0, z: -c * speed - s * side * 2.5 };
+/** How fast a car's going, whichever way it's pointing: over STEP_OUT, you're thrown out of it. */
+export const leftAt = (car: { speed: number; slip: number }): number => Math.hypot(car.speed, car.slip);
+
+/** The velocity you leave something at, going `speed` m/s along `heading` (and `slip` to its right): that, and a push off to its right (or left, -1). */
+export const thrownFrom = (heading: number, speed: number, side = 1, slip = 0): { x: number; y: number; z: number } => {
+  const s = Math.sin(heading), c = Math.cos(heading), across = side * 2.5 + slip;
+  return { x: -s * speed + c * across, y: 0, z: -c * speed - s * across };
 };
 
 // the jetpack: m/s up and along (walking, running), and how hard it pushes, m/s²

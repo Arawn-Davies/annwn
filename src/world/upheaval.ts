@@ -7,7 +7,6 @@
 import * as THREE from "three";
 import { type Building, isCanopy, roofOf } from "./buildings";
 import { Dressed, dressedMaterial } from "./dress";
-import type { Fire } from "./explosions";
 import { fallen, heapTop, isRuined, raise, ruin, stepRuins } from "./ruins";
 
 type P = { x: number; z: number };
@@ -28,9 +27,6 @@ export type UpheavalHost = {
   dust(at: At, size: number, seconds: number): void;
   /** Whoever's within `radius` of `at` hurt, you too, up to `amount` in the middle; how many of them went down. */
   harm(at: At, radius: number, amount: number, cause: string): number;
-  /** What's burning, and you burnt by it. */
-  fires(): Fire[];
-  scorch(amount: number): void;
   /** Where people stand, and all of them near you running for it. */
   people(): P[];
   panic(): void;
@@ -361,8 +357,6 @@ export function createUpheaval(o: UpheavalHost) {
       if ((singed += dt) > 0.5) {
         singed = 0;
         for (const b of fallen()) o.lower(b, heapTop(b)); // (its square of the map let go and come again: solid as it was)
-        const me = o.player();
-        if (o.fires().some((f) => f.size && !f.car && Math.abs(f.y - me.y) < 2.5 && Math.hypot(f.x - me.x, f.z - me.z) < 0.5 + f.size * 0.7)) o.scorch(7);
       }
       stepRuins(dt);
       if (moving && rubble) {

@@ -32,6 +32,11 @@ export function burn(a: Alight, dt: number): number {
 /** Whether someone with their feet at `y` is in the water, its surface there at `surface`: wading or swimming, not over it. */
 export const soaked = (y: number, surface: number | undefined): boolean => surface !== undefined && y < surface + 0.05;
 
+/** Whether someone with their feet at `at` is standing in one of `fires`. (Not one that's on somebody, or on a car that's
+ * still going: those have their own way of burning you.) `now`: the fires' clock. */
+export const inFire = (fires: readonly Fire[] | undefined, at: V3, now: number): boolean => !!fires?.some((f) =>
+  !f.car && Math.abs(f.y - at.y) < 2.5 && Math.hypot(f.x - at.x, f.z - at.z) < (0.5 + (f.size ?? 1) * 0.7) * Math.min(1, (f.until - now) / FULL));
+
 const SIZE = 1, WIDE = 0.55, FROM = 0.3; // of a burning car's, how wide for it, and how far up them it starts: all round them, and over their head
 const DYING = 2; // seconds, the last of it, that it's dying down
 const FULL = 6; // (seconds to go that a fire's drawn at its full size with: explosions.ts)

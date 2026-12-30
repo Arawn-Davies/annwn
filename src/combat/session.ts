@@ -144,6 +144,8 @@ export function createCombat(opts: {
   dry?: () => boolean;
   /** The fire on someone who's alight (ablaze.ts). */
   blaze?: Blaze;
+  /** Whether someone with their feet there is standing in a fire. */
+  inFire?: (at: { x: number; y: number; z: number }) => boolean;
   /** A sound made: at a place, or (without one) by you. */
   sound?: (name: SoundName, at?: { x: number; y: number; z: number }) => void;
 }) {
@@ -351,6 +353,7 @@ export function createCombat(opts: {
   };
   /** Whoever's alight burns, till it's out: burnt out, or in the water. */
   const stepBurning = (dt: number, now: number) => {
+    if (opts.inFire && controls.mode() === "walk" && opts.inFire(controls.player())) lightYou("Burned to death");
     if (ablaze) {
       const wet = inWater();
       if (dying || invincible || wet) ablaze.left = 0;

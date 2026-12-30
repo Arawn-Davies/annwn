@@ -1,4 +1,4 @@
-import { createBlaze } from "../combat/ablaze";
+import { createBlaze, inFire } from "../combat/ablaze";
 import { gardens, gardenSolids } from "../world/gardens";
 import { infillBlocks } from "./infill";
 import { contactShade } from "../render/contactShade";
@@ -174,7 +174,7 @@ import { savedIn, serialiseSave, type SaveState } from "../save";
 import { buildGodMode } from "../game/godMenu";
 import { createCompleter, usageOf } from "../game/commands";
 import { type SpawnKind, runCommand } from "../game/runCommand";
-import { STEP_OUT, createOnFoot, thrownFrom } from "../player/onFoot";
+import { STEP_OUT, createOnFoot, leftAt, thrownFrom } from "../player/onFoot";
 import { buildJetpack, showJetpack } from "../items/jetpack";
 import { dropCash } from "../items/cash";
 import { type Effects, SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, blackOut, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
@@ -2584,10 +2584,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const side = (k: number) => clearOf(car.x + Math.cos(car.heading) * k, car.z - Math.sin(car.heading) * k, WALKER_RADIUS);
       const ok = (p: { x: number; z: number }) => zone.canCross({ x: car.x, z: car.z }, p);
       const out = [side(-1.6), side(1.6)].find(ok) ?? { x: car.x, z: car.z };
-      if (Math.abs(car.speed) > STEP_OUT) {
+      if (leftAt(car) > STEP_OUT) {
         // out of it as it goes: thrown clear of the door, at its speed (it rolls on without you)
         const right = (out.x - car.x) * Math.cos(car.heading) - (out.z - car.z) * Math.sin(car.heading) > 0;
-        throwOut({ x: out.x, y: Math.max(car.y, floorAt(out.x, out.z)), z: out.z }, { ...thrownFrom(car.heading, car.speed, right ? 1 : -1), y: car.vy });
+        throwOut({ x: out.x, y: Math.max(car.y, floorAt(out.x, out.z)), z: out.z }, { ...thrownFrom(car.heading, car.speed, right ? 1 : -1, car.slip), y: car.vy });
         yaw = car.heading;
         return;
       }
@@ -4181,6 +4181,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       water: (px, pz) => surfaceOver(floorAt, px, pz),
       dry: () => !!indoors || boating >= 0,
       blaze: onSomeone,
+      inFire: (at) => !indoors && inFire(airport?.fires, at, clockNow),
       hole: (at, facing, now, scale, vehicle) => {
         if (facing) return holes.mark(at, facing, now, scale, vehicle);
         if (wetAt(floorAt, at.x, at.z)) return;
@@ -4314,8 +4315,6 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         if (car) car.damage = Math.min(100, car.damage + Math.max(0, amount * 0.35 * (1 - Math.hypot(car.x - at.x, car.z - at.z) / radius)));
         return fight.blast(at, radius, amount, clockNow, cause);
       },
-      fires: () => airport?.fires ?? [],
-      scorch: (amount) => void (me.controls.mode() === "walk" && fight.hurt(amount, clockNow, "Burned in the earthquake")),
       people: () => fight.standing(),
       panic: () => alarm(people.peds, people.graph, me.controls.player().x, me.controls.player().z, 170, () => 1),
       cars: carsNow,

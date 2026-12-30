@@ -12,11 +12,11 @@ const house = (id: number, x: number, z: number): Building => ({ id, base: 0, to
 const town = Array.from({ length: 100 }, (_, i) => house(i + 1, (i % 10) * 22 - 100, Math.floor(i / 10) * 22 - 100));
 
 function run(magnitude: number, over: Partial<UpheavalHost> = {}, seconds = 90) {
-  const seen = { blasts: 0, fires: 0, burnt: 0, dust: 0, harmed: [] as { cause: string; radius: number }[], lowered: [] as [number, number | undefined][], cars: 0, trees: 0, said: [] as string[], meshes: new Set<string>() };
+  const seen = { blasts: 0, fires: 0, dust: 0, harmed: [] as { cause: string; radius: number }[], lowered: [] as [number, number | undefined][], cars: 0, trees: 0, said: [] as string[], meshes: new Set<string>() };
   let cars = [{ x: 30, y: 0, z: 5 }, { x: -40, y: 0, z: 9 }];
   const u = createUpheaval({
     add: (o) => void seen.meshes.add(o.name), remove: () => {}, ground: () => 0, wet: () => false, buildings: () => town, player: () => ({ x: 0, y: 0, z: 0 }), spare: () => false,
-    explode: () => seen.blasts++, burn: () => seen.fires++, fires: () => [{ x: 0.5, y: 0, z: 0, until: 99, size: 1 }], scorch: () => seen.burnt++, harm: (_, radius, __, cause) => (seen.harmed.push({ cause, radius }), 1), people: () => [{ x: 25, z: 12 }, { x: -30, z: 40 }], panic: () => void 0, cars: () => cars, wreckCar: (i) => (seen.cars++, (cars = cars.filter((_, k) => k !== i))),
+    explode: () => seen.blasts++, burn: () => seen.fires++, harm: (_, radius, __, cause) => (seen.harmed.push({ cause, radius }), 1), people: () => [{ x: 25, z: 12 }, { x: -30, z: 40 }], panic: () => void 0, cars: () => cars, wreckCar: (i) => (seen.cars++, (cars = cars.filter((_, k) => k !== i))),
     lower: (b, top) => seen.lowered.push([b.id, top]), trees: () => seen.trees++, dust: () => seen.dust++, sound: () => {}, say: (t) => seen.said.push(t), rand: seeded(), ...over,
   });
   u.start(magnitude, 20);
@@ -44,9 +44,6 @@ test("a big quake splits the ground, brings buildings down, sets off explosions 
   expect(q.fires).toBeGreaterThan(10);
   expect(q.cars).toBeGreaterThan(0);
   expect(q.trees).toBeGreaterThan(0);
-  expect(q.burnt).toBeGreaterThan(100); // (stood in a fire the whole while)
-  // (alight yourself, the fire's on you: that's burning you already, ablaze.ts)
-  expect(run(4.5, { fires: () => [{ x: 0, y: 0, z: 0, until: 99, size: 1, car: true }] }).burnt).toBe(0);
   const causes = new Set(q.harmed.map((h) => h.cause));
   expect(causes).toEqual(new Set(["A building came down on you", "The ground opened under you", "Blown up in the earthquake", "Falling masonry"]));
   expect([...q.meshes].sort()).toEqual(["crack", "rubble"]);

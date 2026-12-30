@@ -35,7 +35,7 @@ async function game(name: string, x = 0, z = 0, map = "a") {
   const nuke = createNuke({ add: (o) => scene.add(o), remove: (o) => scene.remove(o), ground: () => 0, miles: () => 25, you: () => me, raze: () => ({ people: 0, vehicles: 0 }), caught: () => void said.push("caught"), healed: () => void said.push("healed"),
     after: () => void offences.push(time), sound: () => {}, say: (t) => void said.push(t) });
   const upheaval = upheavals.createUpheaval({ add: (o) => scene.add(o), remove: (o) => scene.remove(o), ground: () => 0, wet: () => false, buildings: () => loaded.buildings, player: () => me, spare: () => false, explode: () => {},
-    burn: (at, seconds, size) => void fires.push({ ...at, until: time + seconds, size }), fires: () => fires, scorch: () => {}, harm: () => 0, people: () => [], panic: () => {}, cars: () => [], wreckCar: () => {}, lower: () => {}, trees: () => {}, dust: () => {}, sound: () => {}, say: () => {}, rand: random });
+    burn: (at, seconds, size) => void fires.push({ ...at, until: time + seconds, size }), harm: () => 0, people: () => [], panic: () => {}, cars: () => [], wreckCar: () => {}, lower: () => {}, trees: () => {}, dust: () => {}, sound: () => {}, say: () => {}, rand: random });
   const disasters = createDisasterRun({ say: (t) => void said.push(t), quakeStarts: (m, s, { theirs }) => (theirs ? void shaken.theirs++ : (shaken.quakes++, upheaval.start(m, s))) });
   const bikes: Bike[] = [{ x: 10, z: 10, heading: 1, mesh: { visible: true, userData: { colour: 0xe07a10 } }, key: "r0#1", home: { x: 10, z: 10 } }];
   const boats = createBoats((o) => scene.add(o)), airport = createAirport(airfield as never, () => 0, (o) => scene.add(o), (o) => scene.remove(o), 0);

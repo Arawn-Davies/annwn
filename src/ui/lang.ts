@@ -427,7 +427,7 @@ const ENGINE_CY: Record<string, string> = {
   "The ground opened under you": "Agorodd y ddaear oddi tanoch",
   "Blown up in the earthquake": "Wedi'ch chwythu i fyny yn y daeargryn",
   "Falling masonry": "Cerrig yn disgyn",
-  "Burned in the earthquake": "Wedi llosgi yn y daeargryn",
+  "Burned to death": "Wedi llosgi i farwolaeth",
   "Nuclear launcher": "Lansiwr niwclear",
   "Caught in a nuclear explosion": "Wedi'ch dal mewn ffrwydrad niwclear",
   "Careful: any more is an overdose": "Gofal: rhagor ac fe gewch chi orddos",

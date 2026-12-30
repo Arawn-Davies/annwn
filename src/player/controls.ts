@@ -9,7 +9,7 @@ import { reachOf } from "./carKinds";
 import { type Wall, clearToWalls } from "../world/fitout";
 import { keepInRoom } from "../world/interiors";
 import { type Probe, holdClear } from "../camera/clearView";
-import { type OnFoot, STEP_OUT, createOnFoot, thrownFrom } from "./onFoot";
+import { type OnFoot, STEP_OUT, createOnFoot, leftAt, thrownFrom } from "./onFoot";
 import { coast, driveStep } from "./drive";
 import { SHOULDER_REST, createDriveView, createFlightView, createWalkView, driveTilt, driveTrail, walkTrail } from "../camera/followView";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
@@ -434,12 +434,11 @@ export function attachControls(
       } else if (mode === "drive" && car) {
         const door = beside(car.x, car.z, car.heading, -2);
         yaw = car.heading;
-        const v = car.speed;
-        if (Math.abs(v) <= STEP_OUT) startWalking(door.x, floorAt(door.x, door.z, car.y), door.z);
+        if (leftAt(car) <= STEP_OUT) startWalking(door.x, floorAt(door.x, door.z, car.y), door.z);
         else {
           // out of it as it goes: thrown clear of the door, at its speed (it rolls on without you)
           const out = solidAt(door.x, door.z, WALKER_RADIUS, true);
-          throwOut({ x: out.x, y: Math.max(car.y, floorAt(out.x, out.z, car.y)), z: out.z }, { ...thrownFrom(car.heading, v, -1), y: car.vy });
+          throwOut({ x: out.x, y: Math.max(car.y, floorAt(out.x, out.z, car.y)), z: out.z }, { ...thrownFrom(car.heading, car.speed, -1, car.slip), y: car.vy });
         }
       }
     }

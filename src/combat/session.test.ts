@@ -674,13 +674,13 @@ test("a shot's seen leaving the end of the barrel, not your middle; and with no 
 });
 
 /** A session where the water's wherever `wet` says (its surface at 0.5), you where `me` is, and every fire there is kept. */
-const fireside = (wet: (x: number, z: number) => boolean = () => false) => {
+const fireside = (wet: (x: number, z: number) => boolean = () => false, inFire?: (at: { x: number; y: number; z: number }) => boolean, mode = () => "walk" as "walk" | "drive") => {
   const me = { x: 0, y: 0, z: 0 }, messages: string[] = [], causes: string[] = [], shown: { left: number }[] = [];
   const bystander: Actor = { from: graph.find(0, 0)!, to: graph.find(0, -100)!, t: 0.1, speed: 0, seed: 3, health: 100 };
   const combat = createCombat({
     scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), actors: [bystander], graph, crowd: { capacity: 20, dress() {} }, groundHeight: () => 0, obstacles: () => undefined,
-    controls: { mode: () => "walk", player: () => me, heading: () => 0, car: () => undefined, respawn() {} },
-    respawnAt: () => ({ x: 0, z: 0, name: "Harlech" }), message: (t) => messages.push(t), wasted: (cause) => causes.push(cause),
+    controls: { mode, player: () => me, heading: () => 0, car: () => undefined, respawn() {} },
+    respawnAt: () => ({ x: 0, z: 0, name: "Harlech" }), message: (t) => messages.push(t), wasted: (cause) => causes.push(cause), inFire,
     water: (x, z) => (wet(x, z) ? 0.5 : undefined),
     blaze: (at, left, was) => Object.assign(was ?? (shown.push({ left }), shown.at(-1)!), { ...at, left, until: left }) as never,
   });
@@ -780,4 +780,30 @@ test("nothing hurts you: no fire takes on you either", () => {
   combat.setInvincible(true);
   combat.light(1, 1, "Killed by Dai");
   expect(combat.alight()).toBe(false);
+});
+
+test("walk into any fire and you're alight, till a while after you're out of it; not in a car, nor in the water", () => {
+  let mode: "walk" | "drive" = "drive", flooded = false;
+  const { combat, me, messages, causes, run } = fireside(() => flooded, (at) => at.x > 5, () => mode);
+  Object.assign(me, { x: 8 });
+  run(2);
+  expect([combat.alight(), combat.view().health]).toEqual([false, 100]);
+  mode = "walk";
+  flooded = true;
+  run(1);
+  expect(combat.alight()).toBe(false);
+  combat.setHealth(100);
+  flooded = false;
+  run(1);
+  expect(combat.alight()).toBe(true);
+  expect(messages.filter((m) => m.startsWith("You're on fire"))).toHaveLength(1);
+  me.x = 0;
+  run(5);
+  expect(combat.alight()).toBe(true);
+  run(2);
+  expect(combat.alight()).toBe(false);
+  expect(causes).toEqual([]);
+  me.x = 8;
+  run(20);
+  expect(causes[0]).toBe("Burned to death");
 });

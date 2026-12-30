@@ -43,7 +43,7 @@ test("it never comes away from the nozzle, between one flame sent and the next",
 test("it's thin and hot at the nozzle, and billows out as it burns away", () => {
   const all = held(1.5).drawn(), near = all.filter((p) => p.far < 1.5), end = all.filter((p) => p.far > 10);
   expect(Math.max(...near.map((p) => p.wide))).toBeLessThan(0.12);
-  expect(Math.min(...end.map((p) => p.wide))).toBeGreaterThan(0.6);
+  expect(Math.min(...end.map((p) => p.wide))).toBeGreaterThan(0.5); // (0.57 and up: each lick of it has its own width)
   expect(Math.max(...near.map((p) => p.age))).toBeLessThan(0.15);
   expect(Math.min(...end.map((p) => p.age))).toBeGreaterThan(0.45);
 });

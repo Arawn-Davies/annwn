@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import { buildHumanFigure } from "../npc/human";
 import { type BodyPose, POSE } from "./poses";
-import { type OnFoot, OPEN_BY, createOnFoot, skidDamage } from "./onFoot";
+import { type OnFoot, OPEN_BY, STEP_OUT, createOnFoot, leftAt, skidDamage, thrownFrom } from "./onFoot";
 import type { Walker } from "./walker";
 
 const idle = { forward: 0, right: 0, run: false, jump: false };
@@ -418,4 +418,11 @@ test("the pace is the same however many steps it's made in, and a jump as high",
   expect(far(1 / 60, false).z).toBeCloseTo(-24);
   expect(far(1 / 30, true).top).toBeGreaterThan(0.75);
   expect(far(1 / 30, true).top).toBeLessThan(1);
+});
+
+test("out of a car that's sliding sideways you go the way it was going, not just the way it was pointing", () => {
+  expect(leftAt({ speed: 1, slip: 9 })).toBeGreaterThan(STEP_OUT);
+  expect(leftAt({ speed: -4, slip: 0 })).toBe(4);
+  const v = thrownFrom(0, 1, -1, 9); // (pointing north, sliding east, out of the door on the west)
+  expect([v.x, v.z]).toEqual([6.5, -1]);
 });
