@@ -102,7 +102,7 @@ ring fills, gold, as the next round is loaded.
 | Landing gear up or down (not the light aircraft's) | G | X |
 | The jump jet: hover mode or jet mode (the panel says which it's in) | U | RB |
 | Fire rockets (the fighter, the jump jet and the military helicopter) | click | B |
-| The helibike: on and back | W and S | ZR and ZL |
+| The helibike: on and back | W and S | RT and LT |
 | The helibike: turn | A and D, or ← and → | left stick |
 | The helibike: up and down | Space and C, or ↓ and ↑ | A, or the left stick back and forward |
 | The helibike: its minigun, and its rockets | click, right click | B, RB |
@@ -184,19 +184,21 @@ and Down recall lines.
 | `/back` | to where you were before the last `/tp`, or where you died; again, and you're back where that was |
 | `/who`, `/name <name>` | on a [server](gameplay.md#playing-with-others): who's on; and what you're called |
 | `/msg <player> <what to say>` | say something to one player, that nobody else sees |
-| `/tp harlech` or `/tp leics` | go to Harlech or Leicester on foot, opening the other map if you're in a browser |
+| `/tp harlech`, `/tp leics` or `/tp avalon` | go to Harlech, Leicester or Avalon on foot |
 | `/tp <place>` or `/tp <x> <z>` | go to a town, village or station by name, or to world x, z |
 | `/spawn <vehicle>` | any vehicle, in front of you: `tank`, `police`, `swat` (the armed police's van), `jeep`, `apc` (the army's), `helibike`, `ambulance`, `fireengine`, `bus`, `coach`, `tug`; `car` (the one in your garage), `hatchback`, `suv`, `touring`, `gt`; `bike`, `bmx`, `motorbike`; `plane` (light aircraft), `jet` (twin-jet), `widebody` (tri-jet), `fighter`, `vtol` or `jumpjet` (the jump jet), `helicopter`; `jetpack` (on your back). "police car" and "fire engine" work too, and Tab finishes the name |
 | `/spawn rowing\|dinghy\|motorboat\|yacht\|jetski` | a boat on the nearest water, up to 80 m away |
 | `/give <weapon>\|all\|ammo` | a weapon, every weapon, or full ammunition |
 | `/give <drug> [n]`, `/give drugs` | a substance (n of it, default 5; by name or street name: `/give coke 3`, `/give shrooms`), or five of each |
 | `/refuel` | buy fuel while stopped in a motor vehicle, boat or grounded aircraft. Creative starts with Unlimited fuel enabled in God Mode. |
-| `/money <pounds>` | set the cash in your pocket |
+| `/repair` | mend your car |
+| `/money <pounds>`, `/bonus` | set the cash in your pocket; £1,000 more |
 | `/health <0-100>` / `/heal` | set your health / full health and sanity, nothing in your system |
 | `/sanity <0-100>` | set your sanity |
+| `/drink <0-30>`, `/sober` | so many units of alcohol in you; nothing in you, drink or drugs |
 | `/wanted <0-5>` | set the wanted level |
 | `/time <hh:mm>` | use a 24-hour clock or a name such as dawn, morning, noon, afternoon, evening, dusk, night or midnight |
-| `/weather clear\|cloudy\|rain\|fog` | change the weather |
+| `/weather clear\|cloudy\|rain\|fog\|snow\|thunderstorm` | change the weather |
 | `/disaster surge\|earthquake\|gale` | start a natural disaster |
 | `/rebuild` | undo a nuclear bomb: everything it laid waste put back |
 | `/earthquake [1-10]` | an earthquake of that magnitude (6 if you don't say) |

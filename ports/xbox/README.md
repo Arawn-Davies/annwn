@@ -12,8 +12,8 @@ new areas load).
 - **Graphics:** OpenGL ES 3.0 through ANGLE (ES on Direct3D 11): the same `ports/core/` renderer and
   shaders, unchanged.
 - **Rules:** the same logic bundle (`ports/build/logic.js`) in QuickJS. QuickJS-ng builds with MSVC.
-- **World data:** a baked world (`ports/build/world/`) packaged with the app, or read from a USB drive. All of Gogledd
-  Cymru is 34 GB, so a smaller region or the drive.
+- **World data:** from a [server](../../server/README.md) as it's needed, as the other native games can have it, or a baked
+  world (`ports/build/world/`) on a USB drive. All of Gogledd Cymru is 34 GB, too much to package with the app.
 - **Build machine:** a Windows PC with Visual Studio. UWP doesn't build in Docker; it'll be the one
   port built outside it.
 

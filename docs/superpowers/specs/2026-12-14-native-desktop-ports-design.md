@@ -1,7 +1,8 @@
 # Native macOS and Windows ports with the web game's look: design
 
-Date: 2026-12-14. Status, 2026-12-25: the macOS game is built and is now the best version. Windows has
-the build script, but it isn't in CI, checked or packaged. Current instructions are in `ports/README.md`.
+Date: 2026-12-14. Status, 2026-12-30: both are built. The macOS game is the best version. The Windows one is built in
+Docker, CI builds and starts it, and it's been played on a laptop with Intel graphics; it packs into one file to give to
+somebody. Current instructions are in `ports/README.md`.
 
 ## Intent
 

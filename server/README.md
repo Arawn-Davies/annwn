@@ -84,7 +84,8 @@ A key is a password: whoever has the file can play as Dai. Send each only to who
 kept here (`data/keys.json`), so a lost copy can't be made again: remove them, and make a new one. Their name is what's
 over their head. A name on the list plays until it's removed, straight away, without a restart.
 
-A new version of the game: put it in `game/`, and make everyone's copies again.
+A new version of the game: put it in `game/` and sign it ([the launcher](#the-launcher)), and everyone with the launcher has
+it the next time they open it. Friends with a copy of their own need it made again.
 
 ## What's shared
 

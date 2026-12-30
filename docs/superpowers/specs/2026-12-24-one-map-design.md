@@ -1,8 +1,9 @@
 # One map: Cymru to Leicestershire
 
-Status, 2026-12-25: **steps 1 and 3 are done on the desktop and the web** (`ports/README.md`, "One map"), with old saves
-moved and the crossing gone there. Y Gororau is its own region pack. Still to do: rules by place (step 2), the Switch, the
-A5's last 100 m on Leicestershire's side (its rebuild), Shrewsbury's other railway lines, and the clouds.
+Status, 2026-12-30: **done on the web, the desktops and the Switch** (`ports/README.md`, "One map"), with old saves moved and
+the crossing gone. Y Gororau is its own region pack, Shrewsbury's other lines have their trains, and Avalon has been joined
+on south of Leicestershire. People's talk and how houses are built go by where you are. Still to do: the screen's Welsh by
+place (the rest of step 2), and the A5's last 100 m on Leicestershire's side, which needs its map built again.
 
 The owner, 2026-12-24: Leicestershire is placed east of Cymru and Shrewsbury, "one whole big map". No crossing, no
 fade, no second world. The flight over the clouds between counties (d7a7921) is a stopgap until this is in.

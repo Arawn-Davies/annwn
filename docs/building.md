@@ -20,6 +20,7 @@ once before the game will load. After that you only rerun it when the source dat
 | `gogledd-cymru` (the default): all of North Wales | tens of GB | 24 GB | 34 GB |
 | `y-gororau`: Powys, Shropshire, Chester | tens of GB | 11 GB | 17 GB |
 | `leicestershire` | several GB | 9 GB | 17 GB |
+| `avalon`: the made-up island | nothing: it's worked out here | 400 MB | 500 MB |
 
 All three big ones together take about 66 GB of downloads, and as much as 110 GB more for the cache of finished tiles,
 which makes the next build quicker and can be deleted.
@@ -34,7 +35,8 @@ which makes the next build quicker and can be deleted.
 | A browser | any current Chrome, Edge or Firefox with WebGL 2 | Chrome, Edge, Firefox or Safari 17+ | Chrome or Firefox |
 | Disk | about 3 GB free for the small region (the Docker image is ~1 GB of it); 150 GB or more for all of North Wales with its cache | the same | the same |
 
-CI uses the current Node LTS (`.github/workflows/ci.yml`), so that is what's tested.
+CI uses the current Node LTS (`.github/workflows/ci.yml`), so that is what's tested. The native games' build and the
+[server](../server/README.md) need Node 24 or later: they run TypeScript files as they are.
 
 Check you're ready:
 
@@ -51,8 +53,8 @@ These are the same on every platform; the per-platform sections below cover
 where to run them and the snags.
 
 ```sh
-git clone https://github.com/Arawn-Davies/ardudwy.git
-cd ardudwy
+git clone https://github.com/Arawn-Davies/annwn.git
+cd annwn
 
 # 1. Build the pipeline's Docker image (GDAL, Python, NumPy). Once.
 docker compose build pipeline
@@ -189,7 +191,7 @@ Use **Docker Desktop with the WSL 2 back end** (the default on current
 versions). Then pick one of two ways to work:
 
 **Inside WSL (recommended).** Open your Linux distribution (Ubuntu, say),
-clone into the Linux file system (`~/src/ardudwy`, not `/mnt/c/...`), install
+clone into the Linux file system (`~/src/annwn`, not `/mnt/c/...`), install
 Node there (nvm is easiest: `nvm install --lts`), and follow the steps above
 exactly as on Linux. Docker Desktop's WSL integration makes `docker` work in
 the distribution (Settings, Resources, WSL integration: switch it on for your
@@ -219,7 +221,12 @@ Annwn.exe --world D:\maps\world\
 Annwn.exe --region test-dolgellau --world D:\maps\world-test-dolgellau\
 ```
 
-Every pull request builds it and starts it on Windows, and the build is kept a week with the CI run (`annwn-windows`).
+Every pull request that changes more than docs builds it and starts it on Windows, and the build is kept a week with the CI
+run (`annwn-windows`).
+
+**With no maps of its own**, it can play a server's: put a `server.txt` beside it, the address on one line and your key on
+the next. `sh ports/desktop/small.sh` packs it into one file to give to a friend, and makes the launcher that fetches new
+versions ([the server's guide](../server/README.md)).
 
 ### Snags
 

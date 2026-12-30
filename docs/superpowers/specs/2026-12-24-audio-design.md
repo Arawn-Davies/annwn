@@ -1,17 +1,18 @@
 # Sound: effects, ambience and music
 
-Status, 2026-12-25: the effects are built, on the web and natively (stages 1 to 5 below), every one of them made in
+Status, 2026-12-30: the effects are built, on the web and natively (stages 1 to 5 below), every one of them made in
 code. No recordings are used yet, so there's no `audio/sources.toml`. There's no music or
 car radio, and there won't be: the owner doesn't want them (2026-12-28). Voices haven't been started: ask first.
 
 ## Today
 
-- `src/audio/catalogue.ts` lists the sounds, `render.ts` makes them (32 kHz mono, 117 takes, 23 MB in memory),
+- `src/audio/catalogue.ts` lists the sounds, `render.ts` makes them (32 kHz mono, 123 takes, 23 MB in memory),
   `scene.ts` decides what's sounding and `hear.ts` turns the game's state into what the scene needs. Both games use
   all four.
 - The web plays them with `src/ui/sound.ts`, and a worker makes them. The build writes them to `sounds.pcm` for the native
   game (`ports/core/js/sounds.ts`), whose mixer is `ports/core/src/mixer.cpp`; `ports/core/test/run.sh` tests it.
-- It took 0.17 to 0.25 ms a frame in the native game on an M-series Mac. The Switch hasn't been measured.
+- It took 0.17 to 0.25 ms a frame in the native game on an M-series Mac. The Switch hasn't been measured. It has its own
+  way out to the console now, not SDL's (`ports/sdl/audio.cpp`), and nobody's said yet whether it's heard.
 
 Left out so far, of what's listed under "What makes a sound": ricochets, shouts and police radio, rivers, church bells,
 dogs and cattle, buses' doors and air brakes, the train's horn, blocked drivers' horns, the echo of a room, and
