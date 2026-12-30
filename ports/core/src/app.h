@@ -339,6 +339,7 @@ class App {
   std::function<void(const float*, size_t)> playVoices_;
   std::vector<std::string> pendingCommands_;
   std::unique_ptr<Mail> mail_;  // to and from the others' games, if there's a server
+  bool toldMenu_ = false;  // the menu's been read again since there was a server
   void withOthers(float dt);
   /** Everything said in the chat and by its commands, oldest first: `age`, seconds since; and it wrapped to `wrapped_` px. */
   struct ChatLine {

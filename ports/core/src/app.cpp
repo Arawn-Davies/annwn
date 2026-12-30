@@ -2774,8 +2774,11 @@ void App::submitLine(const std::string& line) {
 void App::withOthers(float dt) {
   if (!mail_) return;
   net::Reply r;
-  if (mail_->answered(r)) script_->othersSaid(r.status, r.body);
+  const bool heard = mail_->answered(r);
+  if (heard) script_->othersSaid(r.status, r.body);
   std::string word = script_->toOthers(dt);
+  // (the title says how that stands: it was read before there was a server, and is otherwise read again as you use it)
+  if (menu_.open && (heard || !toldMenu_)) menu_ = script_->menuView(), toldMenu_ = true;
   if (!word.empty()) mail_->send(std::move(word));
   for (const auto& [text, colour] : script_->newLines()) say(text, rgb(colour));
 }
