@@ -22,7 +22,7 @@ export function goodsMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.uGoods = prints();
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\nuniform sampler2D uGoods;\n${GOODS_GLSL}`)
-      .replace("#include <color_fragment>", "diffuseColor.rgb *= goodsColour(uGoods, vColor);");
+      .replace("#include <color_fragment>", "diffuseColor.rgb *= goodsColour(uGoods, vColor.rgb);");
   };
   return m;
 }
