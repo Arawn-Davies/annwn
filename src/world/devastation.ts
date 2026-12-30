@@ -29,10 +29,14 @@ let circles: Devastation[] = [];
 let changes = 0;
 /** A number that's another whenever they've changed: one gone off, a front further out, some put back. */
 export const wasteVersion = (): number => changes;
+let mended = 0;
+/** One that's another only when some of it's been put back: till then, wherever a front's been over it still has. */
+export const mendings = (): number => mended;
 
 /** One goes off at (x, z): its front starts out (from `reach`, if it went off a while ago: another player's). */
 export function devastate(x: number, z: number, r = NUKE_RADIUS, reach = 0): Devastation {
   const d = { x, z, r, reach: Math.min(r, reach) };
+  if (circles.length >= MOST_DEVASTATION) mended++;
   circles = [...circles.slice(-(MOST_DEVASTATION - 1)), d];
   changes++;
   return d;
@@ -51,7 +55,9 @@ export function stepDevastation(dt: number): boolean {
   let going = false;
   if (circles.some((d) => d.left !== undefined)) {
     for (const d of circles) if (d.left !== undefined) d.left -= dt / HEALS;
+    const were = circles.length;
     circles = circles.filter((d) => (d.left ?? 1) > 0);
+    if (circles.length < were) mended++;
     changes++;
   }
   for (const d of circles) {
@@ -82,8 +88,8 @@ export function devastated(x: number, z: number): boolean {
 
 export const devastation = (): readonly Devastation[] => circles;
 /** A new game: the land as it was. */
-export const clearDevastation = (): void => void ((circles = []), changes++);
-export const restoreDevastation = (all: Devastation[]): void => void ((circles = all.map((d) => ({ ...d }))), changes++);
+export const clearDevastation = (): void => void ((circles = []), changes++, mended++);
+export const restoreDevastation = (all: Devastation[]): void => void ((circles = all.map((d) => ({ ...d }))), changes++, mended++);
 
 /** Those in a saved game, checked one by one (an old save has none). */
 export function parseDevastation(v: unknown): Devastation[] {

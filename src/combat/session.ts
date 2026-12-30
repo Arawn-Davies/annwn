@@ -6,7 +6,7 @@ import type { Levels } from "../world/underpass";
 import type { By, createWounds } from "./wounds";
 import * as THREE from "three";
 import type { DriveGraph } from "../npc/traffic";
-import { type Actor, type CombatEvent, FLEE_TIME, HOLD, alarm, damage, newPlayer, spawnPolice, stepBehaviour } from "../npc/behaviour";
+import { type Actor, type CombatEvent, FLEE_TIME, HOLD, alarm, damage, laidToRest, newPlayer, spawnPolice, stepBehaviour } from "../npc/behaviour";
 import { haulOut, someDriver } from "../npc/hauledOut";
 import { type WalkGraph, knockDown, pedestrianPose } from "../npc/pedestrians";
 import { newRagdoll } from "../npc/ragdoll";
@@ -360,7 +360,7 @@ export function createCombat(opts: {
     stirred = [];
     for (let i = 0, n = actors.length; i < n; i++) {
       const a = actors[i];
-      if (a.police || a.down || a.mood || a.alight) stirred.push(a);
+      if (a.down ? a.police || a.alight || !laidToRest(a) : a.police || a.mood || a.alight) stirred.push(a);
     }
     return stirred;
   };

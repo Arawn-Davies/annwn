@@ -845,11 +845,22 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
   // a ragdoll turns about the middle of the body, not the feet (figures are drawn scaled)
   const centre = new THREE.Matrix4().makeTranslation(0, -0.9, 0);
 
+  /** What was worked out for a body that's come to rest, while it's still where it was: a street of them, limb by limb, was
+   * worked out every frame. */
+  const resting = new WeakMap<Ragdoll, { x: number; y: number; z: number; body: THREE.Matrix4; parts?: Float32Array[] }>();
+  const restOf = (rag: Ragdoll) => {
+    const rest = rag.settled ? resting.get(rag) : undefined;
+    return rest && rest.x === rag.x && rest.y === rag.y && rest.z === rag.z ? rest : undefined;
+  };
   /** Where a ragdoll's body is: thrown there, tumbled and rolled, the middle of it at its height. */
   const thrown = (rag: Ragdoll, scale: number) => {
+    const rest = restOf(rag);
+    if (rest) return body.copy(rest.body);
     pos.set(rag.x, rag.y, rag.z);
     quat.copy(turn.setFromAxisAngle(up, rag.heading)).multiply(tip.setFromAxisAngle(across, rag.pitch)).multiply(spin.setFromAxisAngle(forward, rag.roll));
-    return body.compose(pos, quat, sized.copy(one).multiplyScalar(scale)).multiply(centre);
+    body.compose(pos, quat, sized.copy(one).multiplyScalar(scale)).multiply(centre);
+    if (rag.settled) resting.set(rag, { x: rag.x, y: rag.y, z: rag.z, body: body.clone() });
+    return body;
   };
   /** Somebody drawn as they are, in one piece or several: false if there's no room for them. */
   const asThemselves = (i: number, id: number, who: Pedestrian, pose: PedestrianPose, away: number, groundHeight: (x: number, z: number, who?: Pedestrian) => number, dt: number): boolean => {
@@ -985,7 +996,10 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
         }
         if ((detailed || identity[i] >= 0) && !rag) body.scale(proportion.fromArray(sizes,i*3));
         const walking = pose.fallen === 0 && moved > 1e-4 ? 1 : 0;
-        if (rag) {
+        const rest = rag && !rag.off ? restOf(rag) : undefined;
+        if (rest?.parts) {
+          for (let k = 0; k < PARTS.length; k++) (meshes[k].instanceMatrix.array as Float32Array).set(rest.parts[k], slot * 16);
+        } else if (rag) {
           PARTS.forEach((part, k) => {
             joint.makeTranslation(part.pivot[0], part.pivot[1], part.pivot[2]);
             const j = part.name === "hair" ? HEAD : k, off = rag.off?.[j];
@@ -1004,6 +1018,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
             out.multiplyMatrices(body, joint).multiply(swing);
             meshes[k].setMatrixAt(slot, out);
           });
+          if (rest) rest.parts = PARTS.map((_, k) => (meshes[k].instanceMatrix.array as Float32Array).slice(slot * 16, slot * 16 + 16));
         } else {
           // on their feet: each part is the body, moved to its pivot, swung about x. Written straight into the
           // instance arrays (the same matrices as body × translation × rotation, without building and multiplying

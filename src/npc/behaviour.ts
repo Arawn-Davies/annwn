@@ -1,6 +1,6 @@
 import type { Alight } from "../combat/ablaze";
 import { ARMY, SHOOT } from "../combat/wanted";
-import { devastated } from "../world/devastation";
+import { devastated, mendings } from "../world/devastation";
 import { newRagdoll } from "./ragdoll";
 import { type Pedestrian, type WalkGraph, draw, nearestNode, pedestrianPose } from "./pedestrians";
 
@@ -164,6 +164,17 @@ function moveTowards(p: Actor, x: number, z: number, speed: number, stopAt: numb
   return d - step;
 }
 
+/** Dead, where a bomb's been: nobody comes back to it, so there's nothing more to work out for them. (Kept on them, till
+ * some of it's put back: a county of them, asked after one by one, was most of a frame on a console.) */
+export function laidToRest(p: Actor): boolean {
+  const down = p.down;
+  if (!down || p.health > 0 || down.elapsed < KNOCKED_OUT) return false;
+  if (down.rest === mendings()) return true;
+  if (!devastated(down.x, down.z)) return false;
+  down.rest = mendings();
+  return true;
+}
+
 /**
  * Advance everyone who is frightened, angry, a police officer or knocked out.
  * People walking calmly are left to stepPedestrians. `clear` keeps them out of
@@ -184,7 +195,7 @@ export function stepBehaviour(
   for (const p of actors) {
     if (p.theirs) continue;
     if (p.down) {
-      if (p.health <= 0 && p.down.elapsed >= KNOCKED_OUT && !devastated(p.down.x, p.down.z)) recover(p, graph, player);
+      if (p.health <= 0 && p.down.elapsed >= KNOCKED_OUT && !laidToRest(p)) recover(p, graph, player);
       continue;
     }
     if (p.police) {

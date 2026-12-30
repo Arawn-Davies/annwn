@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { SEATED_DROP, buildHumanFigure, createCrowd, pedestrianLook } from "./human";
 import { bodyPoints, most } from "./testPoints";
 import { type Pedestrian, buildWalkGraph } from "./pedestrians";
+import { newRagdoll, stepRagdoll } from "./ragdoll";
 import { dressFigures } from "./avatar";
 import type { Grip } from "./hands";
 import { buildWeaponMesh } from "../combat/weaponMesh";
@@ -368,3 +369,28 @@ test("somebody's stood on the ground where they are: at every step near you, and
   crowd.throng!.pieces.find((m) => m.count)!.getMatrixAt(0, place);
   expect(place.elements[13]).toBeCloseTo(7, 4);
 }, 60_000);
+
+test("a body that's come to rest is worked out once, and drawn there from then on", () => {
+  const road = buildWalkGraph([{ id: "1:0", kind: "footway", width: 1, points: [0, 0, 0, -100] }]);
+  const crowd = createCrowd(4), rag = newRagdoll(3, 0.2, -5, { x: 2, y: 1, z: 0 }, 9);
+  for (let k = 0; k < 600 && !rag.settled; k++) stepRagdoll(rag, 0.05, () => 0);
+  expect(rag.settled).toBe(true);
+  const lying: Pedestrian = { from: 0, to: 1, t: 0, speed: 1, seed: 1, down: { x: rag.x, z: rag.z, heading: 0, elapsed: 40, lasts: Infinity, rag } };
+  const parts = () => (crowd.group.children.filter((o) => (o as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh[]).filter((m) => m.count === 1).map((m) => [...m.instanceMatrix.array.slice(0, 16)]);
+  const turned = vi.spyOn(THREE.Matrix4.prototype, "makeRotationX");
+  const draw = () => {
+    turned.mockClear();
+    crowd.update([lying], road, () => 0, 0, 0, 500, 0.05);
+    return turned.mock.calls.length;
+  };
+  expect(draw()).toBeGreaterThan(0);
+  const first = parts();
+  expect(first.length).toBeGreaterThan(5);
+  expect(draw()).toBe(0);
+  expect(parts()).toEqual(first);
+  // thrown again: worked out again
+  Object.assign(rag, { settled: false, x: rag.x + 2 });
+  expect(draw()).toBeGreaterThan(0);
+  expect(parts()).not.toEqual(first);
+  turned.mockRestore();
+});

@@ -133,7 +133,7 @@ import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies,
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
 import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
-import { alarm, damage } from "../npc/behaviour";
+import { alarm, damage, laidToRest } from "../npc/behaviour";
 import { createDisasterRun, shaken } from "../world/disasters";
 import { createExplosions } from "../world/explosions";
 import { createSteam } from "../world/steam";
@@ -4930,7 +4930,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
       }
       const kept = (px: number, pz: number, who?: Pedestrian) => (who && levels.kept(who, px, pz, 0.3)) || clearOf(px, pz, 0.3);
       if (walkers) {
-        walkers.walk(near, graph, dt, (p) => stepPedestrians([p], graph, dt, drawn, kept));
+        walkers.walk(near, graph, dt, (p) => laidToRest(p as Actor) || stepPedestrians([p], graph, dt, drawn, kept));
         nearSpots = { at: walkers.spots, count: near.length };
       } else stepPedestrians(near, graph, dt, drawn, kept);
       // anyone knocked down further off still gets up in time (a knocked-out officer otherwise held his place
@@ -4938,7 +4938,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
       // (looked for among everybody, some at a time)
       for (let n = Math.ceil(peds.length / FALLEN_FRAMES); n > 0; n--) {
         if (--looking < 0 || looking >= peds.length) (looking = peds.length - 1), (fallen = found), (found = []);
-        if (peds[looking]?.down) found.push(peds[looking]);
+        if (peds[looking]?.down && !laidToRest(peds[looking])) found.push(peds[looking]);
       }
       for (const p of fallen) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, drawn, kept);
       // the named characters run their haunts wherever you are (they're on the map), not only when they're near

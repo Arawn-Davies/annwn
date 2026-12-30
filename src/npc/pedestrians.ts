@@ -131,7 +131,8 @@ export type Pedestrian = {
   /** Their own run of random choices. */
   seed: number;
   /** Set while they are on the ground after being hit: where they lie and for how long so far. */
-  down?: { x: number; z: number; heading: number; elapsed: number; lasts?: number; rag?: Ragdoll };
+  /** `rest`: laid to rest (behaviour.ts laidToRest), as of that many mendings. */
+  down?: { x: number; z: number; heading: number; elapsed: number; lasts?: number; rag?: Ragdoll; rest?: number };
   /** Set while they have left their way (running off, or coming at you): where they are. */
   free?: { x: number; z: number; heading: number };
   /** Where they are drawn: follows their place on the way without ever jumping. */
