@@ -45,7 +45,7 @@ export function beforeTones(c: THREE.Vector3, exposure: number): THREE.Vector3 {
 export function roomShader(fragment: string): string {
   const has = fragment.includes("float stoneGrain(");
   return fragment
-    .replace("#include <common>", `#include <common>\nuniform vec3 uRoomSun, uRoomSky;\nuniform vec2 uRoomLight, uRoomOwn;\nuniform float uRoomExposure;\n${has ? "" : CLOSE_DETAIL_GLSL}`)
+    .replace("#include <common>", `#include <common>\nuniform vec3 uRoomSun, uRoomSky;\nuniform vec2 uRoomLight, uRoomOwn;\nuniform float uRoomExposure, uRoomMost;\n${has ? "" : CLOSE_DETAIL_GLSL}`)
     // (after everything before it has said what it says: what it uses may be theirs)
     .replace("void main() {", `${ROOM_GLSL}${TONES_GLSL}void main() {`)
     .replace("#include <opaque_fragment>", `{
@@ -54,7 +54,7 @@ export function roomShader(fragment: string): string {
         vec3 roomN = normalize(normal * mat3(viewMatrix)), roomBase = diffuseColor.rgb;
         float roomRough = roughnessFactor;
         if (uRoomOwn.x > 19.5) roomSurface(uRoomOwn.x, roomP, roomN, roomBase, roomRough);
-        outgoingLight = beforeTones(roomLit(roomBase, roomN, roomP, vec3(0.0), roomRough, metalnessFactor, uRoomSun, uRoomSky, uRoomLight, uRoomOwn.y), uRoomExposure);
+        outgoingLight = beforeTones(min(roomLit(roomBase, roomN, roomP, vec3(0.0), roomRough, metalnessFactor, uRoomSun, uRoomSky, uRoomLight, uRoomOwn.y), vec3(uRoomMost)), uRoomExposure);
       }
     }
     #include <opaque_fragment>`);
@@ -84,7 +84,10 @@ function put(m: THREE.Material): void {
   m.onBeforeCompile = (shader, renderer) => {
     before.call(m, shader, renderer);
     const shines = !plain && (m as THREE.MeshStandardMaterial).emissive.getHex() !== 0;
-    Object.assign(shader.uniforms, uniforms, { uRoomOwn: { value: new THREE.Vector2(m.userData.detailKind ?? 0, shines ? 1 : 0) } });
+    // (see-through things are laid over the view in raw light, before the film's tones, where the brightest colours are
+    // many times what they look: a pane's few hundredths of that would drown the street)
+    const clear = m.transparent && m.opacity < 0.5;
+    Object.assign(shader.uniforms, uniforms, { uRoomMost: { value: clear ? 0.5 : 1 } }, { uRoomOwn: { value: new THREE.Vector2(m.userData.detailKind ?? 0, shines ? 1 : 0) } });
     shader.fragmentShader = plain ? plainShader(shader.fragmentShader) : roomShader(shader.fragmentShader);
   };
   m.customProgramCacheKey = () => name + (plain ? "|room plain" : "|room");

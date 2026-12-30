@@ -35,6 +35,23 @@ test("the room's numbers measured from the camera are the same places", () => {
   for (const k of [0, 1, 2, 3, 6, 7, 8, 9, 12, 13, 14, 15, lamp + 3, lamp + 4, window + 3, window + 4, window + 7]) expect(n[k]).toBe(whole[k]);
 });
 
+test("what you see through a pane of glass isn't drowned by the light on it", () => {
+  const glass = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.18 }), wall = new THREE.MeshStandardMaterial(), faded = new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.9 });
+  const most = (m: THREE.Material) => {
+    litByRoom(new THREE.Mesh(new THREE.BufferGeometry(), m));
+    const shader = { ...THREE.ShaderLib.standard, uniforms: {} as Record<string, { value: number }> };
+    m.onBeforeCompile(shader as never, undefined as never);
+    expect(shader.fragmentShader).toContain("vec3(uRoomMost)");
+    return shader.uniforms.uRoomMost.value;
+  };
+  // (laid over the view in raw light, before the film's tones: a share of its brightest has to stay small beside a wall's)
+  const over = beforeTones(new THREE.Vector3(0.74, 0.83, 1).clampScalar(0, most(glass)), 1).multiplyScalar(glass.opacity);
+  expect(Math.max(...over.toArray())).toBeLessThan(0.12);
+  expect(Math.max(...over.toArray()) / Math.min(...over.toArray())).toBeLessThan(1.4); // (and clear, not blue)
+  expect(most(wall)).toBe(1);
+  expect(most(faded)).toBe(1);
+});
+
 test("the light goes in once, after whatever's in a material's shader already, and what it needs is there once", () => {
   const cloth = closeDetail(new THREE.MeshStandardMaterial(), "twill"), bare = new THREE.MeshStandardMaterial(), panel = new THREE.MeshBasicMaterial();
   const room = new THREE.Group().add(...[cloth, bare, panel].map((m) => new THREE.Mesh(new THREE.BufferGeometry(), m)));
