@@ -1141,7 +1141,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     }
     marksAge_ += dt;
     if (marksAge_ > 0.25f) {
-      marks_ = script_->mapMarks();
+      marks_ = bigOpen_ ? script_->mapMarks() : script_->mapMarks(view_.x, view_.z);
       way_ = script_->mapWay();
       if (bigOpen_ && (shopsAge_ += marksAge_) > 3) {  // (some of them may have been blown up)
         shopMarks_ = script_->shopMarks();
@@ -1496,7 +1496,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     moversBent_ = int(skins.size());
     moversListed_ = int(draws.size());
     moversDrawn_ = moversSent_ = 0;
-    moversDrawn_ += throng_.draw(*renderer_);
+    moversDrawn_ += throng_.draw(*renderer_, script_->crowd);
     // the solid ones first, then the see-through (flames, smoke) over them
     for (int pass = 0; pass < 2; pass++)
       for (auto& d : draws) {

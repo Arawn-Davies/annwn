@@ -40,6 +40,8 @@ export type WalkGraph = {
   z(node: number): number;
   /** Points on the town's own streets, pavements and steps. */
   streets: number[];
+  /** Goes up when any way between two points changes (the network as sectors come and go). */
+  version?: number;
   /** How far to the right of the line between two neighbouring points people walk, metres. */
   side(a: number, b: number): number;
 };
@@ -429,6 +431,34 @@ export function avoidPedestrians(
   return { x: px, z: pz };
 }
 
+/** Whether somebody's more than `reach` from (x, z) by a look at the way they're on, both ends of it off to the same side:
+ * most of a county's people, told without working out where along it each of them is. (False: they may be.) */
+export function wellOff(p: Pedestrian, graph: WalkGraph, x: number, z: number, reach: number): boolean {
+  if (p.down || p.free || p.from >= graph.count || p.to >= graph.count) return false;
+  reach += 15; // (they keep to a side of the road)
+  const ax = graph.x(p.from) - x, bx = graph.x(p.to) - x;
+  if ((ax > reach && bx > reach) || (ax < -reach && bx < -reach)) return true;
+  const az = graph.z(p.from) - z, bz = graph.z(p.to) - z;
+  return (az > reach && bz > reach) || (az < -reach && bz < -reach);
+}
+
+/** As avoidPedestrians, out of the bodies at `spots`, x and z by turns (NaN: nobody there). */
+export function avoidSpots(x: number, z: number, radius: number, spots: ArrayLike<number>, count: number): { x: number; z: number } {
+  const reach = radius + BODY;
+  for (let i = 0; i < 2 * count; i += 2) {
+    const dx = x - spots[i], dz = z - spots[i + 1];
+    if (!(dx < reach && dx > -reach && dz < reach && dz > -reach)) continue;
+    const d = Math.hypot(dx, dz);
+    if (d >= reach) continue;
+    if (d < 1e-9) x = spots[i] + reach;
+    else {
+      x = spots[i] + (dx / d) * reach;
+      z = spots[i + 1] + (dz / d) * reach;
+    }
+  }
+  return { x, z };
+}
+
 /**
  * Knock over every pedestrian a moving car is touching. They are thrown a
  * little way in the car's direction of travel, further the faster it is
@@ -566,7 +596,8 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
   const adj: number[][] = [];
   // each edge's sides, by the roads that make it (the latest held road's side), and how many roads make each point
   // a town street's
-  const edgeSides = new Map<string, { road: string; side: number }[]>();
+  const edgeSides = new Map<number, { road: string; side: number }[]>();
+  let version = 0;
   const streetCount = new Map<number, number>();
   const held = new Map<string, { edges: [number, number, number][]; streets: number[] }>();
   let streets: number[] | undefined;
@@ -660,7 +691,7 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
     }
     return found.best;
   };
-  const edgeKey = (a: number, b: number) => `${Math.min(a, b)}_${Math.max(a, b)}`;
+  const edgeKey = (a: number, b: number) => (a < b ? a * 67108864 + b : b * 67108864 + a); // (2^26 points of each)
   const through = (ax: number, az: number, bx: number, bz: number) => {
     if (!inside) return false;
     const key = `${ax},${az},${bx},${bz}`;
@@ -708,11 +739,13 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
       }
     }
     held.set(road.id, mine);
+    version++;
   };
   const remove = (id: string) => {
     const mine = held.get(id);
     if (!mine) return;
     held.delete(id);
+    version++;
     for (const [a, b] of mine.edges) {
       const k = edgeKey(a, b);
       const by = edgeSides.get(k);
@@ -736,6 +769,9 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
   const graph: WalkGraph = {
     get count() {
       return xs.length;
+    },
+    get version() {
+      return version;
     },
     get streets() {
       return (streets ??= [...streetCount.keys()].filter((n) => adj[n].length > 0));

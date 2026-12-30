@@ -125,26 +125,49 @@ const REACH = DRIVERS[1] - CROSSHEAD;
 /** The rod from the crosshead back to the middle wheels, its front end at the middle. */
 const connecting = (s: number): Bit[] => [box(0.05, 0.12, REACH, s * (RODS + 0.07), 0, REACH / 2, STEEL), box(0.16, 0.2, 0.22, s * (RODS + 0.02), 0, 0, STEEL)];
 
+/** How many of an engine's bits are put together at a time. */
+const BITS = 8;
 /** The engine: `standing`, its wheels and rods as part of it; and `turning`, the same ones to go round, hidden. */
 export function steamEngine(): THREE.Group {
+  const making = steamEngineBit();
+  for (;;) {
+    const bit = making.next();
+    if (bit.done) return bit.value;
+  }
+}
+/** The same, a bit at a time. */
+export function* steamEngineBit(): Generator<void, THREE.Group> {
   const g = new THREE.Group();
-  g.add(inOne(body(), "engine"));
+  const all = body(), some: THREE.Mesh[] = [];
+  for (let k = 0; k < all.length; k += BITS) {
+    some.push(inOne(all.slice(k, k + BITS), "engine"));
+    yield;
+  }
+  g.add(new THREE.Mesh(mergeGeometries(some.map((m) => m.geometry))!, coat));
+  g.children[0].name = "engine";
+  g.children[0].castShadow = true;
+  yield;
   g.userData.chimney = CHIMNEY; // (where steam.ts lets it out)
   const turning = new THREE.Group();
   turning.name = "turning";
-  DRIVERS.forEach((z) => {
-    const m = inOne([...wheel(WHEEL, -GAUGE, PIN[-1]), ...wheel(WHEEL, GAUGE, PIN[1])], "drivers");
+  // (the three pairs of them the same)
+  const drivers = inOne([...wheel(WHEEL, -GAUGE, PIN[-1]), ...wheel(WHEEL, GAUGE, PIN[1])], "drivers");
+  for (const z of DRIVERS) {
+    const m = drivers.clone();
     m.position.set(0, WHEEL, z);
     turning.add(m);
-  });
+  }
+  yield;
   for (const s of [-1, 1] as const) {
     const rod = inOne(coupling(s), "coupling"), con = inOne(connecting(s), "connecting");
     turning.add(rod, con);
+    yield;
   }
   const small = inOne([...wheel(SMALL, -GAUGE), ...wheel(SMALL, GAUGE)], "trailers");
   small.position.set(0, SMALL, TRAILER);
   turning.add(small);
   g.add(turning);
+  yield;
   // (the same, stood still, in one: from far off nobody can tell)
   roll(turning, 0);
   turning.updateMatrixWorld(true);

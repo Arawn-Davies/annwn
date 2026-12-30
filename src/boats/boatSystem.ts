@@ -25,6 +25,9 @@ export const launched = (boat: Boat, me: { x: number; z: number }): string => {
   return `${name[0].toUpperCase()}${name.slice(1)} · ${Math.round(Math.hypot(boat.x - me.x, boat.z - me.z))} m away`;
 };
 
+/** Metres off that a boat's stepped. */
+const ROCKS = 1500;
+
 /**
  * The boats at their moorings, the web game's and the port's alike: drawn (added by `add`: the scene, or the
  * port's movers), each stepped every frame (the one you're in by your input, the rest lying where they are,
@@ -78,15 +81,16 @@ export function createBoats(add: (o: THREE.Object3D) => void) {
       }
       return best;
     },
-    /** Step them all: `boarded` the one you're in (-1: none), steered by `input`; `surface` the water's level. */
-    step(dt: number, t: number, minutes: number, surface: (x: number, z: number) => number | undefined, boarded: number, input: { throttle: number; steer: number }): "grounded" | undefined {
+    /** Step them all, those near `near` if it's given: `boarded` the one you're in (-1: none), steered by `input`; `surface` the water's level. */
+    step(dt: number, t: number, minutes: number, surface: (x: number, z: number) => number | undefined, boarded: number, input: { throttle: number; steer: number }, near?: { x: number; z: number }): "grounded" | undefined {
       const wind = windAt(minutes);
       let out: "grounded" | undefined;
       stroke += dt * 2.5 * Math.abs(input.throttle);
       for (const [i, entry] of list.entries()) {
         const { boat, mesh } = entry;
         mesh.visible = i === boarded || (!sunk(entry) && !entry.taken); // (taken: another player's off in it)
-        if (!mesh.visible) continue;
+        // (nor one too far off to be seen to rock: it's as it was when you come back to it)
+        if (!mesh.visible || (near && i !== boarded && Math.hypot(boat.x - near.x, boat.z - near.z) > ROCKS)) continue;
         const r = stepBoat(boat, i === boarded ? input : { throttle: 0, steer: 0 }, dt, surface, wind, t);
         if (i === boarded) out = r;
         mesh.position.set(boat.x, boat.y, boat.z);

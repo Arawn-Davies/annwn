@@ -35,7 +35,7 @@ else()
 endif()
 
 add_library(core STATIC
-  core/src/app.cpp core/src/body.cpp core/src/cloudnoise.cpp core/src/clouds.cpp core/src/distant.cpp core/src/dress.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/mapfiles.cpp core/src/mapshapes.cpp core/src/mixer.cpp core/src/net.cpp core/src/onefile.cpp core/src/pack.cpp core/src/pictures.cpp core/src/plants.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/skirt.cpp core/src/tailor.cpp core/src/threads.cpp core/src/splash.cpp core/src/text.cpp core/src/together.cpp core/src/throng.cpp core/src/underfoot.cpp core/src/underpass.cpp
+  core/src/app.cpp core/src/body.cpp core/src/cloudnoise.cpp core/src/clouds.cpp core/src/distant.cpp core/src/dress.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/mapfiles.cpp core/src/mapshapes.cpp core/src/mixer.cpp core/src/net.cpp core/src/onefile.cpp core/src/moverwalk.cpp core/src/pack.cpp core/src/people.cpp core/src/pictures.cpp core/src/plants.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/skirt.cpp core/src/tailor.cpp core/src/threads.cpp core/src/splash.cpp core/src/text.cpp core/src/together.cpp core/src/throng.cpp core/src/underfoot.cpp core/src/underpass.cpp
   ${GLAD_SOURCE})
 if(ARDUDWY_DESKTOP_GL)
   target_compile_definitions(core PUBLIC ARDUDWY_DESKTOP_GL)

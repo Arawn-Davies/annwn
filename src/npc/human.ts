@@ -4,7 +4,7 @@ import { createLocomotion } from "./locomotion";
 import type { At } from "./body";
 import { BAR, type Grip, heldHand, looseHand } from "./hands";
 import { type Tailored, crowdJob, likenessFrom, shaggyFrom } from "./tailor";
-import { type Likeness, limpInto, partInto, poseAt, strideAt } from "./likeness";
+import { type Likeness, limpInto, partInto } from "./likeness";
 import { SHAGGY, coloursOf, dealerLook, serviceLook, streetLook } from "./looks";
 import type { Ragdoll } from "./ragdoll";
 import { createThrong } from "./throng";
@@ -18,6 +18,7 @@ import { eryri } from "../render/eryri";
 import { COMES_OFF, GONE, HANGS, TORSO, severedMatrix } from "./severed";
 import { type Outfit, accessories, chested, face, facialFeatures, hair } from "./wardrobe";
 import { type Pedestrian, type WalkGraph, pedestrianPoseInto, type PedestrianPose } from "./pedestrians";
+import { FOOT_Y, type Hands, ROW, WAS_X, WAS_Z, createWalkers, footing, newRow, strode } from "./walkers";
 
 /**
  * Plain human figures: head and hair, torso, arms and legs, about 1.77 m tall,
@@ -664,7 +665,7 @@ export function pedestrianLook(seed: number): Appearance {
   return a;
 }
 
-export function createCrowd(capacity: number, detailed = eryri(), addClose?: (group: THREE.Group) => void, tailored?: Tailored) {
+export function createCrowd(capacity: number, detailed = eryri(), addClose?: (group: THREE.Group) => void, tailored?: Tailored, hands?: Hands) {
   const group = new THREE.Group();
   group.name = "crowd";
   const cap = Math.max(capacity, 1);
@@ -684,11 +685,10 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
   const throng = addClose ? createThrong() : undefined;
   /** Who each looks like (looks.ts; -1, nobody that's made), and their own colours. */
   const identity = new Int16Array(cap).fill(-1), own = new Float64Array(cap * 4);
-  /** How each is walking: kept by who they are, not which place they're in. */
-  const walks = new WeakMap<Pedestrian, { x: number; z: number; speed: number; cycle: number; /** The ground where it was last looked for, and the looks since. */ gx: number; gz: number; gy: number; looks: number }>();
-  /** Metres off that somebody's footing is looked for only every FOOTING metres, not at each step; and the frames that
-   * anybody's is kept at most (the ground may change under them). */
-  const FOOTING_FAR = 45, FOOTING = 0.3, FOOTING_KEPT = 30;
+  /** How each is walking (walkers.ts): kept by who they are, not which place they're in. */
+  const walks = new WeakMap<Pedestrian, Float64Array>();
+  /** The native game's hands, if it lends them: they draw whoever's as they'd ordinarily be. */
+  const walkers = hands && throng ? createWalkers(cap, hands) : undefined;
   // the one being made: seconds of work on a slow machine, so a few milliseconds of it a frame, unless there's a thread for it
   let making: { id: number; job: Job<Likeness> } | undefined;
   const MAKING = 3;
@@ -854,12 +854,11 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
   /** Somebody drawn as they are, in one piece or several: false if there's no room for them. */
   const asThemselves = (i: number, id: number, who: Pedestrian, pose: PedestrianPose, away: number, groundHeight: (x: number, z: number, who?: Pedestrian) => number, dt: number): boolean => {
     const cloth = own.subarray(4 * i, 4 * i + 4), scale = (who.scale ?? 1) * sizes[3 * i + 1], { rag } = pose;
-    let walk = walks.get(who);
-    if (!walk) walks.set(who, (walk = { x: pose.x, z: pose.z, speed: 0, cycle: (i * 0.37) % 1, gx: NaN, gz: NaN, gy: 0, looks: i % FOOTING_KEPT }));
-    const moved = Math.hypot(pose.x - walk.x, pose.z - walk.z);
-    walk.x = pose.x;
-    walk.z = pose.z;
+    let walk = walkers?.row(who) ?? walks.get(who);
+    if (!walk) walks.set(who, (walk = newRow(new Float64Array(ROW), i, pose.x, pose.z)));
     if (rag) {
+      walk[WAS_X] = pose.x;
+      walk[WAS_Z] = pose.z;
       let rig = rigs.get(id);
       if (!rig) {
         rigs.set(id, (rig = buildHumanFigure(0, true, true)));
@@ -889,33 +888,26 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
       }
       return true;
     }
-    if (dt > 0) walk.speed += ((moved < 3 ? moved / dt : 0) - walk.speed) * (1 - Math.exp(-8 * dt));
-    const gun = who.gun, speed = pose.fallen ? 0 : walk.speed;
-    if (moved < 3 && speed >= 0.12) walk.cycle = (walk.cycle + Math.min(1.95 * dt, moved / (strideAt(speed, !!gun) * scale))) % 1;
-    const gone = Math.abs(pose.x - walk.gx) + Math.abs(pose.z - walk.gz); // (NaN the first time: looked for)
-    if (!(gone <= (away > FOOTING_FAR ? FOOTING : 0)) || ++walk.looks >= FOOTING_KEPT) {
-      if (walk.looks >= FOOTING_KEPT) walk.looks = 0;
-      walk.gx = pose.x;
-      walk.gz = pose.z;
-      walk.gy = groundHeight(pose.x, pose.z, who);
-    }
+    const gun = who.gun, held = gun && pose.fallen === 0 ? (who.aims ? "aims" : "carries") : undefined;
+    const at = strode(walk, pose.x, pose.z, dt, scale, !pose.fallen, !!gun, held);
+    if (footing(walk, pose.x, pose.z, away)) walk[FOOT_Y] = groundHeight(pose.x, pose.z, who);
     if (pose.fallen) {
-      pos.set(pose.x, walk.gy + LIE_LIFT * pose.fallen, pose.z);
+      pos.set(pose.x, walk[FOOT_Y] + LIE_LIFT * pose.fallen, pose.z);
       quat.copy(turn.setFromAxisAngle(up, pose.heading)).multiply(tip.setFromAxisAngle(across, (-Math.PI / 2) * pose.fallen));
       place.compose(pos, quat, size.setScalar(scale));
     } else {
       // (on their feet, only turned about the upright: the same matrix, written straight in)
       const s = Math.sin(pose.heading) * scale, c = Math.cos(pose.heading) * scale;
-      place.set(c, 0, s, pose.x, 0, scale, 0, walk.gy, -s, 0, c, pose.z, 0, 0, 0, 1);
+      place.set(c, 0, s, pose.x, 0, scale, 0, walk[FOOT_Y], -s, 0, c, pose.z, 0, 0, 0, 1);
     }
-    const held = gun && pose.fallen === 0 ? (who.aims ? "aims" : "carries") : undefined;
-    return throng!.put(id, place, poseAt(speed, walk.cycle, held), cloth, away, !!held);
+    return throng!.put(id, place, at, cloth, away, !!held);
   };
 
   return {
     group,
     /** Everybody who's drawn as themselves: a group to put in the scene, or for the native renderer to take. */
     throng,
+    walkers,
     capacity: cap,
     dress,
     /** Pose everyone; those beyond `range` of the viewer are not drawn. Returns how many are drawn. */
@@ -939,7 +931,11 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
       for (const mesh of Object.values(guns)) mesh.count = 0;
       stumps.count = 0;
       if (great) great.figure.group.visible = false;
-      for (let i = 0; i < count; i++) {
+      // (those the native side's drawn are done with; the others, and all of them in the web game, are drawn here)
+      const left = walkers ? hands!.draw(peds, walkers.of, walkers.rows, identity, own, sizes, throng!.made, groundHeight, viewerX, viewerZ, range, _dt, walkers.left) : count;
+      if (walkers) themselves = walkers.left[left];
+      for (let n = 0; n < left; n++) {
+        const i = walkers ? walkers.left[n] : n;
         const pose = pedestrianPoseInto(peds[i], graph, POSE);
         const near = Math.hypot(pose.x - viewerX, pose.z - viewerZ) <= range;
         if (!near) {

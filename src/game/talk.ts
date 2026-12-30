@@ -2,7 +2,7 @@ import { PRICES, deal, dealerOffer } from "../items/dealers";
 import { type Habit, substance } from "../items/substances";
 import { type Actor, alarm } from "../npc/behaviour";
 import { type Mind, type Tree, stopTree, treeFor } from "../npc/dialogue";
-import { type WalkGraph, pedestrianPose } from "../npc/pedestrians";
+import { type WalkGraph, pedestrianPose, wellOff } from "../npc/pedestrians";
 import { CRIME, type Crime, FINE, STOPPED } from "../combat/wanted";
 import type { Character } from "../region/api";
 import { characterAttacks } from "../region/characters";
@@ -143,7 +143,7 @@ export function nearestDealer(d: StreetTalk, x: number, z: number): number | und
   let bestD = DEALER_REACH;
   for (const i of d.dealers) {
     const p = d.people[i];
-    if (!p || p.down) continue;
+    if (!p || p.down || wellOff(p, d.graph, x, z, DEALER_REACH)) continue;
     const at = pedestrianPose(p, d.graph);
     const dist = Math.hypot(at.x - x, at.z - z);
     if (dist <= bestD) {

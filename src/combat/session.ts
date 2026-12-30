@@ -352,6 +352,18 @@ export function createCombat(opts: {
     return false;
   };
   /** Whoever's alight burns, till it's out: burnt out, or in the water. */
+  /** Everybody with something the matter with them (the police, and anyone down, alight, frightened or angry), looked for once a
+   * frame: nearly all of a county's people are only out walking, and going over them for each thing in turn was most of this. */
+  let stirred: Actor[] | undefined;
+  const astir = (): Actor[] => {
+    if (stirred) return stirred;
+    stirred = [];
+    for (let i = 0, n = actors.length; i < n; i++) {
+      const a = actors[i];
+      if (a.police || a.down || a.mood || a.alight) stirred.push(a);
+    }
+    return stirred;
+  };
   const stepBurning = (dt: number, now: number) => {
     if (opts.inFire && controls.mode() === "walk" && opts.inFire(controls.player())) lightYou("Burned to death");
     if (ablaze) {
@@ -363,7 +375,7 @@ export function createCombat(opts: {
       ablaze.fire = opts.blaze?.({ x, y, z }, ablaze.left, ablaze.fire);
       if (ablaze.left <= 0) ablaze = undefined;
     }
-    for (const a of actors) {
+    for (const a of astir()) {
       if (!a.alight) continue;
       const p = pedestrianPose(a, graph), y = footing(a, p.x, p.z);
       if (soaked(y, opts.water?.(p.x, p.z))) a.alight.left = 0;
@@ -947,7 +959,8 @@ export function createCombat(opts: {
         if (retired) actors.forEach((a, i) => a.police && dress(a, i));
       }
       // they turn out in proportion to the wanted level, out of what's pulled up by you if there's any of them in it
-      const after = actors.filter((a) => a.police && !a.post && !a.down && !a.theirs); // (one knocked out is no use to the chase)
+      stirred = undefined;
+      const after = astir().filter((a) => a.police && !a.post && !a.down && !a.theirs); // (one knocked out is no use to the chase)
       const turnOut = airborne ? TURN_OUT[0] : TURN_OUT[wanted.level], wantedPolice = turnOut[0] + turnOut[1] + turnOut[2];
       const due = wantedPolice > searched.wanted || Math.abs(now - searched.at) >= POLICE_SEARCH;
       if (wantedPolice < searched.wanted) searched.wanted = wantedPolice;
@@ -959,6 +972,7 @@ export function createCombat(opts: {
             if (actors.length >= crowd.capacity) return;
             if (sort) a.service = sort;
             actors.push(a);
+            stirred = undefined;
             dress(a, actors.length - 1);
             short--;
           };
@@ -990,10 +1004,11 @@ export function createCombat(opts: {
         });
         if (far.length) {
           for (let i = actors.length - 1; i >= 0; i--) if (far.includes(actors[i])) actors.splice(i, 1);
+          stirred = undefined;
           actors.forEach((a, i) => a.police && dress(a, i));
         }
       }
-      const allPolice = actors.filter((a) => a.police && !a.post && !a.theirs);
+      const allPolice = astir().filter((a) => a.police && !a.post && !a.theirs);
       if (wanted.level === 0 && allPolice.length > 0) {
         const stillNear = allPolice.some((a) => {
           const at = pedestrianPose(a, graph);
@@ -1001,6 +1016,7 @@ export function createCombat(opts: {
         });
         if (!stillNear) {
           for (let i = actors.length - 1; i >= 0; i--) if (actors[i].police && !actors[i].post && !actors[i].theirs) actors.splice(i, 1);
+          stirred = undefined;
         }
       }
 
@@ -1008,7 +1024,7 @@ export function createCombat(opts: {
       const before = player.health;
       let shotAt = false;
       youBelow = !!opts.under?.holds(me.x, me.z, me.y);
-      stepBehaviour(actors, graph, player, dt, now, clear, airborne ? () => false : (x, z, youX, youZ, a) => seesYou(a, x, z, youX, youZ), (e: CombatEvent) => {
+      stepBehaviour(astir(), graph, player, dt, now, clear, airborne ? () => false : (x, z, youX, youZ, a) => seesYou(a, x, z, youX, youZ), (e: CombatEvent) => {
         if (e.kind === "shot") {
           if (e.hit) shotAt = true;
           const y0 = (e.who ? footing(e.who, e.x, e.z) : groundHeight(e.x, e.z)) + 1.4;
@@ -1025,7 +1041,7 @@ export function createCombat(opts: {
         lastCause = shotAt ? "Shot by the police" : "Beaten up";
       }
 
-      const seen = !airborne && actors.some((a) => {
+      const seen = !airborne && astir().some((a) => {
         if (!a.police || a.down) return false;
         const at = pedestrianPose(a, graph);
         return Math.hypot(at.x - player.x, at.z - player.z) <= POLICE_SIGHT && seesYou(a, at.x, at.z, player.x, player.z);

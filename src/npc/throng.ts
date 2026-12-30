@@ -66,7 +66,7 @@ function bentBy<M extends T.Material>(material: M, uniforms: Record<string, T.IU
 }
 
 /** One shape of one look: what it's drawn with for each person, besides the shape. */
-export type Piece = T.InstancedMesh<T.BufferGeometry, T.MeshStandardMaterial> & { userData: { look: number; poses: T.InstancedBufferAttribute; cloth: T.InstancedBufferAttribute } };
+export type Piece = T.InstancedMesh<T.BufferGeometry, T.MeshStandardMaterial> & { userData: { look: number; /** How finely, of those there are of it (throng.ts's REACHES), or what they carry (-1). */ level: number; poses: T.InstancedBufferAttribute; cloth: T.InstancedBufferAttribute } };
 type Kind = "skin" | "cloth" | "both" | "gun";
 const MADE_OF: Record<Kind, T.MeshStandardMaterialParameters> = { skin: { roughness: 0.61 }, cloth: { roughness: 0.82 }, both: { roughness: 0.74 }, gun: { roughness: 0.5, metalness: 0.3 } };
 
@@ -87,9 +87,15 @@ export function createThrong() {
   /** Each look's strides, for the native renderer to take (it has its own texture of them all). */
   const strides = new Map<number, Float32Array>();
   const all: Piece[] = [];
+  /** Which looks have been made, by number (the native side asks too often to be told one by one). */
+  const made = new Uint8Array(1024);
+  /** Those with somebody in them this frame. */
+  let used: Piece[] = [];
 
   return {
-    group, pieces: all, strides, moving,
+    group, pieces: all, strides, moving, made,
+    /** The pieces with somebody in them. */
+    used: (): readonly Piece[] => used,
     has: (look: number) => looks.has(look),
     /** `look`'s to be drawn from now on. */
     take(look: number, { levels, gun, poses }: Likeness) {
@@ -101,7 +107,7 @@ export function createThrong() {
         const material = new T.MeshStandardMaterial({ vertexColors: true, ...MADE_OF[kind] });
         const mesh = new T.InstancedMesh(g, bentBy(kind === "cloth" ? closeDetail(material, "twill") : material, uniforms), ROOM) as unknown as Piece;
         const own = (size: number) => { const a = new T.InstancedBufferAttribute(new Float32Array(size * ROOM), size); a.setUsage(T.DynamicDrawUsage); return a; };
-        mesh.userData = { look, poses: own(1), cloth: own(4) };
+        mesh.userData = { look, level: kind === "gun" ? -1 : level, poses: own(1), cloth: own(4) };
         g.setAttribute("aPose", mesh.userData.poses);
         g.setAttribute("aCloth", mesh.userData.cloth);
         mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -115,6 +121,7 @@ export function createThrong() {
         all.push(mesh);
         return mesh;
       };
+      made[look] = 1;
       looks.set(look, {
         levels: levels.map((pieces, k) => pieces.map((g, j) => piece(g, pieces.length === 1 ? "both" : j ? "cloth" : "skin", k))),
         gun: gun && piece(gun.shape, "gun", 1),
@@ -122,7 +129,8 @@ export function createThrong() {
     },
     /** Nobody drawn yet, this frame. */
     begin() {
-      for (const mesh of all) mesh.count = 0;
+      for (const mesh of used) mesh.count = 0;
+      used = [];
       for (const s of slots) s.used = false;
     },
     /**
@@ -137,6 +145,7 @@ export function createThrong() {
       if (level >= one.levels.length) return false;
       const add = (mesh: Piece) => {
         const n = mesh.count++;
+        if (!n) used.push(mesh);
         place.toArray(mesh.instanceMatrix.array, 16 * n);
         // (between two poses only where it's near enough to see)
         mesh.userData.poses.array[n] = pose >= 0 ? -(level < 2 ? pose : Math.floor(pose)) - 1 : -pose - 1;
@@ -172,7 +181,7 @@ export function createThrong() {
       return -at - 1;
     },
     end() {
-      for (const mesh of all) if (mesh.count) for (const a of [mesh.instanceMatrix, mesh.userData.poses, mesh.userData.cloth]) {
+      for (const mesh of used) for (const a of [mesh.instanceMatrix, mesh.userData.poses, mesh.userData.cloth]) {
         a.clearUpdateRanges();
         a.addUpdateRange(0, mesh.count * a.itemSize);
         a.needsUpdate = true;

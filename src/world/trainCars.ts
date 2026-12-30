@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CAR_LENGTH, CEILING, INNER_HALF_WIDTH, SEAT_HEIGHT, seatsIn } from "./carriage";
 import { inColour } from "../render/oneShape";
 import { type Car, PAINT, type Paint, type Stock } from "./rollingStock";
-import { steamEngine } from "./steamEngine";
+import { steamEngineBit } from "./steamEngine";
 
 /**
  * One car of a train (rollingStock.ts), its front along -Z: its body's section (straight sides, a curved roof)
@@ -16,14 +16,47 @@ import { steamEngine } from "./steamEngine";
  * draws a car were most of what a train standing beside you cost.
  */
 export function buildCar(car: Car, stock: Stock = "unit"): THREE.Group {
-  const key = `${stock}:${car.kind}:${!!car.turned}`;
-  let mould = moulds.get(key);
-  if (!mould) moulds.set(key, (mould = car.kind === "engine" ? steamEngine() : inOne(carParts(car.kind === "cab", PAINT[stock], !!car.turned))));
-  const made = mould.clone();
+  const mould = mouldOf(car, stock, Infinity)!, made = mould.clone();
   made.userData.mould = mould;
   return made;
 }
-const moulds = new Map<string, THREE.Group>();
+
+/** The mould for a sort of car, made in no more than `ms` at a time (none until it's done). */
+function mouldOf(car: Car, stock: Stock, ms: number): THREE.Group | undefined {
+  const key = `${stock}:${car.kind}:${!!car.turned}`, mould = moulds.get(key);
+  if (mould) return mould;
+  let making = begun.get(key);
+  if (!making) begun.set(key, (making = car.kind === "engine" ? steamEngineBit() : inOneBit(carParts(car.kind === "cab", PAINT[stock], !!car.turned))));
+  const from = Date.now();
+  for (;;) {
+    const bit = making.next();
+    if (bit.done) {
+      begun.delete(key);
+      moulds.set(key, bit.value);
+      return bit.value;
+    }
+    if (Date.now() - from >= ms) return undefined;
+  }
+}
+const moulds = new Map<string, THREE.Group>(), begun = new Map<string, Generator<void, THREE.Group>>();
+
+/** Milliseconds spent on moulds at a time, and the least there is from one lot to the next (so once a frame). */
+const MOULDING = 8, MOULDING_GAP = 10;
+let moulded = 0;
+/** What `buildCar` makes put into `car`, still empty: once its mould's done, a few milliseconds of it a frame. (A line's
+ * trains were all made as the first was sent out: ten sorts of car, 300 ms stood still on a PC and seconds on a console.) */
+export function fillCar(car: THREE.Group, of: Car, stock: Stock = "unit"): void {
+  if (!moulds.has(`${stock}:${of.kind}:${!!of.turned}`)) {
+    if (Date.now() - moulded < MOULDING_GAP) return;
+    const made = mouldOf(of, stock, MOULDING);
+    moulded = Date.now();
+    if (!made) return;
+  }
+  const made = buildCar(of, stock);
+  car.add(...made.children);
+  car.name = made.name;
+  Object.assign(car.userData, made.userData, { cullRadius: undefined }); // (as long as it is now: port.ts)
+}
 /** The car of a two-car diesel unit: its front one, or a coach like it. */
 export const buildTrainCar = (front: boolean): THREE.Group => buildCar({ kind: front ? "cab" : "coach", length: CAR_LENGTH });
 
@@ -31,6 +64,14 @@ const APART = new Set(["trainWindows", "trainWindowsInside", "ceilingLights", "h
 let coat: THREE.MeshStandardMaterial | undefined;
 /** All of `parts` as one shape in its own colours, but those lit or seen through. */
 export function inOne(parts: THREE.Group): THREE.Group {
+  const making = inOneBit(parts);
+  for (;;) {
+    const bit = making.next();
+    if (bit.done) return bit.value;
+  }
+}
+function* inOneBit(parts: THREE.Group): Generator<void, THREE.Group> {
+  yield;
   parts.updateMatrixWorld(true);
   const out = new THREE.Group(), some = new Map<string, { of: THREE.Material; shapes: THREE.BufferGeometry[] }>();
   const take = (m: THREE.Mesh, name: string, coloured: boolean) => {
@@ -38,12 +79,15 @@ export function inOne(parts: THREE.Group): THREE.Group {
     list.shapes.push(inColour(m, coloured));
     some.set(name, list);
   };
+  const all: THREE.Mesh[] = [];
   parts.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
+    if ((o as THREE.Mesh).isMesh) all.push(o as THREE.Mesh);
+  });
+  for (const m of all) {
     const apart = APART.has(m.name) ? m.name : APART.has(m.parent?.name ?? "") ? m.parent!.name : undefined;
     take(m, apart ?? "car", !apart);
-  });
+    yield;
+  }
   coat ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15 });
   for (const [name, { of, shapes }] of some) {
     const m = new THREE.Mesh(mergeGeometries(shapes)!, name === "car" ? coat : of);
@@ -51,6 +95,7 @@ export function inOne(parts: THREE.Group): THREE.Group {
     m.castShadow = true;
     out.add(m);
     for (const g of shapes) g.dispose();
+    yield;
   }
   return out;
 }

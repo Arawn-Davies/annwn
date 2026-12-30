@@ -16,7 +16,20 @@
 
 #include "quickjs.h"
 
+/** What somebody's asked, by name, every frame. */
+struct Script::Names {
+  JSAtom from, to, t, speed, down, free, shown, x, z, heading, scale, gun, aims;
+  void take(JSContext* ctx) {
+    from = JS_NewAtom(ctx, "from"), to = JS_NewAtom(ctx, "to"), t = JS_NewAtom(ctx, "t"), speed = JS_NewAtom(ctx, "speed"), down = JS_NewAtom(ctx, "down"), free = JS_NewAtom(ctx, "free"),
+    shown = JS_NewAtom(ctx, "shown"), x = JS_NewAtom(ctx, "x"), z = JS_NewAtom(ctx, "z"), heading = JS_NewAtom(ctx, "heading"), scale = JS_NewAtom(ctx, "scale"), gun = JS_NewAtom(ctx, "gun"), aims = JS_NewAtom(ctx, "aims");
+  }
+  void drop(JSContext* ctx) {
+    for (JSAtom a : {from, to, t, speed, down, free, shown, x, z, heading, scale, gun, aims}) JS_FreeAtom(ctx, a);
+  }
+};
+
 struct Script::Impl {
+  Names names{};
   JSRuntime* rt = nullptr;
   JSContext* ctx = nullptr;
   JSValue game = JS_UNDEFINED;
@@ -245,7 +258,8 @@ JSValue tailoredJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
 }
 
 /** A Float32Array's own numbers, to read or to write (only while the script has it: no copy). */
-float* floatsOf(JSContext* ctx, JSValueConst v, size_t& count) {
+template <typename N>
+N* numbersOf(JSContext* ctx, JSValueConst v, size_t& count) {
   size_t offset = 0, length = 0, per = 0, size = 0;
   count = 0;
   if (!JS_IsObject(v)) return nullptr;
@@ -256,17 +270,189 @@ float* floatsOf(JSContext* ctx, JSValueConst v, size_t& count) {
   }
   uint8_t* data = JS_GetArrayBuffer(ctx, &size, buf);
   JS_FreeValue(ctx, buf);
-  if (!data || per != sizeof(float)) return nullptr;
-  count = length / sizeof(float);
-  return reinterpret_cast<float*>(data + offset);
+  if (!data || per != sizeof(N)) return nullptr;
+  count = length / sizeof(N);
+  return reinterpret_cast<N*>(data + offset);
 }
 // drapeSkirt(cut, pose, position, normal) for the JS side (src/npc/skirt.ts): the last two filled in; whether they were
+/** `of`'s number of that name, NaN with none. */
+double numberOf(JSContext* ctx, JSValueConst of, JSAtom name) {
+  JSValue v = JS_GetProperty(ctx, of, name);
+  double n = NAN;
+  if (JS_IsNumber(v)) JS_ToFloat64(ctx, &n, v);
+  JS_FreeValue(ctx, v);
+  return n;
+}
+bool isObject(JSContext* ctx, JSValueConst of, JSAtom name) {
+  JSValue v = JS_GetProperty(ctx, of, name);
+  const bool is = JS_IsObject(v);
+  JS_FreeValue(ctx, v);
+  return is;
+}
+
+// crowdHands (src/npc/walkers.ts's Hands): everybody near you walked, and drawn, in one go (people.h)
+JSValue crowdStrides(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto* self = static_cast<Script*>(JS_GetContextOpaque(ctx));
+  size_t n = 0;
+  const double* table = argc > 0 ? numbersOf<double>(ctx, argv[0], n) : nullptr;
+  if (table && n == 9) self->strides = people::Strides::from(table);
+  return JS_UNDEFINED;
+}
+
+JSValue crowdWalk(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  using namespace people;
+  auto* self = static_cast<Script*>(JS_GetContextOpaque(ctx));
+  if (argc < 8) return JS_ThrowTypeError(ctx, "crowdHands.walk: eight things, not %d", argc);
+  size_t most = 0, numbers = 0, places = 0, room = 0;
+  const int32_t* of = numbersOf<int32_t>(ctx, argv[1], most);
+  double* rows = numbersOf<double>(ctx, argv[2], numbers);
+  double* spots = numbersOf<double>(ctx, argv[3], places);
+  int32_t* left = numbersOf<int32_t>(ctx, argv[7], room);
+  double nodes = 0, version = 0, dt = 0;
+  int64_t count = 0;
+  if (!of || !rows || !spots || !left || JS_GetLength(ctx, argv[0], &count) || JS_ToFloat64(ctx, &nodes, argv[4]) || JS_ToFloat64(ctx, &version, argv[5]) || JS_ToFloat64(ctx, &dt, argv[6]))
+    return JS_ThrowTypeError(ctx, "crowdHands.walk: not what it's given");
+  const Script::Names& a = self->names();
+  int todo = 0;
+  for (int64_t i = 0; i < count && size_t(i) < most && size_t(i) + 1 < room && size_t(2 * i + 1) < places; i++) {
+    if (size_t(of[i] + 1) * ROW > numbers) continue;
+    double* row = rows + of[i] * ROW;
+    JSValue p = JS_GetPropertyUint32(ctx, argv[0], uint32_t(i));
+    const auto step = [&] {
+      if (!JS_IsObject(p) || isObject(ctx, p, a.down)) return false;
+      JSValue shown = JS_GetProperty(ctx, p, a.shown);
+      bool done = false;
+      if (JS_IsObject(shown)) {
+        JSValue loose = JS_GetProperty(ctx, p, a.free);
+        double x = numberOf(ctx, shown, a.x), z = numberOf(ctx, shown, a.z);
+        if (JS_IsObject(loose)) {
+          // (moved by what they're up to, not along a way)
+          x = numberOf(ctx, loose, a.x), z = numberOf(ctx, loose, a.z);
+          row[FACING] = numberOf(ctx, loose, a.heading);
+          done = true;
+        } else if (const double from = numberOf(ctx, p, a.from); from < nodes && row[FROM] == from && row[TO] == numberOf(ctx, p, a.to) && row[VERSION] == version) {
+          double t = numberOf(ctx, p, a.t);
+          if ((done = people::walk(row, t, numberOf(ctx, p, a.speed), dt, x, z))) JS_SetProperty(ctx, p, a.t, JS_NewFloat64(ctx, t));
+          row[FACING] = row[HEADING];
+        }
+        JS_FreeValue(ctx, loose);
+        if (done) {
+          JS_SetProperty(ctx, shown, a.x, JS_NewFloat64(ctx, x));
+          JS_SetProperty(ctx, shown, a.z, JS_NewFloat64(ctx, z));
+          spots[2 * i] = row[X] = x;
+          spots[2 * i + 1] = row[Z] = z;
+        }
+      }
+      JS_FreeValue(ctx, shown);
+      return done;
+    };
+    const bool known = step();
+    row[KNOWN] = known;
+    if (!known) left[todo++] = int32_t(i);
+    JS_FreeValue(ctx, p);
+  }
+  return JS_NewInt32(ctx, todo);
+}
+
+JSValue crowdDraw(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  using namespace people;
+  auto* self = static_cast<Script*>(JS_GetContextOpaque(ctx));
+  if (argc < 13) return JS_ThrowTypeError(ctx, "crowdHands.draw: thirteen things, not %d", argc);
+  size_t most = 0, numbers = 0, n = 0, room = 0, looked = 0;
+  const int32_t* of = numbersOf<int32_t>(ctx, argv[1], most);
+  double* rows = numbersOf<double>(ctx, argv[2], numbers);
+  const int16_t* looks = numbersOf<int16_t>(ctx, argv[3], n);
+  most = std::min(most, n);
+  const double* own = numbersOf<double>(ctx, argv[4], n);
+  most = std::min(most, n / 4);
+  const float* sizes = numbersOf<float>(ctx, argv[5], n);
+  most = std::min(most, n / 3);
+  const uint8_t* made = numbersOf<uint8_t>(ctx, argv[6], looked);
+  int32_t* left = numbersOf<int32_t>(ctx, argv[12], room);
+  double at[4] = {};
+  int64_t count = 0;
+  if (!of || !rows || !looks || !own || !sizes || !made || !left || !JS_IsFunction(ctx, argv[7]) || JS_GetLength(ctx, argv[0], &count)) return JS_ThrowTypeError(ctx, "crowdHands.draw: not what it's given");
+  for (int k = 0; k < 4; k++)
+    if (JS_ToFloat64(ctx, &at[k], argv[8 + k])) return JS_EXCEPTION;
+  const auto [viewX, viewZ, range, dt] = at;
+  const Script::Names& a = self->names();
+  int todo = 0, drawn = 0;
+  bool threw = false;
+  self->crowd.clear();
+  for (int64_t i = 0; i < count && size_t(i) < most && size_t(i) + 1 < room && !threw; i++) {
+    if (size_t(of[i] + 1) * ROW > numbers) continue;
+    double* row = rows + of[i] * ROW;
+    const int look = looks[i];
+    const double x = row[X], z = row[Z], away = std::hypot(x - viewX, z - viewZ);
+    if (row[KNOWN] != 1 || look < 0 || size_t(look) >= looked || !made[look]) {
+      left[todo++] = int32_t(i);
+      continue;
+    }
+    if (!(away <= range)) continue;
+    JSValue p = JS_GetPropertyUint32(ctx, argv[0], uint32_t(i)), gun = JS_GetProperty(ctx, p, a.gun);
+    int armed = 0;
+    if (JS_IsString(gun)) {
+      JSValue aims = JS_GetProperty(ctx, p, a.aims);
+      armed = JS_ToBool(ctx, aims) > 0 ? 2 : 1;
+      JS_FreeValue(ctx, aims);
+    }
+    JS_FreeValue(ctx, gun);
+    double scale = numberOf(ctx, p, a.scale);
+    scale = (std::isnan(scale) ? 1 : scale) * sizes[3 * i + 1];
+    const double pose = stride(row, x, z, dt, scale, armed, self->strides);
+    if (footing(row, x, z, away)) {
+      JSValue args[3] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z), p};
+      JSValue y = JS_Call(ctx, argv[7], JS_UNDEFINED, 3, args);
+      if (JS_IsException(y)) threw = true;
+      else if (JS_IsNumber(y)) JS_ToFloat64(ctx, &row[FOOT_Y], y);
+      JS_FreeValue(ctx, y);
+    }
+    JS_FreeValue(ctx, p);
+    float place[16];
+    stand(place, x, row[FOOT_Y], z, row[FACING], scale);
+    if (self->crowd.put(look, place, pose, own + 4 * i, away, armed > 0)) drawn++;
+    else left[todo++] = int32_t(i);
+  }
+  if (threw) return JS_EXCEPTION;
+  left[todo] = drawn;
+  return JS_NewInt32(ctx, todo);
+}
+
+// moverHands (port.ts's MoverHands): all that moves, placed and noted for drawing (moverwalk.h)
+JSValue moversBegin(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  static_cast<Script*>(JS_GetContextOpaque(ctx))->walked.begin();
+  return JS_UNDEFINED;
+}
+JSValue moversWalk(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  double x = NAN, z = NAN;
+  if (argc < 4 || JS_ToFloat64(ctx, &x, argv[2]) || JS_ToFloat64(ctx, &z, argv[3])) return JS_ThrowTypeError(ctx, "moverHands.walk: not what it's given");
+  return static_cast<Script*>(JS_GetContextOpaque(ctx))->walked.walk(ctx, argv[0], argv[1], x, z) ? JS_UNDEFINED : JS_EXCEPTION;
+}
+JSValue moversAll(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  double x = NAN, z = NAN;
+  if (argc < 5 || JS_ToFloat64(ctx, &x, argv[3]) || JS_ToFloat64(ctx, &z, argv[4])) return JS_ThrowTypeError(ctx, "moverHands.all: not what it's given");
+  return static_cast<Script*>(JS_GetContextOpaque(ctx))->walked.all(ctx, argv[0], argv[1], argv[2], x, z) ? JS_UNDEFINED : JS_EXCEPTION;
+}
+JSValue moversBaked(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  int32_t id = 0;
+  double c[3] = {};
+  if (argc < 4 || JS_ToInt32(ctx, &id, argv[0])) return JS_UNDEFINED;
+  for (int k = 0; k < 3; k++) JS_ToFloat64(ctx, &c[k], argv[1 + k]);
+  static_cast<Script*>(JS_GetContextOpaque(ctx))->walked.baked(id, c[0], c[1], c[2]);
+  return JS_UNDEFINED;
+}
+JSValue moversForget(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  int32_t id = 0;
+  if (argc > 0 && !JS_ToInt32(ctx, &id, argv[0])) static_cast<Script*>(JS_GetContextOpaque(ctx))->walked.forget(id);
+  return JS_UNDEFINED;
+}
+
 JSValue drapeSkirtJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (argc < 4) return JS_FALSE;
   size_t n[4];
   float* a[4];
   for (int k = 0; k < 4; k++)
-    if (!(a[k] = floatsOf(ctx, argv[k], n[k]))) return JS_FALSE;
+    if (!(a[k] = numbersOf<float>(ctx, argv[k], n[k]))) return JS_FALSE;
   return JS_NewBool(ctx, n[1] == SKIRT_POSE && n[2] == n[3] && drapeSkirt(a[0], n[0], a[1], a[2], a[3], n[2]));
 }
 
@@ -287,6 +473,20 @@ Script::Script(const std::string& source, std::function<float(float, float)> flo
 #endif
     JS_SetPropertyStr(impl_->ctx, global, "tailored", JS_NewCFunction(impl_->ctx, tailoredJs, "tailored", 1));
     JS_SetPropertyStr(impl_->ctx, global, "drapeSkirt", JS_NewCFunction(impl_->ctx, drapeSkirtJs, "drapeSkirt", 4));
+    impl_->names.take(impl_->ctx);
+    JSValue hands = JS_NewObject(impl_->ctx);
+    JS_SetPropertyStr(impl_->ctx, hands, "strides", JS_NewCFunction(impl_->ctx, crowdStrides, "strides", 1));
+    JS_SetPropertyStr(impl_->ctx, hands, "walk", JS_NewCFunction(impl_->ctx, crowdWalk, "walk", 8));
+    JS_SetPropertyStr(impl_->ctx, hands, "draw", JS_NewCFunction(impl_->ctx, crowdDraw, "draw", 13));
+    JS_SetPropertyStr(impl_->ctx, global, "crowdHands", hands);
+    walked.take(impl_->ctx);
+    JSValue moving = JS_NewObject(impl_->ctx);
+    JS_SetPropertyStr(impl_->ctx, moving, "begin", JS_NewCFunction(impl_->ctx, moversBegin, "begin", 0));
+    JS_SetPropertyStr(impl_->ctx, moving, "walk", JS_NewCFunction(impl_->ctx, moversWalk, "walk", 4));
+    JS_SetPropertyStr(impl_->ctx, moving, "all", JS_NewCFunction(impl_->ctx, moversAll, "all", 5));
+    JS_SetPropertyStr(impl_->ctx, moving, "baked", JS_NewCFunction(impl_->ctx, moversBaked, "baked", 4));
+    JS_SetPropertyStr(impl_->ctx, moving, "forget", JS_NewCFunction(impl_->ctx, moversForget, "forget", 1));
+    JS_SetPropertyStr(impl_->ctx, global, "moverHands", moving);
     JSValue ls = JS_NewObject(impl_->ctx);
     JS_SetPropertyStr(impl_->ctx, ls, "getItem", JS_NewCFunction(impl_->ctx, storageGet, "getItem", 1));
     JS_SetPropertyStr(impl_->ctx, ls, "setItem", JS_NewCFunction(impl_->ctx, storageSet, "setItem", 2));
@@ -310,6 +510,8 @@ Script::Script(const std::string& source, std::function<float(float, float)> flo
   if (!JS_IsObject(impl_->game)) throw std::runtime_error("logic.js didn't define Game");
 }
 
+const Script::Names& Script::names() const { return impl_->names; }
+
 Script::~Script() {
   JSContext* ctx = impl_->ctx;
   JS_FreeValue(ctx, impl_->stepFn);
@@ -319,6 +521,8 @@ Script::~Script() {
   JS_FreeValue(ctx, impl_->menu);
   JS_FreeValue(ctx, impl_->town);
   JS_FreeValue(ctx, impl_->game);
+  impl_->names.drop(ctx);
+  walked.drop(ctx);
   JS_FreeContext(ctx);
   JS_FreeRuntime(impl_->rt);
   delete impl_;
@@ -616,6 +820,8 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
     }
     JS_FreeValue(ctx, t);
   }
+  for (auto& w : walked.draws)
+    if (!w.matrices.empty()) draws.push_back({w.id, std::move(w.matrices), std::move(w.colours), w.alpha, w.unlit});
   JSValue d = JS_GetPropertyStr(ctx, r, "draws");
   for (int k = 0, n = int(num(ctx, d, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, d, uint32_t(k));
@@ -645,8 +851,9 @@ Script::ThrongFrame Script::throngFrame() {
   if (JS_IsObject(r)) {
     f.bones = int(num(ctx, r, "bones"));
     f.moving = typedArray<float>(ctx, r, "moving");
+    f.hidden = num(ctx, r, "hidden") > 0;
     each("added", [&](JSValueConst m) {
-      f.added.push_back({int(num(ctx, m, "of")), {int(num(ctx, m, "id")), {readArrays(ctx, m), 0xffffff, 0, surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m)}, "", "", typedArray<uint8_t>(ctx, m, "bone"), typedArray<float>(ctx, m, "share")}});
+      f.added.push_back({int(num(ctx, m, "of")), int(num(ctx, m, "level")), {int(num(ctx, m, "id")), {readArrays(ctx, m), 0xffffff, 0, surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m)}, "", "", typedArray<uint8_t>(ctx, m, "bone"), typedArray<float>(ctx, m, "share")}});
     });
     each("strides", [&](JSValueConst m) { f.strides.push_back({int(num(ctx, m, "of")), typedArray<float>(ctx, m, "rows")}); });
     each("draws", [&](JSValueConst m) { f.draws.push_back({int(num(ctx, m, "id")), typedArray<float>(ctx, m, "matrices"), typedArray<float>(ctx, m, "poses"), typedArray<float>(ctx, m, "cloth")}); });
@@ -1011,6 +1218,10 @@ std::vector<Script::Mark> marksFrom(const nlohmann::json& j) {
 }  // namespace
 
 std::vector<Script::Mark> Script::mapMarks() { return marksFrom(jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "mapMarks", 0, nullptr), "[]")); }
+std::vector<Script::Mark> Script::mapMarks(float x, float z) {
+  JSValue args[2] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};
+  return marksFrom(jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "mapMarks", 2, args), "[]"));
+}
 
 std::vector<Script::Mark> Script::shopMarks() { return marksFrom(jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "shopMarks", 0, nullptr), "[]")); }
 

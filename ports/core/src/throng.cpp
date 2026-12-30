@@ -16,11 +16,13 @@ Throng::~Throng() {
   if (still_) glDeleteTextures(1, &still_);
 }
 
-void Throng::add(Script::MoverShape& given, int look) {
+void Throng::add(Script::ThrongFrame::Shape& one) {
+  Script::MoverShape& given = one.shape;
   const Geometry g = fromArrays(given.shape.arrays, 0xffffff, 0);
   if (g.empty() || !goodBones(given.bone, given.share, g.v.size())) return;
   Piece& p = pieces_[given.id];
-  p.look = look;
+  p.look = one.look;
+  p.level = one.level;
   p.shape.upload(g);
   p.shape.bend(given.bone, given.share);
   p.shape.surface = {given.shape.roughness, given.shape.metalness, given.shape.detailKind};
@@ -75,17 +77,40 @@ void Throng::take(Script::ThrongFrame& f) {
     if (had == strides_.end()) rows_ += rows;
     strides_[s.look] = row;
   }
-  for (auto& [look, shape] : f.added) add(shape, look);
+  for (auto& one : f.added) add(one);
   if (!f.moving.empty() && poses) {
     if (moving_ < 0) moving_ = poses->take(int(f.moving.size() / 12));
     poses->setRows(moving_, f.moving);
   }
   draws_ = std::move(f.draws);
+  hidden_ = f.hidden;
 }
 
-int Throng::draw(Renderer& renderer) const {
+void Throng::put(Renderer& renderer, const Piece& p, int strides, const std::vector<float>& data) const {
+  glBindBuffer(GL_ARRAY_BUFFER, p.copies);
+  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STREAM_DRAW);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  renderer.drawThrong(p.shape, p.vao, int(data.size()) / EACH, still_, {strides * Poses::PER_ROW, std::max(moving_, 0), bones_});
+}
+
+int Throng::draw(Renderer& renderer, const people::Crowd& crowd) const {
   int drawn = 0;
   std::vector<float> data;
+  // (behind you, or to the side)
+  const auto seen = [&](const float* m) { return renderer.visible(glm::vec3(m[12], m[13], m[14]) - 2.2f, glm::vec3(m[12], m[13], m[14]) + 2.2f, 1e9f); };
+  for (const int look : crowd.looks()) {
+    const auto strides = strides_.find(look);
+    if (hidden_ || strides == strides_.end()) continue;
+    for (int level = 0; level <= people::Crowd::GUN; level++) {
+      const std::vector<float>& all = crowd.at(look, level);
+      data.clear();
+      for (size_t k = 0; k + EACH <= all.size(); k += EACH)
+        if (seen(&all[k])) data.insert(data.end(), all.begin() + long(k), all.begin() + long(k) + EACH);
+      if (data.empty()) continue;
+      for (const auto& [id, p] : pieces_)
+        if (p.look == look && p.level == level) put(renderer, p, strides->second, data), drawn += int(data.size()) / EACH;
+    }
+  }
   for (const auto& d : draws_) {
     const auto it = pieces_.find(d.id);
     if (it == pieces_.end()) continue;
@@ -94,20 +119,14 @@ int Throng::draw(Renderer& renderer) const {
     if (strides == strides_.end()) continue;
     data.clear();
     for (size_t k = 0; k < d.poses.size() && (k + 1) * 16 <= d.matrices.size() && (k + 1) * 4 <= d.cloth.size(); k++) {
-      // (behind you, or to the side)
-      const glm::vec3 at(d.matrices[k * 16 + 12], d.matrices[k * 16 + 13], d.matrices[k * 16 + 14]);
-      if (!renderer.visible(at - 2.2f, at + 2.2f, 1e9f)) continue;
+      if (!seen(&d.matrices[k * 16])) continue;
       data.insert(data.end(), &d.matrices[k * 16], &d.matrices[k * 16] + 16);
       data.insert(data.end(), &d.cloth[k * 4], &d.cloth[k * 4] + 4);
       data.push_back(d.poses[k]);
     }
     if (data.empty()) continue;
-    glBindBuffer(GL_ARRAY_BUFFER, p.copies);
-    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STREAM_DRAW);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    const int count = int(data.size()) / EACH;
-    renderer.drawThrong(p.shape, p.vao, count, still_, {strides->second * Poses::PER_ROW, std::max(moving_, 0), bones_});
-    drawn += count;
+    put(renderer, p, strides->second, data);
+    drawn += int(data.size()) / EACH;
   }
   return drawn;
 }

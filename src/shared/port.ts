@@ -72,7 +72,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Road } from "../world/roads";
 import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeJob, spawnPedestrians, stepPedestrians, stranded } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
-import { CROWD_BONES } from "../npc/likeness";
+import { CROWD_BONES, REACHES } from "../npc/likeness";
 import type { Piece as ThrongPiece, Throng } from "../npc/throng";
 import { chooseDealers, dealerCorners } from "../items/dealers";
 import { CHARACTERS, makeCharacter, raiseCharacters, steerCharacter } from "../region/characters";
@@ -90,7 +90,8 @@ import { createDryKeeper } from "../world/keepDry";
 import { type Box, type Probe, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear, insideYou } from "../camera/clearView";
 import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld } from "../world/carriage";
 import { createPassengers } from "../world/passengers";
-import { avoidPedestrians } from "../npc/pedestrians";
+import { avoidPedestrians, avoidSpots, wellOff } from "../npc/pedestrians";
+import type { Hands } from "../npc/walkers";
 import { zoneTest } from "../world/reservoir";
 import { type ReservoirGate, swingGate } from "../world/reservoirGate";
 import { regionZone } from "../region/zones";
@@ -893,6 +894,8 @@ let hitPane = windowDamage();
 let townPeople: ReturnType<typeof createPeople> | undefined;
 /** The people near you (the ones walked and drawn): what you walk round (all 1,400 cost 2 ms a frame). */
 let nearPeople: Pedestrian[] = [];
+/** Where each of them is, when the native side walks them (walkers.ts), and how many. */
+let nearSpots: { at: Float64Array; count: number } | undefined;
 /** The public roads (the town's), for bringing your car to the nearest one. */
 let townRoads: Road[] = [];
 
@@ -1053,6 +1056,75 @@ let turfReach = 1; // how much of the way out there's grass now, none to all
 let turfFeet: THREE.Vector4 | undefined; // your feet in the grass, and how far off there's any (world/meadow.ts)
 const moverBent = new WeakMap<THREE.Mesh, number>(); // how each body's bones stood when they were last sent
 const moverBaked = new Map<number, THREE.Color>(); // each mover's colour when it was first sent
+/** What C++ lends the rules for all that moves: the walk below, but for what's in `sent` (ports/core/src/moverwalk.h). What
+ * it's to draw stays with it. */
+type MoverHands = {
+  begin(): void;
+  /** `root` and all that's shown under it, placed and noted for drawing. `rules` is asked for whatever it can't do itself:
+   * the number to draw it as, or -1. */
+  walk(root: THREE.Object3D, rules: (m: THREE.Mesh) => number, camX: number, camZ: number): void;
+  /** All of `movers` near enough to be seen; `radius` is half a thing's length, asked the once. */
+  all(movers: THREE.Object3D, rules: (m: THREE.Mesh) => number, radius: (c: THREE.Object3D) => number, camX: number, camZ: number): void;
+  baked(id: number, r: number, g: number, b: number): void;
+  forget(id: number): void;
+};
+const moverHands = () => (globalThis as { moverHands?: MoverHands }).moverHands;
+/** A shape's colour as it was sent. */
+function baked(id: number, colour: THREE.Color) {
+  moverBaked.set(id, colour.clone());
+  moverHands()?.baked(id, colour.r, colour.g, colour.b);
+}
+type SentShape = Shape & { id: number };
+type SentSkin = { id: number; matrices: Float32Array };
+/** A mesh's number, its shape sent if it hasn't been (or has changed), and its bones if they've moved. */
+function sent(m: THREE.Mesh, added: SentShape[], skins: SentSkin[]): number {
+  const reshaped = (m.userData.drape as (() => boolean) | undefined)?.(); // (a skirt, shaped to how its wearer stands)
+  let id = moverIds.get(m);
+  if (id === undefined) {
+    id = moverNext++;
+    moverIds.set(m, id);
+    (m as THREE.Mesh & { mover?: number }).mover = id; // (for the native side: ports/core/src/moverwalk.h)
+    added.push({ ...meshShape(m), id });
+    const mat0 = m.material as THREE.MeshStandardMaterial;
+    if (mat0?.color) baked(id, mat0.color);
+  } else if (reshaped) {
+    // (the same shape's new form, in the colour it is now)
+    added.push({ ...meshShape(m, 0, true), id });
+    const now = (m.material as THREE.MeshStandardMaterial)?.color;
+    if (now) baked(id, now);
+  }
+  const bent = m.userData.bent as { matrices: Float32Array; version: number } | undefined;
+  if (bent && moverBent.get(m) !== bent.version) {
+    moverBent.set(m, bent.version);
+    skins.push({ id, matrices: bent.matrices });
+  }
+  return id;
+}
+/** Copies that don't move (the lamps): worked out again only when they're placed again. */
+function heldStill(inst: THREE.InstancedMesh) {
+  const one = new THREE.Matrix4(), each = new THREE.Matrix4();
+  const held = inst.userData.held as { version: number; count: number; matrices: Float32Array<ArrayBuffer>; colours: Float32Array<ArrayBuffer> } | undefined;
+  if (!held || held.version !== inst.instanceMatrix.version || held.count !== inst.count) {
+    // (one that's nowhere but where its copies are, the grass: theirs, all at once)
+    const own = inst.matrixWorld.equals(NOWHERE), ms = own ? (inst.instanceMatrix.array.slice(0, inst.count * 16) as Float32Array<ArrayBuffer>) : new Float32Array(inst.count * 16);
+    for (let k = 0; k < inst.count && !own; k++) {
+      inst.getMatrixAt(k, one);
+      each.multiplyMatrices(inst.matrixWorld, one);
+      ms.set(each.elements, k * 16);
+    }
+    inst.userData.held = { version: inst.instanceMatrix.version, count: inst.count, matrices: ms, colours: inst.instanceColor ? new Float32Array(inst.instanceColor.array.subarray(0, inst.count * 3)) : new Float32Array(inst.count * 3).fill(1) };
+  }
+  return inst.userData.held as { matrices: Float32Array<ArrayBuffer>; colours: Float32Array<ArrayBuffer> };
+}
+/** Half a thing's length, from its shape the first time asked: how far off it's seen from goes by it. */
+function cullRadius(c: THREE.Object3D): number {
+  let r = c.userData.cullRadius as number | undefined;
+  if (r === undefined) {
+    const box = new THREE.Box3().setFromObject(c, false);
+    c.userData.cullRadius = r = box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length() / 2;
+  }
+  return r;
+}
 /**
  * The movers this frame: shapes not seen before (sent once), then which shapes to draw where (each
  * mesh's world matrix), grouped by shape; and, for the bodies that have moved, where their bones are now.
@@ -1065,8 +1137,8 @@ export function moversFrame(camX = NaN, camZ = NaN) {
   cullZ = camZ;
   movers.updateMatrix();
   movers.matrixWorld.copy(movers.matrix);
-  const added: (Shape & { id: number })[] = [];
-  const skins: { id: number; matrices: Float32Array }[] = [];
+  const added: SentShape[] = [];
+  const skins: SentSkin[] = [];
   const by = new Map<number, number[]>();
   const tints = new Map<number, number[]>();
   const looks = new Map<number, { alpha: number; unlit: boolean }>();
@@ -1083,25 +1155,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
       (o.userData.bend as (() => void) | undefined)?.(); // (a figure's bones, to how it stands)
       const m = o as THREE.Mesh;
       if (m.isMesh && m.geometry?.getAttribute("position")) {
-        const reshaped = (m.userData.drape as (() => boolean) | undefined)?.(); // (a skirt, shaped to how its wearer stands)
-        let id = moverIds.get(m);
-        if (id === undefined) {
-          id = moverNext++;
-          moverIds.set(m, id);
-          added.push({ ...meshShape(m), id });
-          const mat0 = m.material as THREE.MeshStandardMaterial;
-          if (mat0?.color) moverBaked.set(id, mat0.color.clone());
-        } else if (reshaped) {
-          // (the same shape's new form, in the colour it is now)
-          added.push({ ...meshShape(m, 0, true), id });
-          const now = (m.material as THREE.MeshStandardMaterial)?.color;
-          if (now) moverBaked.set(id, now.clone());
-        }
-        const bent = m.userData.bent as { matrices: Float32Array; version: number } | undefined;
-        if (bent && moverBent.get(m) !== bent.version) {
-          moverBent.set(m, bent.version);
-          skins.push({ id, matrices: bent.matrices });
-        }
+        const id = sent(m, added, skins);
         // see-through (flames, smoke): its opacity, unlit, and its colour now against the one first sent
         const mat = m.material as THREE.MeshBasicMaterial;
         looks.set(id, { alpha: mat?.transparent ? mat.opacity : 1, unlit: !!(mat as { isMeshBasicMaterial?: boolean })?.isMeshBasicMaterial });
@@ -1109,19 +1163,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
         const cols = tints.get(id) ?? [];
         const inst = m as THREE.InstancedMesh;
         if (inst.isInstancedMesh && inst.userData.still) {
-          // copies that don't move (the lamps): worked out again only when they're placed again
-          const held = inst.userData.held as { version: number; count: number; matrices: Float32Array<ArrayBuffer>; colours: Float32Array<ArrayBuffer> } | undefined;
-          if (!held || held.version !== inst.instanceMatrix.version || held.count !== inst.count) {
-            // (one that's nowhere but where its copies are, the grass: theirs, all at once)
-            const own = m.matrixWorld.equals(NOWHERE), ms = own ? (inst.instanceMatrix.array.slice(0, inst.count * 16) as Float32Array<ArrayBuffer>) : new Float32Array(inst.count * 16);
-            for (let k = 0; k < inst.count && !own; k++) {
-              inst.getMatrixAt(k, one);
-              each.multiplyMatrices(m.matrixWorld, one);
-              ms.set(each.elements, k * 16);
-            }
-            inst.userData.held = { version: inst.instanceMatrix.version, count: inst.count, matrices: ms, colours: inst.instanceColor ? new Float32Array(inst.instanceColor.array.subarray(0, inst.count * 3)) : new Float32Array(inst.count * 3).fill(1) };
-          }
-          still.set(id, inst.userData.held);
+          still.set(id, heldStill(inst));
         } else if (inst.isInstancedMesh) {
           // each copy: the mesh's place times the copy's own, in its own colour
           for (let k = 0; k < inst.count; k++) {
@@ -1154,15 +1196,24 @@ export function moversFrame(camX = NaN, camZ = NaN) {
   };
   // each thing on its own: left out when it's too far off to see (how far grows with its size: a bike
   // goes at 600 m, an airliner or a train at a few km), and only what's drawn has its matrices worked out
-  for (const c of movers.children) {
+  const hands = moverHands();
+  if (hands) {
+    const rules = (m: THREE.Mesh) => {
+      if (!m.geometry?.getAttribute("position")) return -1;
+      const id = sent(m, added, skins);
+      if (!m.userData.still || !(m as THREE.InstancedMesh).isInstancedMesh) return id;
+      const mat = m.material as THREE.MeshBasicMaterial;
+      looks.set(id, { alpha: mat?.transparent ? mat.opacity : 1, unlit: !!(mat as { isMeshBasicMaterial?: boolean })?.isMeshBasicMaterial });
+      still.set(id, heldStill(m as THREE.InstancedMesh));
+      return -1;
+    };
+    hands.begin();
+    if (mannequin?.visible) hands.walk(mannequin, rules, camX, camZ);
+    else hands.all(movers, rules, cullRadius, camX, camZ);
+  } else for (const c of movers.children) {
     if (!c.visible || (mannequin?.visible && c !== mannequin)) continue;
     if (c !== mannequin && Number.isFinite(camX)) {
-      let r = c.userData.cullRadius as number | undefined;
-      if (r === undefined) {
-        const box = new THREE.Box3().setFromObject(c, false);
-        r = box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length() / 2;
-        c.userData.cullRadius = r;
-      }
+      const r = cullRadius(c);
       const at = (c.userData.cullAt as { x: number; z: number } | undefined) ?? c.position; // (where it is, if not at its own place)
       if (Math.hypot(at.x - camX, at.z - camZ) > 600 + r * 60) continue;
     }
@@ -1180,6 +1231,8 @@ export function moversFrame(camX = NaN, camZ = NaN) {
       if (o) continue;
       moverIds.delete(mesh);
       moverBaked.delete(id);
+      hands?.forget(id);
+      delete (mesh as THREE.Mesh & { mover?: number }).mover;
       removed.push(id);
     }
   }
@@ -1190,7 +1243,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
 
 let throng: Throng | undefined;
 const throngSent = new WeakMap<ThrongPiece, number>(), stridesSent = new WeakSet<Float32Array>();
-let throngMoved = 0, throngFresh: ThrongPiece[] = [];
+let throngMoved = 0, throngKnown = 0, throngFresh: ThrongPiece[] = [];
 /**
  * The crowd this frame (src/npc/throng.ts), for the port to draw as the web game's cards do: new shapes, and each look's
  * strides, sent once; where the bones are of whoever's been thrown, when that's changed; and who's where.
@@ -1200,12 +1253,13 @@ export function throngFrame() {
   // (what's gone is the port's now: kept here as well, it's 4 MB for each of twenty looks)
   for (const m of throngFresh) for (const key of ["position", "normal", "color", "bone", "share", "takes"]) m.geometry.deleteAttribute(key);
   for (const m of throngFresh) m.geometry.setIndex(null);
-  throngFresh = throng.pieces.filter((m) => !throngSent.has(m));
+  throngFresh = throng.pieces.slice(throngKnown); // (they're only ever added)
+  throngKnown = throng.pieces.length;
   const added = throngFresh.map((m) => {
     const g = m.geometry, id = moverNext++, array = (key: string) => g.getAttribute(key).array;
     throngSent.set(m, id);
     return {
-      id, of: m.userData.look, roughness: m.material.roughness, metalness: m.material.metalness, detailKind: (m.material.userData.detailKind as number) ?? 0,
+      id, of: m.userData.look, level: m.userData.level < 0 ? REACHES.length : m.userData.level, roughness: m.material.roughness, metalness: m.material.metalness, detailKind: (m.material.userData.detailKind as number) ?? 0,
       position: array("position"), normal: array("normal"), colour: array("color"), code: array("takes"), index: g.index!.array, bone: array("bone"), share: array("share"),
     };
   });
@@ -1213,13 +1267,14 @@ export function throngFrame() {
   throng.strides.clear();
   const moving = throng.moving.version === throngMoved ? undefined : throng.moving.data;
   throngMoved = throng.moving.version;
-  const draws = mannequin?.visible ? [] : throng.pieces.filter((m) => m.count).map((m) => ({
+  const hidden = mannequin?.visible ? 1 : 0;
+  const draws = hidden ? [] : throng.used().map((m) => ({
     id: throngSent.get(m)!,
     matrices: (m.instanceMatrix.array as Float32Array).subarray(0, 16 * m.count),
     poses: (m.userData.poses.array as Float32Array).subarray(0, m.count),
     cloth: (m.userData.cloth.array as Float32Array).subarray(0, 4 * m.count),
   }));
-  return { bones: CROWD_BONES, added, strides, moving, draws };
+  return { bones: CROWD_BONES, added, strides, moving, draws, hidden };
 }
 
 /** Everything solid (the bake's solids.bin), once it's read: the walls you and everyone walk round. */
@@ -2153,7 +2208,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (kept !== clear) return kept;
     }
     // on foot, the people in the street too: you walk round them, not through them (as the web game's)
-    if (radius < 0.5 && townPeople && !indoors) clear = avoidPedestrians(clear.x, clear.z, radius, nearPeople, townPeople.graph);
+    if (radius < 0.5 && townPeople && !indoors) clear = nearSpots ? avoidSpots(clear.x, clear.z, radius, nearSpots.at, nearSpots.count) : avoidPedestrians(clear.x, clear.z, radius, nearPeople, townPeople.graph);
     return clear;
   };
   const whereabouts = createWhereabouts();
@@ -2925,7 +2980,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // the boats: the one you're in by your input, the rest at their moorings; you sat in yours
       if (boating>=0) fuelRules(theBoats().list[boating].boat,god);
       boatPull = boating >= 0 ? boatInput.throttle : 0;
-      theBoats().step(dt, clockNow, skyClock?.minutes ?? 12 * 60, (x, z) => surfaceOver(floorAt, x, z), boating, boatInput);
+      theBoats().step(dt, clockNow, skyClock?.minutes ?? 12 * 60, (x, z) => surfaceOver(floorAt, x, z), boating, boatInput, mode === "drive" ? car : walker.pos);
       boatSeat = boating >= 0 ? theBoats().seat(boating) : undefined;
       if (boatSeat) {
         walker.pos.x = boatSeat.x;
@@ -4068,6 +4123,8 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
 const PEOPLE_SLOTS = peopleAtOnce();
 /** How often (seconds) who's near is worked out again. */
 const PEOPLE_REFRESH = 0.5;
+/** Frames it takes to have looked at everybody for whoever's down. */
+const FALLEN_FRAMES = 8;
 
 /** Meshes lit after dark by the web game's own clock (trainService), which natively glow by the shader's night. */
 const GLOWS_AFTER_DARK = new Set(["ceilingLights", "trainWindows", "roomGlow"]);
@@ -4780,9 +4837,11 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
     corners.set(i, { x: c.x, z: c.z, heading: c.heading });
     peds[i].free = { x: c.x, z: c.z, heading: c.heading };
   });
-  const crowd = createCrowd(PEOPLE_SLOTS, video.engine === "eryri", group => movers.add(group), (globalThis as { tailored?: Tailored }).tailored);
+  const crowd = createCrowd(PEOPLE_SLOTS, video.engine === "eryri", group => movers.add(group), (globalThis as { tailored?: Tailored }).tailored, (globalThis as { crowdHands?: Hands }).crowdHands);
+  const { walkers } = crowd, spots: { x: number; z: number }[] = [];
   crowd.group.updateMatrixWorld(true);
   throng = crowd.throng;
+  throngKnown = 0;
   const parts = crowd.group.children as THREE.InstancedMesh[];
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
   const drawn = (x: number, z: number, who?: Pedestrian) => { if (who && levels.below(who, x, z)) return levels.floor(who, x, z, 0); const y = ground(x, z); return y + underfoot(x, z, y); }; // (what's to be seen of it: they stand and lie on that)
@@ -4794,6 +4853,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
   let since = Infinity;
   let posing = 0;
   let lived = 0; // seconds of the town so far
+  let looking = 0, fallen: Actor[] = [], found: Actor[] = []; // whoever's down, anywhere
   return {
     parts,
     peds,
@@ -4820,11 +4880,22 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
     /** Those near you, who are walked. */
     walked: () => near as Actor[],
     /** Where the people near you are (for the traffic to stop for). */
-    positions: () =>
-      near.map((p) => {
+    positions: () => {
+      if (walkers) {
+        // (the same ones every frame, moved)
+        spots.length = Math.min(spots.length, near.length);
+        for (let i = 0; i < near.length; i++) {
+          const down = near[i].down, at = (spots[i] ??= { x: 0, z: 0 });
+          at.x = down ? down.x : walkers.spots[2 * i];
+          at.z = down ? down.z : walkers.spots[2 * i + 1];
+        }
+        return spots;
+      }
+      return near.map((p) => {
         const at = pedestrianPoseInto(p, graph, { x: 0, z: 0, heading: 0, fallen: 0 } as PedestrianPose);
         return { x: at.x, z: at.z };
-      }),
+      });
+    },
     step(x: number, z: number, dt: number) {
       since += dt;
       lived += dt;
@@ -4834,8 +4905,11 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
         // who's near now, nearest first; each keeps their own clothes whichever slot they're in
         since = 0;
         const by: { i: number; d: number }[] = [];
+        const far = PEDESTRIAN_RANGE + 60;
         for (let i = 0; i < peds.length; i++) {
-          pedestrianPoseInto(peds[i], graph, pose);
+          const p = peds[i];
+          if (wellOff(p, graph, x, z, far)) continue;
+          pedestrianPoseInto(p, graph, pose);
           const d = Math.hypot(pose.x - x, pose.z - z);
           if (d <= PEDESTRIAN_RANGE + 50) by.push({ i, d });
         }
@@ -4852,11 +4926,21 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
         nearIdx = next;
         near = next.map((i) => peds[i]);
         nearPeople = near;
+        walkers?.seat(near);
       }
-      stepPedestrians(near, graph, dt, drawn, (px, pz, who) => (who && levels.kept(who, px, pz, 0.3)) || clearOf(px, pz, 0.3));
+      const kept = (px: number, pz: number, who?: Pedestrian) => (who && levels.kept(who, px, pz, 0.3)) || clearOf(px, pz, 0.3);
+      if (walkers) {
+        walkers.walk(near, graph, dt, (p) => stepPedestrians([p], graph, dt, drawn, kept));
+        nearSpots = { at: walkers.spots, count: near.length };
+      } else stepPedestrians(near, graph, dt, drawn, kept);
       // anyone knocked down further off still gets up in time (a knocked-out officer otherwise held his place
       // in the chase for ever, and no fresh police came)
-      for (const p of peds) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, drawn, (px, pz, who) => (who && levels.kept(who, px, pz, 0.3)) || clearOf(px, pz, 0.3));
+      // (looked for among everybody, some at a time)
+      for (let n = Math.ceil(peds.length / FALLEN_FRAMES); n > 0; n--) {
+        if (--looking < 0 || looking >= peds.length) (looking = peds.length - 1), (fallen = found), (found = []);
+        if (peds[looking]?.down) found.push(peds[looking]);
+      }
+      for (const p of fallen) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, drawn, kept);
       // the named characters run their haunts wherever you are (they're on the map), not only when they're near
       for (const i of named.keys()) if (!peds[i].down && near.indexOf(peds[i]) < 0) stepPedestrians([peds[i]], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
       const t = Date.now();
@@ -4900,34 +4984,39 @@ export function shopSigns(x: number, z: number): string {
   ]);
 }
 
+/** Metres each way that the corner map's marks are looked for. */
+const CORNER = 400;
 /**
  * The maps' markers (ui/mapMarkers.ts, the web game's), as JSON: [x, z, colour (sRGB hex), size, shape,
  * label?] each, for the corner map and the large map.
  */
-export function mapMarks(): string {
-  const people = townPeople;
+export function mapMarks(x?: number, z?: number): string {
+  const people = townPeople, graph = people?.graph;
+  // (for the corner map, only what's about (x, z): a county's dealers and packets four times a second were a frame in twenty)
+  const about = <P extends { x: number; z: number }>(all: readonly P[]) => (x === undefined || z === undefined ? [...all] : all.filter((p) => Math.abs(p.x - x) < CORNER && Math.abs(p.z - z) < CORNER));
+  const off = (p: Actor) => x !== undefined && z !== undefined && wellOff(p, graph!, x, z, CORNER);
   const marks = mapMarkers({
     radar: combat?.radar(),
     shops: tradeMarks(fronts),
-    packets: (loot?.pickups ?? []).filter((p) => !p.indoors).map((p) => ({ x: p.x, z: p.z, taken: p.taken, colour: `#${PACKET_COLOURS[p.id].toString(16).padStart(6, "0")}` })),
-    weapons: loot?.weaponPickups,
-    cash: loot?.cashDrops,
+    packets: about(loot?.pickups ?? []).filter((p) => !p.indoors).map((p) => ({ x: p.x, z: p.z, taken: p.taken, colour: `#${PACKET_COLOURS[p.id].toString(16).padStart(6, "0")}` })),
+    weapons: about(loot?.weaponPickups ?? []),
+    cash: about(loot?.cashDrops ?? []),
     bikes: bikes.map((b) => ({ x: b.x, z: b.z, shown: b.mesh.visible })),
     airfield: airport && airfieldData ? { x: airport.apron.x, z: airport.apron.z - 60 } : undefined,
     parkedAircraft: airport?.fleet.filter((f) => !f.craft.wrecked && f.craft.grounded).map((f) => f.craft),
-    dealers: people ? [...people.dealers].map((i) => people.peds[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, people.graph)) : [],
-    police: people ? people.peds.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, people.graph)) : [],
+    dealers: people ? [...people.dealers].map((i) => people.peds[i]).filter((p) => p && !p.down && !off(p)).map((p) => pedestrianPose(p, people.graph)) : [],
+    police: people ? people.peds.filter((a) => a.police && !a.down && !off(a)).map((a) => pedestrianPose(a, people.graph)) : [],
     named: people ? [...people.named].filter(([i]) => !people.peds[i].down && !stranded(people.peds[i], people.graph)).map(([i, c]) => ({ at: pedestrianPose(people.peds[i], people.graph), name: c.name, colour: c.map.colour })) : [],
     stations: trainService?.stations,
     busStops: busStops?.list,
     coaches: coaches?.running(),
-    trains: trainService ? trainService.trains.map((tr, k) => (tr.done ? undefined : trainService!.pose(k, 0))).filter((p): p is { x: number; z: number; heading: number } => !!p) : [],
+    trains: trainService ? trainService.trains.map((tr, k) => (tr.done || (x !== undefined && tr.near === false) ? undefined : trainService!.pose(k, 0))).filter((p): p is { x: number; z: number; heading: number } => !!p) : [],
     traffic: town?.traffic.poses(),
     flights: airport?.flights.filter((f) => f.mesh.visible).map((f) => f.plane),
     car: you?.car(),
     others: others.marks(),
   });
-  allMarks = marks;
+  if (x === undefined) allMarks = marks;
   return marksJson(theMapKey.shown(marks));
 }
 const marksJson = (marks: MapMarker[]) => JSON.stringify(marks.map((m) => [Math.round(m.x), Math.round(m.z), parseInt(m.colour.slice(1), 16), m.size, m.shape ?? "dot", m.label ?? ""]));

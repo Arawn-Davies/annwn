@@ -13,6 +13,8 @@
 #include <vector>
 
 #include "channel.h"
+#include "moverwalk.h"
+#include "people.h"
 #include "tailor.h"
 
 
@@ -330,7 +332,11 @@ class Script {
   };
   struct ThrongFrame {
     int bones = 0;
-    std::vector<std::pair<int, MoverShape>> added;
+    struct Shape {
+      int look, level;  // (as people::Crowd has them)
+      MoverShape shape;
+    };
+    std::vector<Shape> added;
     struct Strides {
       int look;
       std::vector<float> rows;
@@ -338,6 +344,7 @@ class Script {
     std::vector<Strides> strides;
     std::vector<float> moving;
     std::vector<ThrongDraw> draws;
+    bool hidden = false;  // nobody's to be drawn (you're choosing your clothes)
   };
   ThrongFrame throngFrame();
 
@@ -349,6 +356,8 @@ class Script {
     std::string shape, label;
   };
   std::vector<Mark> mapMarks();
+  /** Only what's near enough to (x, z) to be on the corner map. */
+  std::vector<Mark> mapMarks(float x, float z);
   /** The whole map's shops, for the large map (src/world/shopList.ts). */
   std::vector<Mark> shopMarks();
   /** The large map's key (src/ui/mapKey.ts): the row picked out, the one last gone to, and its rows. */
@@ -440,6 +449,13 @@ class Script {
   std::unordered_map<std::string, uint32_t> coverColours();
 
   std::function<float(float, float)> floorAt;
+  /** The people near you, walked and drawn here for the rules (people.h): how their strides are, and who's where this frame. */
+  people::Strides strides{};
+  people::Crowd crowd;
+  /** All that moves, placed and noted for drawing. */
+  MoverWalk walked;
+  struct Names;
+  const Names& names() const;
   /** The highest road, path or pavement being drawn at a place, between two heights (NaN: none there). */
   std::function<float(float, float, float, float)> drawnTop;
   /** Makes the clothes of the people you pass, if the host has a thread for it (the script makes them itself otherwise). */

@@ -13,6 +13,9 @@ import { PLAYER_SEAT, type Seat, hashOf, passengerSeats, seatInWorld } from "./c
 /** How near (m) a car must be for its passengers to be drawn. */
 export const PASSENGER_RANGE = 150;
 
+/** The most that one car's middle is from the next one's. */
+const LONGEST = 30;
+
 type Pose = { x: number; y: number; z: number; heading: number };
 
 let cloth: THREE.MeshStandardMaterial | undefined;
@@ -37,15 +40,16 @@ export function createPassengers(parent: THREE.Object3D, poolSize = 32, atOnce =
   };
   return {
     /** Seat this frame's passengers: `pose(k, car)` is where train k's car is (as its mesh is placed), and `seats` those in it. */
-    update(trains: { cars: unknown[]; service?: string; done?: boolean }[], pose: (k: number, car: number) => Pose, seats: (k: number, car: number) => Seat[], viewer: { x: number; z: number }) {
+    update(trains: { cars: unknown[]; service?: string; done?: boolean; near?: boolean }[], pose: (k: number, car: number) => Pose, seats: (k: number, car: number) => Seat[], viewer: { x: number; z: number }) {
       // the cars near enough, nearest first
       const near: { k: number; car: number; p: Pose; d: number }[] = [];
       trains.forEach((tr, k) => {
-        if (tr.done) return;
+        if (tr.done || tr.near === false) return; // (too far off to see: trainService.ts)
         for (let car = 0; car < tr.cars.length; car++) {
           const p = pose(k, car);
           const d = Math.hypot(p.x - viewer.x, p.z - viewer.z);
           if (d <= PASSENGER_RANGE) near.push({ k, car, p, d });
+          else if (!car && d > PASSENGER_RANGE + LONGEST * tr.cars.length) break; // (nor can the rest of it be)
         }
       });
       near.sort((a, b) => a.d - b.d);

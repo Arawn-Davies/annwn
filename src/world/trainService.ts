@@ -6,7 +6,7 @@ import { aheadOf, carsOf, trainLength } from "./rollingStock";
 import { FOLLOW_GAP, crowdsSight, limits, meetingInSight, resolve, sightWindow } from "./signalling";
 import { alongAfter, servicesAround, type servicesFor, timeAt } from "./timetable";
 import { turnWheels } from "./steamEngine";
-import { buildCar, buildTrainCar, lightCar } from "./trainCars";
+import { buildTrainCar, fillCar, lightCar } from "./trainCars";
 
 /** Metres: a carriage (defined with its layout). */
 export { CAR_LENGTH, buildTrainCar };
@@ -203,7 +203,7 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
             slot.owed = 0;
             slot.cars.forEach((c) => (c.visible = true));
           } else {
-            const made = cars.map((c) => buildCar(c, rail.stock));
+            const made = cars.map(() => new THREE.Group()); // (each made when it's near enough to be seen: below)
             made.forEach(add);
             trains.push({ t: placed(), cars: made, service: svc.id, order: leaves });
           }
@@ -287,6 +287,7 @@ export function createTrainService(rail: Railway, railHeight: (x: number, z: num
           g.visible = !viewer || keep(k) || Math.hypot(p.x - viewer.x, p.z - viewer.z) < SEEN;
           tr.near = c === 0 ? g.visible : tr.near || g.visible;
           if (!g.visible) return;
+          if (!g.children.length) fillCar(g, cars[c], rail.stock);
           const was = (g.userData.stoodAt ??= { x: Infinity, z: Infinity }) as { x: number; z: number };
           if (!viewer || (frame + k * 5 + c) % HEIGHT_FRAMES === 0 || Math.abs(p.x - was.x) + Math.abs(p.z - was.z) > HEIGHT_EVERY || Math.hypot(p.x - viewer.x, p.z - viewer.z) < HEIGHT_NEAR) {
             was.x = p.x;

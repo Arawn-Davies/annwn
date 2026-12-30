@@ -122,7 +122,11 @@ export function createRailways(add: (car: THREE.Group) => void) {
     },
     /** Whether (x, z) is under train `k`. */
     over(k: number, x: number, z: number): boolean {
-      const { service } = of[k].line;
+      const { line } = of[k], { service } = line;
+      // (nearly all of them are miles off: one look at where the front of it is)
+      if (trains[k].near === false) return false;
+      const front = service.pose(of[k].k, 0);
+      if (Math.hypot(front.x - x, front.z - z) > trainLength(line.rail) + 10) return false;
       return service.cars.some((c, i) => {
         const p = service.pose(of[k].k, i), fx = -Math.sin(p.heading), fz = -Math.cos(p.heading), ax = x - p.x, az = z - p.z;
         return Math.abs(ax * fx + az * fz) < c.length / 2 && Math.abs(-ax * fz + az * fx) < 1.8;

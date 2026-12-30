@@ -33,3 +33,9 @@ c++ -std=c++17 -O1 -Wall -Wextra -isystem ports/core/third_party -o ports/build/
 ports/build/tests/mapfiles
 c++ -std=c++17 -O1 -Wall -Wextra -isystem ports/core/third_party -o ports/build/tests/pictures ports/core/test/pictures_test.cpp ports/core/src/pictures.cpp ports/core/src/mapfiles.cpp ports/core/src/net.cpp ports/core/src/onefile.cpp -lz -lpthread
 ports/build/tests/pictures
+# (and the script engine, likewise)
+qjs=$(find ports/desktop/out -maxdepth 4 -path "*native*" -name libqjs.a 2>/dev/null | head -1)
+if [ -n "$qjs" ]; then
+  c++ -std=c++17 -O1 -Wall -Wextra -isystem "$(dirname "$qjs")/../quickjs-src" -o ports/build/tests/moverwalk ports/core/test/moverwalk_test.cpp ports/core/src/moverwalk.cpp "$qjs"
+  ports/build/tests/moverwalk
+fi
