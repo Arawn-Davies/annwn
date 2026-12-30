@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { type Actor, alarm, damage, newPlayer, spawnPolice, stepBehaviour } from "./behaviour";
+import { type Actor, alarm, damage, laidToRest, newPlayer, spawnPolice, stepBehaviour } from "./behaviour";
+import { clearDevastation, devastate, healDevastation, stepDevastation } from "../world/devastation";
 import { buildWalkGraph, pedestrianPose, stepPedestrians } from "./pedestrians";
 
 const road = (id: string, kind: string, points: number[], width = 4) => ({ id, kind, width, points });
@@ -137,6 +138,41 @@ test("someone knocked out stays down, then is back on their feet somewhere else,
   run([p], player, 30, 20);
   expect(p.down).toBeUndefined();
   expect(p.health).toBe(100);
+});
+
+test("the dead where a bomb's been are laid to rest, for nobody to go over again, till the place is put back", () => {
+  clearDevastation();
+  const p = person();
+  damage(p, 200, { x: 0, z: 0 }, g);
+  run([p], newPlayer(500, 0), 10);
+  devastate(p.down!.x, p.down!.z, 1000, 1000);
+  expect(laidToRest(p)).toBe(false); // (still falling, for all anyone knows)
+  run([p], newPlayer(500, 0), 20);
+  expect(p.down).toBeDefined();
+  expect(laidToRest(p)).toBe(true);
+  expect(laidToRest(p)).toBe(true);
+  expect(laidToRest(person())).toBe(false);
+  // another going off somewhere else, and its front going out, leaves them as they are
+  devastate(90000, 0, 500, 0);
+  stepDevastation(0.1);
+  expect(laidToRest(p)).toBe(true);
+  // put back: they're somebody to see to again, and get up elsewhere
+  healDevastation();
+  for (let k = 0; k < 100; k++) stepDevastation(0.1);
+  expect(laidToRest(p)).toBe(false);
+  run([p], newPlayer(500, 0), 1);
+  expect(p.down).toBeUndefined();
+  expect(p.health).toBe(100);
+  clearDevastation();
+});
+
+test("somebody only knocked out where a bomb's been isn't laid to rest", () => {
+  clearDevastation();
+  const p = person({ health: 20 });
+  p.down = { x: 0, z: 0, heading: 0, elapsed: 60, lasts: 90 };
+  devastate(0, 0, 1000, 1000);
+  expect(laidToRest(p)).toBe(false);
+  clearDevastation();
 });
 
 test("with no path 45-120 m away, police turn out from the nearest paths, never the far end of the map", () => {

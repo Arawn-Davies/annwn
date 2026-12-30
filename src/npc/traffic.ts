@@ -111,6 +111,11 @@ export type Vehicle = {
   parked: number;
   /** The height it was drawn at last (for the floor at its own height: a bridge's deck over a lane). */
   y?: number;
+  /** Its number, the same in every game on the server, and how many times it's changed hands; and where it is and whose
+   * game's driving it, if that's another player's (shared/sharedStreet.ts). */
+  id?: number;
+  times?: number;
+  theirs?: { by: string; x: number; z: number; heading: number };
   /** Shoved off its lane (rammed by an indestructible car): metres east and south of where it should be. */
   off?: { x: number; z: number };
 };
@@ -131,6 +136,7 @@ const length = (g: DriveGraph, a: number, b: number) => Math.hypot(g.x(b) - g.x(
 
 /** Where a car is, on the left of its road, and which way it faces (0 north, positive turns left). */
 export function vehiclePose(v: Vehicle, g: DriveGraph): { x: number; z: number; heading: number } {
+  if (v.theirs) return { x: v.theirs.x, z: v.theirs.z, heading: v.theirs.heading };
   const len = length(g, v.from, v.to) || 1;
   const dx = (g.x(v.to) - g.x(v.from)) / len;
   const dz = (g.z(v.to) - g.z(v.from)) / len;
@@ -145,8 +151,13 @@ export function vehiclePose(v: Vehicle, g: DriveGraph): { x: number; z: number; 
 
 /** Move every car on by `dt` seconds; `obstacles` are people (and anything else) they must not hit. */
 export function stepTraffic(vs: Vehicle[], g: DriveGraph, dt: number, rand: () => number, obstacles: { x: number; z: number }[]): void {
-  const poses = vs.map((v) => vehiclePose(v, g));
+  const poses = vs.map((v) => vehiclePose(v, g)), many = vs.length, others = obstacles.length, far = LOOK + LANE_HALF, most = LOOK * LOOK + LANE_HALF * LANE_HALF;
+  // (every car looks at every other: their places on their own, and no call for each)
+  const xs = new Float64Array(many + others), zs = new Float64Array(many + others);
+  for (let j = 0; j < many; j++) (xs[j] = poses[j].x), (zs[j] = poses[j].z);
+  for (let j = 0; j < others; j++) (xs[many + j] = obstacles[j].x), (zs[many + j] = obstacles[j].z);
   vs.forEach((v, i) => {
+    if (v.theirs) return;
     if (v.parked > 0) {
       v.parked -= dt;
       v.speed = 0;
@@ -162,20 +173,18 @@ export function stepTraffic(vs: Vehicle[], g: DriveGraph, dt: number, rand: () =
     const fz = -Math.cos(me.heading);
     // the nearest thing ahead in this lane: another car, or someone in the road
     let gap = Infinity;
-    const consider = (x: number, z: number, extra: number) => {
-      const ax = x - me.x;
-      const az = z - me.z;
-      if (ax * ax + az * az > LOOK * LOOK + LANE_HALF * LANE_HALF) return;
+    const mx = me.x, mz = me.z;
+    for (let j = 0; j < many + others; j++) {
+      const ax = xs[j] - mx;
+      if (ax > far || ax < -far) continue;
+      const az = zs[j] - mz;
+      if (az > far || az < -far || j === i || ax * ax + az * az > most) continue;
       const ahead = ax * fx + az * fz;
-      const across = Math.abs(-ax * fz + az * fx);
-      if (ahead > 0.5 && ahead < LOOK && across < LANE_HALF) gap = Math.min(gap, ahead - extra);
-    };
-    poses.forEach((p, j) => {
-      if (j === i || Math.abs(p.x - me.x) > LOOK + LANE_HALF || Math.abs(p.z - me.z) > LOOK + LANE_HALF) return;
+      if (!(ahead > 0.5 && ahead < LOOK && Math.abs(-ax * fz + az * fx) < LANE_HALF)) continue;
       // only cars going our way, or stopped, hold us up (oncoming ones are in the other lane anyway)
-      if (Math.cos(p.heading - me.heading) > 0.3 || vs[j].speed < 0.5) consider(p.x, p.z, 4);
-    });
-    for (const o of obstacles) consider(o.x, o.z, 1);
+      if (j >= many) gap = Math.min(gap, ahead - 1);
+      else if (Math.cos(poses[j].heading - me.heading) > 0.3 || vs[j].speed < 0.5) gap = Math.min(gap, ahead - 4);
+    }
     const limit = LIMIT[g.edge(v.from, v.to).kind] ?? 11;
     // no faster than a speed they could stop from, comfortably, before the gap closes
     const target = gap === Infinity ? limit : Math.min(limit, Math.sqrt(2 * BRAKE * 0.6 * Math.max(0, gap - GAP)));

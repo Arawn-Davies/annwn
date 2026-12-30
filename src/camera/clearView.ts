@@ -37,6 +37,8 @@ export type Probe = {
   solids?: { index: ObstacleIndex; spans: Spans };
   /** The ground's height. */
   ground?: (x: number, z: number) => number;
+  /** The floor where you are, in the ground's place: an underpass's. */
+  floor?: (x: number, z: number) => number;
   /** Vehicles about (one you're in, the pivot inside it, is passed over). */
   boxes?: Box[];
   /** The room you're in: its walls (flattened x, z corners) and its ceiling; the camera stays in it. */
@@ -64,18 +66,23 @@ function insidePoly(x: number, z: number, f: number[]): boolean {
   return inside;
 }
 
-/** The first t (0..1) at which the line enters the footprint's block, or Infinity. */
-function hitFootprint(a: V3, b: V3, f: number[], bottom: number, top: number): number {
-  const ts: number[] = [];
+/** Where the line goes into and out of a footprint, seen from above (t, 0..1, in pairs), or undefined if it misses it. */
+function through(a: V3, b: V3, f: number[]): number[] | undefined {
+  let ts: number[] | undefined;
   for (let i = 0, j = f.length - 2; i < f.length; j = i, i += 2) {
     const t = cross(a.x, a.z, b.x, b.z, f[j], f[j + 1], f[i], f[i + 1]);
-    if (t !== undefined) ts.push(t);
+    if (t !== undefined) (ts ??= []).push(t);
   }
   const startIn = insidePoly(a.x, a.z, f);
-  if (!ts.length && !startIn) return Infinity;
-  ts.sort((p, q) => p - q);
-  const edges = startIn ? [0, ...ts] : ts;
+  if (!ts && !startIn) return undefined;
+  const edges = (ts ?? []).sort((p, q) => p - q);
+  if (startIn) edges.unshift(0);
   if (edges.length % 2) edges.push(1);
+  return edges;
+}
+
+/** The first t (0..1) at which the line enters the footprint's block (`edges`: through()), or Infinity. */
+function hitFootprint(a: V3, b: V3, f: number[], edges: number[], bottom: number, top: number): number {
   const dy = b.y - a.y;
   for (let k = 0; k < edges.length; k += 2) {
     // (in the footprint from edges[k] to edges[k+1]: where is the line between bottom and top?)
@@ -139,6 +146,9 @@ export function clearView(pivot: V3, wanted: V3, probe: Probe): number {
   if (probe.solids) {
     const { index, spans } = probe.solids;
     eachNear(index, Math.min(pivot.x, wanted.x), Math.min(pivot.z, wanted.z), Math.max(pivot.x, wanted.x), Math.max(pivot.z, wanted.z), new Set(), (f) => {
+      // (most of what's filed round here isn't in the line at all: seen before anything's worked out about it)
+      const edges = through(pivot, wanted, f);
+      if (!edges) return;
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (let i = 0; i < f.length; i += 2) {
         x0 = Math.min(x0, f[i]); x1 = Math.max(x1, f[i]);
@@ -147,15 +157,16 @@ export function clearView(pivot: V3, wanted: V3, probe: Probe): number {
       if (x1 - x0 <= THIN && z1 - z0 <= THIN) return;
       const s = spans.get(f);
       const top = s ? s.top : probe.ground ? probe.ground((x0 + x1) / 2, (z0 + z1) / 2) + BARRIER_TOP : Infinity;
-      first = Math.min(first, hitFootprint(pivot, wanted, f, s ? s.bottom : -Infinity, top));
+      first = Math.min(first, hitFootprint(pivot, wanted, f, edges, s ? s.bottom : -Infinity, top));
     });
   }
 
-  if (probe.ground) {
+  const ground = probe.floor ?? probe.ground;
+  if (ground) {
     const n = Math.max(2, Math.ceil(len / GROUND_STEP));
     for (let k = 1; k <= n && k / n < first; k++) {
       const p = at(k / n);
-      if (p.y < probe.ground(p.x, p.z)) {
+      if (p.y < ground(p.x, p.z)) {
         first = Math.min(first, (k - 1) / n);
         break;
       }
@@ -187,9 +198,9 @@ export function clearView(pivot: V3, wanted: V3, probe: Probe): number {
   return Math.max(0, (first * len - CLEAR_GAP) / len);
 }
 
-/** The camera's reach eased: in at once, back out at EASE_OUT a second. */
+/** The camera's reach eased: in at once, back out at EASE_OUT a second (never known: there at once). */
 export function easeReach(now: number, target: number, dt: number): number {
-  return target <= now ? target : Math.min(target, now + EASE_OUT * dt);
+  return now < target ? Math.min(target, now + EASE_OUT * dt) : target;
 }
 
 /** The camera's own size, metres: kept this far off any wall beside it, so the picture's edge never cuts into one. */

@@ -4,8 +4,10 @@
 #include "files.h"
 
 #include "json.hpp"
+#include "mapfiles.h"
 
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -14,7 +16,20 @@
 
 #include "quickjs.h"
 
+/** What somebody's asked, by name, every frame. */
+struct Script::Names {
+  JSAtom from, to, t, speed, down, free, shown, x, z, heading, scale, gun, aims;
+  void take(JSContext* ctx) {
+    from = JS_NewAtom(ctx, "from"), to = JS_NewAtom(ctx, "to"), t = JS_NewAtom(ctx, "t"), speed = JS_NewAtom(ctx, "speed"), down = JS_NewAtom(ctx, "down"), free = JS_NewAtom(ctx, "free"),
+    shown = JS_NewAtom(ctx, "shown"), x = JS_NewAtom(ctx, "x"), z = JS_NewAtom(ctx, "z"), heading = JS_NewAtom(ctx, "heading"), scale = JS_NewAtom(ctx, "scale"), gun = JS_NewAtom(ctx, "gun"), aims = JS_NewAtom(ctx, "aims");
+  }
+  void drop(JSContext* ctx) {
+    for (JSAtom a : {from, to, t, speed, down, free, shown, x, z, heading, scale, gun, aims}) JS_FreeAtom(ctx, a);
+  }
+};
+
 struct Script::Impl {
+  Names names{};
   JSRuntime* rt = nullptr;
   JSContext* ctx = nullptr;
   JSValue game = JS_UNDEFINED;
@@ -223,8 +238,14 @@ JSValue tailoredJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   auto* self = static_cast<Script*>(JS_GetContextOpaque(ctx));
   int32_t id = -1;
   if (argc >= 1) JS_ToInt32(ctx, &id, argv[0]);
+  std::string look;
+  if (argc >= 2 && JS_IsString(argv[1])) {
+    const char* s = JS_ToCString(ctx, argv[1]);
+    if (s) look = s;
+    JS_FreeCString(ctx, s);
+  }
   Tailor::Clothes clothes;
-  const auto answer = self->tailor ? self->tailor->take(id, clothes) : Tailor::Answer::Never;
+  const auto answer = self->tailor ? self->tailor->take(id, look, clothes) : Tailor::Answer::Never;
   if (answer != Tailor::Answer::Ready) return answer == Tailor::Answer::NotYet ? JS_NULL : JS_FALSE;
   JSValue sent = JS_NewObject(ctx), arrays = JS_NewArray(ctx);
   for (size_t k = 0; k < clothes.arrays.size(); k++) {
@@ -237,7 +258,8 @@ JSValue tailoredJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
 }
 
 /** A Float32Array's own numbers, to read or to write (only while the script has it: no copy). */
-float* floatsOf(JSContext* ctx, JSValueConst v, size_t& count) {
+template <typename N>
+N* numbersOf(JSContext* ctx, JSValueConst v, size_t& count) {
   size_t offset = 0, length = 0, per = 0, size = 0;
   count = 0;
   if (!JS_IsObject(v)) return nullptr;
@@ -248,17 +270,189 @@ float* floatsOf(JSContext* ctx, JSValueConst v, size_t& count) {
   }
   uint8_t* data = JS_GetArrayBuffer(ctx, &size, buf);
   JS_FreeValue(ctx, buf);
-  if (!data || per != sizeof(float)) return nullptr;
-  count = length / sizeof(float);
-  return reinterpret_cast<float*>(data + offset);
+  if (!data || per != sizeof(N)) return nullptr;
+  count = length / sizeof(N);
+  return reinterpret_cast<N*>(data + offset);
 }
 // drapeSkirt(cut, pose, position, normal) for the JS side (src/npc/skirt.ts): the last two filled in; whether they were
+/** `of`'s number of that name, NaN with none. */
+double numberOf(JSContext* ctx, JSValueConst of, JSAtom name) {
+  JSValue v = JS_GetProperty(ctx, of, name);
+  double n = NAN;
+  if (JS_IsNumber(v)) JS_ToFloat64(ctx, &n, v);
+  JS_FreeValue(ctx, v);
+  return n;
+}
+bool isObject(JSContext* ctx, JSValueConst of, JSAtom name) {
+  JSValue v = JS_GetProperty(ctx, of, name);
+  const bool is = JS_IsObject(v);
+  JS_FreeValue(ctx, v);
+  return is;
+}
+
+// crowdHands (src/npc/walkers.ts's Hands): everybody near you walked, and drawn, in one go (people.h)
+JSValue crowdStrides(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto* self = static_cast<Script*>(JS_GetContextOpaque(ctx));
+  size_t n = 0;
+  const double* table = argc > 0 ? numbersOf<double>(ctx, argv[0], n) : nullptr;
+  if (table && n == 9) self->strides = people::Strides::from(table);
+  return JS_UNDEFINED;
+}
+
+JSValue crowdWalk(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  using namespace people;
+  auto* self = static_cast<Script*>(JS_GetContextOpaque(ctx));
+  if (argc < 8) return JS_ThrowTypeError(ctx, "crowdHands.walk: eight things, not %d", argc);
+  size_t most = 0, numbers = 0, places = 0, room = 0;
+  const int32_t* of = numbersOf<int32_t>(ctx, argv[1], most);
+  double* rows = numbersOf<double>(ctx, argv[2], numbers);
+  double* spots = numbersOf<double>(ctx, argv[3], places);
+  int32_t* left = numbersOf<int32_t>(ctx, argv[7], room);
+  double nodes = 0, version = 0, dt = 0;
+  int64_t count = 0;
+  if (!of || !rows || !spots || !left || JS_GetLength(ctx, argv[0], &count) || JS_ToFloat64(ctx, &nodes, argv[4]) || JS_ToFloat64(ctx, &version, argv[5]) || JS_ToFloat64(ctx, &dt, argv[6]))
+    return JS_ThrowTypeError(ctx, "crowdHands.walk: not what it's given");
+  const Script::Names& a = self->names();
+  int todo = 0;
+  for (int64_t i = 0; i < count && size_t(i) < most && size_t(i) + 1 < room && size_t(2 * i + 1) < places; i++) {
+    if (size_t(of[i] + 1) * ROW > numbers) continue;
+    double* row = rows + of[i] * ROW;
+    JSValue p = JS_GetPropertyUint32(ctx, argv[0], uint32_t(i));
+    const auto step = [&] {
+      if (!JS_IsObject(p) || isObject(ctx, p, a.down)) return false;
+      JSValue shown = JS_GetProperty(ctx, p, a.shown);
+      bool done = false;
+      if (JS_IsObject(shown)) {
+        JSValue loose = JS_GetProperty(ctx, p, a.free);
+        double x = numberOf(ctx, shown, a.x), z = numberOf(ctx, shown, a.z);
+        if (JS_IsObject(loose)) {
+          // (moved by what they're up to, not along a way)
+          x = numberOf(ctx, loose, a.x), z = numberOf(ctx, loose, a.z);
+          row[FACING] = numberOf(ctx, loose, a.heading);
+          done = true;
+        } else if (const double from = numberOf(ctx, p, a.from); from < nodes && row[FROM] == from && row[TO] == numberOf(ctx, p, a.to) && row[VERSION] == version) {
+          double t = numberOf(ctx, p, a.t);
+          if ((done = people::walk(row, t, numberOf(ctx, p, a.speed), dt, x, z))) JS_SetProperty(ctx, p, a.t, JS_NewFloat64(ctx, t));
+          row[FACING] = row[HEADING];
+        }
+        JS_FreeValue(ctx, loose);
+        if (done) {
+          JS_SetProperty(ctx, shown, a.x, JS_NewFloat64(ctx, x));
+          JS_SetProperty(ctx, shown, a.z, JS_NewFloat64(ctx, z));
+          spots[2 * i] = row[X] = x;
+          spots[2 * i + 1] = row[Z] = z;
+        }
+      }
+      JS_FreeValue(ctx, shown);
+      return done;
+    };
+    const bool known = step();
+    row[KNOWN] = known;
+    if (!known) left[todo++] = int32_t(i);
+    JS_FreeValue(ctx, p);
+  }
+  return JS_NewInt32(ctx, todo);
+}
+
+JSValue crowdDraw(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  using namespace people;
+  auto* self = static_cast<Script*>(JS_GetContextOpaque(ctx));
+  if (argc < 13) return JS_ThrowTypeError(ctx, "crowdHands.draw: thirteen things, not %d", argc);
+  size_t most = 0, numbers = 0, n = 0, room = 0, looked = 0;
+  const int32_t* of = numbersOf<int32_t>(ctx, argv[1], most);
+  double* rows = numbersOf<double>(ctx, argv[2], numbers);
+  const int16_t* looks = numbersOf<int16_t>(ctx, argv[3], n);
+  most = std::min(most, n);
+  const double* own = numbersOf<double>(ctx, argv[4], n);
+  most = std::min(most, n / 4);
+  const float* sizes = numbersOf<float>(ctx, argv[5], n);
+  most = std::min(most, n / 3);
+  const uint8_t* made = numbersOf<uint8_t>(ctx, argv[6], looked);
+  int32_t* left = numbersOf<int32_t>(ctx, argv[12], room);
+  double at[4] = {};
+  int64_t count = 0;
+  if (!of || !rows || !looks || !own || !sizes || !made || !left || !JS_IsFunction(ctx, argv[7]) || JS_GetLength(ctx, argv[0], &count)) return JS_ThrowTypeError(ctx, "crowdHands.draw: not what it's given");
+  for (int k = 0; k < 4; k++)
+    if (JS_ToFloat64(ctx, &at[k], argv[8 + k])) return JS_EXCEPTION;
+  const auto [viewX, viewZ, range, dt] = at;
+  const Script::Names& a = self->names();
+  int todo = 0, drawn = 0;
+  bool threw = false;
+  self->crowd.clear();
+  for (int64_t i = 0; i < count && size_t(i) < most && size_t(i) + 1 < room && !threw; i++) {
+    if (size_t(of[i] + 1) * ROW > numbers) continue;
+    double* row = rows + of[i] * ROW;
+    const int look = looks[i];
+    const double x = row[X], z = row[Z], away = std::hypot(x - viewX, z - viewZ);
+    if (row[KNOWN] != 1 || look < 0 || size_t(look) >= looked || !made[look]) {
+      left[todo++] = int32_t(i);
+      continue;
+    }
+    if (!(away <= range)) continue;
+    JSValue p = JS_GetPropertyUint32(ctx, argv[0], uint32_t(i)), gun = JS_GetProperty(ctx, p, a.gun);
+    int armed = 0;
+    if (JS_IsString(gun)) {
+      JSValue aims = JS_GetProperty(ctx, p, a.aims);
+      armed = JS_ToBool(ctx, aims) > 0 ? 2 : 1;
+      JS_FreeValue(ctx, aims);
+    }
+    JS_FreeValue(ctx, gun);
+    double scale = numberOf(ctx, p, a.scale);
+    scale = (std::isnan(scale) ? 1 : scale) * sizes[3 * i + 1];
+    const double pose = stride(row, x, z, dt, scale, armed, self->strides);
+    if (footing(row, x, z, away)) {
+      JSValue args[3] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z), p};
+      JSValue y = JS_Call(ctx, argv[7], JS_UNDEFINED, 3, args);
+      if (JS_IsException(y)) threw = true;
+      else if (JS_IsNumber(y)) JS_ToFloat64(ctx, &row[FOOT_Y], y);
+      JS_FreeValue(ctx, y);
+    }
+    JS_FreeValue(ctx, p);
+    float place[16];
+    stand(place, x, row[FOOT_Y], z, row[FACING], scale);
+    if (self->crowd.put(look, place, pose, own + 4 * i, away, armed > 0)) drawn++;
+    else left[todo++] = int32_t(i);
+  }
+  if (threw) return JS_EXCEPTION;
+  left[todo] = drawn;
+  return JS_NewInt32(ctx, todo);
+}
+
+// moverHands (port.ts's MoverHands): all that moves, placed and noted for drawing (moverwalk.h)
+JSValue moversBegin(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  static_cast<Script*>(JS_GetContextOpaque(ctx))->walked.begin();
+  return JS_UNDEFINED;
+}
+JSValue moversWalk(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  double x = NAN, z = NAN;
+  if (argc < 4 || JS_ToFloat64(ctx, &x, argv[2]) || JS_ToFloat64(ctx, &z, argv[3])) return JS_ThrowTypeError(ctx, "moverHands.walk: not what it's given");
+  return static_cast<Script*>(JS_GetContextOpaque(ctx))->walked.walk(ctx, argv[0], argv[1], x, z) ? JS_UNDEFINED : JS_EXCEPTION;
+}
+JSValue moversAll(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  double x = NAN, z = NAN;
+  if (argc < 5 || JS_ToFloat64(ctx, &x, argv[3]) || JS_ToFloat64(ctx, &z, argv[4])) return JS_ThrowTypeError(ctx, "moverHands.all: not what it's given");
+  return static_cast<Script*>(JS_GetContextOpaque(ctx))->walked.all(ctx, argv[0], argv[1], argv[2], x, z) ? JS_UNDEFINED : JS_EXCEPTION;
+}
+JSValue moversBaked(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  int32_t id = 0;
+  double c[3] = {};
+  if (argc < 4 || JS_ToInt32(ctx, &id, argv[0])) return JS_UNDEFINED;
+  for (int k = 0; k < 3; k++) JS_ToFloat64(ctx, &c[k], argv[1 + k]);
+  static_cast<Script*>(JS_GetContextOpaque(ctx))->walked.baked(id, c[0], c[1], c[2]);
+  return JS_UNDEFINED;
+}
+JSValue moversForget(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  int32_t id = 0;
+  if (argc > 0 && !JS_ToInt32(ctx, &id, argv[0])) static_cast<Script*>(JS_GetContextOpaque(ctx))->walked.forget(id);
+  return JS_UNDEFINED;
+}
+
 JSValue drapeSkirtJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (argc < 4) return JS_FALSE;
   size_t n[4];
   float* a[4];
   for (int k = 0; k < 4; k++)
-    if (!(a[k] = floatsOf(ctx, argv[k], n[k]))) return JS_FALSE;
+    if (!(a[k] = numbersOf<float>(ctx, argv[k], n[k]))) return JS_FALSE;
   return JS_NewBool(ctx, n[1] == SKIRT_POSE && n[2] == n[3] && drapeSkirt(a[0], n[0], a[1], a[2], a[3], n[2]));
 }
 
@@ -274,8 +468,25 @@ Script::Script(const std::string& source, std::function<float(float, float)> flo
     JSValue console = JS_NewObject(impl_->ctx);
     for (const char* name : {"log", "info", "warn", "error"}) JS_SetPropertyStr(impl_->ctx, console, name, JS_NewCFunction(impl_->ctx, consoleLog, name, 1));
     JS_SetPropertyStr(impl_->ctx, global, "console", console);
+#ifdef ARDUDWY_CONSOLE
+    JS_SetPropertyStr(impl_->ctx, global, "onConsole", JS_TRUE);  // (what it starts on: src/ui/nativeVideo.ts)
+#endif
     JS_SetPropertyStr(impl_->ctx, global, "tailored", JS_NewCFunction(impl_->ctx, tailoredJs, "tailored", 1));
     JS_SetPropertyStr(impl_->ctx, global, "drapeSkirt", JS_NewCFunction(impl_->ctx, drapeSkirtJs, "drapeSkirt", 4));
+    impl_->names.take(impl_->ctx);
+    JSValue hands = JS_NewObject(impl_->ctx);
+    JS_SetPropertyStr(impl_->ctx, hands, "strides", JS_NewCFunction(impl_->ctx, crowdStrides, "strides", 1));
+    JS_SetPropertyStr(impl_->ctx, hands, "walk", JS_NewCFunction(impl_->ctx, crowdWalk, "walk", 8));
+    JS_SetPropertyStr(impl_->ctx, hands, "draw", JS_NewCFunction(impl_->ctx, crowdDraw, "draw", 13));
+    JS_SetPropertyStr(impl_->ctx, global, "crowdHands", hands);
+    walked.take(impl_->ctx);
+    JSValue moving = JS_NewObject(impl_->ctx);
+    JS_SetPropertyStr(impl_->ctx, moving, "begin", JS_NewCFunction(impl_->ctx, moversBegin, "begin", 0));
+    JS_SetPropertyStr(impl_->ctx, moving, "walk", JS_NewCFunction(impl_->ctx, moversWalk, "walk", 4));
+    JS_SetPropertyStr(impl_->ctx, moving, "all", JS_NewCFunction(impl_->ctx, moversAll, "all", 5));
+    JS_SetPropertyStr(impl_->ctx, moving, "baked", JS_NewCFunction(impl_->ctx, moversBaked, "baked", 4));
+    JS_SetPropertyStr(impl_->ctx, moving, "forget", JS_NewCFunction(impl_->ctx, moversForget, "forget", 1));
+    JS_SetPropertyStr(impl_->ctx, global, "moverHands", moving);
     JSValue ls = JS_NewObject(impl_->ctx);
     JS_SetPropertyStr(impl_->ctx, ls, "getItem", JS_NewCFunction(impl_->ctx, storageGet, "getItem", 1));
     JS_SetPropertyStr(impl_->ctx, ls, "setItem", JS_NewCFunction(impl_->ctx, storageSet, "setItem", 2));
@@ -299,6 +510,14 @@ Script::Script(const std::string& source, std::function<float(float, float)> flo
   if (!JS_IsObject(impl_->game)) throw std::runtime_error("logic.js didn't define Game");
 }
 
+const Script::Names& Script::names() const { return impl_->names; }
+
+void Script::onThisThread() {
+  if (thread_ == std::this_thread::get_id()) return;
+  thread_ = std::this_thread::get_id();
+  JS_UpdateStackTop(impl_->rt);
+}
+
 Script::~Script() {
   JSContext* ctx = impl_->ctx;
   JS_FreeValue(ctx, impl_->stepFn);
@@ -308,6 +527,8 @@ Script::~Script() {
   JS_FreeValue(ctx, impl_->menu);
   JS_FreeValue(ctx, impl_->town);
   JS_FreeValue(ctx, impl_->game);
+  impl_->names.drop(ctx);
+  walked.drop(ctx);
   JS_FreeContext(ctx);
   JS_FreeRuntime(impl_->rt);
   delete impl_;
@@ -398,6 +619,8 @@ View Script::step(const PadInput& pad, float dt) {
   v.fallen = typedArray<float>(ctx, r, "fallen");
   v.waste = typedArray<float>(ctx, r, "waste");
   v.sight = typedArray<float>(ctx, r, "sight");
+  if (const std::string names = str(ctx, r, "names"); !names.empty())
+    for (const auto& n : nlohmann::json::parse(names)) v.names.push_back({n[0], n[1], n[2], n[3]});
   v.driving = modeName == "drive";
   if (v.driving) {
     v.beamYaw = float(num(ctx, r, "beamYaw"));
@@ -406,6 +629,28 @@ View Script::step(const PadInput& pad, float dt) {
   }
   v.flying = modeName == "pilot" || modeName == "fly";
   v.mph = float(num(ctx, r, "mph"));
+  {
+    JSValue dial = JS_GetPropertyStr(ctx, r, "dial");
+    if (JS_IsObject(dial)) v.dialStrokes = typedArray<float>(ctx, dial, "strokes"), v.dialLabels = typedArray<float>(ctx, dial, "labels");
+    JS_FreeValue(ctx, dial);
+  }
+  {
+    JSValue flight = JS_GetPropertyStr(ctx, r, "flight");
+    if (JS_IsObject(flight)) {
+      v.flightMarks = typedArray<float>(ctx, flight, "marks");
+      JSValue words = JS_GetPropertyStr(ctx, flight, "words");
+      const int n = int(num(ctx, words, "length"));
+      for (int i = 0; i < n; i++) {
+        JSValue w = JS_GetPropertyUint32(ctx, words, uint32_t(i));
+        const char* s = JS_ToCString(ctx, w);
+        v.flightWords.emplace_back(s ? s : "");
+        JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx, w);
+      }
+      JS_FreeValue(ctx, words);
+    }
+    JS_FreeValue(ctx, flight);
+  }
   {
     const double tank = num(ctx, r, "nitroTank");
     v.nitroTank = std::isnan(tank) ? -1.0f : float(tank);
@@ -536,10 +781,11 @@ static float surfaceValue(JSContext* ctx, JSValueConst m, const char* name, floa
 // silently turn every patterned surface into cloth.
 static float detailKind(JSContext* ctx, JSValueConst m) {
   const double v = num(ctx, m, "detailKind");
-  return v >= 1 && v <= 14 && v == std::floor(v) ? float(v) : 0.f;  // (the last: LAMPLIGHT's, world/lampPools.ts, and flames' and smoke's, world/fire.ts)
+  // (10 to 15: LAMPLIGHT's, world/lampPools.ts, and flames' and smoke's, world/fire.ts; 20 to 28, a room's: render/roomShade.ts; 29, a shop's goods: world/goods.ts; 30, turf: world/meadow.ts)
+  return ((v >= 1 && v <= 15) || (v >= 20 && v <= 30)) && v == std::floor(v) ? float(v) : 0.f;
 }
 
-void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed, std::vector<MoverSkin>* skins) {
+void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed, std::vector<MoverSkin>* skins, float* turf) {
   JSContext* ctx = impl_->ctx;
   JSValue args[2] = {JS_NewFloat64(ctx, camX), JS_NewFloat64(ctx, camZ)};
   JSValue r = callMethod(ctx, impl_->game, "moversFrame", 2, args);
@@ -570,6 +816,18 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
     }
     JS_FreeValue(ctx, rm);
   }
+  if (turf) {
+    JSValue t = JS_GetPropertyStr(ctx, r, "turf");  // (your feet in the grass, and how far off there's any)
+    for (uint32_t k = 0; k < 4 && JS_IsObject(t); k++) {
+      JSValue v = JS_GetPropertyUint32(ctx, t, k);
+      double n = 0;
+      if (!JS_ToFloat64(ctx, &n, v) && std::isfinite(n)) turf[k] = float(n);
+      JS_FreeValue(ctx, v);
+    }
+    JS_FreeValue(ctx, t);
+  }
+  for (auto& w : walked.draws)
+    if (!w.matrices.empty()) draws.push_back({w.id, std::move(w.matrices), std::move(w.colours), w.alpha, w.unlit});
   JSValue d = JS_GetPropertyStr(ctx, r, "draws");
   for (int k = 0, n = int(num(ctx, d, "length")); k < n; k++) {
     JSValue m = JS_GetPropertyUint32(ctx, d, uint32_t(k));
@@ -581,6 +839,33 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
   }
   JS_FreeValue(ctx, d);
   JS_FreeValue(ctx, r);
+}
+
+Script::ThrongFrame Script::throngFrame() {
+  JSContext* ctx = impl_->ctx;
+  ThrongFrame f;
+  JSValue r = callMethod(ctx, impl_->game, "throngFrame", 0, nullptr);
+  const auto each = [&](const char* name, auto&& take) {
+    JSValue list = JS_GetPropertyStr(ctx, r, name);
+    for (int k = 0, n = int(num(ctx, list, "length")); k < n; k++) {
+      JSValue m = JS_GetPropertyUint32(ctx, list, uint32_t(k));
+      take(m);
+      JS_FreeValue(ctx, m);
+    }
+    JS_FreeValue(ctx, list);
+  };
+  if (JS_IsObject(r)) {
+    f.bones = int(num(ctx, r, "bones"));
+    f.moving = typedArray<float>(ctx, r, "moving");
+    f.hidden = num(ctx, r, "hidden") > 0;
+    each("added", [&](JSValueConst m) {
+      f.added.push_back({int(num(ctx, m, "of")), int(num(ctx, m, "level")), {int(num(ctx, m, "id")), {readArrays(ctx, m), 0xffffff, 0, surfaceValue(ctx, m, "roughness", 1), surfaceValue(ctx, m, "metalness", 0), detailKind(ctx, m)}, "", "", typedArray<uint8_t>(ctx, m, "bone"), typedArray<float>(ctx, m, "share")}});
+    });
+    each("strides", [&](JSValueConst m) { f.strides.push_back({int(num(ctx, m, "of")), typedArray<float>(ctx, m, "rows")}); });
+    each("draws", [&](JSValueConst m) { f.draws.push_back({int(num(ctx, m, "id")), typedArray<float>(ctx, m, "matrices"), typedArray<float>(ctx, m, "poses"), typedArray<float>(ctx, m, "cloth")}); });
+  }
+  JS_FreeValue(ctx, r);
+  return f;
 }
 
 int Script::setSolids(const std::vector<uint8_t>& bytes, float tileSize) {
@@ -603,7 +888,7 @@ int Script::setSectors(const std::string& json, float radius) {
   return n;
 }
 
-void Script::nativeVideo(bool& eryri, int& textures, float& distance, FarReach& reach) {
+void Script::nativeVideo(bool& eryri, int& textures, float& distance, int& fps, FarReach& reach) {
   JSContext* ctx = impl_->ctx;
   JSValue r = callMethod(ctx, impl_->game, "nativeVideo", 0, nullptr);
   const char* s = JS_ToCString(ctx, r);
@@ -613,8 +898,9 @@ void Script::nativeVideo(bool& eryri, int& textures, float& distance, FarReach& 
   eryri = j.is_object() && j.value("engine", std::string()) == "eryri";
   distance = j.is_object() ? j.value("distance", 1.f) : 1.f;
   textures = j.is_object() ? j.value("textures", 1) : 1;
+  fps = j.is_object() ? std::clamp(j.value("fps", 0), 0, 240) : 0;
   reach = {};
-  if (j.is_object()) reach = {j.value("everything", false), std::clamp(j.value("wide", 1.f), 1.f, 8.f), std::clamp(j.value("blocks", 1.f), 1.f, 8.f)};
+  if (j.is_object()) reach = {j.value("clouds", true), j.value("everything", false), std::clamp(j.value("wide", 1.f), 1.f, 8.f), std::clamp(j.value("blocks", 1.f), 1.f, 8.f)};
 }
 
 void Script::nativeEryriFailed(const std::string& reason) {
@@ -652,6 +938,16 @@ bool Script::groundCut(float out[7]) {
   return std::sscanf(text.c_str(), "%f,%f,%f,%f,%f,%f,%f", &out[0], &out[1], &out[2], &out[3], &out[4], &out[5], &out[6]) == 7;
 }
 
+std::vector<float> Script::roomLight(float x, float y, float z) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[3] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, y), JS_NewFloat64(ctx, z)};
+  JSValue r = callMethod(ctx, impl_->game, "roomLightAt", 3, args);
+  std::vector<float> out;
+  if (JS_IsObject(r)) out = typedArrayOf<float>(ctx, r);
+  JS_FreeValue(ctx, r);
+  return out;
+}
+
 std::string Script::sectorUpdate(float x, float z) {
   JSContext* ctx = impl_->ctx;
   JSValue args[2] = {JS_NewFloat64(ctx, x), JS_NewFloat64(ctx, z)};
@@ -674,10 +970,19 @@ void Script::setJoins(const std::string& json) {
   JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "setJoins", 1, args));
 }
 
+void Script::setLand(const std::vector<int>& runs, float tileSize) {
+  JSContext* ctx = impl_->ctx;
+  JSValue args[2] = {JS_NewString(ctx, nlohmann::json(runs).dump().c_str()), JS_NewFloat64(ctx, tileSize)};
+  JS_FreeValue(ctx, callMethod(ctx, impl_->game, "setLand", 2, args));
+}
+
 std::string Script::joined(const std::string& kind, const std::string& text, const std::vector<Joined>& others) {
   if (others.empty()) return text;
   nlohmann::json list = nlohmann::json::array();
-  for (const Joined& o : others) list.push_back({{"x", o.x}, {"z", o.z}, {"text", o.text}});
+  for (const Joined& o : others) {
+    list.push_back({{"x", o.x}, {"z", o.z}, {"text", o.text}});
+    if (o.island) list.back()["island"] = true;
+  }
   JSContext* ctx = impl_->ctx;
   JSValue args[3] = {JS_NewString(ctx, kind.c_str()), JS_NewString(ctx, text.c_str()), JS_NewString(ctx, list.dump().c_str())};
   JSValue r = callMethod(ctx, impl_->game, "joined", 3, args);
@@ -705,6 +1010,18 @@ size_t Script::heapBytes() const {
   JS_ComputeMemoryUsage(impl_->rt, &u);
   return size_t(u.malloc_size);
 }
+
+// (asked by the engine every few thousand steps, wherever it's got to: never told to stop, which isn't safe in the middle
+// of a generator: tailor.cpp)
+static int stillStarting(JSContext*, void*) {
+  static auto last = std::chrono::steady_clock::now();
+  if (const auto now = std::chrono::steady_clock::now(); now - last > std::chrono::milliseconds(200)) {
+    mapfiles::stillWaiting();
+    last = std::chrono::steady_clock::now();
+  }
+  return 0;
+}
+void Script::starting(bool on) { JS_SetInterruptHandler(impl_->rt, on ? stillStarting : nullptr, nullptr); }
 
 void Script::cleanUpAt(size_t bytes) { JS_SetGCThreshold(impl_->rt, bytes); }
 
@@ -806,9 +1123,16 @@ void Script::createTown(const std::string& roadsJson) {
     if (count<2 || JS_ToFloat64(c,&x,values[0]) || JS_ToFloat64(c,&z,values[1])) return JS_FALSE;
     return JS_NewBool(c,self->wooded && self->wooded(float(x),float(z),count > 2 && JS_ToBool(c,values[2])));
   };
-  JSValue args[3] = {roads, JS_NewCFunction(ctx, floorAtJs, "floorAt", 2), JS_NewCFunction(ctx, wooded, "wooded", 2)};
+  auto field = [](JSContext* c, JSValueConst, int count, JSValueConst* values) -> JSValue {
+    auto* self = static_cast<Script*>(JS_GetContextOpaque(c));
+    double x=0, z=0;
+    if (count<2 || JS_ToFloat64(c,&x,values[0]) || JS_ToFloat64(c,&z,values[1])) return JS_UNDEFINED;
+    const int is = self->field ? self->field(float(x),float(z)) : -1;
+    return is < 0 ? JS_UNDEFINED : JS_NewBool(c, is == 1);
+  };
+  JSValue args[4] = {roads, JS_NewCFunction(ctx, floorAtJs, "floorAt", 2), JS_NewCFunction(ctx, wooded, "wooded", 2), JS_NewCFunction(ctx, field, "field", 2)};
   JS_FreeValue(ctx, impl_->town);
-  impl_->town = callMethod(ctx, impl_->game, "createTown", 3, args);
+  impl_->town = callMethod(ctx, impl_->game, "createTown", 4, args);
 }
 
 Script::Foliage Script::foliage() {
@@ -900,6 +1224,10 @@ std::vector<Script::Mark> marksFrom(const nlohmann::json& j) {
 }  // namespace
 
 std::vector<Script::Mark> Script::mapMarks() { return marksFrom(jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "mapMarks", 0, nullptr), "[]")); }
+std::vector<Script::Mark> Script::mapMarks(float x, float z) {
+  JSValue args[2] = {JS_NewFloat64(impl_->ctx, x), JS_NewFloat64(impl_->ctx, z)};
+  return marksFrom(jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "mapMarks", 2, args), "[]"));
+}
 
 std::vector<Script::Mark> Script::shopMarks() { return marksFrom(jsonFrom(impl_->ctx, callMethod(impl_->ctx, impl_->game, "shopMarks", 0, nullptr), "[]")); }
 
@@ -1028,6 +1356,13 @@ bool Script::wantsConsole() {
   return b;
 }
 
+bool Script::carriesOn() {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "carriesOn", 0, nullptr);
+  const bool b = JS_ToBool(impl_->ctx, r);
+  JS_FreeValue(impl_->ctx, r);
+  return b;
+}
+
 std::string Script::chatTab(const std::string& line, bool back) {
   JSValue args[2] = {JS_NewStringLen(impl_->ctx, line.data(), line.size()), JS_NewBool(impl_->ctx, back)};
   JSValue r = callMethod(impl_->ctx, impl_->game, "chatTab", 2, args);
@@ -1057,6 +1392,38 @@ std::string Script::command(const std::string& line) {
   const std::string out = s ? s : "";
   JS_FreeCString(impl_->ctx, s);
   JS_FreeValue(impl_->ctx, r);
+  return out;
+}
+
+std::string Script::toOthers(float dt) {
+  JSValue args[1] = {JS_NewFloat64(impl_->ctx, dt)};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "toOthers", 1, args);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const std::string out = s ? s : "";
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  return out;
+}
+
+void Script::othersSaid(int status, const std::string& text) {
+  JSValue args[2] = {JS_NewInt32(impl_->ctx, status), JS_NewStringLen(impl_->ctx, text.data(), text.size())};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "othersSaid", 2, args));
+}
+
+void Script::sayToAll(const std::string& line) {
+  JSValue args[1] = {JS_NewStringLen(impl_->ctx, line.data(), line.size())};
+  JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "sayToAll", 1, args));
+}
+
+std::vector<std::pair<std::string, unsigned>> Script::newLines() {
+  JSValue r = callMethod(impl_->ctx, impl_->game, "newLines", 0, nullptr);
+  const char* s = JS_ToCString(impl_->ctx, r);
+  const std::string text = s ? s : "";
+  JS_FreeCString(impl_->ctx, s);
+  JS_FreeValue(impl_->ctx, r);
+  std::vector<std::pair<std::string, unsigned>> out;
+  if (!text.empty())
+    for (const auto& l : nlohmann::json::parse(text)) out.emplace_back(l[0], l[1]);
   return out;
 }
 
@@ -1110,8 +1477,9 @@ void Script::teleport(float x, float z) {
   JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "teleport", 2, args));
 }
 
-HudView Script::hud() {
-  JSValue r = callMethod(impl_->ctx, impl_->game, "hud", 0, nullptr);
+HudView Script::hud(float dt) {
+  JSValue args[] = {JS_NewFloat64(impl_->ctx, dt)};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "hud", 1, args);
   const char* s = JS_ToCString(impl_->ctx, r);
   const nlohmann::json j = nlohmann::json::parse(s ? s : "{}");
   JS_FreeCString(impl_->ctx, s);
@@ -1131,13 +1499,21 @@ HudView Script::hud() {
     h.flightStatus = f.value("status","");
     h.flightAlert = f.value("alert",false);
   }
-  h.health = j.value("health", 100.0f);
-  h.sanity = j.value("sanity", 100.0f);
+  if (j.contains("bars"))
+    for (const auto& b : j["bars"]) h.bars.push_back({b.value("label", ""), b.value("text", ""), b.value("share", 1.f), b.value("trail", 1.f), b.value("colour", 0u), b.value("alarm", false)});
+  h.debugInfo = j.value("debugInfo", true);
+  if (j.contains("players")) {
+    const auto& p = j["players"];
+    h.title = p.value("title", "");
+    h.head = p.value("head", std::vector<std::string>{});
+    for (const auto& row : p["rows"]) h.players.push_back({row.value("cells", std::vector<std::string>{}), row.value("note", ""), row.value("you", false)});
+  }
   h.wanted = j.value("wanted", 0);
   h.maxWanted = j.value("maxWanted", 5);
   h.violent = j.value("violent", false);
-  h.cash = j.value("cash", 0.0);
-  h.weapon = j.value("weapon", "");
+  h.cash = j.value("cash", "");
+  h.held = j.value("held", "");
+  h.ammo = j.value("ammo", "");
   h.word = j.value("word", "");
   h.cause = j.value("cause", "");
   h.waypoint = j.value("waypoint", "");

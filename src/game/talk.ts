@@ -2,7 +2,7 @@ import { PRICES, deal, dealerOffer } from "../items/dealers";
 import { type Habit, substance } from "../items/substances";
 import { type Actor, alarm } from "../npc/behaviour";
 import { type Mind, type Tree, stopTree, treeFor } from "../npc/dialogue";
-import { type WalkGraph, pedestrianPose } from "../npc/pedestrians";
+import { type WalkGraph, pedestrianPose, wellOff } from "../npc/pedestrians";
 import { CRIME, type Crime, FINE, STOPPED } from "../combat/wanted";
 import type { Character } from "../region/api";
 import { characterAttacks } from "../region/characters";
@@ -69,8 +69,9 @@ export function startStreetTalk(d: StreetTalk, x: number, z: number): { who: num
   }
   const kind = p.police ? "police" : d.dealers.has(who) ? "dealer" : "local";
   const offer = dealerOffer(who);
+  if (p.theirs) p.theirs.taken = true; // (another player's game had them walking on)
   if (!p.police) p.free = { x: at.x, z: at.z, heading: Math.atan2(-(x - at.x), -(z - at.z)) }; // they stop and face you
-  return { who, node: "start", tree: treeFor(kind, who, { offer: substance(offer).name, price: PRICES[offer], mind: d.mind() }) };
+  return { who, node: "start", tree: treeFor(kind, who, { offer: substance(offer).name, price: PRICES[offer], mind: d.mind(), at }) };
 }
 
 /** The talk with person `who` is over: a dealer goes back to watching their corner, anyone else walks on. */
@@ -142,7 +143,7 @@ export function nearestDealer(d: StreetTalk, x: number, z: number): number | und
   let bestD = DEALER_REACH;
   for (const i of d.dealers) {
     const p = d.people[i];
-    if (!p || p.down) continue;
+    if (!p || p.down || wellOff(p, d.graph, x, z, DEALER_REACH)) continue;
     const at = pedestrianPose(p, d.graph);
     const dist = Math.hypot(at.x - x, at.z - z);
     if (dist <= bestD) {

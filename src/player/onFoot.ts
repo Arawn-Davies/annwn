@@ -7,7 +7,7 @@ import { burnNitrous } from "./car";
 import { fuelRules, powered } from "../game/fuel";
 import { type GodState, keepNitrous } from "../game/god";
 import { type BodyPose, KNEELING, LYING, POSE, STANDING, between, collapse, crouch, flail, hipsOver, hop, jetting, spread, tuck } from "./poses";
-import { CHUTE_FALL, HOP_CLEAR, type WalkInput, type Walker, fallDamage, stepWalker } from "./walker";
+import { CHUTE_FALL, HOP_CLEAR, type WalkInput, type Walker, fallDamage, stepWalker, stridesIn } from "./walker";
 
 /** m/s: getting out no faster than this, you just step out. */
 export const STEP_OUT = 3;
@@ -24,10 +24,13 @@ const GOD_LANDING = 0.4; // seconds God Mode takes to be up again: down on its h
 /** The harm (0 to 100) of hitting the ground at `speed` m/s along it. */
 export const skidDamage = (speed: number): number => (speed <= 7 ? 0 : Math.min(100, ((speed - 7) / 40) * 100));
 
-/** The velocity you leave something at, going `speed` m/s along `heading`: that, and a push off to its right (or left, -1). */
-export const thrownFrom = (heading: number, speed: number, side = 1): { x: number; y: number; z: number } => {
-  const s = Math.sin(heading), c = Math.cos(heading);
-  return { x: -s * speed + c * side * 2.5, y: 0, z: -c * speed - s * side * 2.5 };
+/** How fast a car's going, whichever way it's pointing: over STEP_OUT, you're thrown out of it. */
+export const leftAt = (car: { speed: number; slip: number }): number => Math.hypot(car.speed, car.slip);
+
+/** The velocity you leave something at, going `speed` m/s along `heading` (and `slip` to its right): that, and a push off to its right (or left, -1). */
+export const thrownFrom = (heading: number, speed: number, side = 1, slip = 0): { x: number; y: number; z: number } => {
+  const s = Math.sin(heading), c = Math.cos(heading), across = side * 2.5 + slip;
+  return { x: -s * speed + c * across, y: 0, z: -c * speed - s * across };
 };
 
 // the jetpack: m/s up and along (walking, running), and how hard it pushes, m/s²
@@ -120,6 +123,8 @@ export function createOnFoot() {
     fastLanding: false,
     reset,
     chute: () => chute,
+    /** The pose you're in, not walking's, and how much of it (0: you're just walking). */
+    posed: (): [BodyPose, number] => [held, shown],
     /** On the jetpack, off the ground. */
     flying: () => flying,
     /** Tumbling, or getting up from it: you can't walk, or do anything else. */
@@ -238,7 +243,20 @@ export function createOnFoot() {
         if (!ejecting && chute === "packed" && (!pack.worn || (!pack.unlimitedFuel && pack.fuel <= 0)) && wasUp && (pressed || (w.vy < -12 && high < OPEN_BY))) chute = "open";
         const open = chute === "open", free = wasUp && !open && air > 1.2;
         carry(w, dt, solid, floorAt);
-        stepWalker(w, { ...input, forward: f, right: r, jump: jump && !free, parachute: open, pace: (input.pace ?? 1) * (free ? 2.6 : 1) }, yaw, dt, floorAt);
+        const walk = { ...input, forward: f, right: r, jump: jump && !free, parachute: open, pace: (input.pace ?? 1) * (free ? 2.6 : 1) };
+        // (a little at a time however fast you go, each bit stopped by what's solid; the last bit's the caller's to ask)
+        const strides = stridesIn(walk, dt);
+        let landed = 0;
+        for (let k = 0; k < strides; k++) {
+          stepWalker(w, walk, yaw, dt / strides, floorAt);
+          landed = Math.max(landed, w.landed ?? 0);
+          walk.jump = false;
+          if (k === strides - 1) break;
+          const c = solid(w.pos.x, w.pos.z, !w.grounded && w.pos.y - floorAt(w.pos.x, w.pos.z) > HOP_CLEAR);
+          w.pos.x = c.x;
+          w.pos.z = c.z;
+        }
+        w.landed = landed;
         // (the air holds you to so many metres a second, down and along)
         w.vy = Math.max(w.vy, open ? -CHUTE_FALL : -TERMINAL);
         const keep = Math.exp(-(open ? 1.1 : w.grounded ? 0 : 0.12) * dt);
@@ -255,7 +273,7 @@ export function createOnFoot() {
       const hard = w.landed ?? 0;
       const v = Math.hypot(vx, vz);
       if (wasUp && w.grounded && !flying) {
-        if (input.swimming) vx = vz = 0;
+        if (input.swimming || input.overWater) vx = vz = 0;
         else if (chute === "open") (vx = vz = 0), (bent = 0.5);
         else if (state === "feet") {
           hurtBy += shortDrop && hard < 17 ? 2 : fallDamage(hard) + skidDamage(v);
@@ -274,7 +292,7 @@ export function createOnFoot() {
 
       if (state === "tumble") {
         const fast = quickRoll && !self.limp;
-        const slow = w.grounded ? Math.min(v, (input.swimming ? 30 : fast ? Math.max(SLIDE, v * 9) : SLIDE) * dt) : 0;
+        const slow = w.grounded ? Math.min(v, (input.swimming || input.overWater ? 30 : fast ? Math.max(SLIDE, v * 9) : SLIDE) * dt) : 0;
         if (v > 1e-6) (vx -= (vx / v) * slow), (vz -= (vz / v) * slow);
         if (!fast) turned = Math.min(finish!, turned + ROLL_RATE * dt);
         if (fast ? clock > GOD_LANDING - 1e-6 : turned >= finish! && v < 2.5) {

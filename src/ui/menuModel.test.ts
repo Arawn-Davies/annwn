@@ -125,9 +125,9 @@ describe("the menu model", () => {
     m.open();
     m.move(1);
     m.choose();
-    m.back();
-    m.focusAt(0);
+    m.back(); // (Options… is still lit)
     m.focusAt(1);
+    m.focusAt(0);
     m.close();
     expect(heard).toEqual(["choose", "tick", "choose", "back", "tick", "back"]);
   });
@@ -144,5 +144,34 @@ describe("the menu model", () => {
     m.setSlider(item("Weather and wildlife"), 0.5);
     m.press(item("Sound in the background"));
     expect(s).toMatchObject({ volume: 0.25, ambience: 0.5, soundAway: true });
+  });
+
+  it("has Video Settings next after Options, then Debug Options and Save Game, whatever order they're made in; and its sliders say how far a press moves them", () => {
+    const m = createMenuModel();
+    addOptions(m, settings(), () => {}, () => {});
+    m.link("Save Game…", "games");
+    m.addSection("Debug Options", () => {});
+    let v = 3;
+    m.addSection("Video Settings", (ui) => ui.slider("Fine", 0, 20, 0.25, () => v, (n) => (v = n), undefined, 1));
+    m.open();
+    expect(m.current()?.items.map((i) => i.text())).toEqual(["Back to Game", "Options…", "Video Settings…", "Debug Options…", "Save Game…"]);
+    m.show("page:Video Settings");
+    m.adjust(1);
+    expect(v).toBe(3.25);
+  });
+
+  it("coming back from a page, the button you went in by is lit; opened afresh, the first is", () => {
+    const m = createMenuModel();
+    addOptions(m, settings(), () => {}, () => {});
+    m.addSection("Debug Options", (ui) => ui.toggle("A", () => true, () => {}));
+    m.open();
+    m.move(1), m.move(1);
+    m.choose();
+    m.move(1);
+    m.back();
+    expect(m.focused()?.text()).toBe("Debug Options…");
+    m.close();
+    m.open();
+    expect(m.focused()?.text()).toBe("Back to Game");
   });
 });

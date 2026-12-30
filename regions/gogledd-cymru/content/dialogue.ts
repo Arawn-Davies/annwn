@@ -1,6 +1,9 @@
 /** What Gogledd Cymru's people say: greetings, tips, gossip, stories (the engine picks and strings them together). */
 
 export const dialogue = {
+  thanks: ["Diolch"],
+  cheers: ["Iechyd da"],
+  sport: ["rugby"],
   greetings: ["Shwmae!", "Su'mae.", "Prynhawn da.", "Alright?", "Iawn?", "Hiya.", "S'mae, how's it going?", "Hello there."],
   tips: [
   "The castle, up on the rock. Edward the First had it built, back in twelve-eighties.",

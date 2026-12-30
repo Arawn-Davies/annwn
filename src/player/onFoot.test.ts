@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { expect, test } from "vitest";
 import { buildHumanFigure } from "../npc/human";
 import { type BodyPose, POSE } from "./poses";
-import { type OnFoot, OPEN_BY, createOnFoot, skidDamage } from "./onFoot";
+import { type OnFoot, OPEN_BY, STEP_OUT, createOnFoot, leftAt, skidDamage, thrownFrom } from "./onFoot";
 import type { Walker } from "./walker";
 
 const idle = { forward: 0, right: 0, run: false, jump: false };
@@ -377,4 +377,52 @@ test.each([30, 60])("death collapses, stays prone and resets on respawn at %i fp
   expect(frame(2).distanceTo(prone)).toBeLessThan(0.001);
   f.reset();
   expect(frame(0).y).toBeCloseTo(upright.y);
+});
+
+test("the jetpack works over water, and not in it", () => {
+  const f = createOnFoot(), w = at(20);
+  f.pack.worn = true;
+  go(f, w, 1, { ...idle, jump: true, overWater: true } as typeof idle);
+  expect(w.pos.y).toBeGreaterThan(20);
+});
+
+
+// a house 5 m deep across your way, solid as the game has it: whatever's in it is put out through its nearest wall
+const house = (x: number, z: number) => (z >= -4.75 || z <= -10.25 ? { x, z } : { x, z: z > -7.5 ? -4.75 : -10.25 });
+test.each([[1, 1 / 30], [4, 1 / 30], [4, 1 / 10], [8, 1 / 10]])("no faster pace takes you through a house: %f times, %f s a frame", (pace, dt) => {
+  const f = createOnFoot(), w = at(0);
+  for (let t = 0; t < 3; t += dt) {
+    f.step(w, { ...idle, forward: 1, run: true, pace }, 0, dt, flat, house);
+    const c = house(w.pos.x, w.pos.z); // (as the game asks after the step)
+    w.pos.x = c.x, w.pos.z = c.z;
+    expect(w.pos.z).toBeGreaterThanOrEqual(-4.751);
+  }
+});
+test("falling freely at the fastest pace, you don't go through one either", () => {
+  const f = createOnFoot(), w = at(60);
+  for (let t = 0; t < 3; t += 0.1) {
+    f.step(w, { ...idle, forward: 1, run: true, pace: 8 }, 0, 0.1, flat, house);
+    const c = house(w.pos.x, w.pos.z);
+    w.pos.x = c.x, w.pos.z = c.z;
+    expect(w.pos.z).toBeGreaterThanOrEqual(-4.751);
+  }
+});
+test("the pace is the same however many steps it's made in, and a jump as high", () => {
+  const far = (dt: number, jump: boolean) => {
+    const f = createOnFoot(), w = at(0);
+    let top = 0;
+    for (let k = 0; k < Math.round(1 / dt); k++) f.step(w, { ...idle, forward: 1, run: true, pace: 4, jump: jump && k === 0 }, 0, dt, flat, open), (top = Math.max(top, w.pos.y));
+    return { z: w.pos.z, top };
+  };
+  expect(far(1 / 10, false).z).toBeCloseTo(-24);
+  expect(far(1 / 60, false).z).toBeCloseTo(-24);
+  expect(far(1 / 30, true).top).toBeGreaterThan(0.75);
+  expect(far(1 / 30, true).top).toBeLessThan(1);
+});
+
+test("out of a car that's sliding sideways you go the way it was going, not just the way it was pointing", () => {
+  expect(leftAt({ speed: 1, slip: 9 })).toBeGreaterThan(STEP_OUT);
+  expect(leftAt({ speed: -4, slip: 0 })).toBe(4);
+  const v = thrownFrom(0, 1, -1, 9); // (pointing north, sliding east, out of the door on the west)
+  expect([v.x, v.z]).toEqual([6.5, -1]);
 });

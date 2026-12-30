@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { landOf } from "./channel";
 import { joinedWorld, moveFootprints, moveSector, squaresOf } from "./joined";
 import { SectorSet, sectorKey } from "./sectors";
 
@@ -63,4 +64,19 @@ test("each world names its own ground: a neighbour's names there left out, and o
   expect(j.places.map((p: { name: string; x: number }) => [p.name, p.x])).toEqual([["West", 50], ["Border", 150], ["Far west", -900], ["Border", 1152], ["Theirs", 250]]);
   expect(j.streets.map((p: { x: number }) => p.x)).toEqual([120, 290]);
   expect(j.areas.map((a: { name: string }) => a.name)).toEqual(["Park", "Wood"]);
+});
+
+test("a place past the worlds' edge isn't named where it's under the sea; an island's own are, and the sea's", () => {
+  const squares = (list: number[][]) => JSON.stringify({ size: 1000, list });
+  const places = (...p: [string, number, number][]) => JSON.stringify({ places: p.map(([name, x, z]) => ({ name, x, z })), streets: [], areas: [] });
+  const land = landOf([-1, -20, 20, 0, -20, 20, 1, -20, 20, 2, -20, 20, 3, -20, 20], 256); // (ground north of z = 1024)
+  const first = places(["Inland", 500, 500], ["On the shore", 500, 1700], ["Drowned", 500, 4600]);
+  const island = { x: 0, z: 10000, text: places(["Harbour", 500, 500]), island: true };
+  const named = (others: (typeof island)[], by?: typeof land) =>
+    (JSON.parse(joinedWorld("places", first, others, squaresOf(squares([[0, 0], [0, 4]]), others.map((o) => ({ ...o, text: squares([[0, 0]]) }))), by)) as { places: { name: string }[] }).places.map((p) => p.name);
+  expect(named([island], land)).toEqual(["Inland", "On the shore", "Harbour"]);
+  expect(named([{ ...island, island: false }], land)).toEqual(["Inland", "On the shore"]);
+  expect(named([island])).toEqual(["Inland", "On the shore", "Drowned", "Harbour"]);
+  const sea = JSON.parse(joinedWorld("places", JSON.stringify({ places: [{ name: "The Bay", kind: "bay", x: 500, z: 4600 }] }), [island], squaresOf(squares([[0, 0], [0, 4]]), [{ ...island, text: squares([[0, 0]]) }]), land)) as { places: { name: string }[] };
+  expect(sea.places[0].name).toBe("The Bay");
 });

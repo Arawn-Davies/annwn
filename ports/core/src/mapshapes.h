@@ -4,7 +4,8 @@
 #pragma once
 #include "pack.h"
 #include <cstdint>
-#include <cstdio>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -20,6 +21,7 @@ class MapShapes {
  public:
   explicit MapShapes(const std::vector<Pack::Place>& worlds);
   ~MapShapes();
+  /** (Asked by the rules while the map's being drawn, on a console: apart.h. The woods come and go with the cells.) */
   bool wooded(float x, float z, bool bare = false) const;
   /**
    * The map centred on (cx, cz), `range` metres across, as a texture `w` x `h` px (the caller's own, by `target`: 0 the
@@ -36,7 +38,7 @@ class MapShapes {
     uint64_t at = 0;
     uint32_t size = 0, raw = 0;
     int cx = 0, cz = 0;
-    std::FILE* file = nullptr;  // its world's map-shapes.bin
+    MapFile* file = nullptr;  // its world's map-shapes.bin
     unsigned vbo = 0, fills = 0, lines = 0;  // (0: not read)
     uint32_t fillAt[FILLS + 1] = {}, lineAt[LINES + 1] = {}, linesFrom = 0;
     std::vector<int16_t> woods, bare;  // retained only while the map cell is resident
@@ -58,7 +60,8 @@ class MapShapes {
   void letGo(Entry& e);
   void size(Target& t, int w, int h);
 
-  std::vector<std::FILE*> files_;
+  mutable std::mutex woodsLock_;  // the entries' woods and bare
+  std::vector<std::unique_ptr<MapFile>> files_;
   std::vector<Level> levels_;
   Target targets_[2];
   unsigned fill_ = 0, line_ = 0, picture_ = 0, empty_ = 0;

@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import { newTrain, parseRailway, type Train } from "./railway";
-import { FOLLOW_GAP, LOOP_MARGIN, type Running, SIGHT_EDGE, crowdsSight, limits, resolve, sightWindow } from "./signalling";
+import { FOLLOW_GAP, type Running, SIGHT_EDGE, crowdsSight, limits, resolve, sightWindow } from "./signalling";
+
+const LOOP_MARGIN = 30; // (a two-car train's: its front 7 m short)
 
 // a straight line 20 km long, north to south (along = z), with one passing loop at 9800..10200
 const line = parseRailway({

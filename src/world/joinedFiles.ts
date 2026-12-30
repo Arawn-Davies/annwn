@@ -5,11 +5,12 @@
  */
 import { type At, joinedWorld, moveAll } from "./joined";
 import type { WorldManifest } from "./manifest";
+import { landOf, runsOf } from "./channel";
 import { type Sector, sectorKey } from "./sectors";
 
 /** A world of the map: the region it's of, its folder's address, how far it's moved, and whether its distant ground
  * is drawn (it is, if not given; the first's always is). */
-export type JoinedWorld = { region: string; dir: string; at: At; backdrop?: boolean; manifest: WorldManifest };
+export type JoinedWorld = { region: string; dir: string; at: At; backdrop?: boolean; island?: boolean; manifest: WorldManifest };
 
 /** Where a world's files come from, each by its name in the world's folder. */
 export type WorldFiles = { buf(file: string): Promise<ArrayBuffer>; json(file: string): Promise<unknown> };
@@ -80,6 +81,7 @@ export function joinManifests(worlds: JoinedWorld[]): WorldManifest {
     structures: worlds.flatMap(({ region, at, manifest: m }, k) =>
       k ? m.structures.map((s) => ({ ...s, name: `${region}: ${s.name}`, file: named(k, s.file), x: s.x + at.x, z: s.z + at.z })) : m.structures),
     backdrops: worlds.flatMap(({ at, backdrop, manifest: { backdrop: b } }, k) => (k && backdrop !== false ? [{ ...b, file: named(k, b.file), ...at, part: k }] : [])),
+    land: landOf(runsOf(worlds.flatMap(({ island }, k) => (island ? [] : tiles.slice(parts[k].from, parts[k].from + parts[k].count)))), size),
   };
 }
 

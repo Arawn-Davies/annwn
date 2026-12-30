@@ -110,3 +110,44 @@ test("bullets let its tyres down, break its glass and lamps, and pock the rest",
   expect(b.shot({ x: 0.6, y: 0.7, z: -1.85 }, { x: 0, y: 0, z: 1 })).toBe("glass");
   expect(b.shot({ x: 0.83, y: 0.6, z: 0 }, { x: -1, y: 0, z: 0 })).toBe("body");
 });
+
+test("a crash's bodywork can wait: what's happened is known at once, and it's shown a bit at a time, ending up as it would have", () => {
+  const all: Part[] = [], late: Part[] = [];
+  const at = plainVehicle("hatchback", 0x123456).mesh, once = createBattered(at, () => true, { shed: (_g, p) => all.push(p), smash: (p) => all.push(p) });
+  const mesh = plainVehicle("hatchback", 0x123456).mesh, b = createBattered(mesh, () => true, { shed: (_g, p) => late.push(p), smash: (p) => late.push(p) }, true);
+  const was = noseOf(mesh), whole = triangles(mesh);
+  let after = 0;
+  for (const c of [once, b]) (c.hit(NOSE, BACK, 16, 1.35), c.hit(DOORSIDE, ACROSS, 17, 1.35));
+  b.then(() => after++);
+  expect(b.marks()).toEqual(once.marks());
+  expect(b.has("bumper:front")).toBe(false);
+  expect(noseOf(mesh)).toBe(was);
+  expect(triangles(mesh)).toBe(whole);
+  expect(late).toEqual([]);
+  let goes = 0;
+  while (b.work()) expect(++goes).toBeLessThan(40);
+  expect(goes).toBeGreaterThan(3);
+  expect(after).toBe(1);
+  expect(late).toEqual(all);
+  expect(noseOf(mesh)).toBeCloseTo(noseOf(at), 6);
+  expect(triangles(mesh)).toBe(triangles(at));
+});
+
+test("mended before it's been shown, there's nothing left to show; and a shot's shown at once, after what came before it", () => {
+  const { mesh } = plainVehicle("hatchback", 0x123456), broken: Part[] = [], b = createBattered(mesh, () => true, { smash: (p) => broken.push(p) }, true), was = noseOf(mesh);
+  b.hit(NOSE, BACK, 16, 1.35);
+  b.mend();
+  expect(b.work()).toBe(false);
+  expect(noseOf(mesh)).toBe(was);
+  b.hit(NOSE, BACK, 16, 1.35);
+  expect(b.shot({ x: -0.6, y: 1.2, z: 0 }, ACROSS)).toBe("glass");
+  expect(broken).toEqual(["lamps:front", "glass:left"]);
+  expect(b.work()).toBe(false);
+});
+
+test("a car's size is worked out once for its kind, not again for each one in the road: that stopped the game as you hit it", () => {
+  for (const colour of [0x111111, 0x222222]) plainVehicle("suv", colour).mesh.traverseVisible((o) => {
+    const g = (o as THREE.Mesh).geometry;
+    if (g) expect([g.boundingBox, g.boundingSphere]).not.toContain(null);
+  });
+});

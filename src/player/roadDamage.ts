@@ -7,9 +7,10 @@ import { RAM_FAST, type Vehicle } from "../npc/traffic";
 import type { TrafficPose } from "../npc/trafficSystem";
 import { type Mark, createBattered } from "./battered";
 import { type Car, crashDamage } from "./car";
-import { CAR_KINDS, type CarKind, MASS, sizeOf } from "./carKinds";
+import { CAR_KINDS, type CarKind, MASS, TRAFFIC_KINDS, sizeOf } from "./carKinds";
 import { type Moving, knock, meeting, shareOf } from "./collide";
 import { metAt } from "./crumple";
+import { plainVehicle } from "./plainVehicle";
 import { type Aboard, BULLET, type Loose, type Stood, createLoose, fromSide, into, outOf, wheelsOf } from "./loose";
 
 /**
@@ -23,6 +24,7 @@ const OUT_OF_IT = 4; // m/s (as a wall): one of theirs hit harder than that is o
 const STOPS = 4; // seconds a car in the traffic stands after a touch
 const OVER = 1.35; // metres up
 const IN_REACH = 1.8; // metres from its side to get into it (session.ts)
+const A_FRAME = 4; // milliseconds of a frame for showing what's been done to cars
 const HOW_NEAR = 12; // metres: only those this near are looked at
 
 type V3 = { x: number; y: number; z: number };
@@ -45,6 +47,9 @@ export function createRoadDamage(o: {
   carMesh: THREE.Object3D;
   traffic: () => Traffic | undefined;
   units: () => { list(): readonly Unit[]; take(u: Unit): unknown } | undefined;
+  /** One of another player's, shot or taken (shared/online.ts). */
+  shotTheirs?: Parameters<typeof createLoose>[0]["shotTheirs"];
+  tookTheirs?: Parameters<typeof createLoose>[0]["tookTheirs"];
   rand?: () => number;
 }) {
   let yours: Yours | undefined, was = 0, worn: { marks: Mark[]; damage: number } | undefined;
@@ -54,7 +59,7 @@ export function createRoadDamage(o: {
   const theirs = new WeakMap<Unit, { look: ReturnType<typeof createBattered>; harm: number }>();
 
   const loose: ReturnType<typeof createLoose> = createLoose({
-    add: o.add, remove: o.remove, ground: o.ground, clear: o.clear, sound: o.sound, shards: o.shards, burn: o.burn, rand: o.rand,
+    add: o.add, remove: o.remove, ground: o.ground, clear: o.clear, sound: o.sound, shards: o.shards, burn: o.burn, rand: o.rand, shotTheirs: o.shotTheirs, tookTheirs: o.tookTheirs, slowly: true,
     explode: (at, l) => {
       loose.blast(at, 6, l);
       o.explode(at);
@@ -75,7 +80,7 @@ export function createRoadDamage(o: {
       o.shards(w);
       o.sound("smash", w);
     },
-  });
+  }, true);
   own.wheels = () => (yours ? wheelsOf(yours.kind) : []);
 
   const movingCar = ({ car, kind, unbreakable, bike }: Yours): Moving => ({ x: car.x, z: car.z, heading: car.heading, ...(bike ? { length: 1.8, width: 0.6 } : sizeOf(kind)), ...going(car), spin: car.spin ?? 0, mass: unbreakable ? 4e5 : bike ?? MASS[kind] });
@@ -211,6 +216,7 @@ export function createRoadDamage(o: {
     if (y.bike) return void (car.struck = undefined); // (your car's where you left it, as it was)
     if (yours?.car !== car || yours.kind !== y.kind) {
       own.mend();
+      own.know();
       yours = y;
       if (worn) {
         car.damage = worn.damage;
@@ -240,11 +246,19 @@ export function createRoadDamage(o: {
     }
   };
 
+  /** What's been done to them all, shown a bit at a time: as much as there's room for in a frame, and always some. */
+  const bodywork = () => {
+    const until = Date.now() + A_FRAME;
+    for (const b of [own, ...loose.list().map((l) => l.look)]) while (b.work()) if (Date.now() >= until) return;
+  };
+  // (every kind there is on the road made and gone over as the game loads, not as you hit the first of it)
+  for (const kind of [...TRAFFIC_KINDS, "police"] as CarKind[]) createBattered(plainVehicle(kind).mesh, () => !CAR_KINDS[kind].own).know();
+
   /** A blow to everything of theirs or the traffic's that something loose slides into. */
   const pileUp = () => {
     for (const l of [...loose.list()]) {
       const speed = Math.hypot(l.vx, l.vz), t = o.traffic();
-      if (t && speed > 2) {
+      if (t && speed > 2 && !l.theirs) { // (another player's: their game knocks the traffic about)
         const poses = t.poses();
         for (let i = poses.length - 1; i >= 0; i--) {
           const p = poses[i], v = t.vehicles[i];
@@ -259,7 +273,10 @@ export function createRoadDamage(o: {
         const it = { ...movingUnit(u), mass: 5e4 }, m = meeting(l, it);
         if (!m) continue;
         const closing = loose.bang(l, it, m);
-        if (closing > HARD) loose.strike(l, m.x, m.z, -m.nx, -m.nz, closing);
+        if (l.theirs?.driven && shareOf(closing, MASS[u.kind], l.mass) > OUT_OF_IT) {
+          const out = outOfChase(u);
+          loose.strike(out, m.x, m.z, m.nx, m.nz, shareOf(closing, out.mass, l.mass));
+        } else if (closing > HARD) loose.strike(l, m.x, m.z, -m.nx, -m.nz, closing);
       }
     }
   };
@@ -285,6 +302,14 @@ export function createRoadDamage(o: {
     }
     return met;
   };
+  /** Your own car shot, `at` and `dir` in its own frame: what of it was met. */
+  const shotYours = (at: V3, dir: V3, harm: number) => {
+    if (!yours) return undefined;
+    const met = own.shot(at, dir);
+    yours.car.flats = own.flats;
+    if (!yours.unbreakable) yours.car.damage = was = Math.min(100, yours.car.damage + harm * BULLET * (yours.car.armour ?? 1));
+    return met;
+  };
   const K = new THREE.Matrix4(), P = new THREE.Vector3(), R = new THREE.Quaternion(), S = new THREE.Vector3();
 
   return {
@@ -293,10 +318,22 @@ export function createRoadDamage(o: {
     own,
     collide,
     look,
+    shotYours,
+    /** Something of another player's gone off at `at`: what it does to your own car, driven or not. */
+    blastYours(at: V3, radius: number, harm: number) {
+      if (!yours || yours.unbreakable) return;
+      const { car, kind } = yours, d = Math.hypot(car.x - at.x, car.y + 1 - at.y, car.z - at.z) - sizeOf(kind).length / 2;
+      if (d > radius) return;
+      const right = d < 1 + radius * 0.3, x = car.x + (at.x - car.x) * 0.5, z = car.z + (at.z - car.z) * 0.5, far = Math.hypot(car.x - at.x, car.z - at.z) || 1;
+      // (one that lands on it is the end of any ordinary car; a tank takes a few)
+      car.damage = was = Math.min(100, car.damage + (right ? harm * 0.6 : harm * 0.12 * (1 - Math.max(0, d) / radius)) * (car.armour === undefined ? 1 : Math.max(0.12, car.armour)));
+      if (!yours.bike) dent(yours, x, z, (car.x - at.x) / far, (car.z - at.z) / far, right ? 16 : 7, 1.1);
+    },
     /** After you and everyone else have moved. */
     step(dt: number, me: { x: number; z: number }) {
       pileUp();
       loose.step(dt, me);
+      bodywork();
     },
     /** Whether your car's hit anyone else's since this was last asked. */
     hitSomeone(): boolean {
@@ -310,10 +347,8 @@ export function createRoadDamage(o: {
       return [
         ...parked.map((b): HitBox => ({ ...b, open: own.open, shot: (at, dir, harm) => {
           if (!yours) return;
-          const s = standing(yours.car), met = own.shot(into(s, at), into(s, dir, true));
-          yours.car.flats = own.flats;
-          if (!yours.unbreakable) yours.car.damage = was = Math.min(100, yours.car.damage + harm * BULLET * (yours.car.armour ?? 1));
-          return met;
+          const s = standing(yours.car);
+          return shotYours(into(s, at), into(s, dir, true), harm);
         } })),
         ...(t ? trafficBoxes(t).map((b): HitBox => {
           const v = b.key as Vehicle;
@@ -339,8 +374,13 @@ export function createRoadDamage(o: {
         ...loose.boxes(),
       ];
     },
+    /** One of those after you shot by another player: `at` and `dir` in its own frame. */
+    shotUnit(u: Unit, at: V3, dir: V3, harm: number) {
+      const s: Stood = { x: u.x, y: u.y, z: u.z, heading: u.heading, pitch: u.drawn.mesh.rotation.x, roll: 0 }, from = outOf(s, at), to = outOf(s, { x: at.x + dir.x, y: at.y + dir.y, z: at.z + dir.z });
+      shotAt(u, from, { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z }, harm);
+    },
     /** What a rocket or a shell of yours meets. */
-    targets: (): Target[] => loose.list().filter((l) => !l.burnt).map((l) => ({ x: l.x, y: l.y + 1, z: l.z, r: l.length / 2, wreck: (from) => loose.blow(l, 5, from) })),
+    targets: (): Target[] => loose.list().filter((l) => !l.burnt).map((l) => ({ x: l.x, y: l.y + 1, z: l.z, r: l.length / 2, theirs: !!l.theirs, wreck: (from) => loose.blow(l, 5, from) })),
     /** A car in the traffic blown up. */
     wreckTraffic(i: number, from?: { x: number; z: number }) {
       const l = outOfTraffic(i);

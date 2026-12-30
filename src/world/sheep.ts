@@ -4,7 +4,7 @@ import * as THREE from "three";
  * Sheep in the fields: flocks scattered over the farmland and meadows (the "field" land cover), each sheep
  * grazing (standing, head down, for a while) then ambling a few metres and grazing again, never far from its
  * flock. Placed the same every time from a seed; only those near you are walked and drawn. Shared by the web
- * game and the native ports (which give it the land cover and what's in the way).
+ * game and the native ports (createSheep: each gives it the land cover and what's in the way).
  */
 
 export type Sheep = {
@@ -29,6 +29,9 @@ const FLOCK_MAX = 10;
 const FLOCK_RADIUS = 14; // metres
 const WALK_SPEED = 0.6; // m/s
 const COVER_STEP = 8; // metres between the land cover's samples
+/** Sheep further off than this (metres) aren't walked or drawn, and no more than so many are. */
+export const SHEEP_RANGE = 260;
+const SHEEP_DRAWN = 600;
 
 function rng(seed: number) {
   let s = seed >>> 0 || 1;
@@ -156,15 +159,18 @@ export function sheepNear(all: Sheep[], x: number, z: number, range: number, cap
 export function createFlockMesh(cap: number) {
   const group = new THREE.Group();
   group.name = "sheep";
+  group.userData.cullRadius = Infinity; // (the ports: they're about you, wherever the group is)
   const wool = new THREE.MeshStandardMaterial({ color: 0xe9e4d8, roughness: 1 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.9 });
   const body = new THREE.InstancedMesh(new THREE.BoxGeometry(0.62, 0.55, 1.05), wool, cap);
   const head = new THREE.InstancedMesh(new THREE.BoxGeometry(0.26, 0.3, 0.36), dark, cap);
   const legs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.11, 0.42, 0.11), dark, cap * 4);
   for (const m of [body, head, legs]) {
+    m.name = "sheep";
     m.castShadow = true;
     m.frustumCulled = false;
     m.count = 0;
+    m.userData.still = true; // (the ports: sent again only when one's stirred, all at once)
     group.add(m);
   }
   const mat = new THREE.Matrix4(), part = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
@@ -172,14 +178,23 @@ export function createFlockMesh(cap: number) {
   const bodyAt = new THREE.Matrix4().makeTranslation(0, 0.68, 0);
   const headUp = new THREE.Matrix4().makeTranslation(0, 0.85, -0.62), headDown = new THREE.Matrix4().makeTranslation(0, 0.42, -0.62);
   const legAt = [-0.2, 0.2].flatMap((lx) => [-0.36, 0.36].map((lz) => new THREE.Matrix4().makeTranslation(lx, 0.21, lz)));
+  // (how each was last drawn: one that hasn't stirred is left as it is, but for a few a frame, as the ground they stand on may
+  // have changed. In the ports' script, every sheep's six parts again each frame would cost more than the town's traffic)
+  const shown: { s?: Sheep; x: number; z: number; heading: number; walking: boolean }[] = [];
+  let turn = 0;
   return {
     group,
     update(flock: Sheep[], ground: (x: number, z: number) => number) {
       const n = Math.min(flock.length, cap);
       body.count = head.count = n;
       legs.count = n * 4;
+      turn = (turn + 1) % 60;
+      let stirred = false;
       for (let k = 0; k < n; k++) {
-        const s = flock[k];
+        const s = flock[k], was = (shown[k] ??= { x: 0, z: 0, heading: 0, walking: false });
+        if (was.s === s && was.x === s.x && was.z === s.z && was.heading === s.heading && was.walking === s.walking && k % 60 !== turn) continue;
+        was.s = s, was.x = s.x, was.z = s.z, was.heading = s.heading, was.walking = s.walking;
+        stirred = true;
         const y = ground(s.x, s.z);
         q.setFromAxisAngle(up, s.heading);
         mat.compose(at.set(s.x, y, s.z), q, one);
@@ -188,7 +203,42 @@ export function createFlockMesh(cap: number) {
         head.setMatrixAt(k, part.copy(mat).multiply(s.walking ? headUp : headDown));
         legAt.forEach((leg, l) => legs.setMatrixAt(k * 4 + l, part.copy(mat).multiply(leg)));
       }
-      for (const m of [body, head, legs]) m.instanceMatrix.needsUpdate = true;
+      if (stirred) for (const m of [body, head, legs]) m.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
+/**
+ * The sheep of a map: those near you walked and drawn, who they are looked at once a second. `coverAt` says what's on
+ * the ground (undefined: not known yet), `clear` moves a sheep out of what's solid, `gone` is where there are none now.
+ */
+export function createSheep(o: {
+  add: (o: THREE.Object3D) => void;
+  hasTile: (tx: number, tz: number) => boolean;
+  tileSize: number;
+  coverAt: (x: number, z: number) => string | undefined;
+  blocked: (x: number, z: number) => boolean;
+  clear: (x: number, z: number) => { x: number; z: number };
+  ground: (x: number, z: number) => number;
+  gone: (x: number, z: number) => boolean;
+}) {
+  const flocks = createFlocks(o.hasTile, o.tileSize, o.coverAt, o.blocked);
+  const mesh = createFlockMesh(SHEEP_DRAWN);
+  o.add(mesh.group);
+  let near: Sheep[] = [];
+  let since = Infinity;
+  return {
+    /** Those walked and drawn now. */
+    near: () => near,
+    all: flocks.all,
+    step(dt: number, x: number, z: number) {
+      since += dt;
+      if (since > 1) {
+        since = 0;
+        near = flocks.near(x, z, SHEEP_RANGE, SHEEP_DRAWN).filter((s) => !o.gone(s.x, s.z));
+      }
+      stepSheep(near, dt, o.clear);
+      mesh.update(near, o.ground);
     },
   };
 }

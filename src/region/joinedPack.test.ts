@@ -17,7 +17,7 @@ test("the regions joined on bring what's theirs to where they stand, after the f
   });
   const joined = joinedPack(base, [east], {
     east: pack("east", {
-      landmarks: [{ model: "clockTower", x: 10, z: 20, replaces: [7] }],
+      landmarks: [{ model: "clockTower", x: 10, z: 20, replaces: [7], site: [[0, 0, 5, 0, 5, 9]] }],
       spots: [{ name: "There", x: 0, z: 0 }],
       barbedWire: ["2"],
       pubs: [{ building: 3, name: "The Swan" }],
@@ -25,11 +25,13 @@ test("the regions joined on bring what's theirs to where they stand, after the f
       infill: [{ id: -1, base: 0, top: 5, points: [0, 0, 1, 0, 1, 1], kind: "house" }],
       railProfile: [[1, 2, 73], [3, 4, 74]],
       railCuttings: [{ x: 1, z: 2, halfWidth: 3, halfLength: 4, height: 5 }],
+      underpasses: [{ from: [1, 2, 3], to: [4, 5, 6], half: 7, headroom: 5, ways: [{ id: 9, points: [1, 2, 4, 5], width: 6 }] }],
+      notStructures: [{ x0: 1, z0: 2, x1: 3, z1: 4 }],
       suspensionSpans: [{ from: [0, 1], to: [2, 3], approaches: [[4, 5, 28], [6, 7, 22]] }],
     }),
   });
   expect(joined.id).toBe("base");
-  expect(joined.landmarks).toEqual([{ model: "maidOfHarlech", x: 1, z: 2 }, { model: "clockTower", x: 4106, z: 8212, replaces: [7] }]);
+  expect(joined.landmarks).toEqual([{ model: "maidOfHarlech", x: 1, z: 2 }, { model: "clockTower", x: 4106, z: 8212, replaces: [7], site: [[4096, 8192, 4101, 8192, 4101, 8201]] }]);
   expect(joined.spots).toEqual([{ name: "Here", x: 5, z: 6 }, { name: "There", x: 4096, z: 8192 }]);
   expect(joined.barbedWire).toEqual(["1", "2"]);
   expect(joined.pubs).toEqual([{ building: 3, name: "The Swan" }]);
@@ -38,6 +40,8 @@ test("the regions joined on bring what's theirs to where they stand, after the f
   expect(joined.infill).toEqual([{ id: -1, base: 0, top: 5, points: [4096, 8192, 4097, 8192, 4097, 8193], kind: "house", region: "east" }]);
   expect(joined.railProfile).toEqual([[4097, 8194, 73], [4099, 8196, 74]]);
   expect(joined.railCuttings).toEqual([{ x: 4097, z: 8194, halfWidth: 3, halfLength: 4, height: 5 }]);
+  expect(joined.underpasses).toEqual([{ from: [4097, 8194, 3], to: [4100, 8197, 6], half: 7, headroom: 5, ways: [{ id: 9, points: [4097, 8194, 4100, 8197], width: 6 }] }]);
+  expect(joined.notStructures).toEqual([{ x0: 4097, z0: 8194, x1: 4099, z1: 8196 }]);
   expect(joined.suspensionSpans).toEqual([{ from: [4096, 8193], to: [4098, 8195], approaches: [[4100, 8197, 28], [4102, 8199, 22]] }]);
 });
 

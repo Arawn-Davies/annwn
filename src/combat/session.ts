@@ -1,7 +1,12 @@
+import { type Alight, type Blaze, BURNS, burn, soaked } from "./ablaze";
+import { createBulletFlight } from "./bulletFlight";
+import { POSTED } from "../shared/sharedStreet";
+import { type Deed, placed } from "./deeds";
+import type { Levels } from "../world/underpass";
 import type { By, createWounds } from "./wounds";
 import * as THREE from "three";
 import type { DriveGraph } from "../npc/traffic";
-import { type Actor, type CombatEvent, HOLD, alarm, damage, newPlayer, spawnPolice, stepBehaviour } from "../npc/behaviour";
+import { type Actor, type CombatEvent, FLEE_TIME, HOLD, alarm, damage, laidToRest, newPlayer, spawnPolice, stepBehaviour } from "../npc/behaviour";
 import { haulOut, someDriver } from "../npc/hauledOut";
 import { type WalkGraph, knockDown, pedestrianPose } from "../npc/pedestrians";
 import { newRagdoll } from "../npc/ragdoll";
@@ -32,6 +37,8 @@ const TAKE = 1.5; // seconds an officer's hold on you takes, you standing still 
 const IN_CAR = 1.6; // metres further off they can reach you through a car's window
 const ASK_AGAIN = 12, MADE_OFF = 9; // seconds before you're stopped again; metres away that's making off
 export const MAX_POLICE = 14; // ten responders plus four base personnel
+/** Room for them, and other players' that are near you (shared/sharedStreet.ts). */
+export const ROOM_FOR_POLICE = 48;
 const ADS_SPREAD = 0.35; // a gun's spread, aimed down the sights
 const POLICE_SIGHT = 60; // metres
 const POLICE_SEARCH = 2; // seconds between looks for more police: each goes through the whole map's paths
@@ -49,7 +56,6 @@ const BESIDE = 2; // metres from the middle of a car to what it has just hit
 const REGEN = 2; // health per second once you have been left alone
 const REGEN_AFTER = 6; // seconds
 const SKY_RANGE = 130; // metres: a loud gun's bullets carry at least this far to what's up in the sky
-const TRACER_TIME = 0.08;
 const CAR_DAMAGE = 3; // health per metre per second of impact speed
 const BODY_RADIUS = 0.5;
 /** What each weapon sounds like. */
@@ -78,6 +84,9 @@ export type CombatView = {
  * The fighting side of the game: weapons, the wanted level, police, and
  * pedestrians who run or fight back. Owns no rendering beyond shot tracers.
  */
+/** Another player, on foot or sat out in the open: where their feet are, and how they're hit (shared/online.ts). */
+export type Rival = { x: number; y: number; z: number; hit(harm: number, how: string): void };
+
 export function createCombat(opts: {
   scene: THREE.Scene;
   camera: THREE.Camera;
@@ -87,7 +96,10 @@ export function createCombat(opts: {
   crowd: { capacity: number; dress(i: number, police: boolean, dealer?:boolean, seed?:number, hairy?:boolean, service?:Actor["service"]): void };
   bases?: () => {x:number; z:number; name:string; kind:string}[];
   aircraft?: () => {x:number;y:number;z:number;grounded:boolean} | undefined;
-  groundHeight: (x: number, z: number) => number;
+  /** (With a height: the ground to a shot that's there, an underpass's floor and not what's on top.) */
+  groundHeight: (x: number, z: number, y?: number) => number;
+  /** The underpasses: who's down in one, and what a shot does in there (world/underpass.ts). */
+  under?: Levels;
   obstacles: () => ObstacleIndex | undefined;
   /** How high the buildings are: what an aircraft sees you over. */
   tops?: () => Spans | undefined;
@@ -100,6 +112,8 @@ export function createCombat(opts: {
   /** The vehicles about, that stop a bullet. */
   vehicles?: () => HitBox[];
   controls: Controls;
+  /** Where the barrel ends of the gun in your hand, if it's to be seen: a shot's drawn from there (weaponMesh.ts muzzleOf). */
+  muzzle?: () => THREE.Vector3 | undefined;
   /** Where you come round after being knocked out, and what that place is called. */
   respawnAt: () => { x: number; z: number; name: string };
   message: (text: string) => void;
@@ -121,12 +135,23 @@ export function createCombat(opts: {
   shotDown?: (at: { x: number; y: number; z: number }) => void;
   /** Told whenever someone is knocked out, where they fell. */
   onKnockOut?: (x: number, z: number) => void;
+  /** The other players that can be hit. */
+  rivals?: () => readonly Rival[];
+  /** What you've fired, for the others playing (deeds.ts). */
+  did?: (d: Deed) => void;
+  /** The water's surface at a place, none where it's dry; and whether you're out of it whatever's there (in a boat, or a room). */
+  water?: (x: number, z: number) => number | undefined;
+  dry?: () => boolean;
+  /** The fire on someone who's alight (ablaze.ts). */
+  blaze?: Blaze;
+  /** Whether someone with their feet there is standing in a fire. */
+  inFire?: (at: { x: number; y: number; z: number }) => boolean;
   /** A sound made: at a place, or (without one) by you. */
   sound?: (name: SoundName, at?: { x: number; y: number; z: number }) => void;
 }) {
   const { scene, camera, actors, graph, crowd, groundHeight, controls } = opts;
   const support = response(scene,groundHeight);
-  const dress = (a:Actor,i:number) => crowd.dress(i,true,false,i,false,a.service);
+  const dress = (a:Actor,i:number) => crowd.dress(i,true,false,a.id ?? i,false,a.service);
   let baseList: ReturnType<NonNullable<typeof opts.bases>> | undefined;
   let bases: typeof baseList = undefined;
   let stationed: {x:number;z:number} | undefined;
@@ -142,6 +167,8 @@ export function createCombat(opts: {
   let arrested = false; // (down for it, but not hurt)
   let dying = false; // gone down: the screen is up, and you come round when it says
   let lastHurt = -Infinity;
+  let ablaze: (Alight & { cause: string }) | undefined; // on fire, and what of
+  let alarmedAt = -Infinity; // when anybody was last frightened by a flamethrower
   /** What you have taken does to you: damage taken, healing and aim. */
   let mods = { resist: 1, regen: 1, spread: 1 };
   let aimingDown = false;
@@ -151,11 +178,15 @@ export function createCombat(opts: {
   const armed = () => !mount && (controls.mode() === "walk" || controls.mode() === "drive");
   let policeSeed = 7;
   let searched = { at: -Infinity, wanted: 0 }; // when more police were last looked for, and how many were wanted
-  const tracers: { line: THREE.Line; until: number }[] = [];
-  const tracerMaterial = new THREE.LineBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0.9 });
+  const bullets = createBulletFlight(scene);
 
   let vehicles: Body[] = []; // what's pulled up by you: solid to people too
-  const clear = (x: number, z: number) => {
+  /** Where somebody's feet are: an underpass's floor, if they're down in one. */
+  const footing = (a: Actor, x: number, z: number) => (opts.under ? opts.under.floor(a, x, z, groundHeight(x, z)) : groundHeight(x, z));
+  let youBelow = false; // (you, down in one, as of this step)
+  const clear = (x: number, z: number, who?: Actor) => {
+    const kept = who && opts.under?.kept(who, x, z, BODY_RADIUS); // (its walls, not what's built on top)
+    if (kept) return vehicles.length ? clearOfBodies(kept, BODY_RADIUS, -Infinity, vehicles) : kept;
     const o = opts.obstacles(), at = o ? resolve(x, z, BODY_RADIUS, o) : { x, z };
     return vehicles.length ? clearOfBodies(at, BODY_RADIUS, -Infinity, vehicles) : at;
   };
@@ -163,15 +194,33 @@ export function createCombat(opts: {
   let askedAt: { x: number; z: number } | undefined, askAt = -Infinity, held = 0; // stopped by an officer, and where; the hold they have on you
   const waited = new Map<Crew, number>();
   const canSee = (x0: number, z0: number, x1: number, z1: number) => lineOfSight(x0, z0, x1, z1, opts.obstacles());
-
-  const tracer = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, now: number) => {
-    const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)]);
-    const line = new THREE.Line(g, tracerMaterial);
-    scene.add(line);
-    tracers.push({ line, until: now + TRACER_TIME });
+  /** Whether `a`, at (x, z), can see you: not through an underpass's lid or its walls, if either of you is down in one. */
+  const seesYou = (a: Actor, x: number, z: number, youX: number, youZ: number) => {
+    const below = !!opts.under?.below(a, x, z);
+    if (!below && !youBelow) return canSee(x, z, youX, youZ);
+    const from = new THREE.Vector3(x, footing(a, x, z) + 1.5, z), way = new THREE.Vector3(youX, controls.player().y + 1.2, youZ).sub(from), far = way.length();
+    if (far < 0.1) return below === youBelow;
+    const inner = opts.under!.inside(from, way.divideScalar(far), far);
+    return !!inner && inner.distance >= far; // (none: over the top of it, from one to the other)
   };
 
-  const units = createPursuit({ scene, ground: groundHeight, roads: () => opts.roads?.(), canSee });
+  /** One of theirs shoots at you: seen and heard, by the others playing too. */
+  const theyShoot = (from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, now: number) => {
+    bullets.fire(from, to, now);
+    opts.sound?.("pistol", from);
+    opts.did?.({ is: "bullet", from: placed(from), to: placed(to) });
+    opts.did?.({ is: "sound", name: "pistol", at: placed(from) });
+  };
+
+  /** The same for a vehicle at height `y0` and you at `y1`. */
+  const canSeeAt = (x0: number, z0: number, x1: number, z1: number, y0?: number, y1?: number) => {
+    const u = opts.under;
+    if (!u || y0 === undefined || y1 === undefined || (!u.holds(x0, z0, y0) && !u.holds(x1, z1, y1))) return canSee(x0, z0, x1, z1);
+    const from = new THREE.Vector3(x0, y0 + 1.5, z0), way = new THREE.Vector3(x1, y1 + 1.2, z1).sub(from), far = way.length();
+    const inner = far > 0.1 ? u.inside(from, way.divideScalar(far), far) : undefined;
+    return !!inner && inner.distance >= far;
+  };
+  const units = createPursuit({ scene, ground: groundHeight, under: opts.under, roads: () => opts.roads?.(), canSee: canSeeAt });
 
   /** Whether a crime at (x, z) is seen or heard by anyone who would report it. */
   const witnessed = (x: number, z: number, loud: boolean) =>
@@ -179,7 +228,7 @@ export function createCombat(opts: {
       if (a.down) return false;
       const at = pedestrianPose(a, graph);
       const d = Math.hypot(at.x - x, at.z - z);
-      if (a.police) return d <= POLICE_SIGHT && canSee(at.x, at.z, x, z);
+      if (a.police) return d <= POLICE_SIGHT && seesYou(a, at.x, at.z, x, z);
       return d <= (loud ? HEARD : WITNESS);
     });
 
@@ -221,8 +270,10 @@ export function createCombat(opts: {
       if (a.down) return [];
       const at = pedestrianPose(a, graph);
       standing.push(i);
-      return [{ x: at.x, z: at.z, y: groundHeight(at.x, at.z) }];
+      return [{ x: at.x, z: at.z, y: footing(a, at.x, at.z) }];
     });
+    const rivals = opts.rivals?.() ?? [];
+    people.push(...rivals);
     const up = support.meets(origin, dir, w.loud && w.slot !== "shotgun" ? Math.max(w.range, SKY_RANGE) : w.range);
     const about = opts.vehicles?.(), bore = boreOf(w);
     const hit = firstHit(
@@ -234,6 +285,7 @@ export function createCombat(opts: {
       opts.obstacles(),
       opts.tops?.(),
       about,
+      opts.under?.inside,
     );
     const end = origin.clone().addScaledVector(dir, hit.distance);
     if (up && hit.kind === "nothing") {
@@ -250,8 +302,18 @@ export function createCombat(opts: {
       opts.sound?.("bump", end);
       if (about![hit.index!].shot?.(end, dir, w.damage) !== "glass" && bore) opts.hole?.(end, hit.facing, now, bore, hit.vehicle);
     } else if (hit.kind === "ground" && bore) opts.hole?.(end, undefined, now, bore);
-    tracer(me.x, me.y + 1.3, me.z, end.x, end.y, end.z, now);
-    if (hit.kind === "person" && hit.index !== undefined) {
+    // (seen leaving the end of the barrel; with none to be seen, an arm's length out and a little to your right)
+    const reach = Math.min(0.7, hit.distance / 2), flat = Math.hypot(dir.x, dir.z) || 1;
+    const out = opts.muzzle?.(), mine = out && Math.hypot(out.x - me.x, out.y - me.y - 1.2, out.z - me.z) < 2.5;
+    const from = mine ? out : { x: me.x + dir.x * reach - (dir.z / flat) * 0.18, y: me.y + 1.35 + dir.y * reach, z: me.z + dir.z * reach + (dir.x / flat) * 0.18 };
+    bullets.fire(from, end, now);
+    opts.did?.({ is: "bullet", from: placed(from), to: placed(end) });
+    if (hit.kind === "person" && hit.index! >= standing.length) {
+      const it = rivals[hit.index! - standing.length];
+      it.hit(w.damage, w.name);
+      opts.wounds?.other(end, dir, w.damage);
+      if (w.loud) offend(CRIME.shooting, true);
+    } else if (hit.kind === "person" && hit.index !== undefined) {
       hurt(actors[standing[hit.index]], w.damage, now, { w, at: end, way: dir, d: Math.hypot(end.x - me.x, end.z - me.z) });
     } else if (w.loud && !(up && hit.kind === "nothing")) {
       offend(CRIME.shooting, true);
@@ -259,6 +321,74 @@ export function createCombat(opts: {
   };
   /** The police's helicopter brought down is an officer killed; a jet, the armed forces'. */
   const shotDownCrime = (kind: keyof typeof SHOT_DOWN) => (kind === "helicopter" ? CRIME.policeKilling : CRIME.military);
+
+  const hurtYou = (amount: number, now: number, cause: string) => {
+    if (invincible) return;
+    player.health = Math.max(0, player.health - amount);
+    if (amount > 0) lastCause = cause;
+    lastHurt = now;
+  };
+  const inWater = () => {
+    const at = controls.player();
+    return controls.mode() === "walk" && !opts.dry?.() && soaked(at.y, opts.water?.(at.x, at.z));
+  };
+  /** Set alight (and it's `cause`, if you die of it): not in the water. */
+  const lightYou = (cause: string) => {
+    if (invincible || dying || inWater()) return;
+    if (!ablaze) opts.message("You're on fire! Get into water");
+    ablaze = { ...ablaze, left: BURNS.lasts, cause };
+  };
+  /** A flame on `a`, stood at `p`: whether that's the end of them. */
+  const lightUp = (a: Actor, p: { x: number; z: number; heading: number }): boolean => {
+    if (!(a.health >= 0)) return false; // (nothing hurts them)
+    if (damage(a, BURNS.lick, p, graph)) return true;
+    if (soaked(footing(a, p.x, p.z), opts.water?.(p.x, p.z))) return false;
+    if (!a.alight) opts.sound?.("hurt", { x: p.x, y: footing(a, p.x, p.z) + 1, z: p.z });
+    a.alight = { ...a.alight, left: BURNS.lasts, mine: true };
+    if (a.police) return false;
+    a.mood = "flee"; // (whatever they'd have done about you otherwise)
+    a.moodLeft = FLEE_TIME;
+    a.free ??= { x: p.x, z: p.z, heading: p.heading };
+    return false;
+  };
+  /** Whoever's alight burns, till it's out: burnt out, or in the water. */
+  /** Everybody with something the matter with them (the police, and anyone down, alight, frightened or angry), looked for once a
+   * frame: nearly all of a county's people are only out walking, and going over them for each thing in turn was most of this. */
+  let stirred: Actor[] | undefined;
+  const astir = (): Actor[] => {
+    if (stirred) return stirred;
+    stirred = [];
+    for (let i = 0, n = actors.length; i < n; i++) {
+      const a = actors[i];
+      if (a.down ? a.police || a.alight || !laidToRest(a) : a.police || a.mood || a.alight) stirred.push(a);
+    }
+    return stirred;
+  };
+  const stepBurning = (dt: number, now: number) => {
+    if (opts.inFire && controls.mode() === "walk" && opts.inFire(controls.player())) lightYou("Burned to death");
+    if (ablaze) {
+      const wet = inWater();
+      if (dying || invincible || wet) ablaze.left = 0;
+      else hurtYou(burn(ablaze, dt), now, ablaze.cause);
+      if (wet && !dying) opts.message("The water's put you out");
+      const { x, y, z } = controls.player();
+      ablaze.fire = opts.blaze?.({ x, y, z }, ablaze.left, ablaze.fire);
+      if (ablaze.left <= 0) ablaze = undefined;
+    }
+    for (const a of astir()) {
+      if (!a.alight) continue;
+      const p = pedestrianPose(a, graph), y = footing(a, p.x, p.z);
+      if (soaked(y, opts.water?.(p.x, p.z))) a.alight.left = 0;
+      const harm = burn(a.alight, dt);
+      // (one that another player's game has the running of burns there)
+      if (harm > 0 && !a.down && a.health >= 0 && (!a.theirs || a.theirs.taken) && damage(a, harm, p, graph)) {
+        opts.onKnockOut?.(p.x, p.z);
+        if (a.alight.mine) crime(wanted, against(a, true), witnessed(p.x, p.z, true));
+      }
+      a.alight.fire = opts.blaze?.({ x: p.x, y, z: p.z }, a.alight.left, a.alight.fire);
+      if (a.alight.left <= 0) delete a.alight;
+    }
+  };
 
   /** Down, or `busted`: the screen for it, and then you come round. */
   const goDown = (cause: string, busted = false) => {
@@ -268,7 +398,7 @@ export function createCombat(opts: {
       clearWanted(wanted);
       havoc.done = 0;
       units.clear();
-      for (let i = actors.length - 1; i >= 0; i--) if (actors[i].police && !actors[i].post) actors.splice(i, 1);
+      for (let i = actors.length - 1; i >= 0; i--) if (actors[i].police && !actors[i].post && !actors[i].theirs) actors.splice(i, 1);
       const wake = (busted ? opts.releasedAt?.() : undefined) ?? opts.respawnAt();
       controls.respawn(wake.x, wake.z);
       if (busted) opts.message(`Let out in ${wake.name}`);
@@ -300,7 +430,7 @@ export function createCombat(opts: {
       return;
     }
     const reach = HOLD + (controls.mode() === "drive" ? IN_CAR + (controls.car()?.ends ?? 0) : 0);
-    const by = actors.findIndex((a) => a.police && !a.down && a.free && (!a.service || a.service === "swat") && Math.hypot(a.free.x - player.x, a.free.z - player.z) <= reach);
+    const by = actors.findIndex((a) => a.police && !a.theirs && !a.down && a.free && (!a.service || a.service === "swat") && Math.hypot(a.free.x - player.x, a.free.z - player.z) <= reach && !!opts.under?.below(a, a.free.x, a.free.z) === youBelow);
     if (stars === ARREST) {
       askedAt = undefined;
       held = by >= 0 && speed < STOP_AT / 2 ? held + dt : Math.max(0, held - dt * 2);
@@ -316,9 +446,24 @@ export function createCombat(opts: {
     }
   };
 
+  /** Whoever's in `u`, one of theirs, thrown out of it, and it's off their list: how many there were. */
+  const turnOutOf = (u: Unit): number => {
+    const { kind, x, y, z, heading, crew: aboard } = units.take(u), crew = FORCE[kind].crew, width = sizeOf(kind).width;
+    for (let seat = 0; seat < aboard && actors.length < crowd.capacity; seat++) {
+      const a: Actor = { from: 0, to: 0, t: 0, speed: 1.4, seed: policeSeed++, health: 100, police: true, mood: "chase", ...(crew ? { service: crew } : {}) };
+      haulOut(a, { x, z, heading }, width, seat, false);
+      actors.push(a);
+      dress(a, actors.length - 1);
+    }
+    if (aboard) opts.sound?.("hurt", { x, y: y + 1, z });
+    return aboard;
+  };
+
   return {
     /** What's after you by road: solid, and on the map. */
     pursuers: units,
+    /** Another player's bullet, seen going by. */
+    theirs: (d: Deed & { is: "bullet" }, now: number) => bullets.fire(new THREE.Vector3(...d.from), new THREE.Vector3(...d.to), now),
     /** The fine's paid: you're free to go. */
     letOff() {
       clearWanted(wanted);
@@ -361,17 +506,32 @@ export function createCombat(opts: {
     takePursuer(): { kind: Force; x: number; z: number; heading: number } | undefined {
       const u = units.beside(controls.player(), IN_REACH);
       if (!u) return undefined;
-      const { kind, x, y, z, heading, crew: aboard } = units.take(u), crew = FORCE[kind].crew, width = sizeOf(kind).width;
-      for (let seat = 0; seat < aboard && actors.length < crowd.capacity; seat++) {
-        const a: Actor = { from: 0, to: 0, t: 0, speed: 1.4, seed: policeSeed++, health: 100, police: true, mood: "chase", ...(crew ? { service: crew } : {}) };
-        haulOut(a, { x, z, heading }, width, seat, false);
-        actors.push(a);
-        dress(a, actors.length - 1);
-      }
-      if (aboard) opts.sound?.("hurt", { x, y: y + 1, z });
+      const { kind, x, z, heading } = u, aboard = turnOutOf(u);
       // (theirs, and they know where it is: it needs nobody to see)
       crime(wanted, aboard ? CRIME.policeAssault : CRIME.carTheft, true);
       return { kind, x, z, heading };
+    },
+    /** What's after you, for the other players: each by its number. One of them taken by one; and an aircraft shot at. */
+    lost: (u: Unit) => void turnOutOf(u),
+    aircraft: () => support.told(),
+    shotAloft(n: number, harm: number, now: number) {
+      const down = support.shot(n, harm, now);
+      if (!down) return;
+      opts.message(SHOT_DOWN[down.kind]);
+      opts.shotDown?.(down.at);
+    },
+    /** An officer another player's game has the running of, stood here: false if there's no room; and gone. */
+    join(a: Actor): boolean {
+      if (actors.length >= crowd.capacity) return false;
+      actors.push(a);
+      dress(a, actors.length - 1);
+      return true;
+    },
+    leave(a: Actor) {
+      const i = actors.indexOf(a);
+      if (i < 0) return;
+      actors.splice(i, 1);
+      actors.forEach((b, k) => b.police && dress(b, k));
     },
     /** Down (the Wasted screen up): a game saved now comes back at a health centre. */
     isDown: () => dying,
@@ -403,15 +563,18 @@ export function createCombat(opts: {
     /** The aircraft out after you: where each is. */
     hostiles: () => support.aloft(),
     /** Everyone on their feet: where each stands. */
-    standing: () =>
-      actors.flatMap((a) => {
+    standing: () => [
+      ...actors.flatMap((a) => {
         if (a.down) return [];
         const at = pedestrianPose(a, graph);
-        return [{ x: at.x, y: groundHeight(at.x, at.z), z: at.z }];
+        return [{ x: at.x, y: footing(a, at.x, at.z), z: at.z }];
       }),
+      ...(opts.rivals?.() ?? []),
+    ],
     /** A shell or a rocket going off at `at`: `amount` of harm in the middle of it, none past `radius`. With a `cause`
-     * it's nobody's doing (an earthquake's), and no crime. How many people went down. */
-    blast(at: { x: number; y: number; z: number }, radius: number, amount: number, now: number, cause?: string): number {
+     * it's nobody's doing (an earthquake's), and no crime; `by`: another player's, whose game's done it to those it has
+     * the running of. How many people went down. */
+    blast(at: { x: number; y: number; z: number }, radius: number, amount: number, now: number, cause?: string, by?: string): number {
       let worst: Crime = CRIME.shooting, hit = false, went = 0;
       for (const kind of support.strike(at, radius, now)) {
         opts.message(SHOT_DOWN[kind]);
@@ -424,8 +587,11 @@ export function createCombat(opts: {
         hit = true;
       }
       const harm = (x: number, y: number, z: number) => amount * (1 - Math.hypot(x - at.x, y - at.y, z - at.z) / radius);
-      for (const a of actors) {
-        const p = pedestrianPose(a, graph), y = groundHeight(p.x, p.z), h = harm(p.x, y, p.z);
+      const here = by ? actors.filter((a) => a.theirs?.by !== by) : actors;
+      for (const a of here) {
+        const p = pedestrianPose(a, graph);
+        if (Math.hypot(p.x - at.x, p.z - at.z) >= radius) continue; // (the ground under everyone in town needn't be found)
+        const y = footing(a, p.x, p.z), h = harm(p.x, y, p.z);
         if (h <= 0) continue;
         if (a.down) {
           opts.wounds?.blown(a, p, at, h); // (dead already, or knocked down: blown up all the same)
@@ -437,16 +603,56 @@ export function createCombat(opts: {
         if (out) opts.onKnockOut?.(p.x, p.z), went++;
         worst = worse(worst, against(a, out));
       }
+      // (one of a minigun's bullets that's found another player. What goes off, their own game's told of)
+      if (!cause && radius < 2) for (const r of opts.rivals?.() ?? []) {
+        const h = harm(r.x, Math.max(r.y, Math.min(r.y + 1.7, at.y)), r.z);
+        if (h > 0) r.hit(h, "Minigun"), opts.wounds?.other({ x: r.x, y: r.y + 1.1, z: r.z }, { x: 0, y: 0.5, z: 0 }, h);
+      }
       const heard = cause ? false : hit || actors.some((a) => {
         const p = pedestrianPose(a, graph);
         return !a.down && Math.hypot(p.x - at.x, p.z - at.z) <= BLAST_HEARD;
       });
       if (!cause) crime(wanted, worst, heard);
-      alarm(actors, graph, at.x, at.z, BLAST_ALARM, cause ? () => 1 : Math.random); // (nobody to fight for what the ground does)
+      alarm(here, graph, at.x, at.z, BLAST_ALARM, cause ? () => 1 : Math.random); // (nobody to fight for what the ground does)
       const me = controls.player(), mine = harm(me.x, me.y, me.z);
       if (mine > 0 && controls.mode() === "walk") this.hurt(mine, now, cause ?? "Blown up");
       return went;
     },
+
+    /** Your flamethrower's flame, ending at `at`: whoever it's on is set alight. */
+    scorch(at: { x: number; y: number; z: number }, now: number) {
+      const on = (x: number, y: number, z: number, reach = BURNS.reach) => Math.hypot(x - at.x, Math.max(y, Math.min(y + 1.7, at.y)) - at.y, z - at.z) < reach;
+      const met = actors.flatMap((a) => {
+        const p = a.down ? undefined : pedestrianPose(a, graph);
+        return p && on(p.x, footing(a, p.x, p.z), p.z) ? [{ a, p }] : [];
+      });
+      const fresh = met.some(({ a }) => !a.alight);
+      if (fresh || now - alarmedAt >= 1 || now < alarmedAt) {
+        alarmedAt = now;
+        alarm(actors, graph, at.x, at.z, BLAST_ALARM, Math.random);
+      }
+      let worst: Crime = CRIME.shooting;
+      for (const { a, p } of met) {
+        const lit = !!a.alight, out = lightUp(a, p);
+        if (out) opts.onKnockOut?.(p.x, p.z);
+        if (out || !lit) worst = worse(worst, against(a, out));
+      }
+      crime(wanted, worst, met.length > 0 || actors.some((a) => {
+        if (a.down) return false;
+        const p = pedestrianPose(a, graph);
+        return Math.hypot(p.x - at.x, p.z - at.z) <= BLAST_HEARD;
+      }));
+      for (const r of opts.rivals?.() ?? []) if (on(r.x, r.y, r.z)) r.hit(BURNS.lick, "Flamethrower");
+      const me = controls.player();
+      if (controls.mode() === "walk" && on(me.x, me.y, me.z, BURNS.yours)) hurtYou(BURNS.lick, now, "Set yourself on fire"), lightYou("Set yourself on fire");
+    },
+    /** Another player's flame on you: `cause`, if you die of it. */
+    light(harm: number, now: number, cause: string) {
+      hurtYou(harm, now, cause);
+      lightYou(cause);
+    },
+    /** Whether you're on fire. */
+    alight: () => !!ablaze,
 
     /** A bomb's front has been over (world/devastation.ts): everyone where it's been is dead, and what was after you
      * there is wrecked. How many people, and how many vehicles. */
@@ -551,12 +757,7 @@ export function createCombat(opts: {
     },
 
     /** Lose health directly, from overdoing it. */
-    hurt(amount: number, now: number, cause = "Hurt") {
-      if (invincible) return;
-      player.health = Math.max(0, player.health - amount);
-      if (amount > 0) lastCause = cause;
-      lastHurt = now;
-    },
+    hurt: (amount: number, now: number, cause = "Hurt") => hurtYou(amount, now, cause),
 
     /** A crime that someone saw. */
     offend(c: Crime) {
@@ -569,7 +770,7 @@ export function createCombat(opts: {
       const seenByPolice = actors.some((a) => {
         if (!a.police || a.down) return false;
         const at = pedestrianPose(a, graph);
-        return Math.hypot(at.x - me.x, at.z - me.z) <= 40 && canSee(at.x, at.z, me.x, me.z);
+        return Math.hypot(at.x - me.x, at.z - me.z) <= 40 && seesYou(a, at.x, at.z, me.x, me.z);
       });
       crime(wanted, CRIME.possession, seenByPolice);
     },
@@ -623,7 +824,8 @@ export function createCombat(opts: {
       const w = arsenal.current;
       const rand = Math.random;
 
-      opts.sound?.(soundOf(w));
+      if (!w.roars) opts.sound?.(soundOf(w));
+      if (w.slot !== "melee" && !w.roars) opts.did?.({ is: "sound", name: soundOf(w), at: placed({ x: me.x, y: me.y + 1.4, z: me.z }) });
       if (w.slot === "melee") {
         const yaw = controls.heading();
         const fx = -Math.sin(yaw);
@@ -642,6 +844,19 @@ export function createCombat(opts: {
             target = a;
           }
         }
+        let rival: Rival | undefined;
+        for (const r of opts.rivals?.() ?? []) {
+          const dx = r.x - me.x, dz = r.z - me.z, d = Math.hypot(dx, dz);
+          if (d < w.range && d < best && d > 1e-6 && Math.abs(r.y - me.y) < 2 && (dx * fx + dz * fz) / d >= 0.5) (best = d), (rival = r);
+        }
+        if (rival) {
+          rival.hit(w.damage, w.name);
+          opts.wounds?.other({ x: rival.x, y: rival.y + 1.3, z: rival.z }, { x: fx, y: 0, z: fz }, w.damage);
+          const at = placed({ x: rival.x, y: rival.y + 1.3, z: rival.z });
+          opts.sound?.("punch");
+          opts.did?.({ is: "sound", name: "punch", at });
+          return;
+        }
         if (target) {
           hurt(target, w.damage, now, { w, way: { x: fx, y: 0, z: fz }, d: best });
           opts.sound?.("punch");
@@ -655,7 +870,9 @@ export function createCombat(opts: {
         // thrown, or launched: it does its harm where it lands (mounted.ts), and a grenade's heard only then
         const eye = camera.getWorldPosition(new THREE.Vector3()), along = camera.getWorldDirection(new THREE.Vector3());
         const yaw = controls.heading(), out = controls.mode() === "drive" ? 3 : 0.6;
-        opts.launch?.(w.round, { x: me.x + along.x * out + Math.cos(yaw) * 0.25, y: me.y + 1.45 + along.y * out, z: me.z + along.z * out - Math.sin(yaw) * 0.25 }, eye, along, now);
+        // (a flamethrower's stream is from the end of it, that you're looking at; the rest from about there)
+        const end = w.round === "flame" ? opts.muzzle?.() : undefined, there = end && Math.hypot(end.x - me.x, end.y - me.y - 1.2, end.z - me.z) < 2.5;
+        opts.launch?.(w.round, there ? end : { x: me.x + along.x * out + Math.cos(yaw) * 0.25, y: me.y + 1.45 + along.y * out, z: me.z + along.z * out - Math.sin(yaw) * 0.25 }, eye, along, now);
         if (w.loud) {
           crime(wanted, CRIME.shooting, witnessed(me.x, me.z, true));
           alarm(actors, graph, me.x, me.z, GUN_ALARM, rand);
@@ -716,11 +933,12 @@ export function createCombat(opts: {
       }
       const base = bases?.find(b=>!devastated(b.x,b.z) && Math.hypot(me.x-b.x,me.z-b.z)<550);
       if (base !== stationed) {
-        for (let i=actors.length-1;i>=0;i--) if (actors[i].post) actors.splice(i,1);
+        for (let i=actors.length-1;i>=0;i--) if (actors[i].post && !actors[i].theirs) actors.splice(i,1);
         stationed = base;
         if (base) for (let i=0;i<4 && actors.length<crowd.capacity;i++) {
+          if (actors.some(a=>a.id===POSTED+i)) continue; // (another player's game has them there already)
           const post=clear(base.x+(i-1.5)*13,base.z+(i%2?18:-18));
-          actors.push({from:0,to:0,t:0,speed:1.3,seed:701+i,health:100,police:true,service:i%2?"army":"raf",post,
+          actors.push({id:POSTED+i,from:0,to:0,t:0,speed:1.3,seed:701+i,health:100,police:true,service:i%2?"army":"raf",post,
             free:{...post,heading:0}});
         }
         actors.forEach((a,i)=>a.police && dress(a,i));
@@ -731,7 +949,7 @@ export function createCombat(opts: {
         let retired = false;
         for (let i = actors.length - 1; i >= 0; i--) {
           const a = actors[i];
-          if (!a.police || a.post) continue;
+          if (!a.police || a.post || a.theirs) continue;
           const at = pedestrianPose(a, graph);
           if (Math.hypot(at.x - player.x, at.z - player.z) > POLICE_REHOME) {
             actors.splice(i, 1);
@@ -741,7 +959,8 @@ export function createCombat(opts: {
         if (retired) actors.forEach((a, i) => a.police && dress(a, i));
       }
       // they turn out in proportion to the wanted level, out of what's pulled up by you if there's any of them in it
-      const after = actors.filter((a) => a.police && !a.post && !a.down); // (one knocked out is no use to the chase)
+      stirred = undefined;
+      const after = astir().filter((a) => a.police && !a.post && !a.down && !a.theirs); // (one knocked out is no use to the chase)
       const turnOut = airborne ? TURN_OUT[0] : TURN_OUT[wanted.level], wantedPolice = turnOut[0] + turnOut[1] + turnOut[2];
       const due = wantedPolice > searched.wanted || Math.abs(now - searched.at) >= POLICE_SEARCH;
       if (wantedPolice < searched.wanted) searched.wanted = wantedPolice;
@@ -753,12 +972,16 @@ export function createCombat(opts: {
             if (actors.length >= crowd.capacity) return;
             if (sort) a.service = sort;
             actors.push(a);
+            stirred = undefined;
             dress(a, actors.length - 1);
             short--;
           };
           for (let out; short > 0 && actors.length < crowd.capacity && (out = units.letOut(sort)); ) {
-            const at = clear(out.x, out.z);
-            join({ from: 0, to: 0, t: 0, speed: 1.4, seed: policeSeed++, health: 100, police: true, mood: "chase", free: { ...at, heading: 0 } });
+            // (down in an underpass, what's built on top is in nobody's way)
+            const at = out.below ? { x: out.x, z: out.z } : clear(out.x, out.z);
+            const a: Actor = { from: 0, to: 0, t: 0, speed: 1.4, seed: policeSeed++, health: 100, police: true, mood: "chase", free: { ...at, heading: 0 } };
+            if (out.below) opts.under?.put(a, true);
+            join(a);
           }
           // (none of them here yet, and they come by road: given a while to)
           const wait = short > 0 && units.coming(sort, wanted.level) ? (waited.get(sort) ?? 0) + 1 : WAIT;
@@ -781,45 +1004,50 @@ export function createCombat(opts: {
         });
         if (far.length) {
           for (let i = actors.length - 1; i >= 0; i--) if (far.includes(actors[i])) actors.splice(i, 1);
+          stirred = undefined;
           actors.forEach((a, i) => a.police && dress(a, i));
         }
       }
-      const allPolice = actors.filter((a) => a.police && !a.post);
+      const allPolice = astir().filter((a) => a.police && !a.post && !a.theirs);
       if (wanted.level === 0 && allPolice.length > 0) {
         const stillNear = allPolice.some((a) => {
           const at = pedestrianPose(a, graph);
           return Math.hypot(at.x - player.x, at.z - player.z) < 100;
         });
         if (!stillNear) {
-          for (let i = actors.length - 1; i >= 0; i--) if (actors[i].police && !actors[i].post) actors.splice(i, 1);
+          for (let i = actors.length - 1; i >= 0; i--) if (actors[i].police && !actors[i].post && !actors[i].theirs) actors.splice(i, 1);
+          stirred = undefined;
         }
       }
 
+      stepBurning(dt, now);
       const before = player.health;
       let shotAt = false;
-      stepBehaviour(actors, graph, player, dt, now, clear, airborne ? () => false : canSee, (e: CombatEvent) => {
+      youBelow = !!opts.under?.holds(me.x, me.z, me.y);
+      stepBehaviour(astir(), graph, player, dt, now, clear, airborne ? () => false : (x, z, youX, youZ, a) => seesYou(a, x, z, youX, youZ), (e: CombatEvent) => {
         if (e.kind === "shot") {
           if (e.hit) shotAt = true;
-          const y0 = groundHeight(e.x, e.z) + 1.4;
-          const y1 = groundHeight(e.toX, e.toZ) + 1.2;
-          opts.sound?.("pistol", { x: e.x, y: y0, z: e.z });
-          tracer(e.x, y0, e.z, e.toX + (e.hit ? 0 : 1.5), y1, e.toZ, now);
+          const y0 = (e.who ? footing(e.who, e.x, e.z) : groundHeight(e.x, e.z)) + 1.4;
+          const y1 = me.y + 1.2;
+          theyShoot({ x: e.x, y: y0, z: e.z }, { x: e.toX + (e.hit ? 0 : 1.5), y: y1, z: e.toZ }, now);
         }
-      });
+      }, opts.under && ((a, x, z) => {
+        const to = opts.under!.way(a, x, z, player, youBelow);
+        return to === player ? undefined : to; // (nothing between: straight at you)
+      }));
       if (player.health < before) {
         player.health = Math.max(0, before - (before - player.health) * mods.resist);
         lastHurt = now;
         lastCause = shotAt ? "Shot by the police" : "Beaten up";
       }
 
-      const seen = !airborne && actors.some((a) => {
+      const seen = !airborne && astir().some((a) => {
         if (!a.police || a.down) return false;
         const at = pedestrianPose(a, graph);
-        return Math.hypot(at.x - player.x, at.z - player.z) <= POLICE_SIGHT && canSee(at.x, at.z, player.x, player.z);
+        return Math.hypot(at.x - player.x, at.z - player.z) <= POLICE_SIGHT && seesYou(a, at.x, at.z, player.x, player.z);
       });
       const tracked = support.update(player.wantedLevel, me, airborne, seen, now, dt, (from, to) => clearAbove(from, to, opts.obstacles(), opts.tops?.(), groundHeight), (from, amount) => {
-        tracer(from.x,from.y,from.z,me.x,me.y+1,me.z,now);
-        opts.sound?.("pistol",from);
+        theyShoot(from,{x:me.x,y:me.y+1,z:me.z},now);
         if (!invincible) {
           player.health=Math.max(0,player.health-amount*mods.resist);
           lastHurt=now;
@@ -829,8 +1057,7 @@ export function createCombat(opts: {
       units.update({
         stars: player.wantedLevel, me, vx: pace.x, vz: pace.z, now, dt, aloft: airborne,
         shoot(from, amount, hit) {
-          tracer(from.x, from.y, from.z, me.x + (hit ? 0 : 1.5), me.y + 1, me.z, now);
-          opts.sound?.("pistol", from);
+          theyShoot(from, { x: me.x + (hit ? 0 : 1.5), y: me.y + 1, z: me.z }, now);
           if (!hit || invincible) return;
           player.health = Math.max(0, player.health - amount * mods.resist);
           lastHurt = now;
@@ -849,13 +1076,7 @@ export function createCombat(opts: {
       if (player.health <= 0 && !dying) goDown(lastCause);
       if (dying && !arrested) player.health = 0;
 
-      for (let i = tracers.length - 1; i >= 0; i--) {
-        if (now >= tracers[i].until) {
-          scene.remove(tracers[i].line);
-          tracers[i].line.geometry.dispose();
-          tracers.splice(i, 1);
-        }
-      }
+      bullets.update(now, camera.position);
     },
   };
 }

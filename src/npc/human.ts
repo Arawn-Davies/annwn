@@ -1,19 +1,24 @@
-import { choices, defaultLook, tones, hairDyes, fabric, type Appearance } from "./appearance";
+import { choices, defaultLook, fabric, type Appearance } from "./appearance";
 import { buildWeaponMesh, weaponGeometry } from "../combat/weaponMesh";
 import { createLocomotion } from "./locomotion";
-import { dressJob, putOn } from "./avatar";
 import type { At } from "./body";
 import { BAR, type Grip, heldHand, looseHand } from "./hands";
-import { type Tailored, madeFrom } from "./tailor";
+import { type Tailored, crowdJob, likenessFrom, shaggyFrom } from "./tailor";
+import { type Likeness, limpInto, partInto } from "./likeness";
+import { SHAGGY, coloursOf, dealerLook, serviceLook, streetLook } from "./looks";
+import type { Ragdoll } from "./ragdoll";
+import { createThrong } from "./throng";
+import { type Shaggy, layShaggy, shaggyParts, wearShaggy, whole } from "./shaggy";
 import type { Job } from "../shared/slices";
 import { type BodyPose, POSE as HELD } from "../player/poses";
 import { closeDetail } from "../render/closeDetail";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { eryri } from "../render/eryri";
-import { GONE, HANGS, TORSO, severedMatrix } from "./severed";
+import { COMES_OFF, GONE, HANGS, TORSO, severedMatrix } from "./severed";
 import { type Outfit, accessories, chested, face, facialFeatures, hair } from "./wardrobe";
 import { type Pedestrian, type WalkGraph, pedestrianPoseInto, type PedestrianPose } from "./pedestrians";
+import { FOOT_Y, type Hands, ROW, WAS_X, WAS_Z, createWalkers, footing, newRow, strode } from "./walkers";
 
 /**
  * Plain human figures: head and hair, torso, arms and legs, about 1.77 m tall,
@@ -660,9 +665,7 @@ export function pedestrianLook(seed: number): Appearance {
   return a;
 }
 
-/** How many different people there are to meet close to. */
-export const CROWD_LOOKS = 10;
-export function createCrowd(capacity: number, detailed = eryri(), addClose?: (group: THREE.Group) => void, tailored?: Tailored) {
+export function createCrowd(capacity: number, detailed = eryri(), addClose?: (group: THREE.Group) => void, tailored?: Tailored, hands?: Hands) {
   const group = new THREE.Group();
   group.name = "crowd";
   const cap = Math.max(capacity, 1);
@@ -677,19 +680,45 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
   // ERYRI: small things (eyes and brows, a beard, long hair, a hood, a zip, police caps and vests, boots, hands),
   // each moving with its part, drawn only on those within TRIM_NEAR (wardrobe.ts)
   const TRIM_NEAR = 42;
-  // The native town renderer expects only instanced meshes in group. Close
-  // figures use the player's skinned mover path, shared by both renderers.
-  const profiles = Array.from({length:CROWD_LOOKS}, (_, i) => pedestrianLook(i));
-  const identity = new Int8Array(cap).fill(-1);
-  // (with a tailor, who they are is built now, while the game loads, and only their clothes are waited for)
-  const bodies = tailored ? profiles.map((_, id) => buildHumanFigure(id,true,true)) : [];
-  const strides = new Map<number, ReturnType<typeof createLocomotion>>();
-  const close = new Map<number, ReturnType<typeof buildHumanFigure>>();
-  // the one being made: seconds of work on a slow machine, so a few milliseconds of it a frame
-  let making: { id: number; figure: ReturnType<typeof buildHumanFigure>; job: Job } | undefined;
+  // Everybody's drawn as themselves (likeness.ts, throng.ts) once who they look like has been made; until then, and if there
+  // are more of them than there's room for, as the plain figures here. The native renderer takes the two apart.
+  const throng = addClose ? createThrong() : undefined;
+  /** Who each looks like (looks.ts; -1, nobody that's made), and their own colours. */
+  const identity = new Int16Array(cap).fill(-1), own = new Float64Array(cap * 4);
+  /** How each is walking (walkers.ts): kept by who they are, not which place they're in. */
+  const walks = new WeakMap<Pedestrian, Float64Array>();
+  /** The native game's hands, if it lends them: they draw whoever's as they'd ordinarily be. */
+  const walkers = hands && throng ? createWalkers(cap, hands) : undefined;
+  // the one being made: seconds of work on a slow machine, so a few milliseconds of it a frame, unless there's a thread for it
+  let making: { id: number; job: Job<Likeness> } | undefined;
   const MAKING = 3;
-  const candidates: { i: number; distance: number }[] = [];
-  const selected = new Set<number>();
+  /** What a thrown body's worked out on, for each look (its joints are where its own are). */
+  const rigs = new Map<number, ReturnType<typeof buildHumanFigure>>(), ats = new Map<number, Likeness["at"]>();
+  const take = (id: number, one: Likeness) => { ats.set(id, one.at); throng!.take(id, one); };
+  const wanted = (id: number) => {
+    if (making) return;
+    const sent = tailored?.(id);
+    if (sent) take(id, likenessFrom(sent));
+    else if (sent !== null) making = { id, job: crowdJob(id) };
+  };
+  const place = new THREE.Matrix4(), feet = new THREE.Matrix4(), size = new THREE.Vector3(), as: number[] = [];
+  // a region's great shaggy man (shaggy.ts): himself this near, being twice the size, and a wide plain figure further off
+  const SHAGGY_NEAR = 75, SHAGGY_MAKE = 200;
+  const shaggy = new Uint8Array(cap);
+  let great: { figure: ReturnType<typeof buildHumanFigure>; step: ReturnType<typeof createLocomotion> } | undefined, growing: Job<Shaggy> | undefined;
+  const grow = () => {
+    const sent = tailored?.(SHAGGY);
+    if (sent === null) return;
+    let made = sent ? shaggyFrom(sent) : undefined;
+    if (!made) for (const until = Date.now() + MAKING, job = (growing ??= shaggyParts()); !made && Date.now() < until; ) { const next = job.next(); if (next.done) made = next.value; }
+    if (!made) return;
+    growing = undefined;
+    const figure = buildHumanFigure(4242, true, true);
+    wearShaggy(figure, made);
+    figure.group.visible = false;
+    great = { figure, step: createLocomotion(figure) };
+    addClose!(figure.group);
+  };
   const outfits: Outfit[] = [];
   const sizes = new Float32Array(cap*3);
   const proportion = new THREE.Vector3();
@@ -765,15 +794,13 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
   const clothes = new Float32Array(cap * PARTS.length * 3);
   /** Dress figure `i`: as police, a dealer, Dewi (`hairy`), or in clothes chosen by `seed` (by default its number). */
   const dress = (i: number, police: boolean, dealer = false, seed = i, hairy = false, service?: Service) => {
-    const id = addClose && !police && !service && !hairy && !dealer ? Math.abs(seed) % profiles.length : -1;
-    identity[i] = id;
-    const profile = profiles[id];
+    const theirs = coloursOf(seed), plain = !police && !service && !hairy && !dealer;
+    identity[i] = hairy || !throng ? -1 : service ? serviceLook(service, seed) : police ? serviceLook("police", seed) : dealer ? dealerLook(seed) : streetLook(seed);
+    own.set(theirs, 4 * i);
+    if (dealer) own.set([fabric.Black, fabric.Slate], 4 * i + 2); // (dark clothes, whoever they are)
+    shaggy[i] = hairy ? 1 : 0;
     const cloth = (look: Part["look"]) => {
-      if (profile) {
-        if (look === "skin") return tones[profile.skin];
-        if (look === "hair") return hairDyes[profile.dye];
-        return fabric[look === "coat" ? profile.topColour : profile.legColour];
-      }
+      if (throng && (plain || (!hairy && (look === "skin" || (look === "hair" && !police))))) return theirs[["skin", "hair", "coat", "trousers"].indexOf(look)];
       if (service && UNIFORM[service][look] !== undefined) return UNIFORM[service][look]!;
       return colourFor(look, seed, police, dealer, hairy);
     };
@@ -781,10 +808,10 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
       colour.setHex(cloth(part.look));
       clothes.set([colour.r, colour.g, colour.b], (i * PARTS.length + k) * 3);
     });
-    if (detailed || profile) {
-      const long = profile ? profile.sex === "Female" : !police && !hairy && seed % 4 === 1;
-      const width = profile ? [1,0.89,1.05,1.11,1.16][Math.floor(id/2)] * (long ? 0.92 : 1) : pick([0.87,0.94,1,1.06,1.14],seed,8);
-      sizes.set([width,pick([0.92,0.96,1,1.04],seed,9),width],i*3);
+    if (detailed || throng) {
+      const long = throng && plain ? Math.abs(seed) % 2 === 1 : !police && !hairy && seed % 4 === 1;
+      const width = throng && plain ? [1,0.89,1.05,1.11,1.16][Math.floor((Math.abs(seed) % 10)/2)] * (long ? 0.92 : 1) : pick([0.87,0.94,1,1.06,1.14],seed,8);
+      sizes.set(hairy ? [1.55,1.02,1.7] : [width,pick([0.94,0.97,1,1.03],seed,9),width],i*3);
       outfits[i] = {
         style: police ? 0 : pick([1,2,3,4,5,6],seed,10),
         hair: cloth("hair"),
@@ -818,72 +845,108 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
   // a ragdoll turns about the middle of the body, not the feet (figures are drawn scaled)
   const centre = new THREE.Matrix4().makeTranslation(0, -0.9, 0);
 
+  /** What was worked out for a body that's come to rest, while it's still where it was: a street of them, limb by limb, was
+   * worked out every frame. */
+  const resting = new WeakMap<Ragdoll, { x: number; y: number; z: number; body: THREE.Matrix4; parts?: Float32Array[] }>();
+  const restOf = (rag: Ragdoll) => {
+    const rest = rag.settled ? resting.get(rag) : undefined;
+    return rest && rest.x === rag.x && rest.y === rag.y && rest.z === rag.z ? rest : undefined;
+  };
+  /** Where a ragdoll's body is: thrown there, tumbled and rolled, the middle of it at its height. */
+  const thrown = (rag: Ragdoll, scale: number) => {
+    const rest = restOf(rag);
+    if (rest) return body.copy(rest.body);
+    pos.set(rag.x, rag.y, rag.z);
+    quat.copy(turn.setFromAxisAngle(up, rag.heading)).multiply(tip.setFromAxisAngle(across, rag.pitch)).multiply(spin.setFromAxisAngle(forward, rag.roll));
+    body.compose(pos, quat, sized.copy(one).multiplyScalar(scale)).multiply(centre);
+    if (rag.settled) resting.set(rag, { x: rag.x, y: rag.y, z: rag.z, body: body.clone() });
+    return body;
+  };
+  /** Somebody drawn as they are, in one piece or several: false if there's no room for them. */
+  const asThemselves = (i: number, id: number, who: Pedestrian, pose: PedestrianPose, away: number, groundHeight: (x: number, z: number, who?: Pedestrian) => number, dt: number): boolean => {
+    const cloth = own.subarray(4 * i, 4 * i + 4), scale = (who.scale ?? 1) * sizes[3 * i + 1], { rag } = pose;
+    let walk = walkers?.row(who) ?? walks.get(who);
+    if (!walk) walks.set(who, (walk = newRow(new Float64Array(ROW), i, pose.x, pose.z)));
+    if (rag) {
+      walk[WAS_X] = pose.x;
+      walk[WAS_Z] = pose.z;
+      let rig = rigs.get(id);
+      if (!rig) {
+        rigs.set(id, (rig = buildHumanFigure(0, true, true)));
+        rig.fit(ats.get(id)!);
+      }
+      thrown(rag, scale);
+      // (blown to bits, there's no middle to draw)
+      const middle = rag.off?.[TORSO] !== GONE;
+      if (middle) {
+        as.length = 0;
+        for (const l of rag.limbs) as.push(l.angle, l.out);
+        as.push(rag.lying, ...COMES_OFF.map((k) => (rag.off?.[k] ? 1 : 0)));
+        const how = throng!.limp(who, 0, as, (into, k) => limpInto(rig!, rag, rag.off, into, k));
+        if (how === undefined || !throng!.put(id, body, how, cloth, away)) return false;
+      }
+      for (const k of rag.off ? COMES_OFF : []) {
+        const off = rag.off![k], wide = HANGS[k].middle < -0.4 ? 1.25 : 1, [x, y, z] = PARTS[k].pivot;
+        if (!off) continue;
+        if (off !== GONE) {
+          // (one pose for that part of everybody who looks like this: where it is now is severed.ts's)
+          const at = rig.group.getObjectByName(PARTS[k].name)!.parent!.position, part = throng!.limp(rig, k, [1], (into, p) => partInto(rig!, k, into, p));
+          severedMatrix(off, k, scale, out);
+          if (part !== undefined) throng!.put(id, place.multiplyMatrices(out, feet.makeTranslation(-at.x, -at.y, -at.z)), part, cloth, away);
+          if (away < STUMP_NEAR) stump(out, 0, wide);
+        }
+        if (middle && away < STUMP_NEAR) stump(out.multiplyMatrices(body, joint.makeTranslation(x, y, z)), 0, wide);
+      }
+      return true;
+    }
+    const gun = who.gun, held = gun && pose.fallen === 0 ? (who.aims ? "aims" : "carries") : undefined;
+    const at = strode(walk, pose.x, pose.z, dt, scale, !pose.fallen, !!gun, held);
+    if (footing(walk, pose.x, pose.z, away)) walk[FOOT_Y] = groundHeight(pose.x, pose.z, who);
+    if (pose.fallen) {
+      pos.set(pose.x, walk[FOOT_Y] + LIE_LIFT * pose.fallen, pose.z);
+      quat.copy(turn.setFromAxisAngle(up, pose.heading)).multiply(tip.setFromAxisAngle(across, (-Math.PI / 2) * pose.fallen));
+      place.compose(pos, quat, size.setScalar(scale));
+    } else {
+      // (on their feet, only turned about the upright: the same matrix, written straight in)
+      const s = Math.sin(pose.heading) * scale, c = Math.cos(pose.heading) * scale;
+      place.set(c, 0, s, pose.x, 0, scale, 0, walk[FOOT_Y], -s, 0, c, pose.z, 0, 0, 0, 1);
+    }
+    return throng!.put(id, place, at, cloth, away, !!held);
+  };
+
   return {
     group,
+    /** Everybody who's drawn as themselves: a group to put in the scene, or for the native renderer to take. */
+    throng,
+    walkers,
     capacity: cap,
     dress,
     /** Pose everyone; those beyond `range` of the viewer are not drawn. Returns how many are drawn. */
     update(
       peds: Pedestrian[],
       graph: WalkGraph,
-      groundHeight: (x: number, z: number) => number,
+      groundHeight: (x: number, z: number, who?: Pedestrian) => number,
       viewerX: number,
       viewerZ: number,
       range: number,
       _dt: number,
     ): number {
       const count = Math.min(peds.length, cap);
-      let drawn = 0;
-      selected.clear();
-      if (addClose) {
-        for (const figure of close.values()) figure.group.visible = false;
-        candidates.length = 0;
-        const radius = Math.min(range, detailed ? 16 : 10), ahead = 3 * radius; // (made before they're near enough to need it)
-        for (let i = 0; i < count; i++) {
-          if (identity[i] < 0) continue;
-          const p = pedestrianPoseInto(peds[i], graph, POSE);
-          const distance = (p.x-viewerX)**2 + (p.z-viewerZ)**2;
-          if (distance < ahead*ahead && !p.fallen && !p.rag) candidates.push({i,distance});
-        }
-        candidates.sort((a,b) => a.distance-b.distance);
-        const wanted: number[] = [];
-        for (const {i,distance} of candidates) {
-          const id = identity[i], figure = close.get(id);
-          if (!figure) { if (!wanted.includes(id)) wanted.push(id); }
-          else if (distance < radius*radius && !figure.group.visible && selected.size < (detailed ? 3 : 2)) {
-            figure.group.visible = true;
-            selected.add(i);
-          }
-        }
-        // the nearest not made yet, one at a time: drawn plain, with everyone further off, until they're whole
-        const ready = (id: number, figure: ReturnType<typeof buildHumanFigure>) => {
-          figure.group.visible = false;
-          figure.group.userData.cullRadius = 1.5; // (metres: no need to measure every point of them for it, port.ts moversFrame)
-          strides.set(id,createLocomotion(figure));
-          close.set(id,figure);
-          addClose(figure.group);
-        };
-        if (making) {
-          for (const until = Date.now() + MAKING; making && Date.now() < until; ) if (making.job.next().done) {
-            ready(making.id,making.figure);
-            making = undefined;
-          }
-        } else for (const id of wanted) {
-          // made on a thread of their own, where there's one (tailor.ts), and only put on here
-          const sent = tailored?.(id);
-          if (sent === null) continue;
-          const figure = bodies[id] ?? buildHumanFigure(id,true,true);
-          if (sent) {
-            putOn(profiles[id],"clear",madeFrom(sent),figure.group);
-            ready(id,figure);
-          } else making = { id, figure, job: dressJob(profiles[id],"clear",figure.group) };
-          break;
-        }
+      let drawn = 0, themselves = 0, nearest = Infinity, next = -1;
+      throng?.begin();
+      if (making) for (const until = Date.now() + MAKING; making && Date.now() < until; ) {
+        const done = making.job.next();
+        if (done.done) { take(making.id, done.value); making = undefined; }
       }
       for (const item of trim) item.mesh.count = 0;
       for (const mesh of Object.values(guns)) mesh.count = 0;
       stumps.count = 0;
-      for (let i = 0; i < count; i++) {
+      if (great) great.figure.group.visible = false;
+      // (those the native side's drawn are done with; the others, and all of them in the web game, are drawn here)
+      const left = walkers ? hands!.draw(peds, walkers.of, walkers.rows, identity, own, sizes, throng!.made, groundHeight, viewerX, viewerZ, range, _dt, walkers.left) : count;
+      if (walkers) themselves = walkers.left[left];
+      for (let n = 0; n < left; n++) {
+        const i = walkers ? walkers.left[n] : n;
         const pose = pedestrianPoseInto(peds[i], graph, POSE);
         const near = Math.hypot(pose.x - viewerX, pose.z - viewerZ) <= range;
         if (!near) {
@@ -894,15 +957,28 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
         if (moved < 3 && pose.fallen === 0) phase[i] = strideAfter(phase[i], moved);
         lastX[i] = pose.x;
         lastZ[i] = pose.z;
-        if (selected.has(i)) {
-          const f = close.get(identity[i])!;
-          const dx = pose.x - f.group.position.x, dz = pose.z - f.group.position.z;
-          f.group.position.set(pose.x, groundHeight(pose.x,pose.z), pose.z);
-          f.group.rotation.y = pose.heading;
-          f.group.scale.setScalar(peds[i].scale ?? 1);
-          strides.get(identity[i])!(dx,dz,_dt,0,false,pose.heading);
-          f.group.userData.drape();
-          continue;
+        if (shaggy[i] && addClose) {
+          const away = Math.hypot(pose.x - viewerX, pose.z - viewerZ);
+          if (!great && away < SHAGGY_MAKE) grow();
+          if (great && !great.figure.group.visible && away < SHAGGY_NEAR && whole(pose)) {
+            const f = great.figure.group, size = peds[i].scale ?? 1, floor = groundHeight(pose.x, pose.z, peds[i]);
+            const dx = (pose.x - f.position.x) / size, dz = (pose.z - f.position.z) / size;
+            f.visible = true;
+            themselves++;
+            if (pose.fallen || pose.rag) { layShaggy(great.figure, pose, floor, size); continue; }
+            f.position.set(pose.x, floor, pose.z);
+            f.rotation.set(0, pose.heading, 0);
+            f.scale.setScalar(size);
+            // (his own great strides, not twice as many of anyone's)
+            great.step(dx, dz, _dt, 0, false, pose.heading);
+            continue;
+          }
+        }
+        if (throng && identity[i] >= 0) {
+          const away = Math.hypot(pose.x - viewerX, pose.z - viewerZ), id = identity[i];
+          if (throng.has(id)) {
+            if (asThemselves(i, id, peds[i], pose, away, groundHeight, _dt)) { themselves++; continue; }
+          } else if (away < nearest) { nearest = away; next = id; }
         }
         // drawn in the next place: their clothes go there with them
         const slot = drawn++;
@@ -912,18 +988,18 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
         }
         const rag = pose.rag;
         if (rag) {
-          // a ragdoll: the body where it has been thrown, tumbled and rolled; the middle of the body at its height
-          pos.set(rag.x, rag.y, rag.z);
-          quat.copy(turn.setFromAxisAngle(up, rag.heading)).multiply(tip.setFromAxisAngle(across, rag.pitch)).multiply(spin.setFromAxisAngle(forward, rag.roll));
-          body.compose(pos, quat, sized.copy(one).multiplyScalar(peds[i].scale ?? 1)).multiply(centre);
+          thrown(rag, peds[i].scale ?? 1);
         } else {
-          pos.set(pose.x, groundHeight(pose.x, pose.z) + LIE_LIFT * pose.fallen, pose.z);
+          pos.set(pose.x, groundHeight(pose.x, pose.z, peds[i]) + LIE_LIFT * pose.fallen, pose.z);
           quat.copy(turn.setFromAxisAngle(up, pose.heading)).multiply(tip.setFromAxisAngle(across, (-Math.PI / 2) * pose.fallen));
           body.compose(pos, quat, sized.copy(one).multiplyScalar(peds[i].scale ?? 1));
         }
         if ((detailed || identity[i] >= 0) && !rag) body.scale(proportion.fromArray(sizes,i*3));
         const walking = pose.fallen === 0 && moved > 1e-4 ? 1 : 0;
-        if (rag) {
+        const rest = rag && !rag.off ? restOf(rag) : undefined;
+        if (rest?.parts) {
+          for (let k = 0; k < PARTS.length; k++) (meshes[k].instanceMatrix.array as Float32Array).set(rest.parts[k], slot * 16);
+        } else if (rag) {
           PARTS.forEach((part, k) => {
             joint.makeTranslation(part.pivot[0], part.pivot[1], part.pivot[2]);
             const j = part.name === "hair" ? HEAD : k, off = rag.off?.[j];
@@ -942,6 +1018,7 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
             out.multiplyMatrices(body, joint).multiply(swing);
             meshes[k].setMatrixAt(slot, out);
           });
+          if (rest) rest.parts = PARTS.map((_, k) => (meshes[k].instanceMatrix.array as Float32Array).slice(slot * 16, slot * 16 + 16));
         } else {
           // on their feet: each part is the body, moved to its pivot, swung about x. Written straight into the
           // instance arrays (the same matrices as body × translation × rotation, without building and multiplying
@@ -994,7 +1071,9 @@ export function createCrowd(capacity: number, detailed = eryri(), addClose?: (gr
           mesh.instanceMatrix.needsUpdate = true;
           mesh.instanceColor!.needsUpdate = true;
         }
-      return drawn + selected.size;
+      throng?.end();
+      if (next >= 0) wanted(next);
+      return drawn + themselves;
     },
   };
 }

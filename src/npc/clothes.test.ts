@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import * as T from "three";
 import { choices, defaults, fabric, type Appearance } from "./appearance";
 import { dressFigures } from "./avatar";
+import { FINGER_BONES } from "./body";
 import { buildHumanFigure } from "./human";
 import { bodyPoints, inColour, most } from "./testPoints";
 
@@ -36,9 +37,10 @@ test("cloth ends at a clean edge, not smeared into what's beside it", () => {
     for (const name of ["bodySkin", "bodyCloth", "bodyWoven"]) {
       const g = (figure.group.getObjectByName(name) as T.Mesh | undefined)?.geometry;
       if (!g) continue;
-      const c = g.attributes.color, index = g.index!.array;
+      const c = g.attributes.color, index = g.index!.array, bone = g.attributes.skinIndex;
       let smeared = 0;
-      for (let i = 0; i < index.length; i += 3) for (const k of [1, 2]) if (Math.abs(c.getY(index[i + k]) / c.getX(index[i + k]) - c.getY(index[i]) / c.getX(index[i])) > 0.02) smeared++;
+      // (a hand's skin is of many colours: handSkin.ts)
+      for (let i = 0; i < index.length; i += 3) if (![12, 13].includes(bone.getX(index[i])) && bone.getX(index[i]) < FINGER_BONES) for (const k of [1, 2]) if (Math.abs(c.getY(index[i + k]) / c.getX(index[i + k]) - c.getY(index[i]) / c.getX(index[i])) > 0.02) smeared++;
       expect(smeared, `${top}, ${name}`).toBe(0);
     }
   }

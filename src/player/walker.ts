@@ -9,8 +9,8 @@ export const SAFE_LANDING = 11;
 export const FATAL_LANDING = 24;
 /** The harm (0 to 100) of landing at `speed` m/s. */
 export const fallDamage = (speed: number): number => (speed <= SAFE_LANDING ? 0 : Math.min(100, ((speed - SAFE_LANDING) / (FATAL_LANDING - SAFE_LANDING)) * 100));
-/** `swimming`: out of your depth (swimFloor): no jumping, and coming down into the water doesn't hurt. */
-export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number; superJump?: boolean; moonGravity?: boolean; climbs?: (x: number, z: number) => boolean; swimming?: boolean; parachute?: boolean };
+/** `swimming`: in the water, out of your depth (inWater): no jumping. `overWater`: that's what is under you, however high up you are: coming down into it doesn't hurt. */
+export type WalkInput = { forward: number; right: number; run: boolean; jump: boolean; pace?: number; superJump?: boolean; moonGravity?: boolean; climbs?: (x: number, z: number) => boolean; swimming?: boolean; overWater?: boolean; parachute?: boolean };
 
 /**
  * Swimming, your feet this far under the water's surface: your head and shoulders out. (The people are life-size,
@@ -36,9 +36,17 @@ export function swimFloor(ground: number, surface: number | undefined, sea: numb
   // (never below the bottom: in the sea just out of your depth, your feet on it)
   return deep ? { floor: surface !== sea ? surface - SWIM_SINK : Math.max(ground, surface - SWIM_SINK), swimming: true } : { floor: ground, swimming: false };
 }
+/** Your feet at `feet`, whether you're swimming where swimFloor says `at`: in up to your chest, not in the air over it or up on something. */
+export const inWater = (feet: number, at: { floor: number; swimming: boolean }): boolean => at.swimming && feet <= at.floor + 0.25;
 
 const WALK_SPEED = 2.5; // metres per second
 const RUN_SPEED = 6;
+/** Metres: the longest step on foot made in one go before what's solid is asked. A quicker one (God Mode's pace, a slow
+ * frame, falling freely) is cut into several (onFoot.ts), or it'd land you past a wall's middle and out of its far side. */
+const STRIDE = 0.25;
+/** How many short steps a frame's walking is made in. */
+export const stridesIn = (input: Pick<WalkInput, "forward" | "right" | "run" | "pace">, dt: number): number =>
+  Math.max(1, Math.min(80, Math.ceil(((input.run ? RUN_SPEED : WALK_SPEED) * (input.pace ?? 1) * Math.min(1, Math.hypot(input.forward, input.right)) * dt) / STRIDE - 1e-6)));
 const GRAVITY = 20; // metres per second squared
 const JUMP_SPEED = 6; // about 0.9 m high
 const STEP_DOWN = 0.6; // metres the walker will step down without falling
@@ -54,6 +62,9 @@ const HEAD_HEIGHT = 1.6; // where the follow camera looks from, about the figure
 /** Metres the camera trails you on foot, and indoors; how high indoors it may rise (under the ceiling). */
 export const FOLLOW_DISTANCE = 4.5;
 export const INDOOR_DISTANCE = 1.6;
+/** On foot in a room, how far behind you it is, and to your right: past your shoulder, so the room's seen and not your head. */
+export const ROOM_DISTANCE = 1.9;
+export const ROOM_SHOULDER = 0.62;
 export const INDOOR_HEIGHT = 2.2;
 /** Metres to your right the camera sits, so the crosshair isn't hidden behind you. */
 export const SHOULDER = 0.9;
@@ -138,7 +149,7 @@ export function stepWalker(
   else w.vy -= GRAVITY * (input.moonGravity ? 1 / 6 : 1) * dt;
   w.pos.y += w.vy * dt;
   if (w.pos.y <= floor) {
-    w.landed = input.swimming ? 0 : -w.vy; // how hard you came down (into the water: it doesn't hurt)
+    w.landed = input.swimming || input.overWater ? 0 : -w.vy; // how hard you came down (into the water: it doesn't hurt)
     w.pos.y = floor;
     w.vy = 0;
     w.grounded = true;

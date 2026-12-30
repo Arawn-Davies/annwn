@@ -31,6 +31,22 @@ export function steerCharacter(c: Character, p: Actor | undefined, seconds: numb
   if (p.home?.x !== h.x) p.home = { x: h.x, z: h.z, r: h.r };
 }
 
+/** Whichever of the named characters have been killed or knocked down, up again on the paths by where they fell, whole
+ * and with nothing against you: how many (/rebuild). */
+export function raiseCharacters(named: Iterable<number>, people: Actor[], graph: WalkGraph): number {
+  let raised = 0;
+  for (const i of named) {
+    const p = people[i];
+    if (!p?.down) continue;
+    const at = nearestNode(graph, p.down.x, p.down.z);
+    if (at !== undefined) Object.assign(p, { from: at, to: graph.neighbours(at)[0], t: 0 });
+    p.health = 100;
+    for (const k of ["down", "free", "mood", "moodLeft", "shown"] as const) delete p[k];
+    raised++;
+  }
+  return raised;
+}
+
 /** Set `c` on you: angry, off the path, for as long as their anger lasts. */
 export function characterAttacks(c: Character, p: Actor, at: { x: number; z: number; heading: number }): void {
   p.mood = "fight";

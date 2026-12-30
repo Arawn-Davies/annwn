@@ -246,3 +246,27 @@ test("nearest track matches a full scan across block boundaries, bends and dupli
   }
   expect(trackAt(trackOf([0,0,1,0,1,1]),1).heading).toBeCloseTo(-Math.PI/2);
 });
+
+test("a platform's cleared from a long winding line as it would be looking at every stretch of it", async () => {
+  const { clearOfTrack } = await import("./railway");
+  const line = Array.from({ length: 1500 }, (_, k) => [3000 * Math.sin(k / 90) + 40 * Math.sin(k / 7), k * 9 - 4000 * Math.cos(k / 200)]).flat();
+  let moved = 0;
+  for (let p = 0; p < 40; p++) {
+    const k = 30 + p * 36, s = p % 2 ? 1 : -1, off = [0.5, 1.5, 4, 30][p % 4] * s;
+    const platform = Array.from({ length: 12 }, (_, i) => [line[(k + i) * 2] + off, line[(k + i) * 2 + 1] + off * 0.3]).flat();
+    const out = clearOfTrack(platform, line);
+    // (what the whole line gives, a stretch at a time: the nearest of all of them)
+    for (let i = 0; i < out.length; i += 2) {
+      let d = Infinity;
+      for (let j = 0; j + 3 < line.length; j += 2) {
+        const ex = line[j + 2] - line[j], ez = line[j + 3] - line[j + 1], t = Math.max(0, Math.min(1, ((platform[i] - line[j]) * ex + (platform[i + 1] - line[j + 1]) * ez) / (ex * ex + ez * ez)));
+        d = Math.min(d, Math.hypot(platform[i] - line[j] - ex * t, platform[i + 1] - line[j + 1] - ez * t));
+      }
+      const far = Math.hypot(out[i] - platform[i], out[i + 1] - platform[i + 1]);
+      if (far > 0) moved++;
+      expect(far, `${p} ${i}`).toBeLessThanOrEqual(d + 2.65 + 1e-6); // (never moved further than over the nearest, to clear of it)
+      if (d > 12.65) expect(far).toBe(0);
+    }
+  }
+  expect(moved).toBeGreaterThan(50);
+});

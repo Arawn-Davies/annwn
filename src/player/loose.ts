@@ -36,6 +36,9 @@ export type Loose = Moving & {
   still: number; age: number;
   drawn: ReturnType<typeof plainVehicle>;
   look: Battered;
+  /** Another player's, that only their game moves, dents and blows up (shared/online.ts): whose, which of theirs, whether
+   * they're in it, and whether it's drawn with them in it (its mesh isn't ours to put up or take down). */
+  theirs?: { by: string; id: number; driven: boolean; worn?: boolean };
   /** Its size against others of its kind (the traffic's cars are a little longer). */
   scale: readonly [number, number, number];
 };
@@ -62,6 +65,7 @@ const MOST = 14, FAR = 220; // how many are kept (not the parked), and metres pa
 const PIECES = 30, PIECE_LIFE = 45;
 const OUT_AFTER = 0.7; // seconds stood still before anyone gets out
 const BURNS = 5; // seconds alight before it goes up
+const SLOW = 2.5; // m/s: any faster and you can't get into one that's being driven
 const TOPPLE = 12; // m/s side on that turns one over
 /** The share of a bullet's harm to a person that it does a car. */
 export const BULLET = 0.09;
@@ -102,7 +106,12 @@ export function createLoose(o: {
   burn?: (at: V3, seconds: number) => V3 | void;
   /** It's stopped, with someone in it. */
   letOut?: (l: Loose, aboard: Aboard) => void;
+  /** One of another player's: shot (where, and which way, in its own frame), or taken. */
+  shotTheirs?: (l: Loose, at: V3, dir: V3, harm: number) => void;
+  tookTheirs?: (l: Loose) => void;
   rand?: () => number;
+  /** What's done to them is shown bit by bit, as `look.work` is called (battered.ts). */
+  slowly?: boolean;
 }) {
   const rand = o.rand ?? Math.random;
   const all: Loose[] = [], pieces: Piece[] = [];
@@ -184,9 +193,9 @@ export function createLoose(o: {
     mesh.rotation.set(l.pitch + (lean?.pitch ?? 0), l.heading, l.roll + l.camber - (lean?.roll ?? 0), "YXZ");
   };
 
-  const make = (p: Placed, scale: readonly [number, number, number] = [1, 1, 1], drawn = plainVehicle(p.kind, p.colour)): Loose => {
+  const make = (p: Placed, scale: readonly [number, number, number] = [1, 1, 1], drawn = plainVehicle(p.kind, p.colour), worn = false): Loose => {
     const { length, width } = sizeOf(p.kind);
-    drawn.mesh.scale.set(...scale);
+    if (!worn) drawn.mesh.scale.set(...scale);
     const l = {
       kind: p.kind, colour: p.colour ?? CAR_KINDS[p.kind].paint ?? 0xf1f3f4, x: p.x, z: p.z, y: o.ground(p.x, p.z), heading: p.heading, vx: 0, vz: 0, vy: 0, spin: 0,
       pitch: 0, roll: 0, camber: 0, tumble: 0, air: false, damage: 0, burnt: false, still: 0, age: 0, length: length * scale[2], width: width * scale[0], mass: MASS[p.kind], drawn, scale,
@@ -198,16 +207,16 @@ export function createLoose(o: {
         o.shards?.(w);
         o.sound?.("smash", w);
       },
-    });
+    }, o.slowly);
     l.look.wheels = () => wheelsOf(l.kind, l.scale);
     settle(l, 1);
-    pose(l);
-    o.add(drawn.mesh);
+    if (!worn) pose(l);
+    if (!worn) o.add(drawn.mesh);
     all.push(l);
     return l;
   };
   const gone = (l: Loose) => {
-    o.remove(l.drawn.mesh);
+    if (!l.theirs?.worn) o.remove(l.drawn.mesh);
     l.look.mend(); // (its own shape freed)
     fires.delete(l);
     all.splice(all.indexOf(l), 1);
@@ -230,9 +239,9 @@ export function createLoose(o: {
     if (speed <= 0) return;
     const s = Math.sin(l.heading), c = Math.cos(l.heading), dx = x - l.x, dz = z - l.z;
     const over = Math.cos(l.roll) < 0.5; // (on its side or its roof: it's scraped, not dented)
-    if (!over) l.look.hit({ x: dx * c - dz * s, y: 0.55, z: dx * s + dz * c }, { x: ix * c - iz * s, y: 0, z: ix * s + iz * c }, speed, reach);
+    if (!over && !l.theirs) l.look.hit({ x: dx * c - dz * s, y: 0.55, z: dx * s + dz * c }, { x: ix * c - iz * s, y: 0, z: ix * s + iz * c }, speed, reach);
     if (speed > 2.5) o.sound?.("bump", { x, y: l.y + 0.6, z });
-    if (l.burnt) return;
+    if (l.burnt || l.theirs) return;
     l.damage = Math.min(100, l.damage + crashDamage(speed) * (CAR_KINDS[l.kind].drive?.armour ?? 1));
     if (l.aboard && speed > 13) l.aboard.hurt = true;
     // well over, side on: it goes over
@@ -245,7 +254,8 @@ export function createLoose(o: {
   };
   /** Shot, a bullet going `dir`: what it met. */
   const shot = (l: Loose, at: V3, dir: V3, harm: number) => {
-    const met = l.look.shot(into(l, at), into(l, dir, true));
+    const its = into(l, at), way = into(l, dir, true), met = l.look.shot(its, way);
+    if (l.theirs) return o.shotTheirs?.(l, its, way, harm), met;
     if (met === "tyre") pose(l); // (stood still, nothing else would)
     if (l.burnt) return met;
     l.damage = Math.min(100, l.damage + harm * BULLET * (CAR_KINDS[l.kind].drive?.armour ?? 1));
@@ -253,12 +263,14 @@ export function createLoose(o: {
     return met;
   };
   const light = (l: Loose) => {
+    if (l.theirs) return;
     l.goesUp = BURNS;
     const f = o.burn?.({ x: l.x, y: l.y, z: l.z }, BURNS + 25);
     if (f) fires.set(l, f);
   };
   /** Blown up: burnt out, and thrown `up` m/s and away from `from`. */
   const blow = (l: Loose, up: number, from?: { x: number; z: number }) => {
+    if (l.theirs) return;
     l.goesUp = undefined;
     l.aboard = undefined;
     l.damage = 100;
@@ -277,7 +289,7 @@ export function createLoose(o: {
       l.look.hit({ x: x * l.width * 0.45, y: 0.4 + rand() * 0.8, z: z * l.length * 0.45 }, { x: -x, y: 0, z: -z }, 9 + rand() * 8, 0.8);
     }
     l.burnt = true;
-    setWrecked(l.drawn.mesh, true, { seed: Math.round(l.x + l.z), crumple: 0 });
+    l.look.then(() => setWrecked(l.drawn.mesh, true, { seed: Math.round(l.x + l.z), crumple: 0 }));
     l.drawn.flash(undefined);
     if (!fires.has(l)) {
       const f = o.burn?.({ x: l.x, y: l.y, z: l.z }, 30);
@@ -350,15 +362,26 @@ export function createLoose(o: {
     list: (): readonly Loose[] => all,
     pieces: (): number => pieces.length,
     /** One stood somewhere. `scale`: its size against its kind's. */
-    put: (p: Placed & Partial<Pick<Loose, "vx" | "vz" | "spin" | "aboard" | "place" | "damage" | "drawn">> & { marks?: readonly Mark[] }, scale?: readonly [number, number, number]): Loose => {
-      const l = make(p, scale, p.drawn);
+    put: (p: Placed & Partial<Pick<Loose, "vx" | "vz" | "spin" | "aboard" | "place" | "damage" | "drawn" | "theirs">> & { marks?: readonly Mark[] }, scale?: readonly [number, number, number]): Loose => {
+      const l = make(p, scale, p.drawn, p.theirs?.worn);
       if (p.marks) l.look.wear(p.marks);
-      Object.assign(l, { vx: p.vx ?? 0, vz: p.vz ?? 0, spin: p.spin ?? 0, aboard: p.aboard, place: p.place, damage: p.damage ?? 0 });
-      const rest = all.filter((x) => !x.place && x !== l);
+      Object.assign(l, { vx: p.vx ?? 0, vz: p.vz ?? 0, spin: p.spin ?? 0, aboard: p.aboard, place: p.place, damage: p.damage ?? 0, theirs: p.theirs });
+      const rest = all.filter((x) => !x.place && !x.theirs && x !== l);
       if (rest.length >= MOST) gone(rest[0]);
       return l;
     },
     gone,
+    /** Another player's, where they have it now: drawn there (unless it's drawn with them), alight or burnt out as it is there. */
+    follow(l: Loose, at: Pick<Loose, "x" | "y" | "z" | "heading" | "pitch" | "roll" | "camber" | "vx" | "vz" | "spin" | "damage">, state?: "alight" | "burnt") {
+      Object.assign(l, at);
+      if (!l.theirs?.worn) pose(l);
+      const now = state === "burnt";
+      if (state && !fires.has(l) && (!now || !l.burnt) && l.age > 1) {
+        const f = o.burn?.({ x: l.x, y: l.y, z: l.z }, 30);
+        if (f) fires.set(l, f);
+      }
+      if (now !== l.burnt) setWrecked(l.drawn.mesh, (l.burnt = now), { seed: Math.round(l.x + l.z), crumple: 0 });
+    },
     shed,
     strike,
     shot,
@@ -370,7 +393,7 @@ export function createLoose(o: {
     /** A blast at `at`: those in it thrown and burnt out, or only knocked about at its edge. */
     blast(at: V3, radius: number, but?: Loose) {
       for (const l of all) {
-        if (l === but) continue;
+        if (l === but || l.theirs) continue;
         const d = Math.hypot(l.x - at.x, l.y + 0.8 - at.y, l.z - at.z) - l.length * 0.3;
         if (d > radius) continue;
         if (d < radius * 0.7) blow(l, 4 + 5 * (1 - Math.max(0, d) / radius), at);
@@ -396,7 +419,7 @@ export function createLoose(o: {
     beside(at: { x: number; z: number }, reach: number): { l: Loose; d: number } | undefined {
       let best: Loose | undefined, bestD = reach;
       for (const l of all) {
-        if (l.burnt || awake(l) || l.goesUp !== undefined || Math.cos(l.roll) < 0.7) continue;
+        if (l.burnt || (l.theirs ? Math.hypot(l.vx, l.vz) > SLOW : awake(l)) || l.goesUp !== undefined || Math.cos(l.roll) < 0.7) continue;
         const d = fromSide(l, at);
         if (d < bestD) (bestD = d), (best = l);
       }
@@ -405,6 +428,7 @@ export function createLoose(o: {
     /** It's yours: gone from here. How it looked, for your own to look the same. */
     take(l: Loose): { marks: Mark[]; damage: number } {
       const marks = [...l.look.marks()];
+      if (l.theirs) o.tookTheirs?.(l);
       gone(l);
       return { marks, damage: l.damage };
     },
@@ -413,6 +437,19 @@ export function createLoose(o: {
       const n = Math.max(1, Math.ceil(dt / 0.02));
       for (const l of [...all]) {
         l.age += dt;
+        if (l.theirs) {
+          // (it knocks ours about; how it comes off is for their game)
+          const it = { ...l }, f = fires.get(l);
+          if (f) (f.x = l.x), (f.y = l.y), (f.z = l.z);
+          if (awake(l)) for (const b of all) {
+            const m = !b.theirs && Math.abs(b.y - l.y) < 2.5 ? meeting(it, b) : undefined;
+            if (!m) continue;
+            const closing = bang(it, b, m);
+            if (closing > 2.5) strike(b, m.x, m.z, m.nx, m.nz, shareOf(closing, b.mass, l.mass));
+            pose(b);
+          }
+          continue;
+        }
         if (awake(l)) {
           l.still = 0;
           for (let k = 0; k < n; k++) move(l, dt / n);
@@ -426,7 +463,7 @@ export function createLoose(o: {
               strike(l, m.x, m.z, -m.nx, -m.nz, shareOf(closing, l.mass, b.mass));
               strike(b, m.x, m.z, m.nx, m.nz, shareOf(closing, b.mass, l.mass));
             }
-            pose(b);
+            if (!b.theirs) pose(b);
           }
           pose(l);
           const f = fires.get(l);

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { WalkGraph } from "../npc/pedestrians";
+import { type WalkGraph, createWalkNetwork } from "../npc/pedestrians";
 import { hospitalsOf, releasedAt, wakeHospitals } from "./wakeUp";
 
 const graph = (pts: [number, number][]): WalkGraph =>
@@ -40,4 +40,29 @@ test("after an arrest you're let out on a path in the nearest town; not a villag
   const places = { places: [place("Village", "village", 50), place("Bare", "town", 900), place("Town", "town", 2000)], areas: [] } as unknown as Parameters<typeof releasedAt>[0];
   expect(releasedAt(places, graph([[60, 0], [2050, 10]]), { x: 0, z: 0 })).toEqual({ name: "Town", x: 2050, z: 10 });
   expect(releasedAt(places, graph([[60, 0]]), { x: 0, z: 0 })).toBeUndefined();
+});
+
+test("coming round doesn't look at every path on the map for every hospital on it (it stopped a console for half a minute)", () => {
+  const net = createWalkNetwork();
+  // 40 roads of 100 points each, 100 m apart, with a gap; some then dropped again, their points kept
+  const road = (id: string, z: number) => ({ id, kind: "footway", width: 2, points: Array.from({ length: 100 }, (_, i) => [i * 20, z]).flat() });
+  const roads = Array.from({ length: 40 }, (_, k) => road(`${k}:0`, k * 100));
+  net.setRoads(roads);
+  net.setRoads(roads.filter((_, k) => k < 10 || k > 18));
+  let looked = 0;
+  const plain = { ...net.graph, count: net.graph.count, streets: net.graph.streets, within: undefined } as WalkGraph;
+  const counted = Object.assign(Object.create(net.graph), { neighbours: (n: number) => (looked++, net.graph.neighbours(n)), x: (n: number) => (looked++, net.graph.x(n)) }) as WalkGraph;
+  const areas = Array.from({ length: 90 }, (_, k) => area(`H${k}`, (k % 9) * 260 - 300, Math.floor(k / 9) * 470 - 350));
+  areas.push(...Array.from({ length: 60 }, (_, k) => area(`Far${k}`, 40000 + k * 900, 20000)));
+  const places = { places: [], areas };
+  const wakes = hospitalsOf(places, counted);
+  expect(wakes.length).toBeGreaterThan(20);
+  expect(wakes.length).toBeLessThan(90); // (some are further than 300 m from any path held)
+  expect(wakes, "the same as looking at them all").toEqual(hospitalsOf(places, plain));
+  expect(looked).toBeLessThan(1000);
+
+  looked = 0;
+  const towns = { areas: [], places: [["Bare", 3000], ["Town", 1500]].map(([name, z]) => ({ name, kind: "town", x: -350, z })) } as unknown as Parameters<typeof releasedAt>[0];
+  for (const z of [100, 1450, 2900, 5000]) expect(releasedAt(towns, counted, { x: 0, z })).toEqual(releasedAt(towns, plain, { x: 0, z }));
+  expect(looked).toBeLessThan(100);
 });

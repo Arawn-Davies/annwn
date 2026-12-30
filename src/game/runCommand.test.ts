@@ -1,4 +1,4 @@
-import { GOD_DEFAULTS, parseGod } from "./god";
+import { GOD_DEFAULTS, LIMITS, parseGod } from "./god";
 import { expect, test } from "vitest";
 import { newHabit } from "../items/substances";
 import { type CommandDeps, runCommand } from "./runCommand";
@@ -116,4 +116,88 @@ test("earthquake commands forward fractional magnitudes and reject invalid input
   d.disaster = (kind, magnitude) => { hits.push([kind, magnitude]); };
   for (const line of ["/earthquake 7.5", "/disaster earthquake 5", "/earthquake 12", "/disaster gale 3"]) runCommand(line, d);
   expect(hits).toEqual([["earthquake", 7.5], ["earthquake", 5]]);
+});
+
+const withDebug = () => {
+  const all = deps(), state = { ...GOD_DEFAULTS };
+  all.d.debug = { god: () => state, set: (k) => (v) => void (state[k] = v), drunk: { units: 0 }, repairCar: () => true };
+  return { ...all, state };
+};
+
+test("a switch by its name alone goes the other way; on and off still say which", () => {
+  const { d, state, god } = withDebug();
+  expect(runCommand("/superjump", d)).toEqual(["superjump on"]);
+  expect(state.superJump).toBe(true);
+  expect(runCommand("/superjump", d)).toEqual(["superjump off"]);
+  expect(state.superJump).toBe(false);
+  runCommand("/moongravity on", d);
+  runCommand("/moongravity on", d);
+  expect(state.moonGravity).toBe(true);
+  runCommand("/debug rapidfire", d);
+  expect(state.rapidFire).toBe(true);
+  expect(runCommand("/god", d)).toEqual(["God Mode on."]);
+  expect(runCommand("/god", d)).toEqual(["God Mode off."]);
+  expect(god()).toBe(false);
+  expect(runCommand("/god sideways", d)[0]).toMatch(/^!/);
+});
+
+test("the debug settings go by their own names too, and one with a range says what it is", () => {
+  const { d, state } = withDebug();
+  runCommand("/walkpace 5", d);
+  expect(state.walkPace).toBe(5);
+  expect(runCommand("/walkpace", d)[0]).toContain("walkpace 5 (0 to 20)");
+  expect(state.walkPace).toBe(5);
+  expect(runCommand("/walkpace 21", d)).toEqual(["! /walkpace 0 to 20"]);
+  runCommand("/infiniteammo", d);
+  expect(state.infiniteAmmo).toBe(true);
+  // (the weather's is the command that changes it now, as it was)
+  expect(runCommand("/weather snow", d)).toEqual(["! No weather here."]);
+});
+
+test("everything that's so many times the usual goes from 0 to 20", () => {
+  for (const k of ["timeScale", "walkPace", "flySpeed", "carPower", "traffic"] as const) expect(LIMITS[k]).toEqual([0, 20]);
+});
+
+test("the free camera and the debug box: a switch each", () => {
+  const { d } = deps();
+  let flying = false, box = true;
+  d.fly = { on: () => flying, set: (on) => (flying = on) };
+  d.info = { on: () => box, set: (on) => (box = on) };
+  runCommand("/fly", d);
+  expect(flying).toBe(true);
+  runCommand("/fly on", d);
+  expect(flying).toBe(true);
+  expect(runCommand("/fly", d)).toEqual(["Walking again."]);
+  expect(flying).toBe(false);
+  expect(runCommand("/debuginfo", d)).toEqual(["Debug info off."]);
+  runCommand("/debuginfo on", d);
+  expect(box).toBe(true);
+});
+
+test("/back goes to where you were before the last /tp, and back again", () => {
+  const { d, at } = deps();
+  d.back = { here: () => ({ ...at }) };
+  expect(runCommand("/back", d)[0]).toMatch(/^!/);
+  Object.assign(at, { x: 3, z: 4 });
+  runCommand("/tp barmouth", d);
+  expect(at).toEqual({ x: 10, z: 20 });
+  expect(runCommand("/back", d)).toEqual(["Back where you were."]);
+  expect(at).toEqual({ x: 3, z: 4 });
+  runCommand("/back", d);
+  expect(at).toEqual({ x: 10, z: 20 });
+  runCommand("/tp 1 1", d);
+  runCommand("/tp nowhere at all", d);
+  runCommand("/back", d);
+  expect(at).toEqual({ x: 10, z: 20 });
+});
+
+test("/msg says it to one of them, whose name may be two words", () => {
+  const { d } = deps(), said: string[][] = [];
+  expect(runCommand("/msg gwen hello", d)[0]).toMatch(/^!/);
+  d.players = { call: () => true, who: () => "", names: () => ["Gwen", "Gwen 2", "Dai"], tell: (to, text) => void said.push([to, text]) };
+  expect(runCommand("/msg gwen hello there", d)).toEqual(["To Gwen: hello there"]);
+  runCommand("/msg gwen 2 you too", d);
+  expect(said).toEqual([["Gwen", "hello there"], ["Gwen 2", "you too"]]);
+  expect(runCommand("/msg bryn hi", d)).toEqual(["! Nobody called that is here. Type /who."]);
+  expect(runCommand("/msg dai", d)[0]).toBe("! /msg <player> <what to say>");
 });

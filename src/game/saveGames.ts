@@ -1,6 +1,6 @@
 import { GOD_DEFAULTS, GOD_KEY, parseGod, type GodState } from "./god";
 import { parseSave, saveKey, type SaveState } from "../save";
-import { REGION_KEY } from "../region/active";
+import { REGION_KEY, nowCalled } from "../region/active";
 import type { MenuModel } from "../ui/menuModel";
 
 type Mode = "Creative" | "Survival";
@@ -9,8 +9,9 @@ type Slot = { key: string; region: string; mode: Mode; manual: boolean; created:
 type Index = { active: string | Record<string, string>; slots: Slot[] };
 type Disk = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 const INDEX = "ardudwy-games-v1";
-const CY = "gogledd-cymru", LE = "leicestershire";
-const label = (r: string) => r === CY ? "Cymru" : "Leicestershire";
+const CY = "gogledd-cymru", LE = "leicestershire", ISLE = "avalon";
+const REGIONS = [CY, LE, ISLE];
+const label = (r: string) => r === CY ? "Cymru" : r === ISLE ? "Avalon Island" : "Leicestershire";
 
 export function preset(mode: Mode): GodState {
   return mode === "Survival" ? { ...GOD_DEFAULTS } : {
@@ -39,8 +40,9 @@ export function saveGames(region: string, disk: Disk) {
     const raw = disk.getItem(INDEX);
     if (!raw) return { active: {}, slots: [] };
     const j = JSON.parse(raw) as Index;
+    if (Array.isArray(j?.slots)) for (const s of j.slots) if (s) s.region = nowCalled(s.region);
     if (!j || (typeof j.active !== "string" && (typeof j.active !== "object" || !j.active)) || !Array.isArray(j.slots) || !j.slots.every(s => s && typeof s.key === "string" &&
-      /^ardudwy[.]game[.]\d+$/.test(s.key) && (s.region === CY || s.region === LE) &&
+      /^ardudwy[.]game[.]\d+$/.test(s.key) && REGIONS.includes(s.region) &&
       (s.mode === "Creative" || s.mode === "Survival"))) throw new Error("Invalid game list");
     return j;
   }
@@ -70,7 +72,7 @@ export function saveGames(region: string, disk: Disk) {
     try { write(INDEX, JSON.stringify({ ...index, active: key })); } catch { /* read-only storage */ }
   }
   /** The region a game is in: as saved, or for an older save, whose it was. */
-  const regionOf = (k: string, s: SaveState, slot?: Slot) => s.region ?? slot?.region ?? (k === saveKey(LE) ? LE : CY);
+  const regionOf = (k: string, s: SaveState, slot?: Slot) => nowCalled(s.region ?? slot?.region ?? (k === saveKey(LE) ? LE : CY));
   const initial = disk.getItem(key);
   const settings = disk.getItem(key + ".god") ?? (active ? null : disk.getItem(GOD_KEY));
   const rules = settings ? parseGod(settings) : preset(active?.mode ?? (initial ? "Survival" : "Creative"));
@@ -81,7 +83,7 @@ export function saveGames(region: string, disk: Disk) {
   }
   const mode = active?.mode ?? (rules.on ? "Creative" : "Survival");
   function create(r: string, m: Mode, manual: boolean, state: string | null, god: GodState) {
-    if (r !== CY && r !== LE) throw new Error("Unknown region");
+    if (!REGIONS.includes(r)) throw new Error("Unknown region");
     const j = read();
     const now = Date.now();
     let id = now;
@@ -123,7 +125,7 @@ export function saveGames(region: string, disk: Disk) {
     },
     keepGod: (g: GodState) => disk.setItem(key + ".god", JSON.stringify(g)),
     start: (r: string, m: Mode) => {
-      if (m === "Survival" && r !== LE) throw new Error("Survival starts in Leicestershire");
+      if (m === "Survival" && r === CY) throw new Error("Survival starts in Leicestershire, or on the island");
       return create(r, m, false, null, preset(m));
     },
     save(g: GodState) {
@@ -185,11 +187,33 @@ export function gameMenu(model: MenuModel, games: ReturnType<typeof saveGames>, 
   ui.note(() => status || "Autosave is on. Manual saves are kept separately.");
   const start = model.uiFor(model.makePage("new", "New Game"));
   start.action("Creative…", () => model.show("creative"));
+  // (with the island installed and no Leicestershire, it's there)
   start.action("Survival · Leicestershire", () => change(LE, () => games.start(LE, "Survival")));
   start.note(() => status);
-  const pick = model.uiFor(model.makePage("creative", "Creative · Starting region"));
+  const beginnings = model.pages.get("new")!;
+  let stranded = false;
+  beginnings.onShow = () => {
+    if (stranded || available(LE) || !available(ISLE)) return;
+    stranded = true;
+    start.action("Survival · " + label(ISLE), () => change(ISLE, () => games.start(ISLE, "Survival")));
+    const [item] = beginnings.items.splice(beginnings.items.findIndex((i) => i.done) - 1, 1);
+    beginnings.items.splice(1, 1, item); // (in Leicestershire's place)
+  };
+  const starts = model.makePage("creative", "Creative · Starting region");
+  const pick = model.uiFor(starts);
+  // (the island only where it's installed, found out by the time the page is opened: the web game has to ask for it)
+  let offered = false;
+  const offerIsland = () => {
+    if (offered || !available(ISLE)) return;
+    offered = true;
+    pick.action(label(ISLE), () => change(ISLE, () => games.start(ISLE, "Creative")));
+    const [item] = starts.items.splice(starts.items.findIndex((i) => i.done) - 1, 1);
+    starts.items.splice(2, 0, item); // (with the others, over the note)
+  };
+  starts.onShow = offerIsland;
   for (const r of [CY, LE]) pick.action(label(r), () => change(r, () => games.start(r, "Creative")));
   pick.note(() => status);
+  offerIsland();
   model.link("Save Game…", "games");
   return { load: openLoad, status: () => status };
 }

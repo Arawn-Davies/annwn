@@ -2,6 +2,7 @@ import { type Job, finish } from "../shared/slices";
 import { facingJob } from "./portraitMesh";
 import * as T from "three";
 import type { Form } from "./body";
+import type { ClothOff } from "./clothes";
 import type { Appearance } from "./appearance";
 
 type Style = Appearance["hair"];
@@ -24,8 +25,8 @@ export const tiedStyle = (style:Style) => ["Ponytail","Low ponytail","Plait","Tw
 export const locks = (style: Appearance["hair"], dye: number, female: boolean, form?: Form, heightScale = 1) =>
   finish(locksJob(style,dye,female,form,heightScale));
 /** locks a piece at a time (slices.ts). */
-/** `cloth`: how far off the chest what they're wearing is. */
-export function* locksJob(style: Appearance["hair"], dye: number, female: boolean, form?: Form, heightScale = 1, cloth = 0.008): Job<T.BufferGeometry> {
+/** `cloth`: how far off the body what they're wearing is. */
+export function* locksJob(style: Appearance["hair"], dye: number, female: boolean, form?: Form, heightScale = 1, cloth: ClothOff = { chest: () => 0.008, throat: () => 0, back: () => 0 }): Job<T.BufferGeometry> {
   const cut = cuts[style], long = !!cut;
   const pixie=style==="Textured pixie", crop=style==="French crop", slick=style==="Slick back";
   const quiff=style==="Quiff", bangs=style==="French bob" || crop;
@@ -87,6 +88,8 @@ export function* locksJob(style: Appearance["hair"], dye: number, female: boolea
     // The swinging tips also move vertically. Bound their swept path
     // using the adjacent torso sections, sampled once per hairstyle.
     const sections = form && Array.from({length:90},(_,i)=>form.girth(0.27+i*0.005));
+    // (how far back the back is, dressed: the chains let a lock swing 8 mm in from where it's laid)
+    const behind = sections?.map(([,,back],i)=>back+Math.max(0.016,cloth.back(0.27+i*0.005)+0.013));
     for (let j=1;j<=rows*2;j++) for (let i=start;i<=end;i++) {
       if (i===start && j%3===1) yield;
       const angle=i*tau/n;
@@ -134,13 +137,15 @@ export function* locksJob(style: Appearance["hair"], dye: number, female: boolea
         if (front) {
           // Plumb from the temple until it meets the chest, then down that:
           // eased from the one to the other, as a lock bends.
-          const rest=form!.hang(Math.abs(across),0.62+level*heightScale)-cloth-0.014-(j<=rows ? 0.012*(1-t**5) : 0);
+          const up=0.62+level*heightScale, collar=cloth.throat(up);
+          const chest=form!.hang(Math.abs(across),up)-cloth.chest(up);
+          const rest=(collar ? Math.min(chest,form!.girth(up)[1]-collar) : chest)-0.014-(j<=rows ? 0.012*(1-t**5) : 0);
           const h=T.MathUtils.clamp(0.5+(rest-depth)/0.05,0,1);
           safe=T.MathUtils.lerp(rest,depth,h)-0.025*h*(1-h);
         } else {
           let back=0;
-          for (let row=centre-4;row<=centre+4;row++) back=Math.max(back,sections[row]?.[2]??0);
-          safe=Math.max(depth,back+0.016+(j<=rows ? 0.014*(1-t**5) : 0));
+          for (let row=centre-4;row<=centre+4;row++) back=Math.max(back,behind![row]??0);
+          safe=Math.max(depth,back+(j<=rows ? 0.014*(1-t**5) : 0));
         }
         depth = T.MathUtils.lerp(depth,safe,1-T.MathUtils.smoothstep(level,0,0.075));
       }

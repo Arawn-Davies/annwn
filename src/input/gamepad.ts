@@ -25,9 +25,11 @@ export type Settings = {
   /** Blood and gore: a few specks at "low"; pools, smears and limbs off at "full"; entrails as well at "extreme". */
   gore: "off" | "low" | "full" | "extreme";
   soundAway: boolean;
+  /** The box of figures in the corner: frames a second, where you are (F3). */
+  debugInfo: boolean;
 };
 
-export const DEFAULT_SETTINGS: Settings = { controller: true, sensitivity: 1, invertY: false, deadzone: 0.15, volume: 0.8, ambience: 1, engines: 1, effects: 1, hudScale: 1, gore: "full", soundAway: false };
+export const DEFAULT_SETTINGS: Settings = { controller: true, sensitivity: 1, invertY: false, deadzone: 0.15, volume: 0.8, ambience: 1, engines: 1, effects: 1, hudScale: 1, gore: "full", debugInfo: true, soundAway: false };
 
 export const GORE = ["off", "low", "full", "extreme"] as const;
 
@@ -51,6 +53,7 @@ export function parseSettings(text: string | null): Settings {
       hudScale: typeof o.hudScale === "number" && o.hudScale >= 0.5 && o.hudScale <= 1.5 ? o.hudScale : 1,
       // (it was "blood", with less of it: off is still off)
       gore: GORE.includes(o.gore!) ? o.gore! : (o as { blood?: string }).blood === "off" ? "off" : DEFAULT_SETTINGS.gore,
+      debugInfo: o.debugInfo !== false,
       soundAway: typeof o.soundAway === "boolean" ? o.soundAway : DEFAULT_SETTINGS.soundAway,
     };
   } catch {
@@ -75,6 +78,12 @@ export const BUTTONS: Record<number, { does: string; key?: string; label: string
   14: { does: "previous weapon slot", label: "D-pad left" },
   15: { does: "next weapon slot", label: "D-pad right" },
 };
+/** For playing with others: LB and D-pad up opens the chat, LB and D-pad down shows who's on while they're held (the
+ * ports' is in ports/sdl/main.cpp). `down` is what's just been pressed. */
+export function padOthers(pressed: ReadonlySet<number>, down: readonly number[]): { chat: boolean; list: boolean } {
+  const lb = pressed.has(4);
+  return { chat: lb && down.includes(12), list: lb && pressed.has(13) };
+}
 /** Seconds after RB chooses something to take that X takes it, even with a gun in hand. */
 export const TAKE_WINDOW = 5;
 /**

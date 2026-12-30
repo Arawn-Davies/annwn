@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { FRONT_SPEED, NUKE_RADIUS, clearDevastation, devastate, devastated, devastation, healDevastation, HEALS, parseDevastation, restoreDevastation, passes, restoreWaste, rubble, rubbleTop, savedWaste, setWasteGround, stepDevastation, wasteData, wasteKind, WASTE } from "./devastation";
+import type * as THREE from "three";
+import { LANDMARK_MODELS } from "./landmarks";
+import { FRONT_SPEED, MILE, NUKE_RADIUS, clearDevastation, devastate, devastated, devastation, healDevastation, HEALS, parseDevastation, restoreDevastation, passes, restoreWaste, rubble, rubbleTop, savedWaste, setWasteGround, stepDevastation, wasteData, wasteKind, WASTE } from "./devastation";
 import { buildObstacleIndex, buildTopIndex, insideAny, topUnder } from "./obstacles";
 import { isRuined } from "./ruins";
 import { parseSave } from "../save";
@@ -58,7 +60,7 @@ describe("what a nuclear bomb has laid waste", () => {
   it("leaves out what isn't one, and an old save has none", () => {
     expect(parseDevastation(undefined)).toEqual([]);
     expect(parseDevastation("x")).toEqual([]);
-    expect(parseDevastation([null, { x: 1, z: 2 }, { x: 1, z: "2", r: 3, reach: 1 }, { x: 1, z: 2, r: -3, reach: 1 }, { x: 1, z: 2, r: 9e9, reach: 9e9 }])).toEqual([{ x: 1, z: 2, r: NUKE_RADIUS, reach: NUKE_RADIUS }]);
+    expect(parseDevastation([null, { x: 1, z: 2 }, { x: 1, z: "2", r: 3, reach: 1 }, { x: 1, z: 2, r: -3, reach: 1 }, { x: 1, z: 2, r: 9e9, reach: 9e9 }])).toEqual([{ x: 1, z: 2, r: 100 * MILE, reach: 100 * MILE }]);
   });
 
   it("keeps each region's own, for the saved game", () => {
@@ -113,6 +115,24 @@ describe("what a nuclear bomb has laid waste", () => {
     expect(wasteKind("vegetation:trees:2")).toBe(WASTE.tree);
     for (const n of ["tile:3_4", "backdrop", "roads:tarmac"]) expect(wasteKind(n), n).toBe(WASTE.scorched);
     for (const n of ["bridges", "water", "floodlights:lamp", ""]) expect(wasteKind(n), n).toBe(WASTE.none);
+  });
+
+  it("brings a landmark down, every piece of its model as the maps have them named", () => {
+    for (const [model, make] of Object.entries(LANDMARK_MODELS)) {
+      const o = make();
+      o.name = `landmark:${model}`;
+      o.traverse((m) => {
+        const name = m.name || m.parent?.name || ""; // (as ports/core/js/capture.js names it)
+        if ((m as THREE.Mesh).isMesh) expect(wasteKind(name), `${model}: ${name}`).toBe(WASTE.pressed);
+      });
+    }
+  });
+
+  it("lays out afresh what's round a small one once it stops, inside it or just outside", () => {
+    devastate(0, 0, 160);
+    expect(passes(0, 0)).toBe(0);
+    stepDevastation(1);
+    expect([passes(0, 0), passes(300, 0), passes(900, 0)]).toEqual([1, 1, 0]);
   });
 
   it("can be put back: all of it together, in a few seconds, and then nothing's been laid waste", () => {

@@ -1,3 +1,4 @@
+import { createBlaze, inFire } from "../combat/ablaze";
 import { gardens, gardenSolids } from "../world/gardens";
 import { infillBlocks } from "./infill";
 import { contactShade } from "../render/contactShade";
@@ -16,23 +17,33 @@ import { driverDetail, dressForWeather } from "../npc/avatar";
  */
 import { type HearState, createHearing, packVoices } from "../audio/hear";
 import { boatControl, triggersFight } from "../boats/boatInput";
-import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
+import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, HOP_CLEAR, WALKER_RADIUS, inWater, chaseCamera, followCamera, lookDirection, SWIM_PACE, swimFloor, type Walker } from "../player/walker";
 import { cutBox } from "../world/groundCut";
+import { createLevels, floorOr, flyIn, floorUnder as underpassAt, groundOver, keptIn, underCeiling, underpassFloor, underpassGroup, viewIn } from "../world/underpass";
+import { underNumbers } from "../world/underLight";
+import { notStructure, withoutThem } from "../world/notStructures";
+import { type RoomLight, roomNumbers } from "../world/roomLight";
 import { type Carried, approach, carried as carriedFor, carry, leaving } from "../region/travel";
 import { type ObstacleIndex, type Spans, type TopIndex, buildObstacleIndex, addToIndex, addTops, buildTopIndex, insideAny, removeFromIndex, removeTops, moveBody, resolve, topUnder, lowerBlock } from "../world/obstacles";
 import { batches, finish, type Job } from "./slices";
+import { COLOUR, type Seen, createTogether, footOf, placeOnMap, poseOf, rideOf } from "./together";
 import { type Decks, bridgeAt, deckAt, deckFloor, decksFromJson, decksJob } from "../world/bridges";
 import { districtAt, parsePlaces, type Places } from "../world/districts";
+import { createWhereabouts } from "../world/whereabouts";
+import { type Dial, speedo } from "../ui/speedo";
+import { type FlightHud, flightHud } from "../ui/flightHud";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { labelRoads } from "../ui/roadLabels";
 import { CROSSING, cloudsAt, crossingAt } from "../region/crossing";
 import { fuelRules, fuelText, refuel } from "../game/fuel";
 import { streetCrowd } from "../npc/streetCrowd";
-import { meadow } from "../world/meadow";
+import { TURF_GLSL, meadow } from "../world/meadow";
 import { woodlandWildlife } from "../world/wildlife";
+import { createSheep } from "../world/sheep";
 import { instruments } from "../air/instruments";
 import { roadside } from "../world/roadside";
 import { streetDamage, fragile } from "../world/breakables";
+import { knockDown } from "../world/knockDown";
 import { placeClutter, type Placed } from "../world/clutter";
 import { LAMPLIGHT_GLSL, createLampPools } from "../world/lampPools";
 import { createFloodlights } from "../world/floodlights";
@@ -53,27 +64,34 @@ import { controlsPages } from "../ui/controlsPages";
 import { goStraightIn, takeStraightIn, titleMenu } from "../ui/titleMenu";
 import { adaptiveScale } from "../ui/adaptiveScale";
 import { TITLE_TIME, type TitleView, titleFlight } from "../ui/titleFlight";
-import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, hostVideo, nativeVideoFailed, parseNativeVideo } from "../ui/nativeVideo";
+import { NATIVE_VIDEO_KEY, type NativeEngine, type NativeGrass, type NativeVideo, grassAmount, hostVideo, nativeVideoFailed, parseNativeVideo, peopleAtOnce, resolutionTarget, startingVideo } from "../ui/nativeVideo";
 import { alignSpans } from "../world/spanGrade";
 import { suspensionBridge } from "../world/suspensionBridge";
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Road } from "../world/roads";
-import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeJob, spawnPedestrians, stepPedestrians } from "../npc/pedestrians";
+import { PEDESTRIANS, PEDESTRIAN_RANGE, type Pedestrian, type PedestrianPose, createFallen, createWalkNetwork, pedestrianPose, pedestrianPoseInto, rehomeJob, spawnPedestrians, stepPedestrians, stranded } from "../npc/pedestrians";
 import { createCrowd } from "../npc/human";
+import { CROWD_BONES, REACHES } from "../npc/likeness";
+import type { Piece as ThrongPiece, Throng } from "../npc/throng";
 import { chooseDealers, dealerCorners } from "../items/dealers";
-import { CHARACTERS, makeCharacter, steerCharacter } from "../region/characters";
+import { CHARACTERS, makeCharacter, raiseCharacters, steerCharacter } from "../region/characters";
 import { type Join, joinedSave } from "../region/joins";
-import { type Sector, SectorSet, sectorKey } from "../world/sectors";
+import { joinedPack, movedLandmarks } from "../region/joinedPack";
+import { type Sector, SectorSet, sectorKey, squaresIn } from "../world/sectors";
+import { type Land, landOf } from "../world/channel";
 import { type Squares, squaresOf, type At, joinedWorld, moveAll, moveFootprints, moveSector } from "../world/joined";
 import type { Character } from "../region/api";
 import { STEAL_REACH, TRAFFIC_RADIUS, createTraffic } from "../npc/trafficSystem";
-import { CAR_LENGTH, besideCar, carBeside } from "../world/trainService";
+import { laidLines } from "../world/railLines";
+import { lineStations } from "../world/lineStations";
 import { type Railways, createRailways } from "../world/railways";
 import { createDryKeeper } from "../world/keepDry";
 import { type Box, type Probe, CAMERA_NEAR, CAR_BOX, COACH_BOX, TRAIN_BOX, CLOSE_NEAR, holdClear, insideYou } from "../camera/clearView";
-import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld, seatsIn } from "../world/carriage";
+import { PLAYER_SEAT, RIDING_NEAR, carPose, ridingCamera, seatInWorld } from "../world/carriage";
 import { createPassengers } from "../world/passengers";
-import { avoidPedestrians } from "../npc/pedestrians";
+import { avoidPedestrians, avoidSpots, wellOff } from "../npc/pedestrians";
+import type { Hands } from "../npc/walkers";
 import { zoneTest } from "../world/reservoir";
 import { type ReservoirGate, swingGate } from "../world/reservoirGate";
 import { regionZone } from "../region/zones";
@@ -84,12 +102,20 @@ import { windowDamage } from "../world/impacts";
 import { bodyShadows } from "../combat/bodyShadows";
 import { createBloodshed } from "../combat/bloodshed";
 import { bulletHoles } from "../combat/bulletHoles";
+import { lastingDamage } from "./lastingDamage";
+import { leftAbout } from "./leftAbout";
+import { type Yours as Online, createOnline, nameKept } from "./online";
+import { type Kind, createSharedWorld } from "./sharedWorld";
 import { type HitBox, groundFacing } from "../combat/rays";
 import { carBox } from "../combat/vehicleBoxes";
 import { type RoadDamage, type Yours, createRoadDamage } from "../player/roadDamage";
 import { armyPosts, createParked, policePosts } from "../player/parkedForces";
-import { MAX_POLICE, createCombat } from "../combat/session";
+import { placed } from "../combat/deeds";
+import { ROOM_FOR_POLICE, createCombat } from "../combat/session";
 import { MAX_LEVEL as MAX_WANTED } from "../combat/wanted";
+import { createHitMark } from "../ui/hitMark";
+import { playerList } from "../ui/playerList";
+import { createStatus } from "../ui/status";
 import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
 import { nearbyStreet, nearestOf, releasedAt, wakeHospitals } from "../game/wakeUp";
@@ -103,13 +129,14 @@ import { homeField } from "../air/homeField";
 import { type Body, airClear, airContact, carSolid, clearOfBodies, flown } from "../air/contact";
 import { HELIBIKE_KEYS, HELIBIKE_PAD } from "../air/hoverbike";
 import { rideHoverbike } from "../air/hoverbikeMesh";
-import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, stepAircraft, stopAt, toggleGear, toggleVtol, vtolLine } from "../air/flight";
+import { type Aircraft, GEAR_SAID, VTOL_SAID, chaseFrom, chaseUp, hoversOrFlies, meetObstacles, newAircraft, nozzlesDown, stepAircraft, stopAt, toggleGear, toggleVtol, vtolLine } from "../air/flight";
 import { type Tow, buildTugMesh, callTug, stepTow, tugAt } from "../air/tug";
 import { AIRFIELD } from "../air/planes";
 import { AIRCRAFT } from "../air/types";
-import { alarm, damage } from "../npc/behaviour";
+import { alarm, damage, laidToRest } from "../npc/behaviour";
 import { createDisasterRun, shaken } from "../world/disasters";
 import { createExplosions } from "../world/explosions";
+import { createSteam } from "../world/steam";
 import { clearRuins, ruinData } from "../world/ruins";
 import { createUpheaval } from "../world/upheaval";
 import { clearWrecks, createNuke, razeVehicles } from "../combat/nuke";
@@ -123,12 +150,14 @@ import type { Airfield } from "../world/world";
 import { usableAirfield } from "../world/usableAirfield";
 import { DRINKS, buyDrink, drunkWobble, newDrunk, stepDrunk } from "../items/pubs";
 import { CRIME } from "../combat/wanted";
-import { type Mind, treeFor } from "../npc/dialogue";
+import { type Mind, cheersAt, treeFor } from "../npc/dialogue";
 import { type Building, isCanopy, parseBuildings, parseBuildingsJob, settleCanopies } from "../world/buildings";
-import { landmarkBlocks } from "../world/landmarks";
+import { LANDMARK_MODELS, landmarkBlocks } from "../world/landmarks";
+import { builtOver, withoutBuilt } from "../world/builtOver";
+import { onGrounds } from "../world/grounds";
 import { matchRoofs, setRoof } from "../world/roofs";
 import { type DrawnTop, liftOnto } from "../world/underfoot";
-import { withAirfields } from "../world/airfieldTop";
+import { airfieldTarmac, withAirfields } from "../world/airfieldTop";
 import { clearToWalls } from "../world/fitout";
 import { doorDistance, doorNear, keepInRoom, stepInside, stepOutside } from "../world/interiors";
 import { type Plan, floorUnder } from "../world/storeys";
@@ -148,17 +177,20 @@ import { savedIn, serialiseSave, type SaveState } from "../save";
 import { buildGodMode } from "../game/godMenu";
 import { createCompleter, usageOf } from "../game/commands";
 import { type SpawnKind, runCommand } from "../game/runCommand";
-import { STEP_OUT, createOnFoot, thrownFrom } from "../player/onFoot";
+import { STEP_OUT, createOnFoot, leftAt, thrownFrom } from "../player/onFoot";
 import { buildJetpack, showJetpack } from "../items/jetpack";
 import { dropCash } from "../items/cash";
 import { type Effects, SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, blackOut, effects, newHabit, step as stepHabit, substance, take } from "../items/substances";
 import { type ColourFilter, cssFilter } from "./cssFilter";
-import { buildWeaponMesh } from "../combat/weaponMesh";
+import { buildWeaponMesh, muzzleOf } from "../combat/weaponMesh";
 import { hasRailway, parseRailway, type Railway } from "../world/railway";
 import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
-import { type BusStop, COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
+import { placeShown } from "../render/placeShown";
+import { COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, stopEncounter, timetableText } from "../world/busService";
+import { FLAG, createBusStops, flagWords } from "../world/busStops";
 import { SEATED_DROP, SWIM_LIFT, buildHumanFigure } from "../npc/human";
+import { createRoomPeople } from "../npc/roomPeople";
 import { BIKE_COLOURS, BIKES_PER_KM, BIKE_REACH, type LeftBike, bikeColourFor, bikesByRoad, slideBike } from "../items/bikes";
 import { MOTORBIKES, MOTORBIKE_COLOURS, MOTORBIKE_SEED, STAND_LEAN, leanInto, motorbikeColourFor, motorbikeTargets } from "../items/motorbikes";
 import { buildMotorbikeMesh, turnMotorbike } from "../items/motorbikeMesh";
@@ -173,31 +205,42 @@ import { CAR_KINDS, type CarKind, carKindFor, fitCar, justACar, reachOf, sizeOf,
 import { TAKES } from "../npc/hauledOut";
 import { BOAT_SPAWNS, CAR_SPAWNS } from "../game/spawnKinds";
 import { type RoadIndex, buildRoadIndex, onRoad, roadIndexJob } from "../world/roadIndex";
-import { PACKS, region, walkingStart } from "../region/active";
+import { PACKS, region, setRegionAt, walkingStart } from "../region/active";
+import type { Region } from "../region/api";
 
 export { look };
 /** The fog's GLSL (world/fog.ts): the native shader uses the very same function. */
 export const RAIL_PROFILE = JSON.stringify(region().railProfile ?? []);
 export const RAIL_CUTTINGS = JSON.stringify(region().railCuttings ?? []);
+/** The underpasses (world/underpass.ts Underpass), for the ground that closes their mouths and the roads baked over them to be left out. */
+export let UNDERPASSES = JSON.stringify(region().underpasses ?? []);
+/** The light in each of them, as the shader takes it (world/underLight.ts). */
+export let UNDER_LIGHTS = JSON.stringify((region().underpasses ?? []).map(underNumbers));
+export { UNDER_GLSL } from "../world/underLight";
+/** The structures baked by mistake (world/notStructures.ts Patch), for the host to leave undrawn. */
+export let NOT_STRUCTURES = JSON.stringify(region().notStructures ?? []);
 export { GRASS_LIGHT_GLSL } from "../render/grassLight";
 import { SKIN_GLSL, skinTable, vertexCodes } from "../world/skins";
 import { MATTER_GLSL } from "../world/matter";
 import type { Tailored } from "../npc/tailor";
 /** For the second engine, which makes the crowd's clothes (ports/core/src/tailor.cpp). */
-export { tailorFor } from "../npc/tailor";
-export { CROWD_LOOKS } from "../npc/human";
+export { tailorJob } from "../npc/tailor";
+export { TAILORED } from "../npc/looks";
 import { GLASS_GLSL, damagedPanes } from "../world/glass";
 import { CLOSE_DETAIL_GLSL as patterns } from "../render/closeDetail";
 import { CONTACT_GLSL } from "../render/contactShade";
+import { ROOM_GLSL } from "../render/roomShade";
+import { GOODS_GLSL } from "../world/goods";
 import { PLANTS, PLANT_GREENS, plantShape } from "../world/foliage";
 /** The buildings' and streets' scans and the rooms behind their windows, for the native renderer (skins.ts, glass.ts). */
 export { FALLEN_GLSL } from "../world/ruins";
 export { WASTE_GLSL } from "../world/devastation";
 export { WASTED_MAP_GLSL } from "../ui/wastedMap";
 export { FIRE_GLSL } from "../world/fire";
+export { TURF_GLSL };
 export const SURFACE_GLSL = "uniform sampler2D uLeaves;\n#define SKIN_LEAVES uLeaves\n" + MATTER_GLSL + SKIN_GLSL + GLASS_GLSL;
 export const SKIN_TABLE = JSON.stringify(skinTable());
-export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL + LAMPLIGHT_GLSL;
+export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL + LAMPLIGHT_GLSL + ROOM_GLSL + GOODS_GLSL;
 /** The trees and bushes for the native renderer (foliage.ts): their leaves' picture, and every kind's shape near to far. */
 export { FOLIAGE_GLSL, LEAF_ATLAS, PLANT_REACH, leafAtlas } from "../world/foliage";
 export const plantGreens = () => new Uint32Array(PLANTS.map((p) => PLANT_GREENS[p]));
@@ -227,8 +270,12 @@ export function setDecks(json: unknown): void {
  * with every deck exactly where there is one, for whoever's up on it. */
 /** A bridge over (x, z), or under your feet there: the step at its end can be climbed. */
 const atBridge = (x: number, z: number) => !!decks && bridgeAt(decks, x, z);
+/** The underpasses (world/underpass.ts): their floors for who's down in them. */
+let unders = region().underpasses ?? [];
+/** Which of the people about are down in one. */
+const levels = createLevels(() => unders);
 const onDecks = (floor: FloorAt): FloorAt => (x, z, y) => {
-  const f = floor(x, z);
+  const f = floorOr(unders, x, z, y, floor(x, z));
   const d = decks ? deckFloor(decks, x, z, y, f) : undefined;
   return d !== undefined && d > f ? d : f;
 };
@@ -320,6 +367,8 @@ export type View = {
   waste?: Float32Array;
   /** The crosshair's strokes (ui/sights.ts), for the port to draw. */
   sight?: Float32Array;
+  /** The others playing, as JSON: [name, x, y, z] each, where the name goes. */
+  names?: string;
   beamYaw?: number;
   beamPitch?: number;
   /** The name of where you are, in the chosen language. */
@@ -327,6 +376,10 @@ export type View = {
   /** On foot, at the wheel, flying an aircraft or the free camera; how fast (mph) when driving. */
   mode: "walk" | "drive" | "pilot" | "fly";
   mph: number;
+  /** Driving: the speedometer (ui/speedo.ts), for the port to draw. */
+  dial?: Dial;
+  /** Flying, with ERYRI on: the instruments (ui/flightHud.ts), the same way. Classic has hud()'s `flight`. */
+  flight?: FlightHud;
   /** In a vehicle, its nitrous tank (0 to 1; -1 on foot), and whether it's burning: the bar over the speed. */
   nitroTank: number;
   nitroOn: boolean;
@@ -364,16 +417,31 @@ let travelOut = "";
 let installedRegions: Set<string> | undefined;
 /** The counties joined on to this map (the world's joined.json): flown and driven into, never crossed to. */
 let joins: Join[] = [];
+let joinedMap = region();
+/** The map being played, with what those joined on to it say of theirs, where they stand (region() is the first's alone). */
+const pack = () => joinedMap;
 export function setJoins(json: string): number {
   joins = JSON.parse(json) as Join[];
+  joinedMap = joinedPack(region(), joins, PACKS);
+  unders = pack().underpasses ?? [];
+  UNDERPASSES = JSON.stringify(unders);
+  UNDER_LIGHTS = JSON.stringify(unders.map(underNumbers));
+  NOT_STRUCTURES = JSON.stringify(pack().notStructures ?? []);
+  LANDMARK_SITES = sitesHere();
+  groundsHere = landmarksHere();
   return joins.length;
 }
 /** The landmarks on this map: the region's own, and those of the regions joined on to it, where they stand. (The pack
  * played is the first region's alone here: active.ts.) */
 const landmarksHere = () => [
   ...(region().landmarks ?? []),
-  ...joins.flatMap((j) => (PACKS[j.region]?.landmarks ?? []).map((l) => ({ ...l, x: l.x + j.x, z: l.z + j.z }))),
+  ...joins.flatMap((j) => movedLandmarks(PACKS[j.region]?.landmarks, j)),
 ];
+/** Those, worked out once: asked of every tuft of grass, before any's been drawn. */
+let groundsHere = landmarksHere();
+const sitesHere = () => JSON.stringify(landmarksHere().flatMap((l) => l.site ?? []));
+/** The outlines landmarks are drawn in place of: what the bake has inside them isn't drawn (ports/core/src/sites.h). */
+export let LANDMARK_SITES = sitesHere();
 /** Whether you've left already (the edge isn't crossed again while the host goes). */
 let leftForAnother = false;
 /** Which way you left (1 east, -1 west): the flight between's clouds pass the other way (crossingFrame). */
@@ -436,6 +504,9 @@ let you:
       mount: () => Mount | undefined;
       /** Put a weapon in your hand (its id; raised to aim if a gun). */
       hold: (id: string, aim: boolean) => void;
+      muzzle: () => THREE.Vector3 | undefined;
+      /** You and what's yours, for whoever else is playing. */
+      online: () => Pick<Online, "you" | "car" | "plane" | "carTaken">;
       /** Your car, when you're not in it, for a shell to land on. */
       wreckable: () => Target[];
       /** Your car, when you're not in it, for a bullet to hit. */
@@ -460,7 +531,8 @@ let you:
       snapshot: () => Pick<SaveState, "mode" | "camera" | "yaw" | "pitch" | "walker" | "car" | "boat" | "jetFuel" | "jetNitrous">;
       restore: (s: SaveState) => void;
       /** Into the free camera, from where the camera is. */
-      fly: () => void;
+      freeCamera: { on: () => boolean; set: (on: boolean) => void };
+      vehicleHarm: () => number | undefined;
       /** Turn to face `heading` (radians, 0 north, positive turning left). */
       face: (heading: number) => void;
       /** Off your feet: under a parachute, or falling. */
@@ -471,6 +543,14 @@ let you:
       heard: () => Pick<HearState, "camera" | "look" | "you" | "mode" | "grounded" | "swimming" | "canopy" | "jetpack" | "carried" | "car" | "carKind" | "cycling" | "drive" | "plane" | "boat" | "boatThrottle" | "ground" | "road" | "water">;
     }
   | undefined;
+/** What's become of the world everyone on your server's in (sharedWorld.ts): what there is that can be broken, taken or left
+ * about, once the town's made; and the bikes that have gone from where they're kept. */
+let worldKinds: Record<string, Kind> | undefined;
+let bikeGone: (key: string) => boolean = () => false;
+const sharedWorld = createSharedWorld({
+  placeOf: (map) => placeOnMap(map, region().id, joins, PACKS),
+  game: () => (worldKinds && asSeen && !gameMenuModel?.atTitle() ? { map: region().id, you: { x: asSeen.at[0], z: asSeen.at[2] }, kinds: worldKinds } : undefined),
+});
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
 let bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; bmx?: boolean; key?: string; home?: { x: number; z: number }; slide?: LeftBike["slide"] }[] = [];
 /** The bicycles and motorbikes parked on the roads held (each road's own, by its id, as the web game's): those of
@@ -482,6 +562,7 @@ function* placeBikes(roads: Road[], ground: (x: number, z: number) => number): J
     for (const b of bikesByRoad(some, MOTORBIKES / 525, MOTORBIKE_SEED)) want.set(`m:${b.key}`, { b, motor: true });
     for (const b of bikesByRoad(some, BMXES / 525, BMX_SEED)) want.set(`b:${b.key}`, { b, motor: false, bmx: true });
   });
+  for (const key of want.keys()) if (bikeGone(key)) want.delete(key); // (another player's been off on it)
   for (let i = bikes.length - 1; i >= 0; i--) {
     const k = bikes[i];
     const parked = k.key && k.home && k.mesh.visible && k.x === k.home.x && k.z === k.home.z;
@@ -519,7 +600,7 @@ let pubNames = new Map<number, string>();
 let fronts: Front[] = [];
 let signGround: (x: number, z: number) => number = () => NaN; // (createPlayer sets it: the floor's the host's)
 /** Inside a building: which, its rooms (drawn with the movers), its floors, who's there. */
-let indoors: { building: Building; room: THREE.Object3D; plan: Plan; people: Occupant[]; pub?: PubVisit } | undefined;
+let indoors: { building: Building; room: THREE.Object3D; plan: Plan; people: Occupant[]; pub?: PubVisit; light: RoomLight } | undefined;
 
 /** Read the buildings (the bake's buildings.json), as the web game's loader does; returns how many. */
 export function setBuildings(json: unknown): number {
@@ -541,6 +622,8 @@ const endTalking = () => {
 };
 /** Llanbedr airfield (the bake's airfield.json) and its aircraft, once the town's made. */
 let airfieldData: Airfield | undefined;
+/** Its runways, taxiways and aprons, which grip as a road does. */
+let tarmac = airfieldTarmac(undefined);
 let airport: ReturnType<typeof createAirport> | undefined;
 /** Named in the console's lines: the keys (no controller connected, on a desktop) or the controller's buttons. */
 let consoleKeys = false;
@@ -575,6 +658,7 @@ const wetAt = (floorAt: FloorAt, x: number, z: number) => surfaceOver(floorAt, x
 
 export function setAirfield(json: unknown): number {
   airfieldData = usableAirfield(json); // (none without a runway: the web game's rule)
+  tarmac = airfieldTarmac(airfieldData);
   return airfieldData?.runways.length ?? 0;
 }
 
@@ -588,7 +672,6 @@ let passengers: ReturnType<typeof createPassengers> | undefined;
 /** The coach or bus you're riding (its index), as the web game's. */
 let onBus: number | undefined;
 /** The bus stops in the order the coast road passes them; minutes into the day the buses are sent out up to. */
-let busRoute: BusStop[] = [];
 let busesSentTo = -1;
 
 /** How much you've had to drink (the web game's, items/pubs.ts), and ordering at a bar. */
@@ -642,8 +725,10 @@ let skyWeather: ReturnType<typeof newWeather> | undefined;
 /** The natural disasters (world/disasters.ts, the web game's), and how far a surge has the sea up. */
 const disasters = createDisasterRun({
   say: (text) => you?.say(t(text)),
-  quakeStarts: (magnitude, seconds) => {
+  quakeStarts: (magnitude, seconds, { theirs, quiet }) => {
     const me = you?.controls.player();
+    // (what another player's breaks is broken in their game, and told of)
+    if (theirs) return void (me && townPeople && !quiet && alarm(townPeople.peds, townPeople.graph, me.x, me.z, 120, () => 1));
     if (me && streetProps) {
       streetProps.quake(me.x, me.z, magnitude);
       hitPane.blast({ ...me, y: streetProps.ground(me.x, me.z) }, buildings, streetProps.ground, magnitude);
@@ -661,6 +746,8 @@ const groundMoving = (quake: number): { quake: number; groundQuake: number } => 
 /** What an earthquake breaks (world/upheaval.ts, the web game's), and how hard the ground's kicking from it. */
 let upheaval: ReturnType<typeof createUpheaval> | undefined;
 let kick = 0;
+/** /rebuild: the land put back, and anyone with a name who's been killed, bomb or no bomb. */
+const rebuild = (): boolean => [nuke?.undo() ?? false, !!townPeople && raiseCharacters(townPeople.named.keys(), townPeople.peds, townPeople.graph) > 0].some(Boolean);
 /** A nuclear bomb going off (combat/nuke.ts, the web game's). */
 let nuke: ReturnType<typeof createNuke> | undefined;
 /** The shops held up (game/robbery.ts, the web game's). */
@@ -759,6 +846,9 @@ let downed: { word: string; cause: string; until: number; comeRound: () => void 
 let clockNow = 0; // seconds since the start, for the combat's timings
 const WASTED_FOR = 4.5; // seconds the screen stays up (the web game's slow, dark and back)
 
+/** Whoever's in the rooms you go into, their clothes from the second engine where there is one. */
+const folk = createRoomPeople((id) => { const { tailored } = globalThis as { tailored?: Tailored }; return tailored ? tailored(id) : false; });
+
 /** Indoors, the box the ground isn't drawn in (the room: a hill behind a house on a steep plot was drawn up through
  * it): "cx,cz,ux,uz,hu,hv,floor" (groundCut.ts, as the web game's); outdoors, "". */
 export function groundCut(): string {
@@ -767,20 +857,31 @@ export function groundCut(): string {
   return [c.cx, c.cz, c.ux, c.uz, c.hu, c.hv, c.floor].join(",");
 }
 
+/** Indoors, the room's lamps and windows as the shader takes them (world/roomLight.ts), seen from there; outdoors, nothing. */
+export const roomLightAt = (x: number, y: number, z: number) => (indoors ? roomNumbers(indoors.light, { x, y, z }) : undefined);
+
+const status = createStatus();
+let listing = false; // (Tab held: everyone on the server)
 /** What the HUD shows: health, sanity, police, cash and what's in your hand; and the screen when you go down. */
-export function hud() {
-  const flight = you?.flying();
+export function hud(dt = 0) {
+  const flight = video.engine === "eryri" ? undefined : you?.flying(); // (ERYRI's own are in the frame)
   const v = combat?.view();
+  const { bars, held, ammo, cash } = status.step({
+    health: v?.health ?? 100, sanity: habit.sanity, vehicle: you?.vehicleHarm(), wanted: v?.wanted ?? 0, maxWanted: MAX_WANTED, violent: v?.violent ?? false,
+    cash: wallet.cash, weapon: v ? t(v.weapon) : t("Fists"),
+  }, dt);
   return JSON.stringify({
     hudScale: settings.hudScale,
+    debugInfo: settings.debugInfo,
+    bars: bars.map((b) => ({ ...b, label: t(b.label) })),
+    cash,
+    held,
+    ammo,
+    ...(listing ? { players: playerList(online.players(), t) } : {}),
     flight: flight ? instruments(flight) : undefined,
-    health: v?.health ?? 100,
-    sanity: Math.round(habit.sanity),
     wanted: v?.wanted ?? 0,
     violent: v?.violent ?? false,
     maxWanted: MAX_WANTED,
-    cash: wallet.cash,
-    weapon: v ? t(v.weapon) : t("Fists"),
     word: downed?.word ?? "",
     waypoint: waypoint ? `${t("Waypoint")} ` + distanceText(Math.hypot(waypoint.x - wayYou.x, waypoint.z - wayYou.z)) : "",
     cause: downed?.cause ?? "",
@@ -793,6 +894,8 @@ let hitPane = windowDamage();
 let townPeople: ReturnType<typeof createPeople> | undefined;
 /** The people near you (the ones walked and drawn): what you walk round (all 1,400 cost 2 ms a frame). */
 let nearPeople: Pedestrian[] = [];
+/** Where each of them is, when the native side walks them (walkers.ts), and how many. */
+let nearSpots: { at: Float64Array; count: number } | undefined;
 /** The public roads (the town's), for bringing your car to the nearest one. */
 let townRoads: Road[] = [];
 
@@ -808,6 +911,7 @@ let wayYou = { x: 0, z: 0 };
 /** The large map's right-click, or its Enter / G / pad X at its middle: a waypoint there, or cleared if it's there. */
 /** A castle's walls, first drawn: within that box of the map (they're in the world's pack, which the host reads). */
 export function castleAt(x0: number, z0: number, x1: number, z1: number) {
+  if (notStructure(pack().notStructures, { x0, z0, x1, z1 })) return;
   castles.push({ x0, z0, x1, z1 });
   floodlights?.round({ x0, z0, x1, z1 });
 }
@@ -900,11 +1004,35 @@ let wrecks: RoadDamage | undefined, parkedForces: ReturnType<typeof createParked
 
 /** Things that move, drawn by the port: built from the web game's own models (your figure, your car). */
 const movers = new THREE.Group();
+/** Whoever's playing with you (together.ts), drawn with the movers; how you are, for them; and what's to go in the chat. */
+let othersFloor: (x: number, z: number, y?: number) => number = () => NaN;
+const others = createTogether({ add: (o) => movers.add(o), remove: (o) => movers.remove(o), placeOf: (map) => placeOnMap(map, region().id, joins, PACKS), floor: (x, z, y) => othersFloor(x, z, y), lift: underfoot,
+  sky: () => skyClock && skyWeather && { clock: skyClock, weather: skyWeather, fast: god.on && god.timeScale !== 1 },
+  deed: (d, by) => online.deed(d, by), called: () => called.get(), world: sharedWorld,
+});
+/** What you're called, to them; and what you and they do to each other and each other's vehicles (online.ts). */
+const called = nameKept(() => store());
+const onSomeone = createBlaze(() => airport?.fires, () => clockNow); // (someone alight: combat/ablaze.ts)
+const online = createOnline({
+  others,
+  game: () => combat && mounted && wrecks && you && { wrecks, combat, mounted, now: clockNow, ...you.online(), street: sameStreet },
+  scene: { add: (o) => movers.add(o), remove: (o) => movers.remove(o) },
+  sound: (name, at) => hearing.play(name, at),
+  tell: (line) => void toChat.push([line, COLOUR]),
+  blaze: onSomeone,
+  landed: (how) => hitMark.landed(how),
+});
+const hitMark = createHitMark((name) => hearing.ui(name));
+/** The people and the traffic, for everyone on the server to have the same (sharedStreet.ts). */
+let sameStreet: Online["street"];
+let asSeen: Seen | undefined;
+const toChat: [string, string][] = [];
 let showGardens: ReturnType<typeof gardens> | undefined;
 let nearbyHouses: ReturnType<typeof infillBlocks> | undefined;
 let nearbyTracks: ReturnType<typeof branchTracks>[] = [];
 /** The fireballs and the smoke off the fires (world/explosions.ts, the web game's), drawn with the movers. */
 const explosions = createExplosions((o) => movers.add(o), (o) => movers.remove(o));
+const steam = createSteam(explosions.puff);
 /** The boats at their moorings (boats/boatSystem.ts, the web game's), drawn with the movers; made the first time asked. */
 let boats: Boats | undefined;
 const theBoats = () => (boats ??= createBoats((o) => movers.add(o)));
@@ -917,13 +1045,86 @@ let moverNext = 0;
 let moverPrune = 0; // frames since the forgotten meshes were last cleared out
 /** For something still, built where it stands on the map with its own place left at the map's middle: how far off it
  * is, is from its shape's middle (measured from its place, it was left out anywhere but near the map's middle). */
+const NOWHERE = new THREE.Matrix4();
 function placedWhereItStands(o: THREE.Object3D) {
   const at = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
   o.userData.cullAt = { x: at.x, z: at.z };
 }
 let cullX = NaN, cullZ = NaN; // the camera, this frame (for leaving out what's too far off)
+const TURF_PACE = 11; // metres a second
+let turfReach = 1; // how much of the way out there's grass now, none to all
+let turfFeet: THREE.Vector4 | undefined; // your feet in the grass, and how far off there's any (world/meadow.ts)
 const moverBent = new WeakMap<THREE.Mesh, number>(); // how each body's bones stood when they were last sent
 const moverBaked = new Map<number, THREE.Color>(); // each mover's colour when it was first sent
+/** What C++ lends the rules for all that moves: the walk below, but for what's in `sent` (ports/core/src/moverwalk.h). What
+ * it's to draw stays with it. */
+type MoverHands = {
+  begin(): void;
+  /** `root` and all that's shown under it, placed and noted for drawing. `rules` is asked for whatever it can't do itself:
+   * the number to draw it as, or -1. */
+  walk(root: THREE.Object3D, rules: (m: THREE.Mesh) => number, camX: number, camZ: number): void;
+  /** All of `movers` near enough to be seen; `radius` is half a thing's length, asked the once. */
+  all(movers: THREE.Object3D, rules: (m: THREE.Mesh) => number, radius: (c: THREE.Object3D) => number, camX: number, camZ: number): void;
+  baked(id: number, r: number, g: number, b: number): void;
+  forget(id: number): void;
+};
+const moverHands = () => (globalThis as { moverHands?: MoverHands }).moverHands;
+/** A shape's colour as it was sent. */
+function baked(id: number, colour: THREE.Color) {
+  moverBaked.set(id, colour.clone());
+  moverHands()?.baked(id, colour.r, colour.g, colour.b);
+}
+type SentShape = Shape & { id: number };
+type SentSkin = { id: number; matrices: Float32Array };
+/** A mesh's number, its shape sent if it hasn't been (or has changed), and its bones if they've moved. */
+function sent(m: THREE.Mesh, added: SentShape[], skins: SentSkin[]): number {
+  const reshaped = (m.userData.drape as (() => boolean) | undefined)?.(); // (a skirt, shaped to how its wearer stands)
+  let id = moverIds.get(m);
+  if (id === undefined) {
+    id = moverNext++;
+    moverIds.set(m, id);
+    (m as THREE.Mesh & { mover?: number }).mover = id; // (for the native side: ports/core/src/moverwalk.h)
+    added.push({ ...meshShape(m), id });
+    const mat0 = m.material as THREE.MeshStandardMaterial;
+    if (mat0?.color) baked(id, mat0.color);
+  } else if (reshaped) {
+    // (the same shape's new form, in the colour it is now)
+    added.push({ ...meshShape(m, 0, true), id });
+    const now = (m.material as THREE.MeshStandardMaterial)?.color;
+    if (now) baked(id, now);
+  }
+  const bent = m.userData.bent as { matrices: Float32Array; version: number } | undefined;
+  if (bent && moverBent.get(m) !== bent.version) {
+    moverBent.set(m, bent.version);
+    skins.push({ id, matrices: bent.matrices });
+  }
+  return id;
+}
+/** Copies that don't move (the lamps): worked out again only when they're placed again. */
+function heldStill(inst: THREE.InstancedMesh) {
+  const one = new THREE.Matrix4(), each = new THREE.Matrix4();
+  const held = inst.userData.held as { version: number; count: number; matrices: Float32Array<ArrayBuffer>; colours: Float32Array<ArrayBuffer> } | undefined;
+  if (!held || held.version !== inst.instanceMatrix.version || held.count !== inst.count) {
+    // (one that's nowhere but where its copies are, the grass: theirs, all at once)
+    const own = inst.matrixWorld.equals(NOWHERE), ms = own ? (inst.instanceMatrix.array.slice(0, inst.count * 16) as Float32Array<ArrayBuffer>) : new Float32Array(inst.count * 16);
+    for (let k = 0; k < inst.count && !own; k++) {
+      inst.getMatrixAt(k, one);
+      each.multiplyMatrices(inst.matrixWorld, one);
+      ms.set(each.elements, k * 16);
+    }
+    inst.userData.held = { version: inst.instanceMatrix.version, count: inst.count, matrices: ms, colours: inst.instanceColor ? new Float32Array(inst.instanceColor.array.subarray(0, inst.count * 3)) : new Float32Array(inst.count * 3).fill(1) };
+  }
+  return inst.userData.held as { matrices: Float32Array<ArrayBuffer>; colours: Float32Array<ArrayBuffer> };
+}
+/** Half a thing's length, from its shape the first time asked: how far off it's seen from goes by it. */
+function cullRadius(c: THREE.Object3D): number {
+  let r = c.userData.cullRadius as number | undefined;
+  if (r === undefined) {
+    const box = new THREE.Box3().setFromObject(c, false);
+    c.userData.cullRadius = r = box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length() / 2;
+  }
+  return r;
+}
 /**
  * The movers this frame: shapes not seen before (sent once), then which shapes to draw where (each
  * mesh's world matrix), grouped by shape; and, for the bodies that have moved, where their bones are now.
@@ -936,8 +1137,8 @@ export function moversFrame(camX = NaN, camZ = NaN) {
   cullZ = camZ;
   movers.updateMatrix();
   movers.matrixWorld.copy(movers.matrix);
-  const added: (Shape & { id: number })[] = [];
-  const skins: { id: number; matrices: Float32Array }[] = [];
+  const added: SentShape[] = [];
+  const skins: SentSkin[] = [];
   const by = new Map<number, number[]>();
   const tints = new Map<number, number[]>();
   const looks = new Map<number, { alpha: number; unlit: boolean }>();
@@ -954,25 +1155,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
       (o.userData.bend as (() => void) | undefined)?.(); // (a figure's bones, to how it stands)
       const m = o as THREE.Mesh;
       if (m.isMesh && m.geometry?.getAttribute("position")) {
-        const reshaped = (m.userData.drape as (() => boolean) | undefined)?.(); // (a skirt, shaped to how its wearer stands)
-        let id = moverIds.get(m);
-        if (id === undefined) {
-          id = moverNext++;
-          moverIds.set(m, id);
-          added.push({ ...meshShape(m), id });
-          const mat0 = m.material as THREE.MeshStandardMaterial;
-          if (mat0?.color) moverBaked.set(id, mat0.color.clone());
-        } else if (reshaped) {
-          // (the same shape's new form, in the colour it is now)
-          added.push({ ...meshShape(m, 0, true), id });
-          const now = (m.material as THREE.MeshStandardMaterial)?.color;
-          if (now) moverBaked.set(id, now.clone());
-        }
-        const bent = m.userData.bent as { matrices: Float32Array; version: number } | undefined;
-        if (bent && moverBent.get(m) !== bent.version) {
-          moverBent.set(m, bent.version);
-          skins.push({ id, matrices: bent.matrices });
-        }
+        const id = sent(m, added, skins);
         // see-through (flames, smoke): its opacity, unlit, and its colour now against the one first sent
         const mat = m.material as THREE.MeshBasicMaterial;
         looks.set(id, { alpha: mat?.transparent ? mat.opacity : 1, unlit: !!(mat as { isMeshBasicMaterial?: boolean })?.isMeshBasicMaterial });
@@ -980,18 +1163,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
         const cols = tints.get(id) ?? [];
         const inst = m as THREE.InstancedMesh;
         if (inst.isInstancedMesh && inst.userData.still) {
-          // copies that don't move (the lamps): worked out again only when they're placed again
-          const held = inst.userData.held as { version: number; count: number; matrices: Float32Array<ArrayBuffer>; colours: Float32Array<ArrayBuffer> } | undefined;
-          if (!held || held.version !== inst.instanceMatrix.version || held.count !== inst.count) {
-            const ms = new Float32Array(inst.count * 16);
-            for (let k = 0; k < inst.count; k++) {
-              inst.getMatrixAt(k, one);
-              each.multiplyMatrices(m.matrixWorld, one);
-              ms.set(each.elements, k * 16);
-            }
-            inst.userData.held = { version: inst.instanceMatrix.version, count: inst.count, matrices: ms, colours: inst.instanceColor ? new Float32Array(inst.instanceColor.array.subarray(0, inst.count * 3)) : new Float32Array(inst.count * 3).fill(1) };
-          }
-          still.set(id, inst.userData.held);
+          still.set(id, heldStill(inst));
         } else if (inst.isInstancedMesh) {
           // each copy: the mesh's place times the copy's own, in its own colour
           for (let k = 0; k < inst.count; k++) {
@@ -1024,19 +1196,28 @@ export function moversFrame(camX = NaN, camZ = NaN) {
   };
   // each thing on its own: left out when it's too far off to see (how far grows with its size: a bike
   // goes at 600 m, an airliner or a train at a few km), and only what's drawn has its matrices worked out
-  for (const c of movers.children) {
+  const hands = moverHands();
+  if (hands) {
+    const rules = (m: THREE.Mesh) => {
+      if (!m.geometry?.getAttribute("position")) return -1;
+      const id = sent(m, added, skins);
+      if (!m.userData.still || !(m as THREE.InstancedMesh).isInstancedMesh) return id;
+      const mat = m.material as THREE.MeshBasicMaterial;
+      looks.set(id, { alpha: mat?.transparent ? mat.opacity : 1, unlit: !!(mat as { isMeshBasicMaterial?: boolean })?.isMeshBasicMaterial });
+      still.set(id, heldStill(m as THREE.InstancedMesh));
+      return -1;
+    };
+    hands.begin();
+    if (mannequin?.visible) hands.walk(mannequin, rules, camX, camZ);
+    else hands.all(movers, rules, cullRadius, camX, camZ);
+  } else for (const c of movers.children) {
     if (!c.visible || (mannequin?.visible && c !== mannequin)) continue;
     if (c !== mannequin && Number.isFinite(camX)) {
-      let r = c.userData.cullRadius as number | undefined;
-      if (r === undefined) {
-        const box = new THREE.Box3().setFromObject(c, false);
-        r = box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length() / 2;
-        c.userData.cullRadius = r;
-      }
+      const r = cullRadius(c);
       const at = (c.userData.cullAt as { x: number; z: number } | undefined) ?? c.position; // (where it is, if not at its own place)
       if (Math.hypot(at.x - camX, at.z - camZ) > 600 + r * 60) continue;
     }
-    c.updateMatrixWorld(true);
+    placeShown(c);
     walk(c);
   }
   // every few seconds, forget the meshes taken out of the scene for good (explosions, rooms left, aircraft
@@ -1050,12 +1231,50 @@ export function moversFrame(camX = NaN, camZ = NaN) {
       if (o) continue;
       moverIds.delete(mesh);
       moverBaked.delete(id);
+      hands?.forget(id);
+      delete (mesh as THREE.Mesh & { mover?: number }).mover;
       removed.push(id);
     }
   }
   const draws = [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list), colours: new Float32Array(tints.get(id) ?? []), ...looks.get(id) }));
   for (const [id, h] of still) draws.push({ id, matrices: h.matrices, colours: h.colours, ...looks.get(id) });
-  return { added, removed, draws, skins };
+  return { added, removed, draws, skins, turf: turfFeet?.toArray() };
+}
+
+let throng: Throng | undefined;
+const throngSent = new WeakMap<ThrongPiece, number>(), stridesSent = new WeakSet<Float32Array>();
+let throngMoved = 0, throngKnown = 0, throngFresh: ThrongPiece[] = [];
+/**
+ * The crowd this frame (src/npc/throng.ts), for the port to draw as the web game's cards do: new shapes, and each look's
+ * strides, sent once; where the bones are of whoever's been thrown, when that's changed; and who's where.
+ */
+export function throngFrame() {
+  if (!throng) return undefined;
+  // (what's gone is the port's now: kept here as well, it's 4 MB for each of twenty looks)
+  for (const m of throngFresh) for (const key of ["position", "normal", "color", "bone", "share", "takes"]) m.geometry.deleteAttribute(key);
+  for (const m of throngFresh) m.geometry.setIndex(null);
+  throngFresh = throng.pieces.slice(throngKnown); // (they're only ever added)
+  throngKnown = throng.pieces.length;
+  const added = throngFresh.map((m) => {
+    const g = m.geometry, id = moverNext++, array = (key: string) => g.getAttribute(key).array;
+    throngSent.set(m, id);
+    return {
+      id, of: m.userData.look, level: m.userData.level < 0 ? REACHES.length : m.userData.level, roughness: m.material.roughness, metalness: m.material.metalness, detailKind: (m.material.userData.detailKind as number) ?? 0,
+      position: array("position"), normal: array("normal"), colour: array("color"), code: array("takes"), index: g.index!.array, bone: array("bone"), share: array("share"),
+    };
+  });
+  const strides = [...throng.strides].filter(([, rows]) => !stridesSent.has(rows)).map(([of, rows]) => (stridesSent.add(rows), { of, rows }));
+  throng.strides.clear();
+  const moving = throng.moving.version === throngMoved ? undefined : throng.moving.data;
+  throngMoved = throng.moving.version;
+  const hidden = mannequin?.visible ? 1 : 0;
+  const draws = hidden ? [] : throng.used().map((m) => ({
+    id: throngSent.get(m)!,
+    matrices: (m.instanceMatrix.array as Float32Array).subarray(0, 16 * m.count),
+    poses: (m.userData.poses.array as Float32Array).subarray(0, m.count),
+    cloth: (m.userData.cloth.array as Float32Array).subarray(0, 4 * m.count),
+  }));
+  return { bones: CROWD_BONES, added, strides, moving, draws, hidden };
 }
 
 /** Everything solid (the bake's solids.bin), once it's read: the walls you and everyone walk round. */
@@ -1073,12 +1292,14 @@ let inYou = false; // on foot, the camera drawn in to where you are: you're not 
 let camReach = 1; // how far out the third-person camera is, of its full distance (drawn in by what's behind you)
 let boatReach = 1; // the same, behind your boat
 let planeReach = 1; // and the plane's chase camera
+/** The sheep in the fields about you (world/sheep.ts), once the town's made. */
+let sheep: ReturnType<typeof createSheep> | undefined;
 let birdContact: ReturnType<typeof woodlandWildlife>["strike"] | undefined;
 const clearOf = (x: number, z: number, radius: number) => (obstacles ? resolve(x, z, radius, obstacles) : { x, z });
 
 /** Read the bake's solids.bin: a u32 count, then each footprint as a u32 length and that many f32s. */
 export function setSolids(buffer: ArrayBuffer, tileSize: number): number {
-  const d = decodeSolids(buffer);
+  const d = withoutThem(decodeSolids(buffer), pack().notStructures);
   applySolids(d, tileSize);
   return d.footprints.length;
 }
@@ -1152,13 +1373,38 @@ let sectorSet: SectorSet | undefined;
 // needs nearby sectors. Keep distant data packed until the player approaches.
 const stagedSectors = new Map<string, Generator<void, HeldSector>>();
 let sectorCentre: { x: number; z: number } | undefined;
-function nearSector(key: string): boolean {
+function nearSector(key: string, reach = 1400): boolean {
   if (!sectorSet || !sectorCentre) return true;
   const [i, j] = key.split("_").map(Number);
   const { x, z } = sectorCentre, size = sectorSet.size;
   const dx = Math.max(i * size - x, 0, x - (i + 1) * size);
   const dz = Math.max(j * size - z, 0, z - (j + 1) * size);
-  return dx * dx + dz * dz <= 1400 ** 2;
+  return dx * dx + dz * dz <= reach ** 2;
+}
+/** Metres: on foot or driving, a sector this close has to be solid now, however long the frame takes. */
+const SOLID_NOW = 150;
+/** The sectors read that you're in or all but in made solid in one go. A few milliseconds a frame, the one you'd just been
+ * put in (a teleport) took 25 seconds, its houses drawn after five: you ran through every one of them. Not in the air: a
+ * plane passes over, and a held-up frame there is only a jolt. */
+function solidUnderfoot(): void {
+  const mode = you?.controls.mode();
+  if (!sectorCentre || mode === "fly" || mode === "pilot") return;
+  for (const [key, decoder] of decoding) {
+    if (!nearSector(key, SOLID_NOW)) continue;
+    let read = decoder.next();
+    while (!read.done) read = decoder.next();
+    decoding.delete(key);
+    pendingSectors.set(key, read.value);
+    sectorJobs.set(key, sectorIndexer(read.value, heldIndices()));
+  }
+  for (const [key, h] of pendingSectors) {
+    if (!nearSector(key, SOLID_NOW)) continue;
+    const job = sectorJobs.get(key)!;
+    while (!job.step(2048));
+    pendingSectors.delete(key);
+    heldSectors.set(key, h);
+    sectorsReady = true;
+  }
 }
 /** Whether the ground at (x, z) is in with its bridges and all (its sector held, not only read). */
 const groundHeld = (x: number, z: number): boolean =>
@@ -1175,7 +1421,13 @@ let joinedSquares: Squares | undefined;
 export function joined(kind: string, text: string, others: string): string {
   const rest = JSON.parse(others) as Parameters<typeof squaresOf>[1];
   if (kind === "sectors") joinedSquares = squaresOf(text, rest); // (read first: what's asked for after goes by them)
-  return joinedWorld(kind as Parameters<typeof joinedWorld>[0], text, rest, joinedSquares);
+  return joinedWorld(kind as Parameters<typeof joinedWorld>[0], text, rest, joinedSquares, joinedLand);
+}
+let joinedLand: Land | undefined;
+/** Where the worlds' ground is (channel.ts runsOf: [tz, first tx, last tx, ...] on the whole map, an island's left out),
+ * before the places are asked for: those under the sea past it aren't named. */
+export function setLand(runs: string, tileSize: number): void {
+  joinedLand = landOf(JSON.parse(runs) as number[], tileSize);
 }
 /** The bake's sectors.json, and how far round you to hold them (metres). */
 export function setSectors(json: string, radius: number): number {
@@ -1185,6 +1437,9 @@ export function setSectors(json: string, radius: number): number {
   refresh = undefined;
   letGo.length = 0;
   sectorSet = new SectorSet(j.size, j.list, radius);
+  roadSquares = new Set();
+  squareKeys = new Map();
+  for (const s of j.list) squareKeys.set(`${s[0]}_${s[1]}`, [...(squareKeys.get(`${s[0]}_${s[1]}`) ?? []), sectorKey(s)]);
   // the held sectors' indices, empty till the first comes
   obstacles = buildObstacleIndex([], SECTOR_BUCKET);
   hopObstacles = { ...obstacles, except: new Set() }; // (a jump's: the same cells, the fences passed over)
@@ -1258,11 +1513,27 @@ export function sectorIndexer(h: HeldSector, held: HeldIndices) {
 
 /** The landmarks (by place) whose own blocks are solid already, and into which index (a world begun again has new ones). */
 let landmarksIn: { index: ObstacleIndex | undefined; done: Set<string> } = { index: undefined, done: new Set() };
+/** The landmarks drawn as the game runs (those the native maps weren't baked with), each with what's solid of it. */
+const landmarksDrawn: { x: number; z: number; o: THREE.Object3D; feet: number[][] }[] = [];
+let landmarksLooked = 0;
+/** One a bomb's been over is gone, and nothing's in the way there. */
+function fellLandmarks(): void {
+  for (const l of landmarksDrawn) {
+    if (!l.o.visible || !devastated(l.x, l.z)) continue;
+    l.o.visible = false;
+    for (const index of [obstacles, buildingObstacles]) if (index) removeFromIndex(index, l.feet);
+    if (airTops) removeTops(airTops, l.feet);
+    for (const f of l.feet) spans.delete(f);
+  }
+}
 /** A landmark's steps and walls made solid as they're drawn, once the ground it stands on is in: the bake has only the
  * map's building there, and it can be smaller (you stood to your knees in the Clock Tower's steps). */
 function fileLandmarks(): void {
   if (!obstacles) return;
-  if (landmarksIn.index !== obstacles) landmarksIn = { index: obstacles, done: new Set() };
+  if (landmarksIn.index !== obstacles) {
+    landmarksIn = { index: obstacles, done: new Set() };
+    for (const l of landmarksDrawn.splice(0)) movers.remove(l.o);
+  }
   for (const l of landmarksHere()) {
     const key = `${l.model},${l.x},${l.z}`;
     if (landmarksIn.done.has(key) || !groundIn(l.x, l.z)) continue;
@@ -1274,7 +1545,14 @@ function fileLandmarks(): void {
     if (airTops) addTops(airTops, feet, blocks.map((b) => b.top));
     if (buildingObstacles) addToIndex(buildingObstacles, blocks.filter((b) => b.bottom === -Infinity).map((b) => b.points));
     for (const b of blocks) spans.set(b.points, { bottom: b.bottom, top: b.top });
+    if (l.baked) continue;
+    const o = LANDMARK_MODELS[l.model]();
+    o.position.set(l.x, Math.max(base, look.SEA_LEVEL), l.z);
+    o.rotation.y = l.heading ?? 0;
+    movers.add(o);
+    landmarksDrawn.push({ x: l.x, z: l.z, o, feet });
   }
+  fellLandmarks();
 }
 
 /** Each sector read, and how far its footprints are filed (sectorWork files them, a slice at a time). */
@@ -1296,8 +1574,9 @@ function regionOfSector(key: string): string | undefined {
   const k = world !== undefined ? Number(world) : (joinedSquares?.worlds.findIndex((w) => w.has(`${a}_${b}`)) ?? 0);
   return joinedSquares && joins.length === joinedSquares.worlds.length - 1 ? joins[k - 1]?.region : undefined;
 }
+setRegionAt((x, z) => joinedSquares && regionOfSector(`${Math.floor(x / joinedSquares.size)}_${Math.floor(z / joinedSquares.size)}`));
 function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string, buildingsJson: string, at?: At, from?: string): Generator<void, HeldSector> {
-  const geometry = yield* solidSlices(solids);
+  let geometry = withoutThem(yield* solidSlices(solids), pack().notStructures, at);
   yield;
   const decks = JSON.parse(decksJson || "{}");
   yield;
@@ -1306,6 +1585,13 @@ function* sectorSlices(solids: ArrayBuffer, decksJson: string, roadsJson: string
   let buildings = (JSON.parse(buildingsJson || "{}") as { buildings?: unknown[] }).buildings ?? [];
   // (what each is built of, its roof with it, is its own region's: as the web game's, joinedFiles.ts)
   if (from) for (const b of buildings as { region?: string }[]) b.region = from;
+  yield;
+  // (those a landmark stands on the site of are gone, and what was solid of them)
+  const over = builtOver(landmarksHere()), under_ = (buildings as Building[]).filter((b) => over.has(b.id));
+  if (under_.length) {
+    geometry = withoutBuilt(geometry, new Set(matchRoofs(geometry.footprints.slice(0, geometry.built), under_.map((b) => b.points))));
+    buildings = (buildings as Building[]).filter((b) => !over.has(b.id));
+  }
   yield;
   // (whose roof is over which solid, by their corners as they were baked: before either's moved)
   const blocks = geometry.footprints.slice(0, geometry.built), which = matchRoofs(blocks, (buildings as Building[]).map((b) => b.points));
@@ -1339,6 +1625,7 @@ export function addSector(key: string, solids: ArrayBuffer, decksJson: string, r
  */
 export function sectorWork(ms: number): boolean {
   const until = Date.now() + (ms > 0 ? ms : Infinity);
+  if (ms > 0) solidUnderfoot(); // (before all else: what's left of the sectors you've come from can wait)
   // Finish one snapshot before publishing the next. Each subsystem swaps
   // its complete index, without rebuilding every system in the same frame.
   while (refresh) {
@@ -1419,6 +1706,7 @@ function* mergeScenery(held: HeldSector[]): Job<{ decks: Record<string, number[]
 /** The held sectors, merged and handed to everything that uses them (after any added or dropped). */
 export function relayerSectors(tileSize: number): void {
   void tileSize; // (the solids' indices are merged a sector at a time, as they come and go: sectorWork, dropSector)
+  roadSquares = new Set(heldSectors.keys());
   refresh = bringUpToDate([...heldSectors.values()]);
   if (townPeople) return; // (a little a frame, by sectorWork)
   finish(refresh); // (before the first frame: there's nothing to hold up yet)
@@ -1445,7 +1733,7 @@ function* bringUpToDate(held: HeldSector[]): Job {
 export const settings: Settings = { ...DEFAULT_SETTINGS };
 /** The renderer, Classic or ERYRI, and ERYRI's texture quality (nativeVideo.ts): the host reads it (nativeVideo). */
 const frameBudget = adaptiveScale();
-let video: NativeVideo = { ...DEFAULT_NATIVE_VIDEO };
+let video: NativeVideo = { ...startingVideo() };
 /** The renderer the host should draw with now, as JSON: {"engine":"classic"|"eryri","textures":1|2|4}. */
 export function nativeVideo(): string {
   return JSON.stringify(hostVideo(video));
@@ -1480,6 +1768,21 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let mode: "walk" | "drive" | "pilot" | "fly" = "walk";
   const flyAt = new THREE.Vector3(); // the free camera, flying
   const flyVelocity = new THREE.Vector3(); // it eases up to speed and drifts to a stop
+  /** The free camera, from on foot; and on foot again, from exactly where the camera is (mid-air too: you fall). */
+  const freeCamera = (on: boolean) => {
+    if (on && mode === "walk") {
+      mode = "fly";
+      flyAt.set(lastCam.x, lastCam.y, lastCam.z);
+      flyVelocity.set(0, 0, 0);
+    } else if (!on && mode === "fly") {
+      mode = "walk";
+      walker.pos.x = flyAt.x;
+      walker.pos.z = flyAt.z;
+      walker.pos.y = Math.max(floorHere(flyAt.x, flyAt.z), flyAt.y);
+      walker.vy = 0;
+      walker.grounded = false;
+    }
+  };
   let ownPlane: Aircraft | undefined; // the one you're in, or last climbed into
   // the airfield's tug (R3, V, in an aircraft stopped on the ground): towing you out to the end of the runway
   let tow: Tow | undefined;
@@ -1498,6 +1801,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let keyboardLast = false; // (no controller connected, on a desktop: the hints name the keys, not the buttons)
   let hintFor = 0;
   const prof = { move: 0, place: 0, coast: 0, walk: 0, n: 0 };
+  othersFloor = floorAt;
   const say = (text: string) => {
     hint = text;
     hintFor = 4;
@@ -1537,11 +1841,33 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     pitch = TANK_PITCH;
     say(t(keyboardLast ? "Q/E or the mouse: turret · click: fire · X: get out" : "Right stick: turret · B: fire · Y: get out"));
   };
+  /** How you are, for the others playing (together.ts). */
+  const seen = (at: { x: number; y: number; z: number }, aiming: boolean): Seen => {
+    const map = region().id, away = (): Seen => ({ map, how: "away", ...footOf(at, yaw, pitch) });
+    const boat = boating >= 0 ? theBoats().list[boating] : undefined;
+    if (mode === "fly" || riding || onBus !== undefined) return away();
+    if (mode === "drive") {
+      const what = cycling ? "bike" : "car", key = cycling?.colour ?? 0;
+      return { map, how: "in", ...footOf(carMesh.position, yaw, pitch), ride: rideOf(what, cycling ? (cycling.motor ? "motorbike" : cycling.bmx ? "bmx" : "bike") : kind, carMesh, { paint: cycling ? (cycling.motor ? -key - 1 : cycling.bmx ? key - 0x1000000 : key) : paint, boosting: !!car.boosting }) };
+    }
+    if (mode === "pilot") {
+      const mesh = airport?.fleet.find((f) => f.craft === ownPlane)?.mesh;
+      if (!ownPlane || !mesh) return away();
+      return { map, how: "in", ...footOf(mesh.position, yaw, pitch), ride: rideOf("plane", ownPlane.kind, mesh, { power: Math.max(0, Math.min(1, ownPlane.throttle)), gearUp: !!ownPlane.gearUp, nozzles: nozzlesDown(ownPlane), boosting: !!ownPlane.boosting }) };
+    }
+    const g = figure.group.position;
+    if (boat) return { map, how: "seat", ...footOf(g, figure.group.rotation.y, pitch), ride: rideOf("boat", boat.boat.kind, boat.mesh) };
+    const [body, much] = onFoot.posed();
+    return {
+      map, how: ejectionSeat.visible ? "seat" : canopyUp() ? "glide" : swimming ? "swim" : "walk", ...footOf(g, yaw, pitch), ...poseOf(body, much), held: heldId || undefined,
+      aiming, jet: onFoot.pack.worn ? onFoot.pack.lit : undefined,
+    };
+  };
   /** The crosshairs to draw: your gun's (not through a rifle's scope, which has its own cross), or what you're in's. */
   const sights = (): Sight[] => {
-    if (mounted && you?.mount()) return mounted.sights();
+    if (mounted && you?.mount()) return [...mounted.sights(), ...hitMark.sights()];
     const own = combat?.view().sight;
-    return own && !downed && !riding && onBus === undefined && boating < 0 && !(scope > 0.5) ? [own, ...(mounted?.locked() ?? [])] : [];
+    return own && !downed && !riding && onBus === undefined && boating < 0 && !(scope > 0.5) ? [own, ...(mounted?.locked() ?? []), ...hitMark.sights()] : downed ? [] : hitMark.sights();
   };
   let planeRoll = 0; // the chase camera banks with the aircraft
   let planeUp: { x: number; y: number; z: number } | undefined; // its up, flying (flight.ts chaseUp)
@@ -1635,6 +1961,27 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (id === heldId) return;
       heldId = id;
       figure.hold(buildWeaponMesh(id), aim);
+    },
+    muzzle: () => muzzleOf(figure.group),
+    online: () => {
+      const at = mode === "drive" ? car : walker.pos;
+      return {
+        you: { x: at.x, y: at.y, z: at.z, open: !downed && !indoors && !riding && onBus === undefined && (mode === "walk" || (mode === "drive" && !!cycling)) },
+        car: cycling ? undefined : { car, kind, paint, driven: mode === "drive", burnt },
+        plane: mode === "pilot" ? ownPlane : undefined,
+        carTaken: (by) => {
+          if (mode === "drive") {
+            const side = clearOf(car.x - Math.cos(car.heading) * 2, car.z + Math.sin(car.heading) * 2, WALKER_RADIUS);
+            you!.controls.respawn(side.x, side.z);
+            yaw = car.heading;
+          }
+          // (the garage has another for you, where lost cars are brought)
+          selectCar((garage.kind = "hatchback"));
+          car = newCar(CAR_POUND.x, CAR_POUND.z, CAR_POUND.heading);
+          stepCar(car, { throttle: 0, steer: 0, handbrake: true }, 0, ground);
+          say(t(`${by} took your vehicle`));
+        },
+      };
     },
     refuel: () => refuel(boating>=0 ? theBoats().list[boating].boat : mode==="drive" ? car : mode==="pilot" ? ownPlane : mode === "walk" && onFoot.pack.worn ? onFoot.pack : undefined,wallet,god),
     flying: () => (mode === "pilot" ? ownPlane : undefined),
@@ -1761,12 +2108,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       timetable = undefined;
       return true;
     },
-    fly: () => {
-      if (mode !== "walk") return; // as − does: from on foot
-      mode = "fly";
-      flyAt.set(lastCam.x, lastCam.y, lastCam.z);
-      flyVelocity.set(0, 0, 0);
-    },
+    freeCamera: { on: () => mode === "fly", set: freeCamera },
+    /** How what you're driving is holding out: 0 as new to 100 wrecked. */
+    vehicleHarm: () => (mode === "drive" && !cycling ? car.damage : undefined),
     restore: (sv: SaveState) => {
       leaveIndoors();
       onFoot.reset();
@@ -1828,12 +2172,12 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     }
     // your body against the blocks, as drawn (obstacles.ts): over, under or stood on them, else in your way;
     // the move judged as one, from where you were
-    const feet = radius < 0.5 ? walker.pos.y : floorAt(px, pz);
+    const feet = radius < 0.5 ? walker.pos.y : floorAt(px, pz, car.y);
+    const under = keptIn(unders, px, pz, feet, radius);
     const index = probe === "hop" && hopObstacles ? hopObstacles : obstacles;
     const from = asking ? undefined : radius >= 0.5 ? lastCarAt : lastWalkerAt;
-    if (!asking && radius >= .5) streetProps?.strike(px,pz,radius,car,index);
-    if (!asking && radius >= .5 && from && index) streetProps?.trees.car(index, from, { x: px, z: pz }, radius, car);
-    let clear = index ? moveBody(from, { x: px, z: pz }, radius, index, spans, feet, probe === "hop" ? feet - floorAt(px,pz) : 0) : { x: px, z: pz };
+    if (probe !== true && radius >= .5) knockDown(streetProps, index, from, { x: px, z: pz }, radius, car); // (its nose and tail too)
+    let clear = under ?? (index ? moveBody(from, { x: px, z: pz }, radius, index, spans, feet, probe === "hop" ? feet - floorAt(px,pz) : 0) : { x: px, z: pz });
     // the traffic is solid too: you're pushed clear of it (your car, driven into it, knocks it about: roadDamage.ts)
     const driven = radius >= 0.5 && probe !== true;
     for (const p of driven ? [] : (town?.traffic.poses() ?? [])) {
@@ -1843,7 +2187,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (d < need && d > 1e-6) clear = { x: p.x + (dx / d) * need, z: p.z + (dz / d) * need };
     }
     // and the parked aircraft, and to you on foot your parked car (only the free camera goes through things)
-    clear = clearOfBodies(clear, radius, feet, [...(airport?.solids(clear.x, clear.z) ?? []), ...(driven ? [] : [...(combat?.pursuers.solids(clear.x, clear.z) ?? []), ...(wrecks?.loose.solids(clear.x, clear.z) ?? [])]), ...(radius < 0.5 && mode === "walk" && !indoors ? [carSolid(car, CAR_RADIUS)] : [])]);
+    clear = clearOfBodies(clear, radius, feet, [...(airport?.solids(clear.x, clear.z) ?? []), ...(driven ? [] : [...(combat?.pursuers.solids(clear.x, clear.z, feet) ?? []), ...(wrecks?.loose.solids(clear.x, clear.z) ?? [])]), ...(radius < 0.5 && mode === "walk" && !indoors ? [carSolid(car, CAR_RADIUS)] : [])]);
     if (asking) {
       // a parking spot: not in water, and on the same side of the reservoir's fence as whoever asks
       const me = walker.pos;
@@ -1864,10 +2208,12 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       if (kept !== clear) return kept;
     }
     // on foot, the people in the street too: you walk round them, not through them (as the web game's)
-    if (radius < 0.5 && townPeople && !indoors) clear = avoidPedestrians(clear.x, clear.z, radius, nearPeople, townPeople.graph);
+    if (radius < 0.5 && townPeople && !indoors) clear = nearSpots ? avoidSpots(clear.x, clear.z, radius, nearSpots.at, nearSpots.count) : avoidPedestrians(clear.x, clear.z, radius, nearPeople, townPeople.graph);
     return clear;
   };
-  const surfaceAt = (px: number, pz: number) => (town && onRoad(px, pz, town.roadIndex) ? ROAD_SURFACE : GROUND_SURFACE);
+  const whereabouts = createWhereabouts();
+  districtAt(places, 0, 0, 0); // (every place on the map filed as the game loads: it stopped for it the first time you were off a named road)
+  const surfaceAt = (px: number, pz: number) => ((town && onRoad(px, pz, town.roadIndex)) || tarmac(px, pz) ? ROAD_SURFACE : GROUND_SURFACE);
   /** Whether a car at (cx, cz) facing `heading` stands on dry ground: its middle, nose, tail and both sides (no
    * car parked half in the reservoir). */
   const dryFor = (cx: number, cz: number, heading: number) => {
@@ -2138,6 +2484,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     if (!indoors) return;
     hearing.play("door");
     movers.remove(indoors.room);
+    folk.leave(indoors.people);
     indoors = undefined;
   };
   /** The next station train `k` calls at, the way it's going (none past the end of the line). */
@@ -2154,7 +2501,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   /** Aboard: pay SKIP_FARE to be at the next stop now, the ride skipped (the train or bus goes on without you). */
   const skipRide = () => {
     const next = nextRideStop();
-    const at = riding && trainService ? nextStation(riding.train) : next ? busStops.find((st) => st.name === next) : undefined;
+    const at = riding && trainService ? nextStation(riding.train) : next ? busStops?.list.find((st) => st.name === next) : undefined;
     if (!next || !at) return say(t("No stop ahead"));
     if (!pay(wallet, SKIP_FARE)) return say(t(`Skipping costs £${SKIP_FARE} · you have £${wallet.cash.toFixed(2)}`));
     riding = undefined;
@@ -2310,16 +2657,16 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const side = (k: number) => clearOf(car.x + Math.cos(car.heading) * k, car.z - Math.sin(car.heading) * k, WALKER_RADIUS);
       const ok = (p: { x: number; z: number }) => zone.canCross({ x: car.x, z: car.z }, p);
       const out = [side(-1.6), side(1.6)].find(ok) ?? { x: car.x, z: car.z };
-      if (Math.abs(car.speed) > STEP_OUT) {
+      if (leftAt(car) > STEP_OUT) {
         // out of it as it goes: thrown clear of the door, at its speed (it rolls on without you)
         const right = (out.x - car.x) * Math.cos(car.heading) - (out.z - car.z) * Math.sin(car.heading) > 0;
-        throwOut({ x: out.x, y: Math.max(car.y, floorAt(out.x, out.z)), z: out.z }, { ...thrownFrom(car.heading, car.speed, right ? 1 : -1), y: car.vy });
+        throwOut({ x: out.x, y: Math.max(car.y, floorAt(out.x, out.z)), z: out.z }, { ...thrownFrom(car.heading, car.speed, right ? 1 : -1, car.slip), y: car.vy });
         yaw = car.heading;
         return;
       }
       walker.pos.x = out.x;
       walker.pos.z = out.z;
-      walker.pos.y = floorAt(out.x, out.z);
+      walker.pos.y = floorAt(out.x, out.z, car.y);
       walker.vy = 0;
       mode = "walk";
       yaw = car.heading;
@@ -2328,15 +2675,12 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     const me = walker.pos;
     // a train stood at a station, with you within a few metres of either car: aboard (a ticket if you can)
     if (trainService && !riding) {
-      const k = trainService.trains.findIndex(({ t }, i) => !!t.at && t.waiting > 0 && [0, 1].some((c) => {
-        const p = trainService!.pose(i, c);
-        return besideCar(p, me.x, me.z);
-      }));
+      const k = trainService.trains.findIndex(({ t, done }, i) => !done && !!t.at && t.waiting > 0 && trainService!.beside(i, me.x, me.z) >= 0);
       if (k >= 0) {
         const to = nextStation(k);
         if (pay(wallet, TRAIN_FARE)) say(t(`Ticket £${TRAIN_FARE.toFixed(2)} · next stop: ${to?.name ?? "the end of the line"}`));
         else say(t(`No ticket · next stop: ${to?.name ?? "the end of the line"}`));
-        riding = { train: k, car: Math.max(0, carBeside([0, 1].map((c) => trainService!.pose(k, c)), me.x, me.z)) }; // (in the car you were beside)
+        riding = { train: k, car: trainService.beside(k, me.x, me.z) }; // (in the car you were beside)
         return;
       }
     }
@@ -2450,14 +2794,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       const me0 = walker.pos;
       const b = doorNear(me0.x, me0.z, buildings);
       if (b) {
-        const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow);
+        const f = furnishRoom(b, (px, pz) => floorAt(px, pz), pubNames.get(b.id), clockNow, folk, Math.random, video.engine === "eryri");
         placedWhereItStands(f.room);
-        // (nothing lights a ceiling from below here, and it was near black: drawn in its own colour, a little down)
-        f.room.traverse((o) => {
-          if (/^ceiling/.test(o.name)) (o as THREE.Mesh).material = new THREE.MeshBasicMaterial({ color: 0xbdb9b0 });
-        });
         movers.add(f.room);
-        indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub };
+        indoors = { building: b, room: f.room, plan: f.plan, people: f.people, pub: f.pub, light: f.light };
         hearing.play("door", { x: me0.x, y: me0.y + 1, z: me0.z });
         const at = stepInside(b, me0);
         walker.pos.x = at.x;
@@ -2476,7 +2816,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
 
   return {
     step(pad: PadInput, dt: number): View {
-      const sceneScale = video.target ? frameBudget.frame(dt * 1000, video.target) : 0;
+      const rate = resolutionTarget(video), sceneScale = rate ? frameBudget.frame(dt * 1000, rate) : 0;
       dt *= slowTime; // the weapon wheel open: time slows, as the web game's
       if (pad.keyboard !== undefined) keyboardLast = consoleKeys = pad.keyboard;
       const t0 = Date.now();
@@ -2488,6 +2828,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // the desktops' keyboard and mouse (src/input/keymap.ts): the keys held and pressed, as the controller's
       // input for what you're doing (W walks, accelerates or opens the throttle)
+      listing = !!pad.keysHeld?.includes("players");
+      if (pad.keysPressed?.includes("debugInfo")) showDebugInfo(!settings.debugInfo);
       if (pad.keysHeld || pad.keysPressed) pad = applyKeys(pad, new Set(pad.keysHeld ?? []), new Set(pad.keysPressed ?? []), mode, inTank());
       if (pad.console) consoleAsked = true; // (` or / on a keyboard: the console, as the menu's item)
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
@@ -2553,7 +2895,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         if (pad.a) {
           const d = DRINKS[ordering.pick];
           if (!d) ordering = undefined;
-          else if (buyDrink(wallet, drunk, d) === "bought") say(t(`${d.name}, £${d.price.toFixed(2)}. Iechyd da!`));
+          else if (buyDrink(wallet, drunk, d) === "bought") say(t(`${d.name}, £${d.price.toFixed(2)}. ${cheersAt(walker.pos)}`));
           else say(t(`"That's £${d.price.toFixed(2)}, and you've not got it."`));
         } else if (pad.b) ordering = undefined;
         pad = { ...pad, b: false, jump: false };
@@ -2605,8 +2947,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           }
           if (!near) say(t("Nobody to talk to"));
           else {
-            talking = { who: -1, indoor: near, node: "start", tree: treeFor(near.speaker, near.seed, { mind: mindNow() }), pick: 0 };
-            near.figure.group.rotation.y = Math.atan2(-(me.x - near.figure.group.position.x), -(me.z - near.figure.group.position.z)); // they turn to you
+            talking = { who: -1, indoor: near, node: "start", tree: treeFor(near.speaker, near.seed, { mind: mindNow(), at: me }), pick: 0 };
+            folk.spokenTo(near); // (they turn to you)
           }
         }
       } else if (pad.b && mode === "walk" && timetable) {
@@ -2617,11 +2959,11 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // the timetable for the nearest station (or the bus stop you're at): D-pad down, as the web game's J
       if (pad.down && !talking && !ordering && !wheelOpen && railway && skyClock) {
-        timetable = timetable ? undefined : `${t(timetableText(trainService?.nearest(walker.pos.x, walker.pos.z) ?? railway, busStops, walker.pos.x, walker.pos.z, skyClock.minutes, skyClock.day ?? 0))}\n\n${keyboardLast ? t("(J or C to close)") : t("(D-pad down or B to close)")}`;
+        timetable = timetable ? undefined : `${t(timetableText(trainService?.at(walker.pos.x, walker.pos.z) ?? { name: "", lines: [railway] }, busStops?.list ?? [], walker.pos.x, walker.pos.z, skyClock.minutes, skyClock.day ?? 0))}\n\n${keyboardLast ? t("(J or C to close)") : t("(D-pad down or B to close)")}`;
       }
       // whoever's waiting at the bus stop you've come to may have a word
       if (mode === "walk" && skyClock) {
-        const stop = nearestStop(busStops, walker.pos.x, walker.pos.z, 6);
+        const stop = nearestStop(busStops?.list ?? [], walker.pos.x, walker.pos.z, 6);
         const said = stop && stopEncounter(stop, skyClock.day ?? 0, skyClock.minutes, wallet, habit);
         if (said) say(`${t(said)} · ${keyboardLast ? t("J: timetable") : t("D-pad down: timetable")}`);
       }
@@ -2631,27 +2973,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         if (!indoors || Math.hypot(f.x - walker.pos.x, f.z - walker.pos.z) > 4) endTalking();
       } else if (talking && street && talkOver(street, talking, mode, mode === "drive" ? car : walker.pos)) endTalking();
       // −: fly the camera freely; again, walk from exactly where the camera is (mid-air too: you fall)
-      if (pad.fly && (mode === "walk" || mode === "fly")) {
-        if (mode === "fly") {
-          mode = "walk";
-          walker.pos.x = flyAt.x;
-          walker.pos.z = flyAt.z;
-          walker.pos.y = Math.max(floorHere(flyAt.x, flyAt.z), flyAt.y);
-          walker.vy = 0;
-          walker.grounded = false;
-        } else {
-          mode = "fly";
-          flyAt.set(lastCam.x, lastCam.y, lastCam.z);
-          flyVelocity.set(0, 0, 0);
-        }
-      }
+      if (pad.fly) freeCamera(mode !== "fly");
       const off = mode === "drive" && !!car.bmx?.bailed;
       if (pad.use || off) use();
       if (off) say(t("Came off"));
       // the boats: the one you're in by your input, the rest at their moorings; you sat in yours
       if (boating>=0) fuelRules(theBoats().list[boating].boat,god);
       boatPull = boating >= 0 ? boatInput.throttle : 0;
-      theBoats().step(dt, clockNow, skyClock?.minutes ?? 12 * 60, (x, z) => surfaceOver(floorAt, x, z), boating, boatInput);
+      theBoats().step(dt, clockNow, skyClock?.minutes ?? 12 * 60, (x, z) => surfaceOver(floorAt, x, z), boating, boatInput, mode === "drive" ? car : walker.pos);
       boatSeat = boating >= 0 ? theBoats().seat(boating) : undefined;
       if (boatSeat) {
         walker.pos.x = boatSeat.x;
@@ -2665,7 +2994,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const tr = trainService.trains[riding.train];
         const now = carPose(tr.cars[riding.car]), on = tr.t.speed * dt;
         ridingCar = { ...now, x: now.x - Math.sin(now.heading) * on, z: now.z - Math.cos(now.heading) * on };
-        ridingSeat = seatInWorld(ridingCar, seatsIn(riding.car === 0)[PLAYER_SEAT]);
+        ridingSeat = seatInWorld(ridingCar, trainService.seats(riding.train, riding.car)[PLAYER_SEAT]);
         walker.pos.x = ridingSeat.x; // (the walker's place is a plain point here, not a three.js vector)
         walker.pos.y = ridingSeat.y - SEATED_DROP;
         walker.pos.z = ridingSeat.z;
@@ -2736,7 +3065,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         ads += ((want ? 1 : 0) - ads) * Math.min(1, dt * 10);
         combat?.setAiming(ads > 0.5);
         aimZoom = 1 - ads * (1 - (tank ? 0.3 : gun?.zoom ?? 0.6)); // (a telescopic sight closes in most)
-        scope = gun?.zoom && !tank ? ads : ads * 0.35;
+        scope = gun?.zoom && !tank ? ads : 0; // (only a telescopic sight has a ring round it)
       }
       // what you carry: RB chooses, X takes it (a gun in hand: X reloads, unless RB has just chosen), as the web game's pad
       const carried = SUBSTANCES.filter((sub) => habit.stash[sub.id] > 0);
@@ -2804,11 +3133,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const boxes: Box[] = [];
         const near = (x: number, z: number) => Math.abs(x - me.x) < CAMERA_NEAR && Math.abs(z - me.z) < CAMERA_NEAR;
         if (withBoxes) {
-          for (const v of town?.traffic.poses() ?? []) if (near(v.x, v.z)) boxes.push({ x: v.x, y: ground(v.x, v.z), z: v.z, heading: v.heading, ...CAR_BOX });
+          for (const v of town?.traffic.poses() ?? []) if (near(v.x, v.z)) boxes.push({ x: v.x, y: ground(v.x, v.z, me.y), z: v.z, heading: v.heading, ...CAR_BOX });
           if (near(car.x, car.z)) boxes.push({ x: car.x, y: car.y, z: car.z, heading: car.heading, ...CAR_BOX });
           for (const c of coaches?.coaches ?? []) if (near(c.mesh.position.x, c.mesh.position.z)) boxes.push({ ...carPose(c.mesh), ...COACH_BOX });
-          for (const tr of trainService?.trains ?? []) for (const k of tr.cars) if (near(k.position.x, k.position.z)) boxes.push({ ...carPose(k), ...TRAIN_BOX });
+          trainService?.trains.forEach((tr, n) => tr.done || tr.cars.forEach((k, c) => near(k.position.x, k.position.z) && boxes.push({ ...carPose(k), ...TRAIN_BOX, halfL: trainService!.carLength(n, c) / 2 })));
         }
+        // (down in an underpass: its walls and ceiling, not what's built on top of it)
+        const room = viewIn(unders, me.x, me.z, me.y);
+        if (room) return { room, ground: (x, z) => floorAt(x, z, me.y), boxes };
         return { solids: obstacles ? { index: obstacles, spans } : undefined, ground: floorAt, boxes };
       };
       let tight = false; // (something right by the camera: drawn from closer to)
@@ -2816,8 +3148,10 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // the free camera, as the web game's: the left stick moves, A rises and B sinks, L3 is fast
         yaw -= lx * speed * dt;
         pitch = Math.max(-1.5, Math.min(1.5, pitch - ly * speed * dt));
+        const was = { x: flyAt.x, y: flyAt.y, z: flyAt.z };
         stepFly(flyAt, yaw, pitch, { forward: -deadzone(pad.moveY), right: deadzone(pad.moveX), up: (pad.jump ? 1 : 0) - (pad.sink ? 1 : 0), boost: pad.run, pace: god.on ? god.flySpeed : 1 }, dt, flyVelocity);
-        keepAboveGround(flyAt, floorAt(flyAt.x, flyAt.z), EYE_CLEARANCE);
+        // (into an underpass by its mouth, and under a bridge: the ground there, not what's on top)
+        if (!flyIn(unders, was, flyAt, EYE_CLEARANCE)) keepAboveGround(flyAt, floorAt(flyAt.x, flyAt.z, Math.max(was.y, flyAt.y)), EYE_CLEARANCE);
         cam = { x: flyAt.x, y: flyAt.y, z: flyAt.z };
         const dir = lookDirection(yaw, pitch);
         target = { x: flyAt.x + dir.x, y: flyAt.y + dir.y, z: flyAt.z + dir.z };
@@ -2940,7 +3274,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           cam = {x:car.x+seatEye.x,y:car.y+seatEye.y,z:car.z+seatEye.z};
         } else {
           const c0 = chaseCamera(behind, yaw, pitch + tilt, distance, CHASE_LIFT + (car.tracked ? TANK_LIFT : 0));
-          c0.y = Math.max(c0.y, floorAt(c0.x, c0.z) + CAMERA_CLEARANCE);
+          c0.y = Math.max(c0.y, floorAt(c0.x, c0.z, car.y) + CAMERA_CLEARANCE);
           const pivot = { x: car.x, y: behind.y + 1.2, z: car.z };
           const held = holdClear(pivot, c0, camReach, cameraProbe(true), dt);
           camReach = held.reach;
@@ -2973,22 +3307,26 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           const mx = deadzone(pad.moveX), mz = -deadzone(pad.moveY);
           if (orbiting && !wheelOpen && !talking && !ordering && !downed && pad.run) yaw += walkView.step(mx, mz, dt); // (running only: walking, you may be on a wall's top, going straight along it)
           const [right, forward] = impairment.move(mx, mz, dt);
-          swimming = !indoors && swimHere(walker.pos.x, walker.pos.z).swimming;
+          const under = swimHere(walker.pos.x, walker.pos.z), overWater = !indoors && under.swimming;
+          swimming = !indoors && inWater(walker.pos.y, under);
           if (canopyUp() && obstacles && streetProps?.trees.snag(obstacles,walker.pos) && onFoot.snag())
             say(t("Parachute caught · cut away to drop"));
           const chute = onFoot.chute();
           onFoot.fastLanding = god.on;
           onFoot.limp = !!downed && !combat?.isArrested();
           onFoot.vehicleRules(god);
-          onFoot.step(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, climbs: atBridge, superJump: god.on && god.superJump, moonGravity: god.on && god.moonGravity, indoors: !!indoors, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere,
-            (x, z, over) => (indoors ? keepInRoom(x, z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls) : solidAt(x, z, WALKER_RADIUS, over ? "hop" : false)));
+          const stood = { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z };
+          onFoot.step(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, overWater, climbs: atBridge, superJump: god.superJump, moonGravity: god.moonGravity, indoors: !!indoors, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere,
+            (x, z, over) => (indoors ? keepInRoom(x, z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls, indoors.plan.solids, walker.pos.y) : solidAt(x, z, WALKER_RADIUS, over ? "hop" : false)));
+          underCeiling(unders, stood, walker); // (a jump in an underpass: your head stops at its ceiling)
+          swimming = !indoors && inWater(walker.pos.y, swimHere(walker.pos.x, walker.pos.z)); // (come down into it this frame: you're in it)
           // coming down too hard on your feet hurts, and from high enough it kills
           const hit = onFoot.harm();
           if (hit > 0) combat?.hurt(hit, clockNow, "Fell");
           if (chute === "packed" && canopyUp()) say(t("Parachute open"));
           // (in the air from a jump, over a fence: fences aren't in your way)
           const hopping = !walker.grounded && walker.pos.y - floorHere(me.x, me.z) > HOP_CLEAR;
-          const clear = indoors ? keepInRoom(me.x, me.z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls) : solidAt(me.x, me.z, WALKER_RADIUS, hopping ? "hop" : false);
+          const clear = indoors ? keepInRoom(me.x, me.z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls, indoors.plan.solids, me.y) : solidAt(me.x, me.z, WALKER_RADIUS, hopping ? "hop" : false);
           me.x = clear.x;
           me.z = clear.z;
         }
@@ -3002,9 +3340,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         const follow = new THREE.Vector3(trail.x, trail.y, trail.z).lerp(me, ads);
         const shoulder = SHOULDER * (SHOULDER_REST + (1 - SHOULDER_REST) * ads);
         if (indoors) {
-          c = followCamera(me, yaw, Math.max(pitch, -0.6), INDOOR_DISTANCE * walkScale, SHOULDER * 0.4 * ads);
+          c = followCamera(me, yaw, Math.max(pitch, -0.6), ROOM_DISTANCE * walkScale, ROOM_SHOULDER);
           c.lerp(new THREE.Vector3(me.x, c.y, me.z), 1 - clearToWalls(me, c, indoors.plan.walls)); // (never in the next room)
-          const held = keepInRoom(c.x, c.z, 0.15, indoors.building.points, indoors.plan.walls);
+          const held = keepInRoom(c.x, c.z, 0.15, indoors.building.points, indoors.plan.walls, indoors.plan.solids, me.y, c.y - 0.12);
           c.x = held.x;
           c.z = held.z;
           c.y = Math.max(me.y + CAMERA_CLEARANCE, Math.min(c.y, me.y + INDOOR_HEIGHT));
@@ -3023,7 +3361,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         } else {
           // (riding a bus or coach: behind and over it, as the web game's; on foot over your shoulder)
           c = onBus !== undefined ? chaseCamera(me, yaw, pitch, RIDE_DISTANCE * zoom.bus.step(dt), RIDE_LIFT) : followCamera(follow, yaw, pitch, FOLLOW_DISTANCE * walkScale, shoulder);
-          c.y = Math.max(c.y, floorAt(c.x, c.z) + CAMERA_CLEARANCE); // never under the ground
+          c.y = Math.max(c.y, floorAt(c.x, c.z, me.y) + CAMERA_CLEARANCE); // never under the ground
           // not through what's behind you, as the web game's (not under a parachute: what's far below isn't behind you)
           const head = { x: me.x, y: me.y + 1.6, z: me.z };
           const held = holdClear(head, c, canopyUp() ? 1 : camReach, canopyUp() ? {} : cameraProbe(true), dt);
@@ -3048,10 +3386,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         // the reservoir's gate; a train stood at a station (its next stop and fare); the bar, indoors (as the web game's)
         const atGate = !indoors && zone.nearGate(me.x, me.z);
         const boardable = trainService && !riding
-          ? trainService.trains.findIndex(({ t: tr }, i) => !!tr.at && tr.waiting > 0 && [0, 1].some((c) => {
-              const p = trainService!.pose(i, c);
-              return besideCar(p, me.x, me.z);
-            }))
+          ? trainService.trains.findIndex(({ t: tr, done }, i) => !done && !!tr.at && tr.waiting > 0 && trainService!.beside(i, me.x, me.z) >= 0)
           : -1;
         const trainLine = (() => {
           if (boardable < 0) return "";
@@ -3169,7 +3504,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       // where you are: flying the free camera, the camera (as the web game's controls.player()): the map, the
       // world streamed in, the town and the place name follow it, not the figure left standing below
       const at = mode === "fly" ? { x: flyAt.x, y: floorAt(flyAt.x, flyAt.z), z: flyAt.z } : me;
-      const place = t(districtAt(places, at.x, at.z, at.y));
+      // (up in the air, the place below, not whichever road you're over)
+      const aloft = mode === "fly" ? cam.y - floorAt(at.x, at.z) > 25 : mode === "pilot" ? !ownPlane?.grounded : false;
+      const place = whereabouts.at(at.x, at.z, clockNow, aloft ? undefined : town?.roadIndex, language, () => t(districtAt(places, at.x, at.z, at.y)));
       followWaypoint(at, dt, say, mode === "pilot"); // (where the place name is of: you, your car, your aircraft, the free camera)
       const t2 = Date.now();
       prof.move += t1 - t0;
@@ -3180,6 +3517,13 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // you're where your car is while you drive it (so getting out is a step from there, not from where you got in)
       if (mode === "drive") lastWalkerAt = { x: car.x, z: car.z };
+      asSeen = { ...seen(at, !orbiting || !!you?.attack), dead: !!downed || undefined, alight: combat?.alight() || undefined, unhurt: (god.on && god.infiniteHealth) || undefined };
+      const until = Date.now() + 4;
+      others.work(() => Date.now() >= until);
+      toChat.push(...others.step(dt, cam.x, cam.z));
+      online.step(dt);
+      hitMark.step(dt);
+      sharedWorld.step(dt);
       return {
         x: at.x,
         y: at.y,
@@ -3193,11 +3537,14 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         fallen: ruinData(),
         waste: wasteData(),
         sight: sightStrokes(sights()),
+        names: others.names().length ? JSON.stringify(others.names().map((n) => [n.name, n.x, n.y, n.z])) : "",
         beamYaw: mode === "drive" && !cycling ? car.heading : undefined,
         beamPitch: car.pitch + car.dive,
         place,
         mode,
-        mph: mode === "drive" ? Math.abs(car.speed) * MPH : 0,
+        mph: mode === "drive" ? Math.hypot(car.speed, car.slip) * MPH : 0,
+        dial: mode === "drive" ? speedo(car) : undefined,
+        flight: mode === "pilot" && ownPlane && video.engine === "eryri" ? flightHud(ownPlane, { ground: Math.max(floorAt(ownPlane.x, ownPlane.z), look.SEA_LEVEL), now: clockNow, waypoint }) : undefined,
         nitroTank: mode === "drive" ? (car.nitrous ?? 1) : mode === "pilot" && ownPlane ? (ownPlane.nitrous ?? 1) : mode === "walk" && onFoot.pack.worn ? onFoot.pack.nitrous : -1,
         nitroOn: mode === "drive" ? !!car.boosting : mode === "pilot" ? !!ownPlane?.boosting : mode === "walk" && onFoot.pack.worn && onFoot.pack.boosting,
         // what you've taken: the view sways, and its colours change (the web game's canvas filter)
@@ -3234,7 +3581,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
             }
           : talking ? { say: t(talking.tree[talking.node].say), choices: talking.tree[talking.node].choices.map((c) => t(c.text)), pick: talking.pick } : undefined,
         vehicle: mode === "pilot" && ownPlane
-          ? t(`Your ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - floorAt(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`) + nitrousText(ownPlane, t) + fuelText(ownPlane)
+          ? video.engine === "eryri" ? t(`Your ${AIRCRAFT[ownPlane.kind].name}`) + fuelText(ownPlane) // (the rest's on the instruments)
+          : t(`Your ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - floorAt(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`) + nitrousText(ownPlane, t) + fuelText(ownPlane)
           : mode === "drive" ? `${carYear} ${t(cycling ? bikeName(cycling) : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}${nitrousText(car, t)}${fuelText(car)}` : boating>=0 ? fuelText(theBoats().list[boating].boat) : mode === "walk" && onFoot.pack.worn ? "Jetpack" + nitrousText(onFoot.pack, t) + fuelText(onFoot.pack) : "",
         hint: keyedHint(hint, keyboardLast),
         panel: timetable ?? "",
@@ -3254,52 +3602,99 @@ let trainService: Railways | undefined;
 /** The railway, its bus stops (the poles and who's waiting are in the captured scenery), the departure
  * boards and the replacement coaches: the web game's own (world/busService.ts). */
 let railway: Railway | undefined;
-let busStops: BusStop[] = [];
-let boardAt: { name: string; x: number; y?: number; z: number; facing: number; rail: Railway }[] = [];
+/** The bus stops (world/busStops.ts, the web game's), the railways with stations they're by, and whether they've still to be
+ * looked for with the roads there are. */
+let busStops: ReturnType<typeof createBusStops> | undefined;
+let stationLines: Railway[] = [], stopsDue = false;
+/** The squares whose roads the town has (relayerSectors), and whether every road within `r` of a place is. */
+let roadSquares = new Set<string>(), squareKeys = new Map<string, string[]>();
+const roadsHeld = (x: number, z: number, r: number): boolean =>
+  !sectorSet || squaresIn(sectorSet.size, (i, j) => (squareKeys.get(`${i}_${j}`) ?? []).every((key) => roadSquares.has(key)))(x, z, r);
+/** The stops for the railways read so far and the places. */
+const wantStops = () => {
+  if (!busStops || !you) return;
+  busStops.want(stationLines, you.places);
+  stopsDue = true;
+};
+let boardAt: { name: string; x: number; y?: number; z: number; facing: number }[] = [];
+/** The stations the added lines call at that the map was built without, and their nameboards. */
+let newStations: ReturnType<typeof lineStations> | undefined;
+let nameBoards: { name: string; facing: number; o: THREE.Object3D }[] = [];
+/** A sign's posts and frame, `width` by `height`, its foot at its origin: what's written on it is the host's (boards, shopSigns). */
+function signFrame(width: number, height: number, bottom: number, facing: number): THREE.Object3D {
+  const bar = (w: number, h: number, x: number, y: number) => new THREE.BoxGeometry(w, h, 0.08).translate(x, y, 0);
+  const g = new THREE.Mesh(
+    mergeGeometries([bar(0.08, bottom + height + 0.04, -width / 2 - 0.04, (bottom + height + 0.04) / 2), bar(0.08, bottom + height + 0.04, width / 2 + 0.04, (bottom + height + 0.04) / 2), bar(width + 0.16, 0.06, 0, bottom + height + 0.03), bar(width + 0.16, 0.06, 0, bottom - 0.03)])!,
+    new THREE.MeshStandardMaterial({ color: 0x2b2f2e, roughness: 0.7 }),
+  );
+  g.rotation.y = facing;
+  return g;
+}
 let boardGround: (x: number, z: number) => number = () => 0;
 let coaches: ReturnType<typeof createCoaches> | undefined;
 
-/** One region's railway laid: every track of it near you, its trains, and its stations' boards. */
-function layRailway(railJson: unknown, hostFloor: FloorAt): Railway {
+/** One region's railway laid, `at` where it stands: every track of it near you, its trains, and its stations' boards; and
+ * the other lines its pack has trains on. */
+function layRailway(railJson: unknown, hostFloor: FloorAt, pack?: Region, at?: { x: number; z: number }): Railway {
   const floorAt = onDecks(hostFloor);
   const rail = parseRailway(railJson);
+  const more = laidLines(pack?.railLines, at);
   // the line's own heights, baked every 2 m (x, z, height): the nearest, by a 10 m grid (made when first asked: a line
   // 130 km off isn't)
   const h = (railJson as { heights?: number[] }).heights ?? [];
-  let grid: Map<string, number[]> | undefined;
+  let grid: Map<number, number[]> | undefined;
+  const cell = (i: number, j: number) => i * 65536 + j; // (a number: asked nine times for every car, every frame)
   const byPlace = () => {
-    const out = new Map<string, number[]>();
+    const out = new Map<number, number[]>();
     for (let i = 0; i + 2 < h.length; i += 3) {
-      const key = `${Math.floor(h[i] / 10)}_${Math.floor(h[i + 1] / 10)}`;
+      const key = cell(Math.floor(h[i] / 10), Math.floor(h[i + 1] / 10));
       (out.get(key) ?? out.set(key, []).get(key)!).push(i);
     }
     return out;
   };
-  const railHeight = (x: number, z: number) => {
+  const builtHeight = (x: number, z: number, within: number) => {
     grid ??= byPlace();
     let best = -1, bestD = Infinity;
     const cx = Math.floor(x / 10), cz = Math.floor(z / 10);
     for (let i = cx - 1; i <= cx + 1; i++)
       for (let j = cz - 1; j <= cz + 1; j++)
-        for (const k of grid.get(`${i}_${j}`) ?? []) {
+        for (const k of grid.get(cell(i, j)) ?? []) {
           const d = (h[k] - x) ** 2 + (h[k + 1] - z) ** 2;
           if (d < bestD) {
             bestD = d;
             best = k;
           }
         }
-    return best >= 0 ? h[best + 2] : floorAt(x, z);
+    return best >= 0 && bestD < within * within ? h[best + 2] : undefined;
   };
+  const railHeight = (x: number, z: number) => builtHeight(x, z, Infinity) ?? floorAt(x, z);
   // (every other track by the ground and its own bridges, never a road's bridge over it: the web game's railHeight)
   const trackHeight = (x: number, z: number) => Math.max(hostFloor(x, z), (decks?.rail && deckAt(decks.rail, x, z)) ?? -Infinity, look.SEA_LEVEL);
-  nearbyTracks.push(branchTracks(movers, railJson, trackHeight, groundHeld));
+  const { branches = [] } = railJson as { branches?: number[][] };
+  nearbyTracks.push(branchTracks(movers, { branches: [...branches, ...more.links] }, trackHeight, groundHeld));
   trainService ??= createRailways((car) => movers.add(car));
-  trainService.add(rail, railHeight);
+  if (more.own) trainService.add(rail, railHeight);
+  // (the others on their own tracks, where the map's line isn't)
+  for (const line of more.lines) trainService.add(line, (x, z) => builtHeight(x, z, 1.5) ?? trackHeight(x, z));
   // centred where the web game's board is (1.7 m up its posts), on the floor there: the platform's top, where
   // it stands on one (the posts, from the scenery capture, stand on it too)
   // (once its ground's in)
-  boardAt.push(...boardSpots(rail).map((b) => ({ ...b, rail })));
+  boardAt.push(...boardSpots(rail));
   boardGround = (x, z) => Math.max(floorAt(x, z), look.SEA_LEVEL) + 1.7;
+  newStations ??= lineStations({
+    add: (o) => movers.add(o),
+    stand: (x, z) => Math.max(floorAt(x, z), look.SEA_LEVEL),
+    ready: groundHeld,
+    sign: (name, facing) => {
+      const o = signFrame(4, 0.5, 2.6, facing);
+      nameBoards.push({ name, facing, o });
+      return o;
+    },
+    board: (spot) => (boardAt.push({ ...spot }), signFrame(2.4, 1.2, 1.1, spot.facing)),
+    solid: (points, up) => obstacles && (up ? addToIndex : removeFromIndex)(obstacles, [points]),
+  });
+  newStations.has(rail.stations);
+  more.lines.forEach(newStations.call);
   return rail;
 }
 
@@ -3309,19 +3704,27 @@ export function joinRailway(railJson: unknown, hostFloor: FloorAt, x: number, z:
   const { heights, ...rest } = railJson as { heights?: number[] } & Record<string, unknown>;
   for (const v of Object.values(rest)) moveAll(v, { x, z });
   for (let i = 0; heights && i + 2 < heights.length; i += 3) (heights[i] += x), (heights[i + 1] += z);
-  return layRailway(railJson, hostFloor).stations.length;
+  const id = joins.find((j) => j.x === x && j.z === z)?.region;
+  const laid = layRailway(railJson, hostFloor, id === undefined ? undefined : PACKS[id], { x, z });
+  stationLines.push(laid);
+  wantStops();
+  return laid.stations.length;
 }
 
 /** The railway (the bake's railway-built.json): the web game's own trains, to its timetable. */
 export function createTrains(railJson: unknown, hostFloor: FloorAt) {
   nearbyTracks = [];
   boardAt = [];
+  nameBoards = [];
+  newStations = undefined;
   trainService = undefined;
   const ground = (x: number, z: number) => Math.max(onDecks(hostFloor)(x, z), look.SEA_LEVEL);
-  const rail = (railway = layRailway(railJson, hostFloor));
+  const rail = (railway = layRailway(railJson, hostFloor, region()));
   if (town && you) {
-    busStops = placeBusStops(rail.stations, you.places, town.traffic.driveGraph, ground, () => {}).stops;
-    busRoute = stopsInOrder(busStops, rail);
+    busStops?.want([], { places: [], areas: [] }); // (another world's, put away)
+    busStops = createBusStops({ add: (o) => movers.add(o), remove: (o) => movers.remove(o), ground: (x, z) => { const y = ground(x, z); return y + underfoot(x, z, y); }, gone: devastated, folk: () => (video.engine === "eryri" ? folk : undefined) });
+    stationLines = [rail];
+    wantStops();
     coaches = createCoaches(() => town!.traffic.driveGraph, ground, (o) => movers.add(o));
   }
   return rail.stations.length;
@@ -3342,7 +3745,7 @@ export function createSky(minutes = 9 * 60, day = today()) {
       // natural disasters: a one-in-a-hundred chance each game hour, as the web game's
       if (layer !== weatherLayer(appearance,weather.kind)) dressPlayer(appearance);
       const driving = you && you.controls.mode() === "drive" ? you.controls.car() : undefined;
-      const now = disasters.step((clock.day ?? 0) * 1440 + clock.minutes, dt, Date.now(), { weather, car: driving, habit });
+      const now = disasters.step((clock.day ?? 0) * 1440 + clock.minutes, dt, Date.now(), { weather, car: driving, habit, rolls: others.eldest(), you: you?.controls.player() });
       floodRise = now.floodRise;
       flashing = !!now.lightning;
       const light = lightingAt(clock.minutes, weather);
@@ -3418,12 +3821,14 @@ export function soundFrame(dt: number, paused: boolean, away: boolean): Float32A
     trains: trainService?.trains.flatMap((tr) => (tr.done ? [] : [{ of: tr, x: tr.cars[0].position.x, y: tr.cars[0].position.y, z: tr.cars[0].position.z, speed: tr.t.speed }])),
     buses: coaches?.coaches.flatMap((c) => (c.done ? [] : [{ of: c, x: c.mesh.position.x, y: c.mesh.position.y, z: c.mesh.position.z, speed: c.wait > 0 ? 0 : COACH_SPEED }])),
     flights: airport?.flights.filter((f) => f.mesh.visible).map((f) => f.plane),
+    sheep: sheep?.near(),
     wanted: v?.wanted ?? 0,
     health: v?.health ?? 100,
     down: !!downed,
     cash: wallet.cash,
     police: v?.wanted ? [...combat!.pursuers.list().filter((u) => !u.leaving), ...officers()] : [],
     fires: airport?.fires ?? [],
+    flames: mounted?.flames(),
     rain: skyWeather?.kind === "snow" ? 0 : light?.rain ?? 0, // (snow falls without a sound)
     storm: skyWeather?.kind === "thunderstorm",
     lightning: flashing,
@@ -3443,8 +3848,10 @@ const spots = (): { name: string; x: number; z: number }[] => !you ? [] : [
   ...you.places.places,
   ...(trainService?.stations ?? []).map((st) => ({ name: `${st.name} station`, x: st.x, z: st.z })),
   ...(airport && airfieldData ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
+  ...others.marks().map((m) => ({ name: m.label ?? "", x: m.x, z: m.z })),
 ];
-const completer = createCompleter(() => spots().map((p) => p.name));
+const playersNames = () => others.everyone().map((o) => o.name);
+const completer = createCompleter(() => spots().map((p) => p.name), playersNames);
 /** Tab in the chat (`back`: with Shift): the line with its last word finished, the next that fits each time. */
 export const chatTab = (line: string, back: boolean): string => completer.tab(line, back);
 /** Something else was typed. */
@@ -3456,6 +3863,36 @@ export function chatOffers(line: string): string {
   const note = [all.length > 10 ? `${all.length - 10} more` : "", usageOf(line)].filter(Boolean).join(" · ");
   return [at - first, note, ...all.slice(first, first + 10).map((c) => c.word)].join("\n");
 }
+
+let toldOthers = false;
+/** What to send the others' server now, or "" (the host takes it there: ports/core/src/together.h). */
+export const toOthers = (dt: number): string => {
+  const word = others.next(dt, gameMenuModel?.atTitle() ? undefined : asSeen, appearance, () => online.telling());
+  if (!toldOthers) (toldOthers = true), gameMenuModel?.refresh(); // (the title says there's a server)
+  return word;
+};
+/** Whether the game goes on with the menu up: on a server the world's everyone's, and doesn't stop for one of them. */
+export const carriesOn = (): boolean => others.live() && !gameMenuModel?.atTitle();
+/** What it answered (0: nothing). */
+export function othersSaid(status: number, text: string) {
+  toChat.push(...others.heard(status, text));
+}
+/** Lines for the chat since last asked, as JSON: [text, colour (sRGB)] each; or "". */
+export const newLines = (): string => (toChat.length ? JSON.stringify(toChat.splice(0).map(([text, c]) => [t(text), parseInt(c.slice(1), 16)])) : "");
+export const sayToAll = (line: string): void => others.say(line);
+
+/** The box of figures in the corner, shown or not (F3), and kept. */
+function showDebugInfo(on: boolean) {
+  settings.debugInfo = on;
+  keep(SETTINGS_KEY, JSON.stringify(settings));
+}
+/** Where you were before you were last taken somewhere else (/back). */
+const back: { here: () => { x: number; z: number }; at?: { x: number; z: number } } = {
+  here: () => {
+    const c = you?.controls, at = c?.mode() === "drive" ? c.car()! : c?.player();
+    return { x: at?.x ?? 0, z: at?.z ?? 0 };
+  },
+};
 
 /** Run a console line (the web game's commands, game/runCommand.ts): what it says back, a line each. */
 export function command(line: string): string {
@@ -3493,11 +3930,14 @@ export function command(line: string): string {
     },
     weather: skyWeather,
     disaster: startDisaster,
-    rebuild: () => nuke?.undo() ?? false,
+    rebuild,
     debug: { god: () => god, set: setGod, drunk, repairCar: me.repairCar },
     god: { on: () => god.on, set: (on) => (on && setGod("infiniteHealth")(true), setGod("on")(on)) }, // (as the web's: nothing hurts you)
     refuel: me.refuel,
-    fly: () => me.fly(),
+    players: { call: called.set, who: () => others.about(), ...(others.live() ? { names: playersNames, tell: others.tell } : {}) },
+    fly: me.freeCamera,
+    info: { on: () => settings.debugInfo, set: showDebugInfo },
+    back,
     keys: consoleKeys ? { take: "U to choose it, G to take it", walk: "F to walk again" } : { take: "RB to choose it, X to take it", walk: "− to walk again" },
   })
     .map((l) => t(l))
@@ -3526,7 +3966,12 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
   // the renderer (docs/eryri.md): the host swaps it as soon as it's chosen, nothing reloaded
   model.addSection("Video Settings", (ui) => {
     const keepVideo = () => keep(NATIVE_VIDEO_KEY, JSON.stringify(video));
-    ui.cycle<NativeEngine>("Rendering Engine", ["classic", "eryri"], (v) => (v === "eryri" ? "ERYRI (Default)" : "Classic"), () => video.engine, (v) => ((video = { ...video, engine: v }), keepVideo()));
+    ui.cycle<NativeEngine>("Rendering Engine", ["classic", "eryri"], (v) => (v === "eryri" ? "ERYRI" : "Classic") + (v === startingVideo().engine ? " (Default)" : ""), () => video.engine, (v) => ((video = { ...video, engine: v }), keepVideo()));
+    ui.cycle<0 | 30 | 60>("Frame rate limit (ERYRI)", [30, 60, 0], (v) => (v ? `${v} a second` : "off"), () => video.fps ?? 30, (fps) => {
+      frameBudget.reset();
+      video = { ...video, fps };
+      keepVideo();
+    });
     ui.slider("Render distance", 0.5, 1.5, 0.05, () => video.distance ?? 1, (distance) => {
       video = { ...video, distance };
       keepVideo();
@@ -3540,9 +3985,14 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
       video = { ...video, target };
       keepVideo();
     });
+    ui.toggle("3D clouds (ERYRI)", () => video.clouds !== false, (clouds) => {
+      video = { ...video, clouds };
+      keepVideo();
+    });
+    ui.cycle<NativeGrass>("Grass (ERYRI)", ["full", "light", "off"], (v) => v, () => video.grass ?? "full", (grass) => ((video = { ...video, grass }), keepVideo()));
     ui.cycle<1 | 2 | 4>("Texture quality (ERYRI)", [1, 2, 4], (v) => ({ 1: "full", 2: "half", 4: "quarter" })[v], () => video.textures, (v) => ((video = { ...video, textures: v }), keepVideo()));
-  }, { under: "options", label: "Video Settings…" });
-  model.addSection("Debug", (ui) =>
+  });
+  model.addSection("Debug Options", (ui) =>
     buildGodMode(ui, {
       god: () => god,
       set: setGod,
@@ -3566,7 +4016,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
       close: () => model.close(),
       spawn: (kind) => you?.spawn(kind) ?? "",
       repairCar: () => you?.repairCar(),
-      rebuild: () => nuke?.undo() ?? false,
+      rebuild,
       disaster: () => {
         const kinds = ["surge", "earthquake", "gale"] as const;
         startDisaster(kinds[Math.floor(Math.random() * 3)]);
@@ -3599,7 +4049,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
     consoleAsked = true; // the host asks for a line (the Switch's own keyboard) and runs it with command()
     model.close();
   });
-  titleMenu(model, { saved: () => !!games.current(), load: gamesPage.load, status: gamesPage.status, save: saveNow, exit: () => (quit = true) });
+  titleMenu(model, { saved: () => !!games.current(), load: gamesPage.load, status: gamesPage.status, save: saveNow, others: () => others.about(), exit: () => (quit = true) });
   model.linkAction("Quit Game", () => (quit = true));
   gameMenuModel = model;
   if (!takeStraightIn(disk)) model.openTitle();
@@ -3670,13 +4120,14 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
   };
 }
 
-/** Figures drawn at once on the Switch: the people nearest you (the web game draws everyone within range). */
-const PEOPLE_SLOTS = 80;
+const PEOPLE_SLOTS = peopleAtOnce();
 /** How often (seconds) who's near is worked out again. */
 const PEOPLE_REFRESH = 0.5;
+/** Frames it takes to have looked at everybody for whoever's down. */
+const FALLEN_FRAMES = 8;
 
 /** Meshes lit after dark by the web game's own clock (trainService), which natively glow by the shader's night. */
-const GLOWS_AFTER_DARK = new Set(["ceilingLights", "trainWindows"]);
+const GLOWS_AFTER_DARK = new Set(["ceilingLights", "trainWindows", "roomGlow"]);
 /** A shape to draw many of: its arrays, colour (sRGB hex) and whether it glows after dark. */
 type Shape = { look: string; detailKind: number; roughness: number; metalness: number; name: string; position: Float32Array; normal: Float32Array; index?: Uint32Array; hex: number; glow: number; colour?: Float32Array; twoSided?: number; bone?: Uint8Array; share?: Float32Array };
 const shapeOf = (m: THREE.InstancedMesh, glow = 0): Shape => meshShape(m, glow);
@@ -3717,7 +4168,7 @@ const instancesOf = (m: THREE.InstancedMesh) => ({
  * the bake wrote. Only the people near you are walked and drawn, in a fixed number of slots, each
  * dressed as themselves. `shapes()` once, then `step()` each frame: each shape's instances.
  */
-export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x:number,z:number,bare?:boolean)=>boolean) {
+export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x:number,z:number,bare?:boolean)=>boolean, field?: (x: number, z: number) => boolean | undefined) {
   // (a world in sectors: the held sectors' roads, merged already: relayerSectors)
   const roads = given ?? townRoads;
   const floorAt = onDecks(hostFloor);
@@ -3727,10 +4178,14 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   buildReservoirZone(); // (now the public lanes are known: the zone keeps clear of them, as the web game's)
   const people = createPeople(roads, floorAt);
   townPeople = people;
-  const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y));
+  const traffic = createTraffic(roads, (x, z, y) => floorAt(x, z, y), (x, z) => !!underpassAt(unders, x, z));
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
+  // (to a shot: an underpass's floor for one that's down in it)
+  const shotGround = (x: number, z: number, y?: number) => (y === undefined ? undefined : underpassFloor(unders, x, z, y)) ?? ground(x, z);
   // (what's by a road that isn't a bridge's, and the grass, is on the ground, under any there is over it)
-  const laid = (x: number, z: number) => Math.max(hostFloor(x, z), look.SEA_LEVEL);
+  const laid = (x: number, z: number) => Math.max(groundOver(unders, x, z, hostFloor(x, z)), look.SEA_LEVEL);
+  /** Whether it's an underpass's lid there, or within a tuft's width of it, not ground: nothing grows on it. */
+  const onLid = (x: number, z: number) => unders.length > 0 && [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => !!underpassAt(unders, x + a, z + b) && laid(x + a, z + b) > hostFloor(x + a, z + b));
   // Runtime scenery also works with existing packs. Share the mover distance cull.
   for (const span of region().suspensionSpans ?? []) {
     const bridge = suspensionBridge(span, ground);
@@ -3743,15 +4198,24 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   const wildlife = wooded && woodlandWildlife(o => movers.add(o), (x,z) => wooded(x,z) && !devastated(x,z)
     && !(town && onRoad(x,z,town.roadIndex)) && !(obstacles && insideAny(x,z,obstacles)), ground);
   birdContact = wildlife?.strike;
-  const meadowEye = new THREE.Vector3();
+  // the sheep in the fields, the web game's own: put by the same rule on the same ground, they're the same flocks
+  const fold = (sheep = field && createSheep({
+    add: (o) => movers.add(o), hasTile: () => true, tileSize: 256,
+    coverAt: (x, z) => { const is = field(x, z); return is === undefined ? undefined : is ? "field" : "grass"; },
+    blocked: (x, z) => wetAt(floorAt, x, z) || !!(town && onRoad(x, z, town.roadIndex)) || !!(obstacles && insideAny(x, z, obstacles)),
+    clear: (x, z) => (obstacles ? resolve(x, z, 0.4, obstacles) : { x, z }), ground, gone: devastated,
+  }));
+  const meadowEye = new THREE.Vector3(), turfFrom = new THREE.Vector3();
   const paved = (x: number, z: number) => !!(decks?.platforms && deckAt(decks.platforms, x, z) !== undefined);
   const groundCover = wooded && meadow(movers, {
     groundHeight: laid,
     coverAt: (x,z) => wooded(x,z,true) ? undefined : "grass",
     layersVersion: () => (upheaval?.version() ?? 0) + 4096 * passes(meadowEye.x, meadowEye.z),
-  }, (x,z) => devastated(x,z) || !!upheaval?.split(x,z) || !!(town && onRoad(x,z,town.roadIndex)) || paved(x,z) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z), 0.48, true);
+  }, (x,z) => devastated(x,z) || !!upheaval?.split(x,z) || !!(town && onRoad(x,z,town.roadIndex)) || paved(x,z) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z)
+    || underfoot(x,z,ground(x,z)) > 0 || onLid(x,z) || onGrounds(groundsHere,x,z), 1, true);
+  turfFeet = groundCover ? groundCover.feet : undefined; // (nor up through a pavement, where a street's ground is green)
   const roadsideDetail = roadside(o => movers.add(o), laid,
-    (x,z) => wetAt(floorAt,x,z) || !!(obstacles && insideAny(x,z,obstacles)), () => video.engine === "eryri");
+    (x,z) => wetAt(floorAt,x,z) || !!(obstacles && insideAny(x,z,obstacles)) || onLid(x,z), () => video.engine === "eryri");
   const scenery = streetProps = streetDamage(o => movers.add(o), ground, false, at => hearing.play("timber", at));
   const pools = createLampPools((o) => movers.add(o), (x, z, up) => (up ? ground : laid)(x, z), scenery);
   function* furniture(roads: RoadIndex): Job {
@@ -3776,6 +4240,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   // the reservoir's gate, drawn (it was only ever its lock and its gap in the wall here), swung below
   gateMesh = zone.buildGate(ground);
   if (gateMesh) movers.add(gateMesh.group);
+  for (const u of unders) movers.add(underpassGroup(u));
   for (const m of loot.meshes) movers.add(m);
   const holes = bulletHoles((o) => movers.add(o));
   const blood = createBloodshed({
@@ -3792,18 +4257,21 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   let resetHospitals = () => {};
   if (you) {
     const me = you;
+    const inHand = () => combat?.current().name ?? "Shot";
     const hospitals = wakeHospitals(me.places, people.graph);
     resetHospitals = hospitals.reset;
     wakePoint = () => nearestOf(hospitals.list(), me.controls.player()) ?? nearbyStreet(people.graph, me.controls.player(), (x, z) => t(districtAt(me.places, x, z, ground(x, z))));
     combat = createCombat({
       scene: movers as unknown as THREE.Scene, // the shot tracers go in with the movers
+      muzzle: me.muzzle,
       camera: me.camera,
       actors: people.peds,
       bases: () => me.places.places,
       aircraft: me.flying,
       graph: people.graph,
       crowd: people.crowdHook,
-      groundHeight: ground,
+      groundHeight: shotGround,
+      under: levels,
       obstacles: () => obstacles,
       tops: () => spans,
       wounds: blood.wounds,
@@ -3812,24 +4280,34 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         if (pane === "shatter") hearing.play("smash", at);
         return !!pane;
       },
-      vehicles: () => wrecks?.boxes(me.hitBoxes(), coaches?.coaches ?? []) ?? [],
+      vehicles: () => [...(wrecks?.boxes(me.hitBoxes(), coaches?.coaches ?? []) ?? []), ...online.boxes(inHand)],
+      rivals: online.rivals,
+      water: (px, pz) => surfaceOver(floorAt, px, pz),
+      dry: () => !!indoors || boating >= 0,
+      blaze: onSomeone,
+      inFire: (at) => !indoors && inFire(airport?.fires, at, clockNow),
       hole: (at, facing, now, scale, vehicle) => {
         if (facing) return holes.mark(at, facing, now, scale, vehicle);
         if (wetAt(floorAt, at.x, at.z)) return;
-        const y = ground(at.x, at.z);
+        const y = shotGround(at.x, at.z, at.y + 0.1);
+        if (y > at.y + 1) return; // (an underpass's walls or ceiling, not the road on top)
         holes.mark({ x: at.x, y: y + underfoot(at.x, at.z, y), z: at.z }, groundFacing(ground, at.x, at.z), now, scale);
       },
       controls: me.controls as never,
       respawnAt: () => wakePoint!(),
       message: (text) => me.say(t(text)),
       sound: (name, at) => hearing.play(name, at),
+      did: online.did,
       wasted: (cause, comeRound, busted) => {
+        back.at = back.here();
         // down: out of the car, the train, the room, the talk, straight away (as the web game's)
         if (you) {
           const here = you.controls.mode() === "drive" ? you.controls.car()! : you.controls.player(); // (where you went down)
           you.controls.respawn(here.x, here.z);
         }
+        if (!busted) online.died(cause);
         downed = { word: busted ? bustedWord(lang()) : wastedWord(Math.random(), lang()), cause: t(cause), until: clockNow + WASTED_FOR, comeRound };
+        if (gameMenuModel?.isOpen()) gameMenuModel.close(); // (on a server, behind your menu: you see what's become of you)
       },
       releasedAt: () => releasedAt(me.places, people.graph, me.controls.player()),
       stopped: (who) => {
@@ -3842,7 +4320,10 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         me.takeJetpack();
       },
       roads: () => ({ graph: traffic.driveGraph, nearest: traffic.nearest }),
-      shotDown: (at) => explode(at.x, at.y, at.z, clockNow),
+      shotDown: (at) => {
+        explode(at.x, at.y, at.z, clockNow);
+        others.did({ is: "burst", round: "shell", at: placed(at) });
+      },
       wrecked: (u, from) => {
         explode(u.x, u.y + 1, u.z, clockNow);
         wrecks?.wreckUnit(u, from);
@@ -3867,9 +4348,10 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       explode: (at) => {
         explode(at.x, at.y, at.z, clockNow);
         fight.blast(at, 7, 130, clockNow);
+        others.did({ is: "burst", round: "shell", at: placed(at), radius: 7, harm: 130 });
       },
       burn: (at, seconds) => {
-        const fire = { ...at, until: clockNow + seconds };
+        const fire = { ...at, until: clockNow + seconds, car: true };
         airport?.fires.push(fire);
         return fire;
       },
@@ -3877,6 +4359,8 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       carMesh: me.carMesh,
       traffic: () => traffic,
       units: () => fight.pursuers,
+      shotTheirs: online.shotTheirs(inHand),
+      tookTheirs: online.tookTheirs,
     }));
     const wreckCar = (i: number, from?: { x: number; z: number }) => road.wreckTraffic(i, from);
     parkedForces = createParked(road.loose, (p) => {
@@ -3892,6 +4376,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       add: (m) => movers.add(m),
       remove: (m) => movers.remove(m),
       ground,
+      miles: () => god.nukeMiles,
       you: () => me.controls.player(),
       raze: () => {
         const { people: dead, vehicles } = fight.raze(clockNow);
@@ -3934,8 +4419,6 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         if (car) car.damage = Math.min(100, car.damage + Math.max(0, amount * 0.35 * (1 - Math.hypot(car.x - at.x, car.z - at.z) / radius)));
         return fight.blast(at, radius, amount, clockNow, cause);
       },
-      fires: () => airport?.fires ?? [],
-      scorch: (amount) => void (me.controls.mode() === "walk" && fight.hurt(amount, clockNow, "Burned in the earthquake")),
       people: () => fight.standing(),
       panic: () => alarm(people.peds, people.graph, me.controls.player().x, me.controls.player().z, 170, () => 1),
       cars: carsNow,
@@ -3947,17 +4430,47 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     });
     mounted = createMounted({
       add: (m) => movers.add(m),
-      ground,
+      ground: shotGround,
+      inside: levels.inside,
       solids: () => (obstacles ? { index: obstacles, spans } : undefined),
       cars: carsNow,
       wreckCar,
-      parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...me.wreckable(), ...fight.pursuers.targets(), ...road.targets()],
+      parked: () => [...(airport?.targets(me.flying(), clockNow) ?? []), ...me.wreckable(), ...fight.pursuers.targets(), ...road.targets(), ...online.targets()],
       combat: fight,
       explode: (x, y, z) => explode(x, y, z, clockNow),
       nuke: (at) => nuke?.detonate(at),
+      muzzle: me.muzzle,
+      water: (px, pz) => surfaceOver(floorAt, px, pz),
       burn: (at, seconds) => void airport?.fires.push({ ...at, until: clockNow + seconds }),
       sound: (name, at) => hearing.play(name, at),
+      did: online.did,
     });
+    const left = leftAbout<(typeof bikes)[number]>({
+      bikes: () => bikes,
+      bikeColour: (b) => (b.mesh.userData.colour as number | undefined) ?? bikeColourFor(b),
+      putBike: (kind, bx, bz, heading, colour) => {
+        const mesh = kind === "motorbike" ? buildMotorbikeMesh(colour) : kind === "bmx" ? buildBmxMesh(colour) : buildBikeMesh(colour);
+        mesh.position.set(bx, ground(bx, bz), bz);
+        mesh.rotation.set(0, heading, kind === "motorbike" ? STAND_LEAN : 0.25);
+        movers.add(mesh);
+        const b: (typeof bikes)[number] = { x: bx, z: bz, heading, mesh, ...(kind === "motorbike" ? { motor: true } : kind === "bmx" ? { bmx: true } : {}) };
+        bikes.push(b);
+        return b;
+      },
+      dropBike: (b) => {
+        movers.remove(b.mesh);
+        if (bikes.includes(b)) bikes.splice(bikes.indexOf(b), 1);
+      },
+      boats: theBoats, boating: () => boating, airport: () => airport, flying: me.flying, forces: () => parkedForces, loot: () => loot, robberies, others: others.anyone,
+    });
+    bikeGone = left.bikeGone;
+    worldKinds = {
+      ...lastingDamage({
+        street: scenery, windows: () => hitPane, upheaval, nuke, disasters, buildings: () => buildings, fires: () => airport?.fires ?? [], now: () => clockNow,
+        minutes: () => (skyClock?.day ?? 0) * 1440 + (skyClock?.minutes ?? 0), you: () => me.controls.player(),
+      }),
+      ...left.kinds,
+    };
     street = {
       people: people.peds,
       graph: people.graph,
@@ -3974,12 +4487,13 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     };
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
+  sameStreet = { actors: people.peds, town: people.peds.length - people.named.size, named: people.named.size, graph: people.graph, nearest: people.network.nearest, walked: people.walked, corners: people.corners, under: levels, hurt: blood.wounds.theirs, traffic };
   finish(furniture(town.roadIndex));
   finish(roadsideDetail.setRoads(roads, town.roadIndex));
   officers = () => people.peds.flatMap((p) => {
     if (!(p as Actor).police || p.down) return [];
     const at = pedestrianPose(p, people.graph);
-    return [{ x: at.x, y: ground(at.x, at.z), z: at.z }];
+    return [{ x: at.x, y: levels.floor(p, at.x, at.z, ground(at.x, at.z)), z: at.z }];
   });
   // the petrol stations' canopies and pumps (world/forecourts.ts, the web game's)
   const drawnGround = (x: number, z: number) => { const y = ground(x, z); return y + underfoot(x, z, y); };
@@ -3996,6 +4510,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     resetHospitals(); // (the sectors held changed: their hospitals with them)
     yield;
     yield* traffic.setRoadsJob(next);
+    if (busStops) yield* busStops.lookJob(traffic.driveGraph, roadsHeld, sectorCentre ?? { x: 0, z: 0 });
     yield* placeBikes(next, ground);
     if (you) parkedForces?.set([...policePosts(next, you.places.places), ...(parkedForces.posts().filter((p) => p.kind !== "police"))]);
     yield* pools.setRoadsJob(next);
@@ -4006,7 +4521,9 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   };
 
   let clockSeconds = 0;
-  const timing = { people: 0, traffic: 0, combat: 0, all: 0, trains: 0, air: 0, rest: 0, out: 0, frames: 0 };
+  /** Frames between the log's lines of what each part takes, and how long one step takes (ms) before it has a line of its own. */
+  const TIMED = 600, SLOW_STEP = 80;
+  const timing = { people: 0, grass: 0, scenery: 0, lamps: 0, walk: 0, draw: 0, traffic: 0, combat: 0, all: 0, trains: 0, air: 0, rest: 0, out: 0, frames: 0 };
   return {
     shapes: (): Shape[] => [...people.parts.map((m) => shapeOf(m)), ...traffic.meshes.map((m, k) => shapeOf(m, k === 3 ? 1 : 0))],
     /** Advance `dt` seconds with you at (x, z), the camera at (camX, camZ), at `minutes` past midnight. */
@@ -4014,7 +4531,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       dt *= slowTime;
       clockSeconds += dt;
       clockNow = clockSeconds;
-      const tAll = Date.now();
+      const tAll = Date.now(), before = { ...timing };
       // the fight: what you asked for (an attack, another weapon slot), then everyone's reactions and the police
       if (combat && you) {
         const mount = you.mount();
@@ -4040,6 +4557,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         // what you have in hand, as the web game shows it
         const cur = combat.current();
         you.hold(cur.id, cur.slot !== "melee");
+        if (indoors) folk.step(indoors.people, you.controls.player(), dt);
         if (skyClock) robberies.step(dt, minutesNow(), indoors && { id: indoors.building.id, use: useOf(indoors.building), people: indoors.people, door: indoors.building.door }, { ...you.controls.player(), heading: you.controls.heading() }, combat.threat(clockSeconds));
         // walking over what's lying about takes it
         if (loot && you.controls.mode() === "walk") {
@@ -4071,21 +4589,37 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       }
       const t0 = Date.now();
       const walker = you?.controls.player();
-      if (groundCover && walker) groundCover(meadowEye.set(walker.x, walker.y, walker.z),
-        video.engine === "eryri" && you?.controls.mode() === "walk" && !mannequin?.visible, video.distance);
+      if (groundCover && walker) {
+        // (on foot, and at the wheel while it's slow enough to be planted ahead of you: over that it sinks away)
+        const mode = you!.controls.mode(), car = mode === "drive" ? you!.controls.car() : undefined, at = car ?? walker;
+        const there = car || mode === "walk" ? THREE.MathUtils.clamp((TURF_PACE - Math.abs(car?.speed ?? 0)) / 4, 0, 1) : 0;
+        turfReach += THREE.MathUtils.clamp(there - turfReach, -dt, dt * 0.7);
+        const amount = grassAmount(video);
+        groundCover(meadowEye.set(at.x, at.y, at.z), amount > 0 && turfReach > 0.03 && !mannequin?.visible, video.distance,
+          { from: turfFrom.set(camX, 0, camZ), feet: mode === "walk" ? walker : undefined, reach: turfReach, amount });
+      }
+      const tGrass = Date.now();
       scenery.update(x,z,dt,obstacles);
       roadsideDetail.update(x,z,video.distance);
       wildlife?.(x,z,dt);
+      fold?.step(dt, camX, camZ);
+      const tScenery = Date.now();
       pools.update(x, z, lampsOn);
       floodlights?.update(x, z, lampsOn);
+      const tLamps = Date.now();
       people.step(x, z, dt);
+      timing.grass += tGrass - t0;
+      timing.scenery += tScenery - tGrass;
+      timing.lamps += tLamps - tScenery;
+      timing.draw += people.drawing();
+      timing.walk += Date.now() - tLamps - people.drawing();
       const t1 = Date.now();
       traffic.step({
         me: { x, z },
         camera: { x: camX, z: camZ },
         minutes,
         scale: devastated(x, z) ? 0 : god.on ? god.traffic : 1,
-        inTheWay: [...people.positions(), { x, z }, ...(combat?.pursuers.list() ?? []), ...(wrecks?.loose.list().filter((l) => !l.place) ?? [])],
+        inTheWay: [...people.positions(), { x, z }, ...online.rivals(), ...(combat?.pursuers.list() ?? []), ...(wrecks?.loose.list().filter((l) => !l.place) ?? [])],
         dt,
         now: clockSeconds,
         lampsOn,
@@ -4099,25 +4633,31 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       timing.traffic += t2 - t1;
       timing.frames++;
       timing.all += Date.now() - tAll;
-      if (timing.frames === 1800) {
-        const f = (v: number) => (v / 1800).toFixed(2);
-        console.log(`town: people ${f(timing.people)} ms, traffic ${f(timing.traffic)} ms, combat ${f(timing.combat)} ms, all ${f(timing.all)} ms (before the trains); trains ${f(timing.trains)}, air ${f(timing.air)}, rest ${f(timing.rest)}, out ${f(timing.out)} ms a frame`);
-        timing.people = timing.traffic = timing.combat = timing.all = timing.trains = timing.air = timing.rest = timing.out = timing.frames = 0;
+      if (timing.frames === TIMED) {
+        const f = (v: number) => (v / TIMED).toFixed(2);
+        console.log(`town: people ${f(timing.people)} ms (grass ${f(timing.grass)}, scenery ${f(timing.scenery)}, lamps ${f(timing.lamps)}, walking ${f(timing.walk)}, posing ${f(timing.draw)}), traffic ${f(timing.traffic)} ms, combat ${f(timing.combat)} ms, all ${f(timing.all)} ms (before the trains); trains ${f(timing.trains)}, air ${f(timing.air)}, rest ${f(timing.rest)}, out ${f(timing.out)} ms a frame`);
+        timing.people = timing.grass = timing.scenery = timing.lamps = timing.walk = timing.draw = timing.traffic = timing.combat = timing.all = timing.trains = timing.air = timing.rest = timing.out = timing.frames = 0;
       }
       // the trains: sent out by the timetable, run on along the line (drawn with the movers)
       const tTrains = Date.now();
       const wasteland = devastated(x, z); // (nothing runs there now)
+      if (++landmarksLooked % 30 === 0) fileLandmarks(); // (one whose ground's come in since)
       if (trainService && skyClock) {
         // what's due goes out; a coach by road for each one cancelled
         // (the signals work from where you are: the train you're riding, else you; signalling.ts, as the web game's)
         const viewer = riding ? trainService.pose(riding.train, 0) : you?.controls.player();
         for (const { svc, minutesIn, stations } of wasteland ? [] : trainService.dispatch(skyClock.day ?? 0, skyClock.minutes, viewer)) if (minutesIn < 30) if (coaches) outings.push(coaches.sendViaJob(svc.dir === 1 ? stations : [...stations].reverse(), svc.id, false));
         // the regular bus, both ways every hour (only what's just due, as the web game's)
-        if (coaches && busRoute.length > 1 && !wasteland) {
+        if (coaches && busStops && viewer && !wasteland) {
           if (busesSentTo < 0 || skyClock.minutes < busesSentTo || skyClock.minutes - busesSentTo > 30) busesSentTo = skyClock.minutes;
-          for (const b of busesDue(skyClock.day ?? 0, busesSentTo, skyClock.minutes)) outings.push(coaches.sendViaJob(b.dir === 1 ? busRoute : [...busRoute].reverse(), b.id, true));
+          for (const b of busesDue(skyClock.day ?? 0, busesSentTo, skyClock.minutes)) {
+            const route = busStops.route(viewer.x, viewer.z);
+            outings.push(coaches.sendViaJob(b.dir === 1 ? route : route.reverse(), b.id, true));
+          }
           busesSentTo = skyClock.minutes;
         }
+        if (stopsDue && busStops) (stopsDue = false), outings.push(busStops.lookJob(traffic.driveGraph, roadsHeld, { x, z }));
+        busStops?.step(camX, camZ, dt);
         // (their ways worked out a millisecond or two a frame, one after another)
         for (const until = Date.now() + 2; outings.length && Date.now() < until; ) if (outings[0].next().done) outings.shift();
         const arrivedAt = coaches?.step(dt);
@@ -4135,28 +4675,23 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         }
         const events = trainService.step(dt, lampsOn, (k) => riding?.train === k, viewer);
         // the passengers sat in the cars near the view (drawn with the movers, as the cars are)
-        passengers ??= createPassengers(movers, 32);
-        passengers.update(trainService.trains, (k, c) => carPose(trainService!.trains[k].cars[c]), { x: camX, z: camZ });
+        passengers ??= createPassengers(movers, 48, 2);
+        passengers.update(trainService.trains, (k, c) => carPose(trainService!.trains[k].cars[c]), trainService.seats, { x: camX, z: camZ });
+        steam.step(dt, trainService.trains, { x: camX, z: camZ });
         // standing on the line in front of a moving train is the end of you (as the web game's)
         if (you && !riding && you.controls.mode() === "walk") {
           const me = you.controls.player();
           trainService.trains.forEach(({ t: tr }, k) => {
             if (tr.speed <= 2) return;
-            for (let c = 0; c < 2; c++) {
-              const p = trainService!.pose(k, c);
-              const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading);
-              const ax = me.x - p.x, az = me.z - p.z;
-              if (Math.abs(ax * fx + az * fz) < CAR_LENGTH / 2 && Math.abs(-ax * fz + az * fx) < 1.8) {
-                combat?.hurt(100, clockSeconds, "Hit by a train");
-                you!.say(t("Hit by a train"));
-              }
-            }
+            if (!trainService!.over(k, me.x, me.z)) return;
+            combat?.hurt(100, clockSeconds, "Hit by a train");
+            you!.say(t("Hit by a train"));
           });
         }
         // riding: off on the platform side at the next stop
         const ev = riding ? events[riding.train] : undefined;
         if (riding && ev?.arrived && you) {
-          const p = trainService.pose(riding.train, 0);
+          const p = trainService.pose(riding.train, riding.car);
           const st = trainService.station(riding.train, ev.arrived)!;
           const rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
           const side = Math.sign((st.x - p.x) * rx + (st.z - p.z) * rz) || 1;
@@ -4269,6 +4804,10 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       timing.rest += tOut - tRest;
       const out = [...people.parts, ...traffic.meshes].map(instancesOf);
       timing.out += Date.now() - tOut;
+      if (Date.now() - tAll > SLOW_STEP && timing.frames > before.frames) {
+        const took = (Object.keys(timing) as (keyof typeof timing)[]).filter((k) => k !== "frames" && k !== "all" && timing[k] - before[k] > 4).map((k) => `${k} ${timing[k] - before[k]}`);
+        console.log(`town: a slow step, ${Date.now() - tAll} ms: ${took.join(", ")}; at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+      }
       return out;
     },
   };
@@ -4295,7 +4834,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
   const police = new Set<number>(); // actors the combat has put in uniform
   // (from the crowd: not the named characters; the crowd as spawned, fewer than PEDESTRIANS with few paths, or none)
   const dealers = chooseDealers(peds.length - CHARACTERS.length, 31);
-  const bustle = streetCrowd(network,peds,i=>named.has(i)||dealers.has(i));
+  const bustle = streetCrowd(network,peds,i=>named.has(i)||dealers.has(i),i=>online.street.sent(i));
   const cornerList = dealerCorners(graph, dealers.size, 77);
   const corners = new Map<number, { x: number; z: number; heading: number }>();
   [...dealers].forEach((i, k) => {
@@ -4304,18 +4843,23 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
     corners.set(i, { x: c.x, z: c.z, heading: c.heading });
     peds[i].free = { x: c.x, z: c.z, heading: c.heading };
   });
-  const crowd = createCrowd(PEOPLE_SLOTS, video.engine === "eryri", group => movers.add(group), (globalThis as { tailored?: Tailored }).tailored);
+  const crowd = createCrowd(PEOPLE_SLOTS, video.engine === "eryri", group => movers.add(group), (globalThis as { tailored?: Tailored }).tailored, (globalThis as { crowdHands?: Hands }).crowdHands);
+  const { walkers } = crowd, spots: { x: number; z: number }[] = [];
   crowd.group.updateMatrixWorld(true);
+  throng = crowd.throng;
+  throngKnown = 0;
   const parts = crowd.group.children as THREE.InstancedMesh[];
   const ground = (x: number, z: number) => Math.max(floorAt(x, z), look.SEA_LEVEL);
-  const drawn = (x: number, z: number) => { const y = ground(x, z); return y + underfoot(x, z, y); }; // (what's to be seen of it: they stand and lie on that)
+  const drawn = (x: number, z: number, who?: Pedestrian) => { if (who && levels.below(who, x, z)) return levels.floor(who, x, z, 0); const y = ground(x, z); return y + underfoot(x, z, y); }; // (what's to be seen of it: they stand and lie on that)
   const pose = { x: 0, z: 0, heading: 0, fallen: 0 } as PedestrianPose;
   let near: Pedestrian[] = [];
   const slotPolice: boolean[] = [];
   const slotService: Actor["service"][] = [];
   let nearIdx: number[] = [];
   let since = Infinity;
+  let posing = 0;
   let lived = 0; // seconds of the town so far
+  const lying = createFallen<Pedestrian>(FALLEN_FRAMES); // whoever's down, anywhere
   return {
     parts,
     peds,
@@ -4332,19 +4876,32 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
     /** For the combat: room for everyone and the police, and putting one in uniform (drawn so when near). */
     network,
     crowdHook: {
-      capacity: peds.length + MAX_POLICE,
+      capacity: peds.length + ROOM_FOR_POLICE,
       dress(i: number, uniform: boolean) {
         if (uniform) police.add(i);
         else police.delete(i);
         since = Infinity; // dressed again at the next step
       },
     },
+    /** Those near you, who are walked. */
+    walked: () => near as Actor[],
     /** Where the people near you are (for the traffic to stop for). */
-    positions: () =>
-      near.map((p) => {
+    positions: () => {
+      if (walkers) {
+        // (the same ones every frame, moved)
+        spots.length = Math.min(spots.length, near.length);
+        for (let i = 0; i < near.length; i++) {
+          const down = near[i].down, at = (spots[i] ??= { x: 0, z: 0 });
+          at.x = down ? down.x : walkers.spots[2 * i];
+          at.z = down ? down.z : walkers.spots[2 * i + 1];
+        }
+        return spots;
+      }
+      return near.map((p) => {
         const at = pedestrianPoseInto(p, graph, { x: 0, z: 0, heading: 0, fallen: 0 } as PedestrianPose);
         return { x: at.x, z: at.z };
-      }),
+      });
+    },
     step(x: number, z: number, dt: number) {
       since += dt;
       lived += dt;
@@ -4354,8 +4911,11 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
         // who's near now, nearest first; each keeps their own clothes whichever slot they're in
         since = 0;
         const by: { i: number; d: number }[] = [];
+        const far = PEDESTRIAN_RANGE + 60;
         for (let i = 0; i < peds.length; i++) {
-          pedestrianPoseInto(peds[i], graph, pose);
+          const p = peds[i];
+          if (wellOff(p, graph, x, z, far)) continue;
+          pedestrianPoseInto(p, graph, pose);
           const d = Math.hypot(pose.x - x, pose.z - z);
           if (d <= PEDESTRIAN_RANGE + 50) by.push({ i, d });
         }
@@ -4365,22 +4925,32 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
           const uniform = police.has(i);
           const service = (peds[i] as Actor).service;
           if (nearIdx[slot] !== i || slotPolice[slot] !== uniform || slotService[slot] !== service)
-            crowd.dress(slot, uniform, dealers.has(i), i, !!named.get(i)?.hairy, service);
+            crowd.dress(slot, uniform, dealers.has(i), (peds[i] as Actor).id ?? i, !!named.get(i)?.hairy, service);
           slotService[slot] = service;
           slotPolice[slot] = uniform;
         });
         nearIdx = next;
         near = next.map((i) => peds[i]);
         nearPeople = near;
+        walkers?.seat(near);
       }
-      stepPedestrians(near, graph, dt, drawn, (px, pz) => clearOf(px, pz, 0.3));
+      const kept = (px: number, pz: number, who?: Pedestrian) => (who && levels.kept(who, px, pz, 0.3)) || clearOf(px, pz, 0.3);
+      if (walkers) {
+        walkers.walk(near, graph, dt, (p) => laidToRest(p as Actor) || stepPedestrians([p], graph, dt, drawn, kept));
+        nearSpots = { at: walkers.spots, count: near.length };
+      } else stepPedestrians(near, graph, dt, drawn, kept);
       // anyone knocked down further off still gets up in time (a knocked-out officer otherwise held his place
       // in the chase for ever, and no fresh police came)
-      for (const p of peds) if (p.down && near.indexOf(p) < 0) stepPedestrians([p], graph, dt, drawn, (px, pz) => clearOf(px, pz, 0.3));
+      // (looked for among everybody, some at a time)
+      lying(peds, near, dt, (p) => laidToRest(p as Actor), (p, since) => stepPedestrians([p], graph, since, drawn, kept));
       // the named characters run their haunts wherever you are (they're on the map), not only when they're near
       for (const i of named.keys()) if (!peds[i].down && near.indexOf(peds[i]) < 0) stepPedestrians([peds[i]], graph, dt, ground, (px, pz) => clearOf(px, pz, 0.3));
+      const t = Date.now();
       crowd.update(near, graph, drawn, x, z, PEDESTRIAN_RANGE, dt);
+      posing = Date.now() - t;
     },
+    /** Milliseconds the last step took to pose them. */
+    drawing: () => posing,
   };
 }
 
@@ -4395,45 +4965,60 @@ export function keymap(): string {
  */
 export function boards(x: number, z: number, range = 80): string {
   if (!railway || !skyClock) return "[]";
-  const near = boardAt.filter((b) => Math.hypot(b.x - x, b.z - z) < range && groundHeld(b.x, b.z));
+  newStations?.look(x, z, devastated);
+  const near = boardAt.filter((b) => Math.hypot(b.x - x, b.z - z) < range && groundHeld(b.x, b.z) && !devastated(b.x, b.z));
   for (const b of near) b.y ??= boardGround(b.x, b.z);
-  return JSON.stringify(near.map((b) => [b.x, b.y, b.z, b.name, b.facing, boardLines(b.name, skyClock!.minutes, skyClock!.day ?? 0, b.rail).map((r) => [r.due, r.to, t(r.status), r.onTime])]));
+  return JSON.stringify(near.map((b) => [b.x, b.y, b.z, b.name, b.facing, boardLines(b.name, skyClock!.minutes, skyClock!.day ?? 0, trainService?.linesAt(b.name, b.x, b.z) ?? []).map((r) => [r.due, r.to, t(r.status), r.onTime])]));
 }
 
 /** The shops' signs near (x, z), as JSON: [x, y, z, facing, name, its board, letters and stripe (sRGB), its width] each. */
 export function shopSigns(x: number, z: number): string {
   const cm = (n: number) => Math.round(n * 100) / 100;
   const near = indoors ? [] : signsNear(fronts, x, z, 90, 24, signGround);
-  return JSON.stringify(near.map((s) => [cm(s.x), cm(s.y), cm(s.z), s.facing, s.name, s.board, s.ink, s.stripe, cm(s.width)]));
+  // (and the nameboards of the stations put up as you come to them, read from either side)
+  const names = nameBoards.filter(({ o }) => !indoors && o.visible && Math.hypot(o.position.x - x, o.position.z - z) < 90);
+  return JSON.stringify([
+    ...near.map((s) => [cm(s.x), cm(s.y), cm(s.z), s.facing, s.name, s.board, s.ink, s.stripe, cm(s.width)]),
+    // (and the bus stops' flags: what's on them and where they're for)
+    ...(indoors ? [] : (busStops?.shown() ?? [])).filter(({ stop }) => Math.hypot(stop.x - x, stop.z - z) < 60).flatMap(({ stop, y }) =>
+      flagWords(stop, y).map((w) => [cm(w.x), cm(w.y), cm(w.z), w.facing, w.text, w.board, w.ink, w.board, FLAG.width])),
+    ...names.flatMap(({ name, facing, o }) => [facing, facing + Math.PI].map((f) => [cm(o.position.x), cm(o.position.y + 2.6), cm(o.position.z), f, name, 0xf4f4f4, 0x1a1a1a, 0xb8202a, 4])),
+  ]);
 }
 
+/** Metres each way that the corner map's marks are looked for. */
+const CORNER = 400;
 /**
  * The maps' markers (ui/mapMarkers.ts, the web game's), as JSON: [x, z, colour (sRGB hex), size, shape,
  * label?] each, for the corner map and the large map.
  */
-export function mapMarks(): string {
-  const people = townPeople;
+export function mapMarks(x?: number, z?: number): string {
+  const people = townPeople, graph = people?.graph;
+  // (for the corner map, only what's about (x, z): a county's dealers and packets four times a second were a frame in twenty)
+  const about = <P extends { x: number; z: number }>(all: readonly P[]) => (x === undefined || z === undefined ? [...all] : all.filter((p) => Math.abs(p.x - x) < CORNER && Math.abs(p.z - z) < CORNER));
+  const off = (p: Actor) => x !== undefined && z !== undefined && wellOff(p, graph!, x, z, CORNER);
   const marks = mapMarkers({
     radar: combat?.radar(),
     shops: tradeMarks(fronts),
-    packets: (loot?.pickups ?? []).filter((p) => !p.indoors).map((p) => ({ x: p.x, z: p.z, taken: p.taken, colour: `#${PACKET_COLOURS[p.id].toString(16).padStart(6, "0")}` })),
-    weapons: loot?.weaponPickups,
-    cash: loot?.cashDrops,
+    packets: about(loot?.pickups ?? []).filter((p) => !p.indoors).map((p) => ({ x: p.x, z: p.z, taken: p.taken, colour: `#${PACKET_COLOURS[p.id].toString(16).padStart(6, "0")}` })),
+    weapons: about(loot?.weaponPickups ?? []),
+    cash: about(loot?.cashDrops ?? []),
     bikes: bikes.map((b) => ({ x: b.x, z: b.z, shown: b.mesh.visible })),
     airfield: airport && airfieldData ? { x: airport.apron.x, z: airport.apron.z - 60 } : undefined,
     parkedAircraft: airport?.fleet.filter((f) => !f.craft.wrecked && f.craft.grounded).map((f) => f.craft),
-    dealers: people ? [...people.dealers].map((i) => people.peds[i]).filter((p) => p && !p.down).map((p) => pedestrianPose(p, people.graph)) : [],
-    police: people ? people.peds.filter((a) => a.police && !a.down).map((a) => pedestrianPose(a, people.graph)) : [],
-    named: people ? [...people.named].filter(([i]) => !people.peds[i].down).map(([i, c]) => ({ at: pedestrianPose(people.peds[i], people.graph), name: c.name, colour: c.map.colour })) : [],
+    dealers: people ? [...people.dealers].map((i) => people.peds[i]).filter((p) => p && !p.down && !off(p)).map((p) => pedestrianPose(p, people.graph)) : [],
+    police: people ? people.peds.filter((a) => a.police && !a.down && !off(a)).map((a) => pedestrianPose(a, people.graph)) : [],
+    named: people ? [...people.named].filter(([i]) => !people.peds[i].down && !stranded(people.peds[i], people.graph)).map(([i, c]) => ({ at: pedestrianPose(people.peds[i], people.graph), name: c.name, colour: c.map.colour })) : [],
     stations: trainService?.stations,
-    busStops,
+    busStops: busStops?.list,
     coaches: coaches?.running(),
-    trains: trainService ? trainService.trains.map((tr, k) => (tr.done ? undefined : trainService!.pose(k, 0))).filter((p): p is { x: number; z: number; heading: number } => !!p) : [],
+    trains: trainService ? trainService.trains.map((tr, k) => (tr.done || (x !== undefined && tr.near === false) ? undefined : trainService!.pose(k, 0))).filter((p): p is { x: number; z: number; heading: number } => !!p) : [],
     traffic: town?.traffic.poses(),
     flights: airport?.flights.filter((f) => f.mesh.visible).map((f) => f.plane),
     car: you?.car(),
+    others: others.marks(),
   });
-  allMarks = marks;
+  if (x === undefined) allMarks = marks;
   return marksJson(theMapKey.shown(marks));
 }
 const marksJson = (marks: MapMarker[]) => JSON.stringify(marks.map((m) => [Math.round(m.x), Math.round(m.z), parseInt(m.colour.slice(1), 16), m.size, m.shape ?? "dot", m.label ?? ""]));

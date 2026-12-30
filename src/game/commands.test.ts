@@ -23,7 +23,7 @@ test("every command has a usage line and a description", () => {
 
 test("a command half typed: what it could be finished as", () => {
   expect(completions("/spa")).toEqual([{ word: "/spawn", line: "/spawn " }]);
-  expect(completions("/w").map((c) => c.word)).toEqual(["/wanted", "/weather"]);
+  expect(completions("/w").map((c) => c.word)).toEqual(["/wanted", "/weather", "/who", "/wantedlock", "/walkpace"]);
   expect(completions("/spawn ta")[0]).toEqual({ word: "tank", line: "/spawn tank " });
   expect(completions("/give rocket")[0].line).toBe("/give rocket_launcher ");
   expect(completions("/weather ").length).toBe(6);
@@ -43,7 +43,7 @@ test("Tab goes round what fits, and Shift+Tab back, till something's typed", () 
   const c = createCompleter(() => []);
   expect(c.offers("/w").at).toBe(-1);
   expect(c.tab("/w")).toBe("/wanted ");
-  expect(c.offers("/wanted ")).toMatchObject({ at: 0, all: [{ word: "/wanted" }, { word: "/weather" }] });
+  expect(c.offers("/wanted ")).toMatchObject({ at: 0, all: [{ word: "/wanted" }, { word: "/weather" }, { word: "/who" }, { word: "/wantedlock" }, { word: "/walkpace" }] });
   expect(c.tab("/wanted ")).toBe("/weather ");
   expect(c.tab("/weather ", true)).toBe("/wanted ");
   c.typing();
@@ -59,4 +59,14 @@ test("the usage of the command being typed", () => {
   expect(usageOf("/money 5")).toBe("/money <pounds>");
   expect(usageOf("/nope")).toBe("");
   expect(usageOf("hello")).toBe("");
+});
+
+test("the debug settings are finished by their own names too, and the players' after /msg", () => {
+  expect(completions("/walk")).toEqual([{ word: "/walkpace", line: "/walkpace " }]);
+  expect(completions("/rapidfire o").map((c) => c.word)).toEqual(["on", "off"]);
+  expect(completions("/walkpace ")).toEqual([]);
+  expect(usageOf("/walkpace")).toBe("/walkpace <0-20>");
+  expect(usageOf("/rapidfire")).toBe("/rapidfire [on|off]");
+  expect(parseCommand("/walkpace 5")).toEqual({ name: "debug", args: ["walkpace", "5"] });
+  expect(completions("/msg g", [], ["Gwen", "Dai"])).toEqual([{ word: "Gwen", line: "/msg Gwen " }]);
 });

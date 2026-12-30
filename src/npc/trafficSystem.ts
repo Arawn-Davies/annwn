@@ -9,6 +9,8 @@ import { carBodyGeometry, carGlassGeometry } from "../player/carMesh";
 
 /** Cars about at once, at the busiest. */
 export const MAX_TRAFFIC = 36;
+const MORE_TRAFFIC = 60; // (and with more of it asked for than there usually is)
+const ROOM = 80; // and with other players' (shared/sharedStreet.ts)
 export { TRAFFIC_RADIUS } from "./traffic";
 /** Metres from a car in the traffic within which you can take it. */
 export const STEAL_REACH = 3.2;
@@ -72,7 +74,7 @@ export function trafficShapes(): { body: THREE.BufferGeometry; glass: THREE.Buff
   };
 }
 
-export function createTraffic(roads: Road[], groundHeight: (x: number, z: number, y?: number) => number) {
+export function createTraffic(roads: Road[], groundHeight: (x: number, z: number, y?: number) => number, covered?: (x: number, z: number) => boolean) {
   let driveGraph = buildDriveGraph(roads);
   /** The road points with a way on, by 256 m tile, for spawning near you and finding the nearest. */
   function* tilesOf(graph: DriveGraph): Job<Map<string, number[]>> {
@@ -103,11 +105,11 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
   const vehicles: Vehicle[] = [];
   let poses: TrafficPose[] = [];
   const shapes = trafficShapes();
-  const body = new THREE.InstancedMesh(shapes.body, new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.4, side: THREE.DoubleSide }), MAX_TRAFFIC);
-  const cabin = new THREE.InstancedMesh(shapes.glass, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, metalness: 0.5 }), MAX_TRAFFIC);
-  const wheels = new THREE.InstancedMesh(shapes.wheels, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }), MAX_TRAFFIC);
+  const body = new THREE.InstancedMesh(shapes.body, new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.4, side: THREE.DoubleSide }), ROOM);
+  const cabin = new THREE.InstancedMesh(shapes.glass, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, metalness: 0.5 }), ROOM);
+  const wheels = new THREE.InstancedMesh(shapes.wheels, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }), ROOM);
   const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff6dd, emissive: 0x000000 });
-  const lamps = new THREE.InstancedMesh(shapes.lamps, headlightMat, MAX_TRAFFIC);
+  const lamps = new THREE.InstancedMesh(shapes.lamps, headlightMat, ROOM);
   const meshes = [body, cabin, wheels, lamps];
   for (const m of meshes) {
     m.count = 0;
@@ -116,6 +118,7 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
     m.name = "traffic";
   }
   let spawnAt = 0;
+  const taken: number[] = [];
   const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1), UP = new THREE.Vector3(0, 1, 0), POS = new THREE.Vector3(), COLOUR = new THREE.Color();
 
   return {
@@ -139,6 +142,7 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
       driveNodesByTile = tiles;
       for (let i = vehicles.length - 1; i >= 0; i--) {
         const v = vehicles[i];
+        if (v.theirs) continue;
         const at = vehiclePose(v, was);
         const n = nearest(at.x, at.z);
         const on = n === undefined ? [] : driveGraph.neighbours(n);
@@ -169,8 +173,40 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
     headlightMat,
     /** Where each car is, as of the last step. */
     poses: () => poses,
-    /** Take a car out of the traffic (you've taken it). */
-    remove(i: number) {
+    /** Those taken out of the traffic that other players' games know of, till it's emptied. */
+    taken,
+    /** Another player's car, at `at`; false if there's no room for it. */
+    join(v: Vehicle, at: TrafficPose): boolean {
+      if (vehicles.length >= ROOM) return false;
+      vehicles.push(v);
+      poses.push({ x: at.x, z: at.z, heading: at.heading });
+      return true;
+    },
+    /** Another player's car driven on from where it is, by this game: on the lane that's nearest and most nearly the way
+     * it's going. False if there's none by it. */
+    adopt(v: Vehicle): boolean {
+      const at = v.theirs;
+      if (!at) return true;
+      const tx = Math.floor(at.x / 256), tz = Math.floor(at.z / 256), fx = -Math.sin(at.heading), fz = -Math.cos(at.heading);
+      let best = 30;
+      for (let i = tx - 1; i <= tx + 1; i++)
+        for (let j = tz - 1; j <= tz + 1; j++)
+          for (const n of driveNodesByTile.get(`${i}_${j}`) ?? [])
+            for (const m of driveGraph.neighbours(n)) {
+              const ax = driveGraph.x(n), az = driveGraph.z(n), dx = driveGraph.x(m) - ax, dz = driveGraph.z(m) - az, l = Math.hypot(dx, dz) || 1;
+              const along = Math.max(0, Math.min(l, ((at.x - ax) * dx + (at.z - az) * dz) / l));
+              const lane = vehiclePose({ ...v, theirs: undefined, off: undefined, from: n, to: m, along }, driveGraph);
+              const d = Math.hypot(lane.x - at.x, lane.z - at.z) + 6 * (1 - (dx * fx + dz * fz) / l);
+              if (d < best) (best = d), Object.assign(v, { from: n, to: m, along, off: { x: at.x - lane.x, z: at.z - lane.z } });
+            }
+      if (best >= 30) return false;
+      delete v.theirs;
+      return true;
+    },
+    /** Take a car out of the traffic (you've taken it; or, `quiet`, another player has, or it's gone). */
+    remove(i: number, quiet = false) {
+      const { id } = vehicles[i];
+      if (id !== undefined && !quiet) taken.push(id);
       vehicles.splice(i, 1);
       poses.splice(i, 1);
     },
@@ -191,8 +227,9 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
     }) {
       const random = o.random ?? Math.random;
       const { me } = o;
-      const want = Math.min(vehicles.length + 3, Math.round(MAX_TRAFFIC * densityAt(o.minutes) * o.scale), MAX_TRAFFIC);
+      const want = Math.min(vehicles.length + 3, Math.round(MAX_TRAFFIC * densityAt(o.minutes) * o.scale), o.scale > 1 ? MORE_TRAFFIC : MAX_TRAFFIC);
       for (let i = vehicles.length - 1; i >= 0; i--) {
+        if (vehicles[i].theirs) continue;
         const p = vehiclePose(vehicles[i], driveGraph);
         const d = Math.hypot(p.x - me.x, p.z - me.z);
         const seen = Math.hypot(o.camera.x - p.x, o.camera.z - p.z) < 200;
@@ -213,7 +250,8 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
           const list = near[Math.floor(random() * near.length)];
           const n = list[Math.floor(random() * list.length)];
           const d = Math.hypot(driveGraph.x(n) - me.x, driveGraph.z(n) - me.z);
-          if (d > 180 && d < 550) {
+          // (not in an underpass: it's told from the road on top by how high a car is, and a new one isn't anywhere yet)
+          if (d > 180 && d < 550 && !covered?.(driveGraph.x(n), driveGraph.z(n))) {
             const next = driveGraph.neighbours(n);
             const v = spawnVehicle(driveGraph, n, next[Math.floor(random() * next.length)], random);
             v.kind = carKindFor(random());

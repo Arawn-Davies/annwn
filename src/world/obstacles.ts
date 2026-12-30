@@ -1,6 +1,5 @@
-import { devastated, rubbleTop } from "./devastation";
 import type { Building } from "./buildings";
-import { blockOf, clearRoof, heightOn, setRoof } from "./roofs";
+import { blockOf, clearRoof, hasRoof, heightOn, leftOf, setRoof } from "./roofs";
 
 /**
  * Solid footprints (flattened x, z corners, not closed), found by chunk: the large in chunks of `size`, the
@@ -85,14 +84,20 @@ export function removeFromIndex(index: ObstacleIndex, footprints: number[][]): v
 
 /** Each footprint whose chunk meets the box x0..x1, z0..z1, once (`seen` holds those already given). */
 export function eachNear(index: ObstacleIndex, x0: number, z0: number, x1: number, z1: number, seen: Set<number[]>, each: (f: number[]) => void): void {
-  for (const [map, s] of [[index.chunks, index.size], [index.fine, FINE]] as const)
-    for (let cx = Math.floor(x0 / s); cx <= Math.floor(x1 / s); cx++)
-      for (let cz = Math.floor(z0 / s); cz <= Math.floor(z1 / s); cz++)
-        for (const f of map.get(cellKey(cx, cz)) ?? []) {
-          if (seen.has(f) || index.except?.has(f) || index.felled?.has(f) || devastated(f[0], f[1])) continue;
+  for (let which = 0; which < 2; which++) {
+    const map = which ? index.fine : index.chunks, s = which ? FINE : index.size;
+    const cx1 = Math.floor(x1 / s), cz0 = Math.floor(z0 / s), cz1 = Math.floor(z1 / s);
+    for (let cx = Math.floor(x0 / s); cx <= cx1; cx++)
+      for (let cz = cz0; cz <= cz1; cz++) {
+        const filed = map.get(cellKey(cx, cz));
+        if (!filed) continue;
+        for (const f of filed) {
+          if (seen.has(f) || index.except?.has(f) || index.felled?.has(f) || leftOf(f) === "none") continue;
           seen.add(f);
           each(f);
         }
+      }
+  }
 }
 
 /** Each footprint filed in a square the line from (x0, z0) to (x1, z1) passes through, once; until `each` says stop
@@ -111,7 +116,7 @@ export function eachAlong(index: ObstacleIndex, x0: number, z0: number, x1: numb
       const list = map.get(cellKey(cx, cz));
       if (list)
         for (const f of list) {
-          if (seen.has(f) || index.except?.has(f) || index.felled?.has(f) || devastated(f[0], f[1])) continue;
+          if (seen.has(f) || index.except?.has(f) || index.felled?.has(f) || leftOf(f) === "none") continue;
           seen.add(f);
           if (each(f)) return;
         }
@@ -203,7 +208,7 @@ export function insideAny(x: number, z: number, index: ObstacleIndex, only?: (f:
         const list = map.get(cellKey(cx, cz));
         if (!list) continue;
         for (const f of list) {
-          if (clearOf(x, z, r, f) || index.except?.has(f) || index.felled?.has(f) || devastated(f[0], f[1]) || (only && !only(f))) continue;
+          if (clearOf(x, z, r, f) || index.except?.has(f) || index.felled?.has(f) || leftOf(f) === "none" || (only && !only(f))) continue;
           const p = pushOut(x, z, r, f);
           if (p && Math.abs(p.x - x) + Math.abs(p.z - z) > 1e-6) return true;
         }
@@ -285,8 +290,31 @@ export function lowerBlock(index: TopIndex | undefined, spans: Spans, b: Buildin
  */
 export function topUnder(x: number, z: number, feet: number, tops: TopIndex | undefined): number {
   if (!tops) return -Infinity;
-  const top = topNear(x, z, 0, tops);
-  return top <= feet + STEP_UP ? top : -Infinity;
+  let best = -Infinity;
+  const seen = new Set<number[]>();
+  for (const [map, s] of [[tops.cells, tops.size], [tops.fine, FINE]] as const)
+    for (const { f, top } of map.get(cellKey(Math.floor(x / s), Math.floor(z / s))) ?? []) {
+      if (top <= best || seen.has(f)) continue;
+      seen.add(f);
+      if (!insideOrNear(f, x, z, 0)) continue;
+      // (each by itself: one over your head doesn't take away the one you're on)
+      const h = heightOn(f, x, z, top);
+      if (h <= feet + STEP_UP) best = Math.max(best, h);
+      else if (onSlope(f, x, z, feet, top)) best = Math.max(best, Math.min(h, feet + STEEP));
+    }
+  return best;
+}
+const SUNK = 1.2; // metres into a slope that a jump or a slow frame can put your feet, and still be on it
+const STEEP = 0.7; // metres over your feet at most that a slope too steep to step up is said to be: enough to stop you (walker.ts)
+/** Whether you're on the slope of `f` just beside (x, z), where it's too far up to step to: it's a steep bit ahead of
+ * you, not something over your head (that was no floor at all, and down through it you went). */
+function onSlope(f: number[], x: number, z: number, feet: number, top: number): boolean {
+  if (!hasRoof(f)) return false;
+  for (let k = 0; k < 8; k++) {
+    const px = x + 0.6 * Math.cos((k * Math.PI) / 4), pz = z + 0.6 * Math.sin((k * Math.PI) / 4);
+    if (insideOrNear(f, px, pz, 0) && heightOn(f, px, pz, top) <= feet + SUNK) return true;
+  }
+  return false;
 }
 
 /** How tall you are: a lintel higher than this over your feet, you walk under. */
@@ -332,9 +360,25 @@ export function moveBody(from: { x: number; z: number } | undefined, to: { x: nu
   const pass = (f: number[], x: number, z: number) => !blocks(f, x, z);
   const clear = (p: { x: number; z: number }) => !overlapsAny(p.x, p.z, radius * 0.98, index, blocks);
   const p = resolve(to.x, to.z, radius, index, pass);
-  if (!from || clear(p)) return p;
-  for (const q of [resolve(to.x, from.z, radius, index, pass), resolve(from.x, to.z, radius, index, pass)]) if (clear(q)) return q;
-  return clear(from) ? { ...from } : p;
+  // (up on a roof or a fallen side, a bit of it too steep ahead: you stop there, not out through its nearest wall)
+  const far = (q: { x: number; z: number }, x: number, z: number) => Math.hypot(q.x - x, q.z - z) > radius + 0.1;
+  const roof = from && !clear(to) && onRoof(from.x, from.z, feet, index, spans);
+  if (!from || (clear(p) && !(roof && far(p, to.x, to.z)))) return p;
+  for (const [x, z] of [[to.x, from.z], [from.x, to.z]]) {
+    const q = resolve(x, z, radius, index, pass);
+    if (clear(q) && !(roof && far(q, x, z))) return q;
+  }
+  return roof || clear(from) ? { ...from } : p;
+}
+
+/** Whether (x, z) is on a roof or a slope, or over one, your feet at `feet` (or a little way into it). */
+function onRoof(x: number, z: number, feet: number, index: ObstacleIndex, spans: Spans): boolean {
+  let on = false;
+  eachNear(index, x, z, x, z, new Set(), (f) => {
+    const s = on || !hasRoof(f) ? undefined : spans.get(f);
+    if (s && insideOrNear(f, x, z, 0) && heightOn(f, x, z, s.top) <= feet + SUNK) on = true;
+  });
+  return on;
 }
 
 export function topNear(x: number, z: number, radius: number, index: TopIndex): number {
@@ -346,7 +390,7 @@ export function topNear(x: number, z: number, radius: number, index: TopIndex): 
         for (const { f, top } of map.get(cellKey(cx, cz)) ?? []) {
           if (top <= best || seen.has(f)) continue;
           seen.add(f);
-          if (insideOrNear(f, x, z, radius)) best = Math.max(best, devastated(f[0], f[1]) ? rubbleTop(x, z) : heightOn(f, x, z, top));
+          if (insideOrNear(f, x, z, radius)) best = Math.max(best, heightOn(f, x, z, top));
         }
   return best;
 }

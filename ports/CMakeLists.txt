@@ -35,21 +35,26 @@ else()
 endif()
 
 add_library(core STATIC
-  core/src/app.cpp core/src/body.cpp core/src/dress.cpp core/src/geometry.cpp core/src/looks.cpp core/src/map.cpp core/src/mapshapes.cpp core/src/mixer.cpp core/src/pack.cpp core/src/plants.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/skirt.cpp core/src/tailor.cpp core/src/splash.cpp core/src/text.cpp core/src/underfoot.cpp
+  core/src/apart.cpp core/src/app.cpp core/src/blocks.cpp core/src/body.cpp core/src/cloudnoise.cpp core/src/clouds.cpp core/src/distant.cpp core/src/dress.cpp core/src/geometry.cpp core/src/lighter.cpp core/src/looks.cpp core/src/map.cpp core/src/mapfiles.cpp core/src/mapshapes.cpp core/src/mixer.cpp core/src/net.cpp core/src/onefile.cpp core/src/moverwalk.cpp core/src/pack.cpp core/src/people.cpp core/src/pictures.cpp core/src/plants.cpp core/src/postfx.cpp core/src/render.cpp core/src/script.cpp core/src/skirt.cpp core/src/tailor.cpp core/src/threads.cpp core/src/splash.cpp core/src/text.cpp core/src/together.cpp core/src/throng.cpp core/src/underfoot.cpp core/src/underpass.cpp
   ${GLAD_SOURCE})
 if(ARDUDWY_DESKTOP_GL)
   target_compile_definitions(core PUBLIC ARDUDWY_DESKTOP_GL)
 endif()
-# the web game's materials (photos and surface detail: src/world/materials.ts) drawn natively; the Switch
-# keeps its plain look until its quality setting can turn them down
-if(NINTENDO_SWITCH)
-  set(_looks OFF)
-else()
-  set(_looks ON)
-endif()
-option(ARDUDWY_LOOKS "Draw the world's photos and surface detail" ${_looks})
+# the web game's materials (photos and surface detail: src/world/materials.ts) drawn natively
+option(ARDUDWY_LOOKS "Draw the world's photos and surface detail" ON)
 if(ARDUDWY_LOOKS)
   target_compile_definitions(core PUBLIC ARDUDWY_LOOKS)
+endif()
+# a console's limits: less held in memory, fewer threads, and what's fetched kept as suits a card. On for the Switch; a
+# desktop build with it on is for trying them out
+if(NINTENDO_SWITCH)
+  set(_console ON)
+else()
+  set(_console OFF)
+endif()
+option(ARDUDWY_CONSOLE "Keep to a console's memory, cores and card" ${_console})
+if(ARDUDWY_CONSOLE)
+  target_compile_definitions(core PUBLIC ARDUDWY_CONSOLE)
 endif()
 target_include_directories(core PUBLIC core/src core/third_party core/third_party/glad/include)
 find_package(Threads REQUIRED)
@@ -66,6 +71,21 @@ else()
   set(_zlib ZLIB::ZLIB)
 endif()
 target_link_libraries(core PUBLIC glm::glm qjs Threads::Threads ${_zlib})
+# a map on a server (core/src/net.cpp): Windows' own WinHTTP; elsewhere libcurl, which a Mac has and Linux may. The
+# Switch's is devkitPro's (switch-curl), which asks through the console's own https, with the certificates it trusts
+if(WIN32)
+  target_link_libraries(core PUBLIC winhttp)
+elseif(NINTENDO_SWITCH)
+  find_library(SWITCH_CURL curl REQUIRED)
+  target_link_libraries(core PUBLIC ${SWITCH_CURL} nx ${_zlib} nx)
+  target_compile_definitions(core PRIVATE ARDUDWY_CURL)
+else()
+  find_package(CURL)
+  if(CURL_FOUND)
+    target_link_libraries(core PUBLIC CURL::libcurl)
+    target_compile_definitions(core PRIVATE ARDUDWY_CURL)
+  endif()
+endif()
 
 # SDL2: built from source and linked in on the desktops people download it for (macOS, Windows), so the
 # app needs nothing installed; the system's elsewhere (Linux, the Switch's devkitPro)
@@ -90,6 +110,17 @@ endif()
 # (the logic bundle, the font, the logo, the sounds and the world) goes beside it: see the install rules.
 add_executable(ardudwy MACOSX_BUNDLE WIN32 sdl/main.cpp sdl/audio.cpp sdl/fullspeed.cpp)
 target_link_libraries(ardudwy PRIVATE core)
+if(NINTENDO_SWITCH OR ARDUDWY_CONSOLE)
+  # (a newer build, put up while it's played: the launcher's own look at what the server has)
+  target_sources(ardudwy PRIVATE launcher/builds.cpp launcher/signed.cpp)
+endif()
+if(NINTENDO_SWITCH)
+  # the console's own malloc has one lock for every thread, and takes it several times a block: ours in its place
+  target_sources(ardudwy PRIVATE switch/heap.cpp core/src/fastheap.cpp)
+  foreach(_f malloc free calloc realloc memalign malloc_usable_size)
+    target_link_options(ardudwy PRIVATE "LINKER:--wrap=_${_f}_r")
+  endforeach()
+endif()
 if(ARDUDWY_BUNDLED_SDL)
   if(TARGET SDL2::SDL2main)
     target_link_libraries(ardudwy PRIVATE SDL2::SDL2main)
@@ -115,6 +146,21 @@ if(APPLE)
     BUILD_RPATH "@executable_path/../Frameworks" INSTALL_RPATH "@executable_path/../Frameworks")
 endif()
 
+# Windows: the logo inside the program, so it's what Explorer, the taskbar and the window show
+if(WIN32)
+  enable_language(RC)
+  find_program(NODE_PROGRAM node REQUIRED)
+  set(app_icon "${CMAKE_CURRENT_BINARY_DIR}/Annwn.ico")
+  set(icon_script "${CMAKE_CURRENT_SOURCE_DIR}/core/js/windowsIcon.ts")
+  set(icon_source "${CMAKE_CURRENT_SOURCE_DIR}/../public/logo.png")
+  add_custom_command(OUTPUT "${app_icon}"
+    COMMAND "${NODE_PROGRAM}" "${icon_script}" "${icon_source}" "${app_icon}"
+    DEPENDS "${icon_script}" "${icon_source}" VERBATIM)
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/Annwn.rc" "1 ICON \"${app_icon}\"\n")
+  set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/Annwn.rc" PROPERTIES OBJECT_DEPENDS "${app_icon}")
+  target_sources(ardudwy PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Annwn.rc")
+endif()
+
 # `cmake --install BUILD --component game --prefix OUT` lays out a playable copy (only the game: not the
 # libraries' own install rules): OUT/Annwn.app (macOS: the data in its
 # Contents/Resources) or OUT/Annwn/ (elsewhere: the data beside the program). The world isn't included
@@ -129,7 +175,7 @@ if(NOT NINTENDO_SWITCH)
     set(ARDUDWY_DATA_DIR Annwn)
   endif()
   install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/build/logic.js ${CMAKE_CURRENT_SOURCE_DIR}/core/assets/DejaVuSans-Bold.ttf
-          ${CMAKE_CURRENT_SOURCE_DIR}/../public/logo.png DESTINATION ${ARDUDWY_DATA_DIR} COMPONENT game)
+          ${CMAKE_CURRENT_SOURCE_DIR}/../public/logo.png ${CMAKE_CURRENT_SOURCE_DIR}/../public/goods.jpg DESTINATION ${ARDUDWY_DATA_DIR} COMPONENT game)
   install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../LICENSES DESTINATION ${ARDUDWY_DATA_DIR} COMPONENT game)
   install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/build/sounds DESTINATION ${ARDUDWY_DATA_DIR} COMPONENT game)
   install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/views.json DESTINATION ${ARDUDWY_DATA_DIR} COMPONENT game)  # the bench's reference views
@@ -138,9 +184,38 @@ if(NOT NINTENDO_SWITCH)
   endif()
 endif()
 
+# The launcher (ports/launcher): put on a machine once, it fetches the latest build of the game from the server, checks it and
+# starts it
+if(APPLE OR WIN32 OR NINTENDO_SWITCH)
+  set(_launcher_data ${CMAKE_CURRENT_BINARY_DIR}/launcher-data)
+  file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/core/assets/DejaVuSans-Bold.ttf ${CMAKE_CURRENT_SOURCE_DIR}/../public/logo.png DESTINATION ${_launcher_data})
+  add_executable(launcher MACOSX_BUNDLE WIN32 launcher/main.cpp launcher/builds.cpp launcher/signed.cpp)
+  get_target_property(_sdl_with ardudwy LINK_LIBRARIES)
+  target_link_libraries(launcher PRIVATE ${_sdl_with})
+  get_target_property(_sdl_at ardudwy INCLUDE_DIRECTORIES)
+  if(_sdl_at)
+    target_include_directories(launcher PRIVATE ${_sdl_at})
+  endif()
+  if(APPLE)
+    set(_launcher_files "${app_icon}" ${_launcher_data}/DejaVuSans-Bold.ttf ${_launcher_data}/logo.png)
+    set_source_files_properties(${_launcher_files} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    target_sources(launcher PRIVATE ${_launcher_files})
+    set_target_properties(launcher PROPERTIES OUTPUT_NAME "Annwn Launcher" MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/launcher/Info.plist)
+    install(TARGETS launcher BUNDLE DESTINATION . COMPONENT launcher)
+  elseif(WIN32)
+    target_sources(launcher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Annwn.rc")
+    set_target_properties(launcher PROPERTIES OUTPUT_NAME "Annwn Launcher")
+    install(TARGETS launcher RUNTIME DESTINATION launcher COMPONENT launcher)
+    install(DIRECTORY ${_launcher_data}/ DESTINATION launcher COMPONENT launcher)  # (put inside it: server/onefile.ts)
+  endif()
+endif()
+
 if(NINTENDO_SWITCH)
   # the logic bundle and the logo go inside the .nro (romfs:/); the world data is on the SD card
   target_link_libraries(ardudwy PRIVATE EGL glapi drm_nouveau)
   nx_generate_nacp(ardudwy.nacp NAME "Annwn" AUTHOR "Arawn-Davies" VERSION "0.1.0")
   nx_create_nro(ardudwy NACP ardudwy.nacp ICON ${CMAKE_CURRENT_SOURCE_DIR}/switch/icon.jpg ROMFS ${ROMFS_DIR})
+  target_link_libraries(launcher PRIVATE EGL glapi drm_nouveau)
+  target_link_options(launcher PRIVATE LINKER:-u,inflateInit2_,-u,zlibVersion)  # (zlib comes before curl, which is all that uses it here)
+  nx_create_nro(launcher NACP ardudwy.nacp ICON ${CMAKE_CURRENT_SOURCE_DIR}/switch/icon.jpg ROMFS ${_launcher_data})
 endif()

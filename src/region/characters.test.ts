@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { dewi as DEWI } from "../../regions/gogledd-cymru/content/dewi";
 import type { Actor } from "../npc/behaviour";
 import { mapMarkers } from "../ui/mapMarkers";
-import { characterAttacks, makeCharacter, steerCharacter } from "./characters";
+import { characterAttacks, makeCharacter, raiseCharacters, steerCharacter } from "./characters";
 import type { Character } from "./api";
 
 // Dewi, Gogledd Cymru's: the character the engine was first written for
@@ -121,6 +121,24 @@ test("Dewi starts at the castle when he's given the paths", async () => {
   ]);
   const at = pedestrianPose(makeDewi({ from: g.find(-700, -500)!, to: g.find(-600, -500)!, t: 0, speed: 1, seed: 3, health: 100 }, g), g);
   expect(Math.hypot(at.x - 2, at.z - 7)).toBeLessThan(40);
+});
+
+test("/rebuild brings a character back from the dead, near where they fell, and nobody else", async () => {
+  const { buildWalkGraph, pedestrianPose } = await import("../npc/pedestrians");
+  const g = buildWalkGraph([
+    { id: "1:0", kind: "footway", width: 1, points: [0, 0, 0, 40] },
+    { id: "2:0", kind: "footway", width: 1, points: [-700, -500, -600, -500] },
+  ]);
+  const down = () => ({ x: -640, z: -495, heading: 0, elapsed: 3, lasts: Infinity });
+  const other = { ...someone(), health: 0, down: down() } as Actor;
+  const d = { ...makeDewi(someone(), g), health: 0, mood: "fight", moodLeft: 9, down: down() } as Actor;
+  expect(raiseCharacters([1], [other, d], g)).toBe(1);
+  expect(d).toMatchObject({ health: 100, scale: 2, speed: DEWI.speed });
+  expect(d.down ?? d.mood ?? d.free).toBeUndefined();
+  const at = pedestrianPose(d, g);
+  expect(Math.hypot(at.x + 640, at.z + 495)).toBeLessThan(70);
+  expect(other.down).toBeDefined();
+  expect(raiseCharacters([1], [other, d], g)).toBe(0);
 });
 
 test("a character keeps to each haunt for its stay, in turn", () => {

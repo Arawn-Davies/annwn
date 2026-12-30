@@ -1,10 +1,12 @@
 import { isRuined } from "./ruins";
-import { type Wall, fitOut, holdOffWalls } from "./fitout";
+import { type Solid, type Wall, fitOut, holdOffSolids, holdOffWalls } from "./fitout";
+import { keepWaysOpen } from "./roomWays";
 import { FINISH } from "./shopRooms";
 import { useOf } from "./usage";
 import { WALKER_RADIUS } from "../player/walker";
 import { around, spatialCells } from "./spatialCells";
 import * as THREE from "three";
+import { clearInside } from "./roomLight";
 import { type Building, gardenEntrance, rectangleOf, roofOf } from "./buildings";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RECESS } from "./buildings";
@@ -40,28 +42,16 @@ function inside(poly: Pt[], x: number, z: number): boolean {
   return hit;
 }
 
-/** The wall nearest (x, z): the closest point on it and the unit normal pointing into the building. */
-/** Whether (x, z) is inside the footprint and `off` metres clear of its walls (asked thousands of times a building). */
-function clearInside(p: number[], x: number, z: number, off: number): boolean {
-  let within = false;
-  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
-    const ax = p[j], az = p[j + 1], ex = p[i] - ax, ez = p[i + 1] - az, qx = x - ax, qz = z - az;
-    if (az > z !== p[i + 1] > z && qx < (ex * qz) / ez) within = !within;
-    const t = Math.max(0, Math.min(1, (qx * ex + qz * ez) / (ex * ex + ez * ez || 1)));
-    const dx = qx - ex * t, dz = qz - ez * t;
-    if (dx * dx + dz * dz < off * off) return false;
-  }
-  return within;
-}
-
-/** `keepInside`, and off the walls between the rooms (\`plan.walls\`). */
-export function keepInRoom(x: number, z: number, radius: number, points: number[], walls: Wall[] | undefined): Pt {
-  const held = keepInside(x, z, radius, points);
+/** `keepInside`, and off the walls between the rooms (`plan.walls`), and off what stands in them (`plan.solids`, for feet at `y`; a camera only off what's \`taller\`). */
+export function keepInRoom(x: number, z: number, radius: number, points: number[], walls: Wall[] | undefined, solids?: Solid[], y = 0, taller?: number): Pt {
+  const clear = solids?.length ? holdOffSolids(x, z, radius, solids, y, taller) : { x, z };
+  const held = keepInside(clear.x, clear.z, radius, points);
   if (!walls?.length) return held;
   const off = holdOffWalls(held.x, held.z, radius, walls);
   return off.x === held.x && off.z === held.z ? held : keepInside(off.x, off.z, radius, points);
 }
 
+/** The wall nearest (x, z): the closest point on it and the unit normal pointing into the building. */
 function nearestWall(poly: Pt[], x: number, z: number) {
   let best = { qx: 0, qz: 0, d: Infinity, nx: 0, nz: 0 };
   for (let i = 0; i < poly.length; i++) {
@@ -230,12 +220,12 @@ export type Spots = { bar?: { x: number; z: number; yaw: number }; tables: { x: 
  * The rooms inside a building, in world coordinates: a floor and ceiling per
  * storey with a stairwell, the stairs, walls lined just inside the outer ones
  * with the same windows and door as the outside, furniture and lights.
- * `room.userData.plan` holds the floors and stairs, `room.userData.spots` where people go.
+ * `opts.real` (ERYRI): what stands in it is solid, and the shops have printed goods. `room.userData.plan` holds the floors and stairs, `room.userData.spots` where people go.
  */
 export function buildInterior(
   b: Building,
   groundHeight: (x: number, z: number) => number = () => b.base,
-  opts: { lights?: boolean } = {},
+  opts: { lights?: boolean; real?: boolean } = {},
 ): THREE.Group {
   const room = new THREE.Group();
   room.name = `interior:${b.id}`;
@@ -522,8 +512,20 @@ export function buildInterior(
       clear,
       doors: [b.door, rear].flatMap((d) => (d ? [{ x: d[0], z: d[1] }] : [])),
       windows: layout.windows.map((w) => ({ x: w.x, z: w.z, w: w.w })),
-    }, floors, floors.map((y, k) => (k === plan.storeys - 1 ? ceilY : y + STOREY - 0.05)), b.id % 97);
+    }, floors, floors.map((y, k) => (k === plan.storeys - 1 ? ceilY : y + STOREY - 0.05)), b.id % 97, opts.real);
     plan.walls = fitted.walls;
+    if (opts.real) {
+      const st = plan.stairs, ends = [b.door ? entryPoint(b) : null, rear ? entryPoint({ ...b, door: rear }) : null].flatMap((p) => (p ? [{ ...p, y: floorY }] : []));
+      // (the stairs: a step off either end)
+      if (st) for (const y of floors) for (const along of [-0.35, st.run + 0.35]) if ((along < 0 ? y < floors[floors.length - 1] : y > floorY)) ends.push({ x: st.x + st.ux * along, z: st.z + st.uz * along, y });
+      plan.solids = keepWaysOpen(fitted.solids, floors, {
+        open: (x, z) => clearInside(b.points, x, z, WALKER_RADIUS + LINING),
+        walls: fitted.walls, points: b.points, ends, radius: WALKER_RADIUS,
+        staff: fitted.people.filter((p) => p.role && p.role !== "customer" && p.role !== "seated" && p.role !== "floor"),
+      });
+    }
+    // (nobody stood in a set of shelves; whoever's sat has the seat under them)
+    if (plan.solids) fitted.people = fitted.people.map((p) => (p.seat !== undefined ? p : { ...p, ...keepInRoom(p.x, p.z, 0.3, b.points, fitted.walls, plan.solids, floorY) }));
     if (fitted.meshes.length) room.add(...fitted.meshes);
     room.userData.lights = fitted.lamps;
     room.userData.spots = { tables: fitted.tables, ...(fitted.bar ? { bar: fitted.bar } : {}) } satisfies Spots;

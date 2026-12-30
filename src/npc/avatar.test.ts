@@ -2,8 +2,10 @@ import { expect, test } from "vitest";
 import * as T from "three";
 import { appearanceFrom, characterMenu, choices, defaults, fabric, outfits } from "./appearance";
 import { dressFigures, driverDetail } from "./avatar";
+import { handsJob } from "./handSkin";
+import { finish } from "../shared/slices";
 import { buildHumanFigure } from "./human";
-import { BONE_COUNT, HIP } from "./body";
+import { BONE_COUNT, HIP, bodyForm } from "./body";
 import { bodyPoints, inColour, most } from "./testPoints";
 import { portraitMesh } from "./portraitMesh";
 import { createMenuModel } from "../ui/menuModel";
@@ -47,7 +49,10 @@ test("every wardrobe choice builds finite indexed geometry and keeps joints and 
     expect(!!figure.group.getObjectByName("skirt"),`${look.top}, ${look.legs}, ${look.outerwear}`).toBe(look.legs.endsWith("skirt") || ["Raincoat","Wool coat"].includes(["Automatic","None"].includes(look.outerwear) ? look.top : look.outerwear));
     // One figure's worth, drawn close up. The driver's cheaper head has its own ceiling below.
     expect(tris).toBeGreaterThan(80000);
-    expect(tris).toBeLessThan(160000);
+    // (yours has finer hands than anyone else's, handSkin.ts: what they add has a ceiling of its own)
+    const form = bodyForm(look.sex, look.build), [others, yours] = [false, true].map((fine) => finish(handsJob(form, fine)).faces.length / 3);
+    expect(yours - others).toBeLessThan(40000);
+    expect(tris - (yours - others)).toBeLessThan(160000);
   }
 }, 60000);
 test("editor rotates, previews changes, supports undo, and saves a validated appearance", () => {

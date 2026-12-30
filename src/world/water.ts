@@ -75,7 +75,7 @@ export function buildWaterGeometry(water: Water[], lift: number): THREE.BufferGe
 }
 
 /** The water bodies, each with its bounding box (checked first: cheap), for waterSurface. */
-export type WaterIndex = { w: Water; x0: number; z0: number; x1: number; z1: number }[];
+export type WaterIndex = { w: Water; x0: number; z0: number; x1: number; z1: number; bands?: Bands[] }[];
 
 export function indexWater(water: Water[]): WaterIndex {
   return water.map((w) => {
@@ -90,10 +90,29 @@ export function indexWater(water: Water[]): WaterIndex {
   });
 }
 
-function inRing(pts: number[], x: number, z: number): boolean {
-  let c = false;
+/** An outline's sides ([x, z, x, z] each, the end first) by the bands of z they cross. A river's has thousands of
+ * corners, and going through them all took a tenth of a millisecond for each place asked about. */
+type Bands = { z0: number; size: number; sides: number[][] };
+function bandsOf(pts: number[]): Bands {
+  let z0 = Infinity, z1 = -Infinity;
+  for (let i = 1; i < pts.length; i += 2) (z0 = Math.min(z0, pts[i])), (z1 = Math.max(z1, pts[i]));
+  const n = Math.max(1, Math.min(512, pts.length >> 4)), size = (z1 - z0) / n || 1;
+  const sides: number[][] = Array.from({ length: n }, () => []);
+  const band = (z: number) => Math.min(n - 1, Math.floor((z - z0) / size));
   for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) {
     const xi = pts[i], zi = pts[i + 1], xj = pts[j], zj = pts[j + 1];
+    if (zi === zj) continue; // (level: never crossed)
+    for (let k = band(Math.min(zi, zj)); k <= band(Math.max(zi, zj)); k++) sides[k].push(xi, zi, xj, zj);
+  }
+  return { z0, size, sides };
+}
+
+function inRing({ z0, size, sides }: Bands, x: number, z: number): boolean {
+  if (z < z0) return false;
+  const s = sides[Math.min(sides.length - 1, Math.floor((z - z0) / size))];
+  let c = false;
+  for (let i = 0; i < s.length; i += 4) {
+    const xi = s[i], zi = s[i + 1], xj = s[i + 2], zj = s[i + 3];
     if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
   }
   return c;
@@ -114,7 +133,9 @@ export function waterSurface(x: number, z: number, ground: number, sea: number, 
   if (ground < sea) return sea;
   for (const b of nearbyWater(index, x, z)) {
     if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) continue;
-    if (!inRing(b.w.points, x, z) || (b.w.holes ?? []).some((h) => inRing(h, x, z)) || ground > b.w.level + WATER_LIFT) continue; // (wet only where it's drawn)
+    if (ground > b.w.level + WATER_LIFT) continue; // (wet only where it's drawn)
+    const [outline, ...islands] = (b.bands ??= [b.w.points, ...(b.w.holes ?? [])].map(bandsOf));
+    if (!inRing(outline, x, z) || islands.some((h) => inRing(h, x, z))) continue;
     return b.w.level;
   }
   return undefined;

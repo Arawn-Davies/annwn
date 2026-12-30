@@ -60,9 +60,12 @@ Leicester. Drive it, fly it, take the train or a boat, or just wander about.
 |---|---|
 | Browser | the whole joined map |
 | macOS app | the whole joined map, and the fastest way to play |
-| Switch (homebrew) | the same game code; not yet tried on a console with the newest maps, buildings and figures ([details](ports/switch/README.md)) |
+| Switch (homebrew) | the same game code and the same map, streamed from a server, with the others who're on it; not yet tried on a console as it is now ([details](ports/switch/README.md)) |
 | Windows | the native game, with the whole joined map; built in Docker and started on Windows by CI. Nothing is packaged to download yet ([build it](docs/building.md#the-native-game-on-windows)) |
 | Linux | the native code builds in Docker; nothing is packaged |
+
+**For a friend:** with a [server of your own](server/README.md), they get one file for Windows or a small Mac app, the map
+comes as they go, and you're in each other's world.
 
 ## Play it
 
@@ -107,6 +110,7 @@ Every control, for each vehicle, is in [docs/controls.md](docs/controls.md) and 
 - [Building and running](docs/building.md): setup on each platform and the data pipeline.
 - [Data sources](docs/data-sources.md): where every piece of the world comes from.
 - [Native ports](ports/README.md): the desktop app and the Switch, and how they share the web game's code.
+- [The server](server/README.md): the map for friends who don't have it, and playing together.
 - [Incremental builds](ports/INCREMENTAL.md): what gets rebuilt when something changes.
 - [Handoff](docs/handoff.md): where the project stands, how it's put together, and what's next.
 - [Roadmap](docs/superpowers/specs/2026-12-15-regions-toolkit-roadmap.md): the regions, done and to come.
@@ -128,7 +132,8 @@ The code is MIT licensed (see [LICENSE](LICENSE)). The data keeps its own licenc
   snapshots in `regions/*/osm/` and the roads, buildings, water and vegetation generated from them are
   ODbL data.
 - Photographed surfaces are CC0, from ambientCG and Poly Haven (see `public/textures/README.md`).
-- The player's body, head and hands are derived from MakeHuman's CC0 mesh (see `LICENSES/MakeHuman.md`).
+- The player's body, head and hands are derived from MakeHuman's CC0 mesh (see `LICENSES/MakeHuman.md`), and the
+  hands' skin from Godot XR Tools' CC0 hands (see `LICENSES/godot-xr-hands.md`).
 
 Sources, licences and checksums for every dataset are in each region's `sources.toml`. A few of the
 pubs have made-up names.

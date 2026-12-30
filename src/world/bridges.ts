@@ -156,17 +156,20 @@ function* indexedJob(segments: Segment[]): Job<Bridges> {
   return { segments, cells, cell: CELL };
 }
 
-const lastCell = new WeakMap<Bridges, { i: number; j: number; list: Bridges["cells"] extends Map<string, infer L> ? L | undefined : never }>();
+/** The last few squares asked for, with each lot of bridges: SQUARES places, a square always in the same one. */
+const SQUARES = 64;
+const lately = new WeakMap<Bridges, { i: Int32Array; j: Int32Array; asked: Uint8Array; list: (Segment[] | undefined)[] }>();
 
 /** The deck's height at (x, z), or undefined off every bridge. */
 export function deckAt(b: Bridges, x: number, z: number): number | undefined {
-  // (the cell asked for last, kept with the bridges: asked along a line or over a grid it's nearly always the same one,
-  // and its key made of text each time was a sixth of the whole native bake)
-  const i = Math.floor(x / b.cell), j = Math.floor(z / b.cell);
-  let at = lastCell.get(b);
-  if (!at) lastCell.set(b, (at = { i: NaN, j: NaN, list: undefined }));
-  if (at.i !== i || at.j !== j) (at.i = i), (at.j = j), (at.list = b.cells.get(`${i}_${j}`));
-  const list = at.list;
+  // (the squares asked for lately, kept with the bridges: along a line or over a grid it's nearly always the same one, and
+  // for a street full of people the same few. A key made of text each time was a sixth of the whole native bake)
+  if (!b.segments.length) return undefined;
+  const i = Math.floor(x / b.cell), j = Math.floor(z / b.cell), k = (i * 5 + j * 11) & (SQUARES - 1);
+  let at = lately.get(b);
+  if (!at) lately.set(b, (at = { i: new Int32Array(SQUARES), j: new Int32Array(SQUARES), asked: new Uint8Array(SQUARES), list: new Array(SQUARES).fill(undefined) }));
+  if (!at.asked[k] || at.i[k] !== i || at.j[k] !== j) (at.asked[k] = 1), (at.i[k] = i), (at.j[k] = j), (at.list[k] = b.cells.get(`${i}_${j}`));
+  const list = at.list[k];
   if (!list) return undefined;
   let best: number | undefined;
   let bestD = Infinity;

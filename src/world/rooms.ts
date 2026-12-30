@@ -1,14 +1,18 @@
 import { isRuined } from "./ruins";
 import type * as THREE from "three";
 import { PUBS, planVisit } from "../items/pubs";
-import { buildHumanFigure } from "../npc/human";
+import type { buildHumanFigure } from "../npc/human";
+import { cheersAt } from "../npc/dialogue";
+import { customerLook, staffLook } from "../npc/looks";
+import type { RoomPeople, RoomPerson, RoomPlace } from "../npc/roomPeople";
 import { type Building, isCanopy } from "./buildings";
 import { type Spots, buildInterior } from "./interiors";
+import { roomFinish, roomLight } from "./roomLight";
 import type { Plan } from "./storeys";
 import { calledOf, speakerIn, useOf } from "./usage";
 
 /** Someone inside a building you can talk to. */
-export type Occupant = { figure: ReturnType<typeof buildHumanFigure>; speaker: "resident" | "worker" | "regular"; seed: number };
+export type Occupant = RoomPerson & { speaker: "resident" | "worker" | "regular"; seed: number };
 /** A visit to a pub: when its glass gets dropped, the crowd, the bar. */
 export type PubVisit = { name: string; dropAt?: number; since: number; dropped: boolean; crowd: ReturnType<typeof buildHumanFigure>[]; bar?: Spots["bar"] };
 
@@ -40,55 +44,37 @@ export function pubNamesOf(buildings: Building[]): Map<number, string> {
 }
 
 /**
- * Inside building `b`: its rooms, and who's there. A pub has its barman behind the bar and the regulars
- * at the tables and the bar; a home one or two people (some are empty) and a workplace one, facing the
- * door as you come in. `now` is in seconds. Shared by the web game and the native ports.
+ * Inside building `b`: its rooms, and who's there (`folk`): where whoever fitted it out put them
+ * (`room.userData.people`, by what they're there for), or else a barman and regulars in a pub, one or two at home
+ * (some are empty) and whoever's at work, facing the door as you come in. `now` is in seconds. Shared by the web game and the native ports.
  */
-export function furnishRoom(b: Building, ground: (x: number, z: number) => number, pubName: string | undefined, now: number, random = Math.random) {
-  const room: THREE.Object3D = buildInterior(b, ground, { lights: false });
+export function furnishRoom(b: Building, ground: (x: number, z: number) => number, pubName: string | undefined, now: number, folk: RoomPeople, random = Math.random, real = false) {
+  const room: THREE.Object3D = buildInterior(b, ground, { lights: false, real });
   const plan = room.userData.plan as Plan;
-  const people: Occupant[] = [];
-  let pub: PubVisit | undefined;
-  if (pubName) {
-    // the barman behind the bar, and the regulars at the tables and the bar
-    const spots = room.userData.spots as Spots;
-    const crowd: ReturnType<typeof buildHumanFigure>[] = [];
-    const put = (seed: number, x: number, z: number, yaw: number) => {
-      const f = buildHumanFigure(seed);
-      f.group.position.set(x, plan.floor0, z);
-      f.group.rotation.y = yaw;
-      f.group.traverse((o) => (o.castShadow = true));
-      room.add(f.group);
-      crowd.push(f);
-    };
-    if (spots.bar) put(b.id % 997, spots.bar.x, spots.bar.z, spots.bar.yaw);
-    spots.tables.forEach((t, i) => {
-      put(b.id + i * 31, t.x + 0.7, t.z, Math.PI / 2);
-      if (i % 2 === 0) put(b.id + i * 57, t.x - 0.7, t.z, -Math.PI / 2);
-    });
-    pub = { name: pubName, ...planVisit(random), since: now, dropped: false, crowd, bar: spots.bar };
-    // the barman works; everyone else is a regular with a story or two
-    crowd.forEach((f, i) => people.push({ figure: f, speaker: i === 0 && spots.bar ? "worker" : "regular", seed: b.id + i * 13 }));
-  } else {
-    // at home, or at work: one or two people, facing the door as you come in
-    const speaker = speakerIn(useOf(b));
-    const places = (room.userData.people as { x: number; z: number }[] | undefined) ?? [];
-    const n = speaker === "resident" ? b.id % 3 : speaker ? 3 : 0; // some houses are empty; at work, whoever there's a place for
-    places.slice(0, n).forEach((pl, i) => {
-      const f = buildHumanFigure(b.id * 7 + i);
-      const door = b.door ?? [pl.x, pl.z];
-      f.group.position.set(pl.x, plan.floor0, pl.z);
-      f.group.rotation.y = Math.atan2(-(door[0] - pl.x), -(door[1] - pl.z));
-      f.group.traverse((o) => (o.castShadow = true));
-      room.add(f.group);
-      people.push({ figure: f, speaker: speaker!, seed: b.id + i * 13 });
-    });
-  }
+  const light = roomLight(b, room, plan, ground);
+  roomFinish(room, light);
+  const use = useOf(b), speaker = speakerIn(use), door = b.door;
+  const toDoor = (p: { x: number; z: number }) => (door ? Math.atan2(-(door[0] - p.x), -(door[1] - p.z)) : 0);
+  const given = ((room.userData.people as Partial<RoomPlace>[] | undefined) ?? []) as (Partial<RoomPlace> & { x: number; z: number })[];
+  const spots = room.userData.spots as Spots;
+  // a shop or a pub that's been fitted out says who's in it; at home there may be nobody, or one or two; anywhere else, whoever's at work
+  const n = given.some((p) => p.role) ? given.length : speaker === "resident" ? b.id % 3 : speaker ? 3 : 0;
+  const places: RoomPlace[] = given.slice(0, n).map((p) => ({ x: p.x, z: p.z, yaw: p.yaw ?? toDoor(p), role: p.role ?? "floor", seat: p.seat }));
+  // staff in what they wear to work there; anyone else as they'd be in the street, no two the same till there's ten
+  let staff = 0, others = 0;
+  const people: Occupant[] = places.map((place, i) => {
+    const visiting = place.role === "customer" || place.role === "seated", works = !visiting && speaker !== "resident";
+    const look = works ? staffLook(use, b.id + staff++) : customerLook((b.id % 10) + 3 * others++);
+    const one = folk.person(look, place, plan.floor0);
+    room.add(one.figure.group);
+    return { ...one, speaker: works ? "worker" : speaker === "resident" ? "resident" : "regular", seed: b.id + i * 13 };
+  });
+  const pub: PubVisit | undefined = pubName ? { name: pubName, ...planVisit(random), since: now, dropped: false, crowd: people.map((o) => o.figure), bar: spots.bar } : undefined;
   /** What you're told as you go in. */
   const arrival = pubName
     ? `${pubName} · C to order · E to leave`
     : `${calledOf(b)}${plan.storeys > 1 ? ` · ${plan.storeys} floors` : ""} · E to leave`;
-  return { room, plan, people, pub, arrival };
+  return { room, plan, people, pub, arrival, light };
 }
 
 /** Pounds for a round for the whole pub. */
@@ -123,7 +109,7 @@ export function indoorAct(
       d.wallet.cash -= ROUND_COST;
       d.pub?.crowd.forEach((f) => f.cheer(true));
       d.later(() => d.pub?.crowd.forEach((f) => f.cheer(false)), 3000);
-      d.say(`Round bought · £${ROUND_COST} · "Iechyd da!"`);
+      d.say(`Round bought · £${ROUND_COST} · "${cheersAt(who.figure.group.position)}"`);
     } else d.say(`"That's £${ROUND_COST} for a round, butt. You're short."`);
   }
 }

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { gameMenu, gameWallet, preset, saveGames } from "./saveGames";
 import { createMenuModel } from "../ui/menuModel";
-import { saveKey } from "../save";
+import { parseSave, saveKey, savedIn } from "../save";
 import { REGION_KEY } from "../region/active";
 const cy = "gogledd-cymru", le = "leicestershire";
 function disk() {
@@ -102,4 +102,44 @@ test("Load Game opens the region the game was in, not the one it began in", () =
   expect(on.list()[0].region).toBe(le);
   on.load(on.list()[0]);
   expect(d.getItem(REGION_KEY)).toBe(le);
+});
+
+test("the island is offered where it's installed, and its games are kept as its own", () => {
+  const isle = "avalon", d = disk(), games = saveGames(cy, d);
+  const named = (installed: string[]) => {
+    const m = createMenuModel();
+    gameMenu(m, games, () => true, () => games.rules, () => {}, (r) => installed.includes(r));
+    m.show("creative");
+    return m.pages.get("creative")!.items.map((i) => i.text());
+  };
+  expect(named([cy, le])).not.toContain("Avalon Island");
+  expect(named([cy, isle])).toContain("Avalon Island");
+  expect(named([cy, isle]).slice(0, 3)).toEqual(["Cymru", "Leicestershire", "Avalon Island"]);
+  const begin = (installed: string[]) => {
+    const m = createMenuModel();
+    gameMenu(m, games, () => true, () => games.rules, () => {}, (r) => installed.includes(r));
+    m.show("new");
+    return m.pages.get("new")!.items.map((i) => i.text());
+  };
+  expect(begin([cy, le, isle])).toContain("Survival · Leicestershire");
+  expect(begin([isle])).toContain("Survival · Avalon Island"); // (the offline game: the island alone)
+  expect(begin([isle])).not.toContain("Survival · Leicestershire");
+  games.start(isle, "Creative");
+  const there = saveGames(isle, d);
+  d.setItem(there.key, at(7, isle));
+  expect(saveGames(isle, d).current()).toMatchObject({ cash: 7, region: isle });
+  expect(saveGames(cy, d).list()[0].region).toBe(isle);
+});
+
+test("a game left on the island under its old name still opens, afresh on the one there is now, and hides no other", () => {
+  const d = disk();
+  const slot = (key: string, region: string) => ({ key, region, mode: "Creative", manual: false, created: Number(key.split(".")[2]) });
+  d.setItem("ardudwy-games-v1", JSON.stringify({ active: "ardudwy.game.2", slots: [slot("ardudwy.game.1", cy), slot("ardudwy.game.2", "afallon")] }));
+  d.setItem("ardudwy.game.1", at(1));
+  d.setItem("ardudwy.game.2", at(9, "afallon"));
+  const games = saveGames("avalon", d);
+  expect(games.list().map((s) => s.region)).toEqual([cy, "avalon"]);
+  const { state, here } = savedIn(parseSave(d.getItem("ardudwy.game.2"))!, "avalon");
+  expect(here).toBe(false); // (where you stood is open sea now)
+  expect(state).toMatchObject({ cash: 9, region: "avalon", mode: "walk" });
 });

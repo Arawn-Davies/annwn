@@ -5,13 +5,15 @@ import type { Actor } from "../npc/behaviour";
 import { buildWalkGraph } from "../npc/pedestrians";
 import { buildDriveGraph } from "../npc/traffic";
 import { type ObstacleIndex, buildObstacleIndex } from "../world/obstacles";
+import { BURNS } from "./ablaze";
 import { createCombat } from "./session";
 import { CRIME } from "./wanted";
 
 const graph = buildWalkGraph([{ id: "1:0", kind: "footway", width: 1, points: [0, 0, 0, -100] }]);
 
 /** A session with you at the origin, looking straight up, and one bystander 10 m off. */
-const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex) => {
+const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex, muzzle?: () => THREE.Vector3 | undefined) => {
+  const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
   camera.position.set(0, 1.6, 0);
   camera.lookAt(0, 100, -0.001);
@@ -25,7 +27,8 @@ const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex) => {
   const combat = createCombat({
     shotDown: (at) => wrecks.push({ ...at }),
     launch: (kind) => launched.push(kind),
-    scene: new THREE.Scene(),
+    scene,
+    muzzle,
     camera,
     actors,
     graph,
@@ -38,7 +41,7 @@ const setup = (mode: "walk" | "drive" = "walk", solids?: ObstacleIndex) => {
     sound: (name) => sounds.push(name),
     wasted: (_cause, comeRound) => (wasted = comeRound),
   });
-  return { combat, camera, actors, wrecks, messages, sounds, launched, comeRound: () => wasted?.() };
+  return { combat, scene, camera, actors, wrecks, messages, sounds, launched, comeRound: () => wasted?.() };
 };
 
 test("one shotgun blast is one crime, not one a pellet", () => {
@@ -647,4 +650,160 @@ test("a bullet in a vehicle marks it, harms it and is heard, and goes no further
   expect(holes).toEqual([[true, 1, true]]);
   expect(sounds).toEqual(["pistol", "bump"]);
   expect(victim.health).toBe(100);
+});
+
+test("a shot's seen leaving the end of the barrel, not your middle; and with no gun to be seen, from about where it'd be", () => {
+  const start = (muzzle?: () => THREE.Vector3 | undefined) => {
+    const { combat, scene, camera } = setup("walk", undefined, muzzle);
+    camera.lookAt(0, 1.6, -100);
+    camera.updateMatrixWorld();
+    combat.give("pistol");
+    combat.equip("pistol");
+    combat.attack(10);
+    combat.update(0.001, 10.001);
+    const bullets = scene.getObjectByName("bullets") as THREE.InstancedMesh, m = new THREE.Matrix4();
+    expect(bullets.count).toBe(1);
+    bullets.getMatrixAt(0, m);
+    return new THREE.Vector3().setFromMatrixPosition(m);
+  };
+  const barrel = new THREE.Vector3(0.21, 1.52, -0.83);
+  expect(start(() => barrel).distanceTo(barrel)).toBeLessThan(0.4);
+  expect(Math.abs(start(() => barrel).y - 1.52)).toBeLessThan(0.03);
+  expect(start(() => new THREE.Vector3(50, 0, 0)).length()).toBeLessThan(3); // (a gun left somewhere else isn't yours)
+  expect(start().length()).toBeLessThan(3);
+});
+
+/** A session where the water's wherever `wet` says (its surface at 0.5), you where `me` is, and every fire there is kept. */
+const fireside = (wet: (x: number, z: number) => boolean = () => false, inFire?: (at: { x: number; y: number; z: number }) => boolean, mode = () => "walk" as "walk" | "drive") => {
+  const me = { x: 0, y: 0, z: 0 }, messages: string[] = [], causes: string[] = [], shown: { left: number }[] = [];
+  const bystander: Actor = { from: graph.find(0, 0)!, to: graph.find(0, -100)!, t: 0.1, speed: 0, seed: 3, health: 100 };
+  const combat = createCombat({
+    scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), actors: [bystander], graph, crowd: { capacity: 20, dress() {} }, groundHeight: () => 0, obstacles: () => undefined,
+    controls: { mode, player: () => me, heading: () => 0, car: () => undefined, respawn() {} },
+    respawnAt: () => ({ x: 0, z: 0, name: "Harlech" }), message: (t) => messages.push(t), wasted: (cause) => causes.push(cause), inFire,
+    water: (x, z) => (wet(x, z) ? 0.5 : undefined),
+    blaze: (at, left, was) => Object.assign(was ?? (shown.push({ left }), shown.at(-1)!), { ...at, left, until: left }) as never,
+  });
+  let now = 1;
+  const run = (seconds: number, each: () => void = () => {}) => {
+    for (let k = 0; k < Math.round(seconds * 30); k++) each(), combat.update(1 / 30, (now += 1 / 30));
+  };
+  const at = () => bystander.down ?? bystander.free ?? { x: 0, z: -10 };
+  /** The flames kept on them, 14 of them a second. */
+  let due = 0;
+  const flame = () => {
+    if (now < due) return;
+    due = now + 0.07;
+    combat.scorch({ x: at().x, y: 1.1, z: at().z }, now);
+  };
+  return { combat, me, bystander, messages, causes, shown, run, flame, at };
+};
+
+test("a flamethrower sets someone alight: a touch of it doesn't kill them, and they burn out", () => {
+  const { combat, bystander, run, flame, shown } = fireside();
+  flame();
+  expect(bystander.health).toBeGreaterThan(95);
+  expect(bystander.alight).toBeTruthy();
+  expect(bystander.mood).toBe("flee");
+  run(2);
+  expect(bystander.health).toBeLessThan(90);
+  expect(shown.length).toBe(1);
+  run(BURNS.lasts);
+  expect(bystander.alight).toBeUndefined();
+  expect(shown[0].left).toBeLessThanOrEqual(0);
+  expect(bystander.down).toBeUndefined();
+  expect(bystander.health).toBeGreaterThan(30);
+  const left = bystander.health;
+  run(2);
+  expect(bystander.health).toBe(left);
+  expect(combat.view().wanted).toBeGreaterThan(0);
+});
+
+test("kept in the flames they die of it, in some seconds and not at once; and that's a killing", () => {
+  const { combat, bystander, run, flame } = fireside();
+  run(2, flame);
+  expect(bystander.down).toBeUndefined();
+  run(6, flame);
+  expect(bystander.down).toBeTruthy();
+  expect(combat.view().wanted).toBeGreaterThanOrEqual(2);
+});
+
+test("in the water nobody's alight, and going into it puts them out", () => {
+  let flooded = true;
+  const { bystander, run, flame } = fireside(() => flooded);
+  flame();
+  expect(bystander.alight).toBeUndefined();
+  flooded = false;
+  run(0.2);
+  flame();
+  run(0.5);
+  expect(bystander.alight).toBeTruthy();
+  flooded = true;
+  run(0.1);
+  const left = bystander.health;
+  expect(bystander.alight).toBeUndefined();
+  run(3);
+  expect(bystander.health).toBe(left);
+});
+
+test("you burn too: it's said, it kills if you're low, and any water puts you out, but not flying over it", () => {
+  const { combat, me, messages, causes, run, shown } = fireside((x) => x > 5);
+  combat.light(1, 1, "Killed by Dai");
+  expect(combat.alight()).toBe(true);
+  expect(messages).toEqual(["You're on fire! Get into water"]);
+  run(1);
+  expect(combat.view().health).toBeGreaterThan(80);
+  expect(combat.view().health).toBeLessThan(95);
+  Object.assign(me, { x: 8, y: 6 });
+  run(0.2);
+  expect(combat.alight()).toBe(true);
+  me.y = -0.7;
+  run(0.1);
+  expect(combat.alight()).toBe(false);
+  expect(messages.at(-1)).toBe("The water's put you out");
+  expect(shown[0].left).toBeLessThanOrEqual(0);
+  const health = combat.view().health;
+  combat.light(1, 3, "Killed by Dai"); // (in it: hurt a little, not lit)
+  expect(combat.alight()).toBe(false);
+  run(1);
+  expect(combat.view().health).toBeGreaterThanOrEqual(health - 1);
+  Object.assign(me, { x: 0, y: 0 });
+  combat.setHealth(20);
+  combat.light(1, 4, "Killed by Dai");
+  run(4);
+  expect(causes).toEqual(["Killed by Dai"]);
+  expect(combat.alight()).toBe(false);
+});
+
+test("nothing hurts you: no fire takes on you either", () => {
+  const { combat } = fireside();
+  combat.setInvincible(true);
+  combat.light(1, 1, "Killed by Dai");
+  expect(combat.alight()).toBe(false);
+});
+
+test("walk into any fire and you're alight, till a while after you're out of it; not in a car, nor in the water", () => {
+  let mode: "walk" | "drive" = "drive", flooded = false;
+  const { combat, me, messages, causes, run } = fireside(() => flooded, (at) => at.x > 5, () => mode);
+  Object.assign(me, { x: 8 });
+  run(2);
+  expect([combat.alight(), combat.view().health]).toEqual([false, 100]);
+  mode = "walk";
+  flooded = true;
+  run(1);
+  expect(combat.alight()).toBe(false);
+  combat.setHealth(100);
+  flooded = false;
+  run(1);
+  expect(combat.alight()).toBe(true);
+  expect(messages.filter((m) => m.startsWith("You're on fire"))).toHaveLength(1);
+  me.x = 0;
+  run(5);
+  expect(combat.alight()).toBe(true);
+  run(2);
+  expect(combat.alight()).toBe(false);
+  expect(causes).toEqual([]);
+  me.x = 8;
+  run(20);
+  expect(causes[0]).toBe("Burned to death");
 });

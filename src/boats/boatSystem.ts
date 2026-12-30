@@ -25,6 +25,9 @@ export const launched = (boat: Boat, me: { x: number; z: number }): string => {
   return `${name[0].toUpperCase()}${name.slice(1)} · ${Math.round(Math.hypot(boat.x - me.x, boat.z - me.z))} m away`;
 };
 
+/** Metres off that a boat's stepped. */
+const ROCKS = 1500;
+
 /**
  * The boats at their moorings, the web game's and the port's alike: drawn (added by `add`: the scene, or the
  * port's movers), each stepped every frame (the one you're in by your input, the rest lying where they are,
@@ -34,7 +37,7 @@ export function createBoats(add: (o: THREE.Object3D) => void) {
   const put = (kind: BoatKind, x: number, z: number, heading: number, mooring: number) => {
     const mesh = buildBoat(kind);
     add(mesh);
-    return { mooring, boat: newBoat(kind, x, z, heading) as Boat, mesh, late: devastated(x, z) && mooring < 0 };
+    return { mooring, boat: newBoat(kind, x, z, heading) as Boat, mesh, late: devastated(x, z) && mooring < 0, taken: false };
   };
   /** Sunk: a bomb's been over it (one you've had brought since then is sound). */
   const sunk = (b: { boat: Boat; late: boolean }) => !b.late && devastated(b.boat.x, b.boat.z);
@@ -62,12 +65,14 @@ export function createBoats(add: (o: THREE.Object3D) => void) {
       if (list[mooring]) return mooring;
       return kind ? list.push(put(kind, x, z, heading, -1)) - 1 : -1;
     },
+    /** One another player's left at (x, z). */
+    left: (kind: BoatKind, x: number, z: number, heading: number) => list[list.push(put(kind, x, z, heading, -1)) - 1],
     /** The boat within reach of (x, z), or -1. */
     near(x: number, z: number): number {
       let best = -1, bestD = Infinity;
       for (const [i, entry] of list.entries()) {
         const { boat } = entry;
-        if (sunk(entry)) continue;
+        if (sunk(entry) || entry.taken) continue;
         const d = Math.hypot(boat.x - x, boat.z - z);
         if (d < BOATS[boat.kind].length / 2 + BOARD_REACH && d < bestD) {
           best = i;
@@ -76,15 +81,16 @@ export function createBoats(add: (o: THREE.Object3D) => void) {
       }
       return best;
     },
-    /** Step them all: `boarded` the one you're in (-1: none), steered by `input`; `surface` the water's level. */
-    step(dt: number, t: number, minutes: number, surface: (x: number, z: number) => number | undefined, boarded: number, input: { throttle: number; steer: number }): "grounded" | undefined {
+    /** Step them all, those near `near` if it's given: `boarded` the one you're in (-1: none), steered by `input`; `surface` the water's level. */
+    step(dt: number, t: number, minutes: number, surface: (x: number, z: number) => number | undefined, boarded: number, input: { throttle: number; steer: number }, near?: { x: number; z: number }): "grounded" | undefined {
       const wind = windAt(minutes);
       let out: "grounded" | undefined;
       stroke += dt * 2.5 * Math.abs(input.throttle);
       for (const [i, entry] of list.entries()) {
         const { boat, mesh } = entry;
-        mesh.visible = i === boarded || !sunk(entry);
-        if (!mesh.visible) continue;
+        mesh.visible = i === boarded || (!sunk(entry) && !entry.taken); // (taken: another player's off in it)
+        // (nor one too far off to be seen to rock: it's as it was when you come back to it)
+        if (!mesh.visible || (near && i !== boarded && Math.hypot(boat.x - near.x, boat.z - near.z) > ROCKS)) continue;
         const r = stepBoat(boat, i === boarded ? input : { throttle: 0, steer: 0 }, dt, surface, wind, t);
         if (i === boarded) out = r;
         mesh.position.set(boat.x, boat.y, boat.z);

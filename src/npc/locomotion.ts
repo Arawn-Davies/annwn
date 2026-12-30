@@ -3,6 +3,8 @@ import type { buildHumanFigure } from "./human";
 
 // Follow the displacement that survived collision resolution,
 // so pushing against a wall doesn't spin the legs in place.
+/** Metres to a whole stride (a step of each leg) at `speed` metres a second. */
+export const strideOf = (speed: number) => 1.65 + 1.72 * T.MathUtils.smoothstep(speed, 2.5, 5.5);
 export function createLocomotion(figure: ReturnType<typeof buildHumanFigure>) {
   const joint = (name: string) => figure.group.getObjectByName(name)!.parent!;
   const torso = joint("torso"), head = joint("head");
@@ -49,6 +51,7 @@ export function createLocomotion(figure: ReturnType<typeof buildHumanFigure>) {
     figure.group.rotation.y = view+facing;
     figure.animate(0,pitch,aiming);
 
+    figure.group.userData.cycle = cycle; // (how far through its stride it is: likeness.ts)
     const phase = cycle*2*Math.PI;
     const stance = 0.46-0.23*run;
     const reach = (1.65+1.72*run)*stance*0.5;

@@ -16,6 +16,7 @@ const colours = Object.keys(fabric) as (keyof typeof fabric)[];
 export const choices = {
   sex: ["Male", "Female"], build: ["Regular", "Slim", "Athletic", "Broad", "Full"],
   skin: Object.keys(tones) as (keyof typeof tones)[], face: ["Oval", "Angular", "Round", "Long"],
+  features: ["Original", "Face 1", "Face 2", "Face 3", "Face 4", "Face 5", "Face 6", "Face 7", "Face 8", "Face 9", "Face 10"],
   eyes: ["Brown", "Blue", "Green", "Grey"], hair: ["Swept", "Crop", "Bob", "Long", "Bun", "Ponytail", "Plait", "Curls", "Afro", "Centre part", "Fade", "Bald",
     "Beach waves", "Sleek centre part", "French bob", "Angled bob", "Butterfly layers", "Deep side part",
     "Textured pixie", "Quiff", "French crop", "Slick back", "Twin braids", "Low ponytail"],
@@ -28,9 +29,35 @@ export const choices = {
   hat: ["None", "Beanie", "Baseball cap", "Brimmed hat"], glasses: ["None", "Spectacles", "Sunglasses"],
   accessory: ["None", "Chain", "Scarf", "Backpack", "Tie"], accent: colours,
 } as const;
-export type Appearance = { -readonly [K in keyof typeof choices]: typeof choices[K][number] };
+/** What's set by a slider, -1 to 1 (some from 0: `leastOf`), over the ready-made face (`features`): faceShape.ts. By the
+ * part of the face, each its own page. */
+export const faceParts = {
+  "Forehead and brows": { foreheadWidth: "Forehead width", foreheadHeight: "Forehead height", foreheadSlope: "Forehead slope",
+    browHeight: "Brow height", browAngle: "Brow angle", browRidge: "Brow ridge", browThickness: "Brow thickness" },
+  "Eyes": { eyeSpacing: "Eye spacing", eyeSize: "Eye size", eyeHeight: "Eye height", eyeOpen: "Eyes open",
+    eyeSlant: "Eye slant", eyeFold: "Eyelid fold", eyeBags: "Bags under the eyes" },
+  "Nose": { noseWidth: "Nose width", noseLength: "Nose length", noseHeight: "Nose height", noseDepth: "Nose depth",
+    noseBridge: "Nose bridge", bridgeWidth: "Bridge width", noseTip: "Nose tip", nostrils: "Nostrils" },
+  "Mouth": { mouthWidth: "Mouth width", mouthHeight: "Mouth height", mouthDepth: "Mouth depth", lips: "Lips", upperLip: "Upper lip", lowerLip: "Lower lip",
+    mouthCorners: "Mouth corners", cupidsBow: "Cupid's bow" },
+  "Jaw, chin and cheeks": { jaw: "Jaw", jawAngle: "Jaw angle", chin: "Chin", chinWidth: "Chin width", chinLength: "Chin length",
+    chinCleft: "Chin cleft", cheekbones: "Cheekbones", cheeks: "Cheeks" },
+  "Head and ears": { headWidth: "Head width", headLength: "Head length", earSize: "Ear size", earsOut: "Ears out", earHeight: "Ear height",
+    earLobes: "Ear lobes", age: "Age" },
+} as const;
+type Parts = typeof faceParts;
+export type Slider = { [P in keyof Parts]: keyof Parts[P] }[keyof Parts];
+export const sliders = Object.assign({}, ...Object.values(faceParts)) as Record<Slider, string>;
+export const sliderKeys = Object.keys(sliders) as Slider[];
+const fromNothing: readonly Slider[] = ["age", "eyeBags", "chinCleft"];
+export const leastOf = (k: Slider) => (fromNothing.includes(k) ? 0 : -1);
+export type Sliders = Record<Slider, number>;
+export const noSliders = Object.fromEntries(sliderKeys.map((k) => [k, 0])) as Sliders;
+export type Chosen = { -readonly [K in keyof typeof choices]: typeof choices[K][number] };
+export type Appearance = Chosen & Sliders;
 export const defaults: Appearance = {
-  sex: "Male", build: "Regular", skin: "Olive", face: "Oval", eyes: "Brown", hair: "Swept", dye: "Brown",
+  ...noSliders,
+  sex: "Male", build: "Regular", skin: "Olive", face: "Oval", features: "Original", eyes: "Brown", hair: "Swept", dye: "Brown",
   beard: "Clean shaven", outerwear: "Automatic", top: "T-shirt", topColour: "Navy", legs: "Jeans", legColour: "Denim",
   hosiery: "Bare legs", shoes: "Court trainers", shoeColour: "White", shoeTrim: "Original", hat: "None", glasses: "None", accessory: "None", accent: "Black",
 };
@@ -41,13 +68,13 @@ export function defaultLook(sex: Appearance["sex"]): Appearance {
     hosiery: "Bare legs", shoes: "Court trainers", shoeColour: "White", accent: "Sage",
   };
 }
-const labels: Record<keyof Appearance, string> = {
-  sex: "Character", build: "Body type", skin: "Skin tone", face: "Face shape", eyes: "Eyes", hair: "Hairstyle",
+const labels: Record<keyof Chosen, string> = {
+  sex: "Character", build: "Body type", skin: "Skin tone", face: "Face shape", features: "Ready-made face", eyes: "Eyes", hair: "Hairstyle",
   dye: "Hair colour", beard: "Facial hair", top: "Top", outerwear: "Outerwear", topColour: "Top colour", legs: "Bottoms",
   legColour: "Bottom colour", hosiery: "Hosiery", shoes: "Footwear", shoeColour: "Shoe colour", shoeTrim: "Shoe trim", hat: "Headwear",
   glasses: "Eyewear", accessory: "Accessory", accent: "Accent colour",
 };
-const keys = Object.keys(choices) as (keyof Appearance)[];
+const keys = Object.keys(choices) as (keyof Chosen)[];
 // Keep legacy values in the save schema. The editor only offers the current collection.
 const retired = new Set(["Field jacket","Day dress","Evening dress","Blazer","Oxford shirt","Henley",
   "Suit trousers","A-line skirt","Pencil skirt","Midi skirt","Cropped trousers","Dress shoes",
@@ -58,6 +85,10 @@ export function appearanceFrom(input: unknown): Appearance {
   if (input && typeof input === "object") for (const k of keys) {
     const v = (input as Record<string, unknown>)[k];
     if (typeof v === "string" && (choices[k] as readonly string[]).includes(v)) Object.assign(a, { [k]: v });
+  }
+  if (input && typeof input === "object") for (const k of sliderKeys) {
+    const v = (input as Record<string, unknown>)[k];
+    if (typeof v === "number" && Number.isFinite(v)) a[k] = Math.min(1, Math.max(leastOf(k), v));
   }
   // Move the two original starter outfits to their replacements, preserving
   // the player's face, hair, body, accessories and other individual choices.
@@ -106,7 +137,12 @@ export function weatherLayer(a: Appearance, weather: string) {
   return weather === "snow" || weather === "thunderstorm" ? "Wool coat" : weather === "rain" ? "Raincoat" : "None";
 }
 
-export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a: Appearance) => void) {
+/** How long a slider stands still before the face is made again as it says (ms): the whole figure's dressed each time. */
+const SETTLES = 250;
+
+/** The Character page, and the Face page off it. What it returns is asked every frame: how the preview's seen, while
+ * either's open. */
+export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a: Appearance) => void, clock: () => number = Date.now) {
   const page = model.makePage("character", "Character");
   const ui = model.uiFor(page);
   const views = ["Full body", "Face", "Outfit"];
@@ -117,12 +153,25 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
   let original = get();
   let selected: string | undefined;
   const looks = new Map<Appearance["sex"],Appearance>();
-  page.onShow = () => { original = get(); selected = undefined; angle = zoom = headYaw = 0; view = 0; };
+  // the sliders as they're being moved, not on the figure yet, and when they last were
+  let moving: Appearance | undefined, movedAt = 0;
+  const settle = () => {
+    const a = moving;
+    moving = undefined;
+    if (a) apply(a);
+  };
+  let within = false; // (on the Face pages, or just back from them: still the one visit, for Undo)
+  page.onShow = () => {
+    settle();
+    if (within) return;
+    original = get(); selected = undefined; angle = zoom = headYaw = 0; view = 0;
+  };
   ui.cycle("View", views, v => v, () => views[view], v => { view = views.indexOf(v); zoom = framing[view]; });
   const nearest = () => radians.reduce((best, r, i) =>
     Math.cos(angle-r) > Math.cos(angle-radians[best]) ? i : best, 0);
   ui.cycle("Rotate", angles, v => v, () => angles[nearest()], v => { angle = radians[angles.indexOf(v)]; });
   for (const key of keys) {
+    if (key === "features") continue; // (on the page of the sliders)
     if (key === "top") {
       const names = Object.keys(outfits);
       const custom = () => {
@@ -154,15 +203,39 @@ export function characterMenu(model: MenuModel, get: () => Appearance, apply: (a
         else next.legColour = next.topColour;
       }
       apply(next);
-      view = ["skin", "face", "eyes", "hair", "dye", "beard", "glasses", "hat"].includes(key) ? 1 : 0;
+      view = ["skin", "face", "features", "eyes", "hair", "dye", "beard", "glasses", "hat"].includes(key) ? 1 : 0;
       zoom = framing[view];
     });
   }
+  ui.action("Face…", () => model.show("face"));
+  facePage();
   ui.action("Undo changes", () => { selected = undefined; apply(original); view = angle = zoom = headYaw = 0; });
   ui.action("Reset to defaults", () => { selected = undefined; apply(defaultLook(get().sex)); view = angle = zoom = headYaw = 0; });
   model.link("Character…", "character");
+  function facePage() {
+    const face = model.makePage("face", "Face"), ui = model.uiFor(face);
+    let close = false; // (seen close to from the first; back from one of its pages, as you'd turned it)
+    face.onShow = () => { if (!close) { view = 1; zoom = framing[1]; } within = true; close = false; };
+    // (a face just chosen is seen as it is, with none of the last one's changes)
+    ui.cycle<string>(labels.features, [...choices.features], v => v, () => get().features,
+      v => { moving = undefined; apply({ ...get(), ...noSliders, features: v as Appearance["features"] }); });
+    Object.entries(faceParts).forEach(([name, own], n) => {
+      const id = `face-${n}`, part = model.makePage(id, name), on = model.uiFor(part), theirs = Object.keys(own) as Slider[];
+      part.onShow = () => { within = close = true; };
+      ui.action(`${name}…`, () => model.show(id));
+      for (const k of theirs)
+        on.slider(sliders[k], leastOf(k), 1, 0.02, () => (moving ?? get())[k], v => {
+          moving = { ...(moving ?? get()), [k]: Math.round(v * 100) / 100 + 0 };
+          movedAt = clock();
+        }, v => `${v > 0 && leastOf(k) ? "+" : ""}${Math.round(v * 100)}%`);
+      on.action("Reset these", () => { const a = moving ?? get(); moving = undefined; apply({ ...a, ...Object.fromEntries(theirs.map(k => [k, 0])) }); });
+    });
+    ui.action("Reset sliders", () => { moving = undefined; apply({ ...get(), ...noSliders }); });
+  }
   return (travel = 0, vertical = 0, horizontal = 0) => {
-    if (model.current() !== page) return;
+    const on = model.current(), face = !!on && /^face(-|$)/.test(on.id), here = on === page || face;
+    if (moving && (!face || clock() - movedAt >= SETTLES)) settle();
+    if (!here) return void (within = false);
     if (travel && Number.isFinite(travel)) angle = (angle - travel * Math.PI * 0.8) % (2 * Math.PI);
     if (vertical && Number.isFinite(vertical)) zoom = Math.min(2.3,Math.max(0,zoom-vertical*1.55));
     if (horizontal && Number.isFinite(horizontal)) headYaw = Math.max(-0.92, Math.min(0.92, headYaw-horizontal*2.1));

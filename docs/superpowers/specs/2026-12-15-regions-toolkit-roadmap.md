@@ -106,8 +106,8 @@ Gwynedd is about 2,550 km², 30 times today's map. At today's density that is ab
   - Tiles are fetched on demand from the site, as now, with HTTP caching.
   - A size budget per tile, and a check in CI.
 - **Native and Switch delivery.**
-  - The Switch stays offline (owner, standing), so the whole region ships inside the game's data, read from
-    the SD card.
+  - The Switch is streamed the joined map by a server, as the desktops can be (since 2026-12-30: it was to stay
+    offline, with the whole region on its SD card, which still works).
   - Packs are split per region, so a region can be added without the others.
   - There is a memory budget per platform for the streaming radius.
 - **Done when:**

@@ -1,0 +1,35 @@
+# Made by python -m ardudwy_pipeline.island: nothing here is downloaded (docs/data-sources.md).
+
+[[source]]
+name = "island-dtm"
+kind = "dtm"
+url = "made:regions/avalon/osm/osm.json"
+window = [192576, 314880, 207424, 325120]
+sha256 = "d90531a58581925792a97bffa982bf39b8ccedf812bd083807731cd2b330be7f"
+licence = "Made for this game"
+attribution = "Avalon Island is made up."
+
+[[source]]
+name = "island-dsm"
+kind = "dsm"
+url = "made:regions/avalon/osm/osm.json"
+window = [192576, 314880, 207424, 325120]
+sha256 = "87f0a25aa82f27653aff828d82c67eff5d1dcc28c6fe0e1d36ec51118414ebf1"
+licence = "Made for this game"
+attribution = "Avalon Island is made up."
+
+[[source]]
+name = "island-far"
+kind = "terrain50"
+url = "made:regions/avalon/osm/osm.json"
+sha256 = "ec31c1a47704181d628b13e3636d53cdfa6900f48f1fdef54af2d306079640f6"
+licence = "Made for this game"
+attribution = "Avalon Island is made up."
+
+[[source]]
+name = "island-osm"
+kind = "osm"
+url = "regions/avalon/osm/osm.json"
+sha256 = "aa23c88ead4e54d15be8b7cf304ae52e7d6b1840458fd546549e4cfabc2acbc2"
+licence = "Made for this game"
+attribution = "Avalon Island is made up."

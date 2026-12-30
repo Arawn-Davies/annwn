@@ -4,6 +4,8 @@
  * braking to stop at each station's platform, waiting, and going on.
  */
 
+import type { Stock } from "./rollingStock";
+
 export const LINE_SPEED = 22; // m/s, about 50 mph along the coast
 const ACCEL = 0.5; // m/s²
 export const BRAKE = 0.7; // m/s²
@@ -18,8 +20,20 @@ export type Track = { points: number[]; at: number[]; length: number };
  * the line to the one at `to` (its points run that way), and which side of the line it's on: `left` is 1 when
  * it's on the left of a train running with the line (dir 1). Trains keep left, as on the real line.
  */
-export type Loop = Track & { from: number; to: number; ref: string; left: 1 | -1 };
-export type Railway = Track & {
+export type Loop = Track & {
+  from: number;
+  to: number;
+  ref: string;
+  left: 1 | -1;
+  /** A long one's (the other road of a double line): how far along it's level with every MARK metres of the line, so its
+   * trains stand at the stations, however much further round the bends one road is than the other. */
+  marks?: number[];
+};
+/** How a line's run, where it isn't as the Cambrian is: its trains' top speed (m/s), the game minutes between them each
+ * way, those from its first train out to its first back (`down`), whether they turn back at its first and last stations
+ * (not running on past them, out of sight; it runs round the clock then), and what they are (rollingStock.ts). */
+export type LineRun = { name?: string; speed?: number; every?: number; down?: number; turns?: [boolean, boolean]; stock?: Stock };
+export type Railway = Track & LineRun & {
   stations: Station[];
   /** Each platform's centre line (mapped as an outline, the line down its middle). */
   platforms: number[][];
@@ -42,12 +56,12 @@ export function trackOf(points: number[]): Track {
 /** The nearest distance from (x, z) to a run of track's points. */
 function distanceTo(points: number[], x: number, z: number): number {
   let best = Infinity;
-  for (let i = 0; i + 3 < points.length; i += 2) {
+  nearBlocks(points, x, z, (i) => {
     const ax = points[i], az = points[i + 1], ex = points[i + 2] - ax, ez = points[i + 3] - az;
     const len2 = ex * ex + ez * ez || 1;
     const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / len2));
-    best = Math.min(best, Math.hypot(x - ax - ex * t, z - az - ez * t));
-  }
+    return (best = Math.min(best, Math.hypot(x - ax - ex * t, z - az - ez * t)));
+  });
   return best;
 }
 
@@ -65,14 +79,26 @@ function readLoop(main: Track, points: number[], ref: string): Loop {
     [from, to] = [to, from];
   }
   const track = trackOf(pts);
-  const m = trackAt(main, (from + to) / 2), mid = trackAt(track, track.length / 2);
   // left of a train running with the line (its forward (fx, fz) = (-sin h, -cos h)): (fz, -fx) = (-cos h, sin h)
-  const side = (mid.x - m.x) * -Math.cos(m.heading) + (mid.z - m.z) * Math.sin(m.heading);
-  return { ...track, from, to, ref, left: side >= 0 ? 1 : -1 };
+  const aside = (m: { x: number; z: number; heading: number }, p: { x: number; z: number }) => (p.x - m.x) * -Math.cos(m.heading) + (p.z - m.z) * Math.sin(m.heading);
+  let side = aside(trackAt(main, (from + to) / 2), trackAt(track, track.length / 2));
+  let marks: number[] | undefined;
+  if (to - from > LONG) {
+    marks = [0];
+    side = 0;
+    for (let a = from + MARK; a < to; a += MARK) {
+      const p = trackAt(main, a), b = nearestAlong(track, p.x, p.z);
+      marks.push(Math.max(marks[marks.length - 1], b));
+      side += Math.sign(aside(p, trackAt(track, b))); // (most of the way along, not half way along each)
+    }
+    marks.push(track.length);
+  }
+  return { ...track, from, to, ref, left: side >= 0 ? 1 : -1, marks };
 }
+const LONG = 2000, MARK = 100;
 
 export function parseRailway(json: unknown): Railway {
-  const o = json as { line?: unknown; stations?: unknown; platforms?: unknown; crossings?: unknown };
+  const o = json as LineRun & { line?: unknown; stations?: unknown; platforms?: unknown; crossings?: unknown };
   if (!Array.isArray(o?.line) || o.line.length < 4 || !Array.isArray(o.stations)) throw new Error("railway: expected a line and stations");
   const points = o.line as number[];
   const at = [0];
@@ -94,7 +120,7 @@ export function parseRailway(json: unknown): Railway {
   };
   const platforms = shaped.map((p) => clearOfTrack(p.points, served(p.points), p.width));
   const platformWidths = shaped.map((p) => p.width);
-  const rail = { ...main, stations: [] as Station[], platforms, platformWidths, crossings: (o.crossings as [number, number][]) ?? [], loops, sidings };
+  const rail: Railway = { ...main, name: o.name, speed: o.speed, every: o.every, down: o.down, turns: o.turns, stock: o.stock, stations: [] as Station[], platforms, platformWidths, crossings: (o.crossings as [number, number][]) ?? [], loops, sidings };
   rail.stations = (o.stations as { name: string; x: number; z: number }[])
     .map((s) => ({ ...s, along: nearestAlong(rail, s.x, s.z) }))
     .sort((a, b) => a.along - b.along);
@@ -170,10 +196,10 @@ export function clearOfTrack(platform: number[], line: number[], width = PLATFOR
   const want = PLATFORM_EDGE + width / 2;
   const nearest = (x: number, z: number) => {
     let best = { d: Infinity, qx: 0, qz: 0, nx: 0, nz: 0, side: 0 };
-    for (let i = 0; i + 3 < line.length; i += 2) {
+    nearBlocks(line, x, z, (i) => {
       const ax = line[i], az = line[i + 1], dx = line[i + 2] - ax, dz = line[i + 3] - az;
       const len2 = dx * dx + dz * dz;
-      if (len2 < 1e-9) continue;
+      if (len2 < 1e-9) return best.d;
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
       const qx = ax + t * dx, qz = az + t * dz;
       const d = Math.hypot(x - qx, z - qz);
@@ -182,16 +208,18 @@ export function clearOfTrack(platform: number[], line: number[], width = PLATFOR
         const nx = -dz / len, nz = dx / len; // (the line's left-hand normal)
         best = { d, qx, qz, nx, nz, side: (x - qx) * nx + (z - qz) * nz };
       }
-    }
+      return best.d;
+    });
     return best;
   };
   // which side of the line the platform is on, by its points as a whole
   let side = 0;
-  for (let i = 0; i + 1 < platform.length; i += 2) side += nearest(platform[i], platform[i + 1]).side;
+  const at: ReturnType<typeof nearest>[] = [];
+  for (let i = 0; i + 1 < platform.length; i += 2) side += (at[i / 2] = nearest(platform[i], platform[i + 1])).side;
   const s = side >= 0 ? 1 : -1;
   const out = platform.slice();
   for (let i = 0; i + 1 < out.length; i += 2) {
-    const n = nearest(out[i], out[i + 1]);
+    const n = at[i / 2];
     if (n.d > want + 10 || n.side * s >= want) continue; // (well away from the line, or clear of it already)
     out[i] = n.qx + n.nx * s * want;
     out[i + 1] = n.qz + n.nz * s * want;
@@ -256,6 +284,23 @@ function boundsFor(points: number[]) {
   return bounds;
 }
 
+/** Look at the stretches of a line that may be the nearest to (x, z), in order (`look` is given where each begins, and says
+ * how near the nearest is so far): whole blocks further off than that are passed over. */
+function nearBlocks(points: number[], x: number, z: number, look: (i: number) => number): void {
+  if (points.length < 4) return;
+  const bounds = boundsFor(points);
+  // (a corner of each block: the nearest's no further than the nearest of those)
+  let limit = Infinity;
+  for (let i = 0; i < points.length; i += BLOCK) limit = Math.min(limit, (points[i] - x) ** 2 + (points[i + 1] - z) ** 2);
+  limit += 1e-6;
+  for (let start = 0, b = 0; b < bounds.length; start += BLOCK, b += 4) {
+    const dx = Math.max(0, bounds[b] - x, x - bounds[b + 1]), dz = Math.max(0, bounds[b + 2] - z, z - bounds[b + 3]);
+    if (dx * dx + dz * dz > limit) continue;
+    const end = Math.min(start + BLOCK, points.length - 2);
+    for (let i = start; i < end; i += 2) limit = Math.min(limit, look(i) ** 2 + 1e-6);
+  }
+}
+
 /** How far along the line the point nearest (x, z) is. */
 export function nearestAlong(r: { points: number[]; at: number[] }, x: number, z: number): number {
   const pts = r.points, bounds = boundsFor(pts);
@@ -313,8 +358,16 @@ export function roadOf(r: Railway, along: number, dir: 1 | -1): number {
 export function roadAt(r: Railway, along: number, road: number): { x: number; z: number; heading: number } {
   const l = road >= 0 ? r.loops[road] : undefined;
   if (!l) return trackAt(r, along);
+  if (l.marks) {
+    const k = (along - l.from) / MARK, i = Math.max(0, Math.min(l.marks.length - 2, Math.floor(k)));
+    const span = i === l.marks.length - 2 ? (l.to - l.from) / MARK - i : 1; // (the last stretch, shorter)
+    return trackAt(l, l.marks[i] + (l.marks[i + 1] - l.marks[i]) * Math.min(1, (k - i) / (span || 1)));
+  }
   return trackAt(l, ((along - l.from) / (l.to - l.from || 1)) * l.length);
 }
+
+/** Where along it its trains start and finish: its ends, or its last stations if they turn back there. */
+export const endsOf = (r: Railway): [number, number] => [r.turns?.[0] ? r.stations[0].along : 0, r.turns?.[1] ? r.stations[r.stations.length - 1].along : r.length];
 
 /**
  * Where a station's things stand (its shelter, nameboard and departure board): on the platform nearest the
@@ -374,7 +427,7 @@ export function stepTrain(t: Train, r: Railway, dt: number, limit?: number): { a
   }
   const togo = Math.abs(stopAt - t.along);
   const canDo = Math.sqrt(2 * BRAKE * Math.max(0, togo - 0.5));
-  const target = Math.min(LINE_SPEED, canDo);
+  const target = Math.min(r.speed ?? LINE_SPEED, canDo);
   t.speed = target > t.speed ? Math.min(target, t.speed + ACCEL * dt) : Math.max(target, t.speed - BRAKE * 2 * dt);
   t.along += t.dir * Math.min(t.speed * dt, togo);
   if (signal) {
@@ -387,7 +440,8 @@ export function stepTrain(t: Train, r: Railway, dt: number, limit?: number): { a
     t.waited = 0;
     if (next) {
       t.at = next.name;
-      t.waiting = DWELL;
+      const last = r.turns?.[t.dir === 1 ? 1 : 0] && next.along === endsOf(r)[t.dir === 1 ? 1 : 0];
+      t.waiting = last ? Infinity : DWELL; // (where it turns back, it stands till the timetable has it leave)
       return { arrived: next.name };
     }
     t.waiting = LAYOVER; // the end of the line
@@ -424,6 +478,7 @@ export function trimRailway(r: Railway, keep: (x: number, z: number) => boolean,
   for (let i = 0; i < r.at.length; i++) if (r.at[i] > from && r.at[i] < to) points.push(r.points[i * 2], r.points[i * 2 + 1]);
   at(to);
   return parseRailway({
+    name: r.name, speed: r.speed, every: r.every, down: r.down, turns: r.turns, stock: r.stock,
     line: points,
     stations: kept.map((s) => ({ name: s.name, x: s.x, z: s.z })),
     platforms: r.platforms,

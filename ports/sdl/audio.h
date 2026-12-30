@@ -8,6 +8,12 @@
 #include <string>
 
 #include "mixer.h"
+#ifdef __SWITCH__
+#include <atomic>
+#include <mutex>
+
+#include "threads.h"
+#endif
 
 class Audio {
  public:
@@ -18,9 +24,14 @@ class Audio {
   Audio& operator=(const Audio&) = delete;
   /** What should be sounding from now (the rules' soundFrame, `count` voices). */
   void want(const float* voices, size_t count);
-
  private:
   static void callback(void* self, Uint8* stream, int len);
-  SDL_AudioDeviceID device_ = 0;
+  SDL_AudioDeviceID device_ = 0;  // (not on a Switch: audio.cpp)
+#ifdef __SWITCH__
+  void play();
+  std::mutex lock_;  // the mixer's
+  std::atomic<bool> over_{false};
+  Worker out_;
+#endif
   std::unique_ptr<Mixer> mixer_;  // (the audio thread's, once it's going: SDL_LockAudioDevice)
 };

@@ -12,6 +12,7 @@ import { type Chunk, ChunkList, free, groupByChunk, pointsByChunkJob, splitAtTil
 import { type LayoutStep, runSteps, spreadSteps } from "./layoutRun";
 import { replaceFront } from "./arrays";
 import { landmarkBlocks } from "./landmarks";
+import { builtOver } from "./builtOver";
 import { setRoof } from "./roofs";
 import { alignSpans } from "./spanGrade";
 import { type BridgeLine, type Bridges, type Decks, bridgeGeometry, buildBridges, buildBridgesJob, buildSurface, bridgeAt, bridgeDeck, deckAt } from "./bridges";
@@ -20,6 +21,8 @@ import { decodeGrid, decodeHeights, sampleSurface } from "./heightmap";
 import type { WorldManifest } from "./manifest";
 import { type Road, type Surface, ROAD_LIFT, buildRoadGeometry, drawnAs, parseRoadsJob } from "./roads";
 import { buildStructureGeometry, fillDropouts } from "./structures";
+import { notStructure } from "./notStructures";
+import { goesUnder, groundOver, openMouths, underpassFloor, underpassGroup } from "./underpass";
 import { type CastleGrid, archOver, carveWalks, layStairs, refine } from "./castlePlan";
 import { dressCastle } from "./castleDrawing";
 import { MAX_STEPS, STEP_RISE, STEP_TREAD, doorSteps, doorWaysJob, doorsOf, buildFacadeGeometries, facadeLayout, wallHoles } from "./facades";
@@ -38,6 +41,9 @@ import { mergePlantsJob } from "./mergePlants";
 import { CellMarks } from "./cellMarks";
 import { type Sector, SectorSet, farStride, groundStride, sectorKey } from "./sectors";
 import { type WorldFiles, plainFiles } from "./joinedFiles";
+import { EDGE, SHELF, channelBed, channelFields, cutChannels } from "./channel";
+import { gapGround } from "./gapGround";
+import { type Shore, shoreCells, shoreSurface, withShore } from "./shoreMesh";
 import { sinkUnder } from "./sinkBackdrop";
 import { splitTerracesJob } from "./terraces";
 import { type Job, batches, finish } from "../shared/slices";
@@ -181,6 +187,8 @@ export type LoadResult = {
   holds: (x: number, z: number) => boolean;
   /** Read it, if it hasn't been: whether it's held then. Waited for before you're put down somewhere far off. */
   near: (x: number, z: number) => Promise<boolean>;
+  /** Every world's distant ground has come (or failed to). */
+  distantIn: Promise<unknown>;
   /** Goes up each time a world's ground is read. */
   groundRead: () => number;
   /** The railway's line, once it's loaded: a road or path bridge over it is lifted clear of the trains. */
@@ -275,6 +283,7 @@ function shade<T extends THREE.Object3D>(root: T): T {
 const BACKDROP_SAND = new THREE.Color(COVER_COLOURS.sand);
 const BACKDROP_SHORE = new THREE.Color(COVER_COLOURS.shore);
 const BACKDROP_GRASS = new THREE.Color(COVER_COLOURS.grass);
+const BACKDROP_FIELD = new THREE.Color(COVER_COLOURS.field);
 const BACKDROP_HEATH = new THREE.Color(COVER_COLOURS.heath);
 const BACKDROP_ROCK = new THREE.Color(COVER_COLOURS.rock);
 const mixed = new THREE.Color();
@@ -396,10 +405,12 @@ export async function loadWorld(
     const o = tileOrigin(t.tx, t.tz, tileSize);
     return { x: o.x + tileSize / 2, z: o.z + tileSize / 2 };
   };
-  const levelMesh = (heights: Float32Array, n: number, step: number, stride: number, colour?: (i: number, j: number, out: number[]) => void) => {
+  const unders = region().underpasses ?? [];
+  const levelMesh = (heights: Float32Array, n: number, step: number, stride: number, colour?: (i: number, j: number, out: number[]) => void, tile?: { tx: number; tz: number }) => {
     while (stride > 1 && (n - 1) % stride !== 0) stride = Math.floor(stride / 2); // (a stride the tile's cells divide by)
+    const ground = buildTerrainGeometry(heights, n, step, stride, { skirt: step * stride * SKIRT_PER_STRIDE, colour }), corner = tile && tileOrigin(tile.tx, tile.tz, tileSize);
     const m = new THREE.Mesh(
-      buildTerrainGeometry(heights, n, step, stride, { skirt: step * stride * SKIRT_PER_STRIDE, colour }),
+      corner ? openMouths(unders, ground, corner.x, corner.z) : ground,
       colour ? coveredMaterial : tileMaterial,
     );
     m.position.set(-tileSize / 2, 0, -tileSize / 2);
@@ -484,7 +495,7 @@ export async function loadWorld(
       const bed = new THREE.Mesh(buildTerrainGeometry(heights, samples, spacing, samples - 1), tileMaterial);
       bed.position.set(-tileSize / 2, 0, -tileSize / 2);
       lod.addLevel(bed, 0);
-    } else for (const level of valid.slice(0, -1)) lod.addLevel(levelMesh(heights, samples, spacing, level.stride, colour), level.distance);
+    } else for (const level of valid.slice(0, -1)) lod.addLevel(levelMesh(heights, samples, spacing, level.stride, colour, t), level.distance);
     // Anchored at the tile's centre, because that is where the level's distance is measured from.
     lod.name = `tile:${tileKey(t.tx, t.tz)}`;
     const c = centreOf(t);
@@ -502,19 +513,31 @@ export async function loadWorld(
   const b = manifest.backdrop;
   /** A world's distant ground as drawn and stood on: its grid, its corner in the world's metres, and whose it is
    * (its world's place among the far level's parts). */
-  type Backdrop = { heights: Float32Array; samples: number; spacing: number; x0: number; z0: number; half: number; part: number; mesh: THREE.Group };
+  type Backdrop = { heights: Float32Array; samples: number; spacing: number; x0: number; z0: number; half: number; part: number; mesh: THREE.Group; /** Where a channel's coast runs, finer. */ shore?: Shore; /** Its height at its rim, before the sea. */ rim?: (x: number, z: number) => number };
   // Split into pieces so the renderer can skip the ones out of view.
   const piecesOf = (d: Backdrop) => {
     const cells = d.samples - 1;
     const perSide = BACKDROP_PIECES.find((n) => cells % (n * BACKDROP_STRIDE) === 0) ?? 1;
     return { perSide, size: cells / perSide };
   };
+  // (its colour by its height; where a channel's coast is, its grass in the colours of the fields it runs on from)
+  const distantColour = (h: number, x: number, z: number, out: number[]) => {
+    backdropColour(h, out);
+    const grass = Math.min(1, Math.max(0, (h - SEA_LEVEL - 2.5) / 5.5)) * (h - SEA_LEVEL < 250 ? 1 : 0);
+    const far = grass > 0 && manifest.land ? manifest.land.depth(x, z) : 0;
+    if (far > EDGE && far < Infinity) { // (past the tiles: under them the hills afar are the colours they were)
+      const t = grass * channelFields(x, z);
+      [BACKDROP_FIELD.r, BACKDROP_FIELD.g, BACKDROP_FIELD.b].forEach((v, k) => (out[k] += (v - out[k]) * t));
+    }
+  };
   const drawPiece = (d: Backdrop, pi: number, pj: number) => {
     const { perSide, size } = piecesOf(d);
+    const window = { i0: pi * size, j0: pj * size, ni: size, nj: size };
     const geometry = buildTerrainGeometry(d.heights, d.samples, d.spacing, BACKDROP_STRIDE, {
-      window: { i0: pi * size, j0: pj * size, ni: size, nj: size },
-      colour: (i, j, out) => backdropColour(d.heights[j * d.samples + i], out),
+      window,
+      colour: (i, j, out) => distantColour(d.heights[j * d.samples + i], d.x0 + i * d.spacing, d.z0 + j * d.spacing, out),
     });
+    if (d.shore) withShore(geometry, d.shore, d, window, distantColour, BACKDROP_SAND, BACKDROP_ROCK);
     const had = d.mesh.children[pj * perSide + pi] as THREE.Mesh | undefined;
     if (had) {
       had.geometry.dispose();
@@ -525,9 +548,23 @@ export async function loadWorld(
     piece.name = `backdrop:${pi}_${pj}`;
     d.mesh.add(piece);
   };
+  /** Let down to the sea past the worlds' ground, on a map of several. */
+  const letDown = (d: Backdrop) => {
+    const { land } = manifest, n = d.samples;
+    if (!land) return;
+    const before = d.heights.slice();
+    cutChannels(d.heights, d, land);
+    d.shore = shoreCells(d, before, land);
+    const sides = [0, n - 1].map((k) => [Float32Array.from({ length: n }, (_, i) => before[k * n + i]), Float32Array.from({ length: n }, (_, j) => before[j * n + k])]);
+    d.rim = (x, z) => {
+      const i = Math.min(n - 1, Math.max(0, Math.round((x - d.x0) / d.spacing))), j = Math.min(n - 1, Math.max(0, Math.round((z - d.z0) / d.spacing)));
+      return j === 0 || j === n - 1 ? sides[j ? 1 : 0][0][i] : sides[i ? 1 : 0][1][j];
+    };
+  };
   const fetchBackdrop = async ({ file, samples: n, spacing: step }: { file: string; samples: number; spacing: number }, x: number, z: number, part: number): Promise<Backdrop> => {
     const half = ((n - 1) / 2) * step;
     const d: Backdrop = { heights: decodeHeights(await files.buf(file), n, height), samples: n, spacing: step, x0: x - half, z0: z - half, half, part, mesh: new THREE.Group() };
+    letDown(d);
     d.mesh.name = "backdrop";
     d.mesh.position.set(d.x0, 0, d.z0);
     return d;
@@ -734,7 +771,43 @@ export async function loadWorld(
   if (backdrop[0].status === "fulfilled") addBackdrop(backdrop[0].value);
   else failed.push({ key: "backdrop", reason: reasonOf(backdrop[0].reason) });
   // (the other worlds', seen from afar: not waited for)
-  for (const d of manifest.backdrops ?? []) void fetchBackdrop(d, d.x, d.z, d.part).then(addBackdrop, (e) => failed.push({ key: "backdrop", reason: reasonOf(e) }));
+  const distantIn = Promise.all((manifest.backdrops ?? []).map((d) => fetchBackdrop(d, d.x, d.z, d.part).then(addBackdrop, (e) => failed.push({ key: "backdrop", reason: reasonOf(e) }))));
+
+  /** A world's ground has been read: the places past its tiles that no distant ground reaches get theirs. */
+  const fillGap = async (q: FarPart) => {
+    const { land } = manifest;
+    if (!land) return;
+    await distantIn;
+    const own = new Set<string>();
+    for (let k = q.from; k < q.from + q.count; k++) own.add(tileKey(manifest.tiles[k].tx, manifest.tiles[k].tz));
+    const others = backdrops.filter((d) => d.part >= 0).map((d) => ({ x0: d.x0, z0: d.z0, x1: d.x0 + 2 * d.half, z1: d.z0 + 2 * d.half, rim: d.rim! }));
+    // (the lowest of its 64 m square of the tile whose edge it is, so it can't come up through the tiles; another
+    // world's edge is that world's own to fill)
+    const lows = new Map<string, number>();
+    const edge = (x: number, z: number) => {
+      for (const [a, b] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        const { tx, tz } = tileOf(x + a, z + b, tileSize);
+        if (!own.has(tileKey(tx, tz))) continue;
+        const i = Math.floor((x + a) / 64), j = Math.floor((z + b) / 64), key = `${i}_${j}`;
+        let low = lows.get(key);
+        if (low === undefined) {
+          low = Infinity;
+          for (let v = 0; v <= 4; v++)
+            for (let u = 0; u <= 4; u++) low = Math.min(low, tileSurface(i * 64 + 0.5 + u * 15.75, j * 64 + 0.5 + v * 15.75) ?? Infinity);
+          lows.set(key, low);
+        }
+        if (low < Infinity) return low;
+      }
+      return undefined;
+    };
+    const grid = gapGround({ land, within: { x0: q.x0 - SHELF, z0: q.z0 - SHELF, x1: q.x1 + SHELF, z1: q.z1 + SHELF }, others, spacing: b.spacing, edge });
+    if (!grid) return;
+    const d: Backdrop = { ...grid, half: ((grid.samples - 1) / 2) * grid.spacing, part: -1, mesh: new THREE.Group() };
+    letDown(d);
+    d.mesh.name = "backdrop";
+    d.mesh.position.set(d.x0, 0, d.z0);
+    addBackdrop(d);
+  };
 
   let fineNow: ((key: string) => Float32Array | undefined) | undefined;
   /** From here on, the ground's detailed heights wherever they're asked for, a tile not held read there and then (the
@@ -927,6 +1000,7 @@ export async function loadWorld(
     for (const sk of farHeld.keys())
       if ((tilesOfSector.get(sk) ?? []).some((t) => farPartOf(tileNo.get(tileKey(t.tx, t.tz))!) === q)) (stale.add(sk), resample.add(sk));
     for (const d of backdrops) sink(d, q);
+    void fillGap(q);
   };
   /** Read the far ground of the worlds near (x, z) that isn't held. */
   const nearFar = (x: number, z: number) => {
@@ -1102,8 +1176,10 @@ export async function loadWorld(
   const groundReady = (key: string) => () => !manifest.coarse || tileHeights.has(key) || tileFailedAt.has(key);
   const backdropSurface = (x: number, z: number): number => {
     for (const d of backdrops)
-      if (Math.abs(x - d.x0 - d.half) <= d.half && Math.abs(z - d.z0 - d.half) <= d.half) return sampleSurface(d.heights, d.samples, d.spacing, BACKDROP_STRIDE, x - d.x0, z - d.z0);
-    return 0;
+      if (Math.abs(x - d.x0 - d.half) <= d.half && Math.abs(z - d.z0 - d.half) <= d.half)
+        return (d.shore && shoreSurface(d.shore, d.spacing, x - d.x0, z - d.z0)) ?? sampleSurface(d.heights, d.samples, d.spacing, BACKDROP_STRIDE, x - d.x0, z - d.z0);
+    // (no distant ground there, or not yet: low land down to its shore, for the maps)
+    return manifest.land && manifest.land.depth(x, z) < Infinity ? channelBed(20, x, z, manifest.land) : 0;
   };
   const terrainHeight = (x: number, z: number) => tileSurface(x, z) ?? backdropSurface(x, z);
   // Bridges: the deck, where there is one above the terrain (roads now; the railway's when it loads).
@@ -1160,7 +1236,7 @@ export async function loadWorld(
   let platforms: Bridges | undefined;
   let platformLines = new Set<number[]>();
   const groundHeight = (x: number, z: number) => {
-    const g = terrainHeight(x, z);
+    const g = groundOver(unders, x, z, terrainHeight(x, z));
     const d = deck(x, z);
     const top = d !== undefined && d > g ? d : g;
     const pl = platforms ? deckAt(platforms, x, z) : undefined;
@@ -1213,10 +1289,12 @@ export async function loadWorld(
     return surfaceHeight(x, z, y);
   };
   const surfaceHeight = (x: number, z: number, y?: number) => {
+    const under = y === undefined ? undefined : underpassFloor(unders, x, z, y);
+    if (under !== undefined) return under;
     const d = deck(x, z, y);
     if (d !== undefined) return Math.max(d, terrainHeight(x, z));
     const here = tileSurface(x, z);
-    if (here !== undefined) return here;
+    if (here !== undefined) return groundOver(unders, x, z, here);
     const far = backdropSurface(x, z);
     if (manifest.tiles.length === 0) return far;
     const cx = Math.min(Math.max(x, extent.x0), extent.x1);
@@ -1434,7 +1512,7 @@ export async function loadWorld(
           addBridges(spans, "road", false, spans.length && railLine === over ? made : undefined); // (a railway come since: made again)
           for (const surface of ["paved", "track", "path"] as const) {
             yield;
-            const some = roads.filter((r) => drawnAs(r.kind) === surface);
+            const some = roads.filter((r) => drawnAs(r.kind) === surface && !goesUnder(unders, r.id)); // (an underpass's: its own floor)
             const material = roadMaterials[surface];
             for (const [key, list] of yield* byTile(some)) {
               const build = () => {
@@ -1536,8 +1614,9 @@ export async function loadWorld(
           const split = yield* splitTerracesJob(yield* parseBuildingsJob({ buildings: yield* mergedJob("buildings") }));
           const floored = floorForDoor(roadList, groundHeight, kerb);
           const all: ReturnType<typeof floored<(typeof split)[number]>>[] = [];
+          const over = builtOver(region().landmarks ?? []);
           for (let i = 0; i < split.length; i++) {
-            all.push(floored(split[i]));
+            if (!over.has(split[i].id)) all.push(floored(split[i]));
             if (i % 25 === 24) yield; // (a door's floor is a search out to its kerb)
           }
           onRoad = (x: number, z: number) => kerb(x, z).room === 0;
@@ -1715,7 +1794,7 @@ export async function loadWorld(
           const ground = yield* streetGroundJob(roadList, buildingList, (x, z) => insideAny(x, z, feet), barrierList);
           yield;
           pavements.clear();
-          for (const [key, list] of yield* byTile(roadList.map((road, n) => ({ id: road.id, road, n, points: road.points })))) {
+          for (const [key, list] of yield* byTile(roadList.map((road, n) => ({ id: road.id, road, n, points: road.points })).filter(({ road }) => !goesUnder(unders, road.id)))) {
             const build = () => {
               const mesh = new THREE.Mesh(buildStreets(list, ground, laidHeight, (x, z) => pavements.add(x, z)), roadMaterials.paved);
               mesh.name = `roads:street:${key}`;
@@ -1917,14 +1996,18 @@ export async function loadWorld(
     return true;
   };
   // (on a map of several worlds, each when you're there: a castle 130 km off has no ground to stand on yet)
-  let structuresToCome = manifest.far?.parts ? manifest.structures.filter((s) => !grounded(s)) : [];
-  for (const s of manifest.structures) if (!structuresToCome.includes(s)) await buildStructure(s);
+  const structures = manifest.structures.filter((s) => !notStructure(region().notStructures, { x0: s.x, z0: s.z, x1: s.x + s.cols * s.cell, z1: s.z + s.rows * s.cell }));
+  let structuresToCome = manifest.far?.parts ? structures.filter((s) => !grounded(s)) : [];
+  for (const s of structures) if (!structuresToCome.includes(s)) await buildStructure(s);
   streamStructures = () => {
     const now = structuresToCome.filter(grounded);
     if (!now.length) return;
     structuresToCome = structuresToCome.filter((s) => !now.includes(s));
     for (const s of now) void buildStructure(s).then(() => layersVersion++);
   };
+
+  // the underpasses: their floor, their concrete and the lights along them (the native game's: port.ts, its maps being baked already)
+  if (typeof document !== "undefined") for (const u of unders) group.add(underpassGroup(u, (m) => { if (skinSize) addSkins(m, skinSize); }));
 
   // the lamps' glows follow the floodlights
   const flood = { get value() { return floodlit.value; }, set value(v: number) { floodlit.value = v; for (const g of floodGlows) g.opacity = Math.min(1, v * 1.2); } };
@@ -1995,6 +2078,6 @@ export async function loadWorld(
         m.needsUpdate = true;
       }
     },
-    tileGround: tileSurface, holds, near: nearGround, groundRead: () => farParts.filter((q) => q.heights).length,
+    tileGround: tileSurface, distantIn, holds, near: nearGround, groundRead: () => farParts.filter((q) => q.heights).length,
     railHeight, airfield, onBridge: (x: number, z: number) => deck(x, z) !== undefined };
 }

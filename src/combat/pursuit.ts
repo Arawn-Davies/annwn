@@ -5,6 +5,7 @@ import { sizeOf } from "../player/carKinds";
 import { plainVehicle } from "../player/plainVehicle";
 import type { MapMarker } from "../ui/minimap";
 import { ARMY, SWAT } from "./wanted";
+import type { Levels } from "../world/underpass";
 
 /** Who's sent after you by road. Each brings a crew, who get out where it pulls up. */
 export type Force = "police" | "swat" | "jeep" | "apc";
@@ -46,10 +47,13 @@ type Point = { x: number; y: number; z: number };
 
 export function createPursuit(o: {
   scene: Pick<THREE.Object3D, "add" | "remove">;
-  ground: (x: number, z: number) => number;
+  /** The ground at (x, z), to what's at height `y` there: an underpass's floor, to one down in it. */
+  ground: (x: number, z: number, y?: number) => number;
+  under?: Pick<Levels, "road" | "holds">;
   /** The roads, and the point of them nearest a place. */
   roads: () => { graph: DriveGraph; nearest: (x: number, z: number) => number | undefined } | undefined;
-  canSee: (x0: number, z0: number, x1: number, z1: number) => boolean;
+  /** (with heights, not through an underpass's lid or walls either) */
+  canSee: (x0: number, z0: number, x1: number, z1: number, y0?: number, y1?: number) => boolean;
   rand?: () => number;
 }) {
   const rand = o.rand ?? Math.random;
@@ -57,7 +61,9 @@ export function createPursuit(o: {
   let graph: DriveGraph | undefined;
   /** How far each road point is from you by road; and the next lot, a few points a frame. */
   let ways = new Map<number, number>(), waysAt: { x: number; z: number } | undefined;
-  let working: { dist: Map<number, number>; queue: number[]; head: number; at: { x: number; z: number } } | undefined;
+  let working: { dist: Map<number, number>; queue: number[]; head: number; at: { x: number; z: number }; pair?: [number, number] } | undefined;
+  /** You're down in an underpass, between these two points of the road through it: they come in from either. */
+  let pair: [number, number] | undefined;
   let sendAt = 0, blockAt = 0;
   let you: { x: number; z: number } = { x: 0, z: 0 };
   for (const kind of Object.keys(FORCE) as Force[]) plainVehicle(kind); // (each kind's shape made as the game starts, not as it's sent)
@@ -71,6 +77,7 @@ export function createPursuit(o: {
   const lengthOf = (g: DriveGraph, a: number, b: number) => Math.hypot(g.x(b) - g.x(a), g.z(b) - g.z(a)) || 0.01;
   /** On from `n`: nearer you by road (or, `away`, further off). */
   const onward = (g: DriveGraph, n: number, came: number | undefined, away = false): number | undefined => {
+    if (!away && pair?.includes(n)) return pair[0] === n ? pair[1] : pair[0]; // (in, to you)
     let best: number | undefined, score = Infinity;
     for (const m of g.neighbours(n)) {
       const d = ways.get(m) ?? REACH * 2;
@@ -86,15 +93,33 @@ export function createPursuit(o: {
     units.push(u);
     return u;
   };
+  /** The two points of the road through the underpass you're in that you're between; undefined if you're not in one. */
+  const between = (g: DriveGraph, me: Point, nearest: (x: number, z: number) => number | undefined): [number, number] | undefined => {
+    const road = o.under?.road(me.x, me.z, me.y);
+    if (!road) return undefined;
+    const b = nearest(road.to.x, road.to.z), ex = road.to.x - road.from.x, ez = road.to.z - road.from.z, l = Math.hypot(ex, ez) || 1;
+    const along = (x: number, z: number) => ((x - road.from.x) * ex + (z - road.from.z) * ez) / l, mine = along(me.x, me.z);
+    // (along it from its first end, a point at a time, till you're passed)
+    for (let k = 0, n = nearest(road.from.x, road.from.z); k < 60 && n !== undefined && b !== undefined && n !== b; k++) {
+      const at = along(g.x(n), g.z(n));
+      const next: number | undefined = g.neighbours(n).find((m) => along(g.x(m), g.z(m)) > at && Math.abs((g.x(m) - road.from.x) * ez - (g.z(m) - road.from.z) * ex) / l < 2.5);
+      if (next === undefined) return undefined;
+      if (along(g.x(next), g.z(next)) >= mine) return [n, next];
+      n = next;
+    }
+    return undefined;
+  };
   /** The ways to you by road, worked out again once you've moved, a little at a time. */
   const work = (g: DriveGraph, me: Point, nearest: (x: number, z: number) => number | undefined) => {
     if (!working && (!waysAt || Math.hypot(me.x - waysAt.x, me.z - waysAt.z) > 25)) {
-      const n = nearest(me.x, me.z);
+      const ends = between(g, me, nearest), n = ends ? ends[0] : nearest(me.x, me.z);
       if (n === undefined) {
         ways.clear();
+        pair = undefined;
         return;
       }
-      working = { dist: new Map([[n, 0]]), queue: [n], head: 0, at: { x: me.x, z: me.z } };
+      const from = ends ?? [n];
+      working = { dist: new Map(from.map((m) => [m, ends ? Math.hypot(g.x(m) - me.x, g.z(m) - me.z) : 0])), queue: [...from], head: 0, at: { x: me.x, z: me.z }, pair: ends };
     }
     if (!working) return;
     const { dist, queue } = working;
@@ -111,6 +136,7 @@ export function createPursuit(o: {
     if (working.head >= queue.length) {
       ways = dist;
       waysAt = working.at;
+      pair = working.pair;
       working = undefined;
     }
   };
@@ -201,7 +227,7 @@ export function createPursuit(o: {
       const away = d > 1 ? Math.max(0, ((me.x - u.x) * vx + (me.z - u.z) * vz) / d) : 0;
       want = Math.min(want, (away > 4 ? away : 0) + Math.sqrt(2 * BRAKE * 0.7 * Math.max(0, d - f.stop)));
       // as near as the road comes to you
-      if ((ways.get(u.to) ?? 1e9) >= (ways.get(u.from) ?? 1e9) && d < FROM_ROAD && away <= 4) want = Math.min(want, Math.sqrt(2 * BRAKE * 0.7 * Math.max(0, l * 0.5 - u.along)));
+      if (!(pair?.includes(u.from) && pair.includes(u.to)) && (ways.get(u.to) ?? 1e9) >= (ways.get(u.from) ?? 1e9) && d < FROM_ROAD && away <= 4) want = Math.min(want, Math.sqrt(2 * BRAKE * 0.7 * Math.max(0, l * 0.5 - u.along)));
     }
     // round the next bend at a speed it'll take
     const on = onward(g, u.to, u.from, u.leaving);
@@ -244,8 +270,9 @@ export function createPursuit(o: {
   return {
     list: (): readonly Unit[] => units,
     /** Solid to you, your car and your aircraft: those near (x, z). */
-    solids: (x: number, z: number): Body[] =>
-      units.filter((u) => Math.hypot(u.x - x, u.z - z) < 60).map((u) => {
+    solids: (x: number, z: number, y?: number): Body[] =>
+      // (at height `y`: not one on the road over your head)
+      units.filter((u) => Math.hypot(u.x - x, u.z - z) < 60 && (y === undefined || u.y - y < 3)).map((u) => {
         const { length, width } = sizeOf(u.kind), l = length / 2 - width / 2;
         return { x: u.x, z: u.z, dx: -Math.sin(u.heading) * l, dz: -Math.cos(u.heading) * l, r: width / 2, top: u.y + (u.kind === "police" ? 1.5 : 2.3) };
       }),
@@ -276,13 +303,13 @@ export function createPursuit(o: {
       return sent.some((u) => u.crew > 0) || sent.length < sentFor(stars).filter((k) => FORCE[k].crew === crew).length;
     },
     /** One of `crew` gets out of a vehicle that's pulled up: where, or undefined if there's none to. */
-    letOut(crew: Crew): { x: number; z: number } | undefined {
+    letOut(crew: Crew): { x: number; z: number; /** (down in an underpass) */ below: boolean } | undefined {
       const u = units.find((u) => here(u) && u.crew > 0 && FORCE[u.kind].crew === crew);
       if (!u) return undefined;
       const { length, width } = sizeOf(u.kind), side = u.crew % 2 ? 1 : -1, back = length * (0.1 + 0.12 * u.crew);
       u.crew--;
       const c = Math.cos(u.heading), s = Math.sin(u.heading), out = side * (width / 2 + 0.6);
-      return { x: u.x + c * out + s * back, z: u.z - s * out + c * back };
+      return { x: u.x + c * out + s * back, z: u.z - s * out + c * back, below: !!o.under?.holds(u.x, u.z, u.y) };
     },
     /** A blast at `at`: those within `radius` are wrecked. Which, and where. */
     strike(at: Point, radius: number): Unit[] {
@@ -305,7 +332,7 @@ export function createPursuit(o: {
         // (the roads given anew, a sector of the map come or gone: each put on the nearest of them)
         graph = g;
         ways = new Map();
-        waysAt = working = undefined;
+        waysAt = working = pair = undefined;
         for (const u of [...units]) {
           const n = roads.nearest(u.x, u.z), to = n === undefined ? undefined : g.neighbours(n)[0];
           if (n === undefined || to === undefined) gone(u);
@@ -333,7 +360,7 @@ export function createPursuit(o: {
         blockRoad(g, BLOCKS[units.some((u) => u.block && (u.kind === "police" || u.kind === "swat")) ? 1 : 0], me, vx, vz);
       }
       for (const u of [...units]) {
-        const d = Math.hypot(me.x - u.x, me.z - u.z), seen = d < 250 && o.canSee(u.x, u.z, me.x, me.z);
+        const d = Math.hypot(me.x - u.x, me.z - u.z), seen = d < 250 && o.canSee(u.x, u.z, me.x, me.z, u.y, me.y);
         if (u.block) {
           const behind = moving > 4 && ((u.x - me.x) * vx + (u.z - me.z) * vz) / (d * moving) < -0.3;
           if (!blocks || d > 380 || (behind && d > 90)) {
@@ -352,7 +379,7 @@ export function createPursuit(o: {
           }
         }
         const { length } = sizeOf(u.kind), fx = -Math.sin(u.heading) * length * 0.3, fz = -Math.cos(u.heading) * length * 0.3;
-        const front = o.ground(u.x + fx, u.z + fz), back = o.ground(u.x - fx, u.z - fz);
+        const front = o.ground(u.x + fx, u.z + fz, u.y), back = o.ground(u.x - fx, u.z - fz, u.y);
         u.y = (front + back) / 2;
         const { mesh, flash } = u.drawn;
         mesh.position.set(u.x, u.y, u.z);

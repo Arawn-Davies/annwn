@@ -125,3 +125,22 @@ test("on a joined map you stand up on another region's Clock Tower, not down in 
     setJoins("[]");
   }
 });
+
+
+test("put down among houses, they're solid at once: their sector isn't left to a few milliseconds a frame", async () => {
+  const { setSectors, sectorUpdate, addSector, sectorWork, createPlayer } = await import("./port");
+  const { encodeSolids } = await import("../../ports/core/js/solidsFile");
+  // (a real sector's tens of thousands of footprints, the house you run at the last of them)
+  const many = Array.from({ length: 60000 }, (_, k) => [4200 + (k % 300) * 12, 1500 + Math.floor(k / 300) * 12, 4206 + (k % 300) * 12, 1500 + Math.floor(k / 300) * 12, 4206 + (k % 300) * 12, 1506 + Math.floor(k / 300) * 12, 4200 + (k % 300) * 12, 1506 + Math.floor(k / 300) * 12]);
+  many.push([5000, 100, 5010, 100, 5010, 106, 5000, 106]);
+  const solids = encodeSolids(many, many.length, 0, many.map(() => 8), many.map(() => -Infinity));
+  setSectors(JSON.stringify({ size: 4096, list: [[1, 0]] }), 4000);
+  sectorUpdate(5005, 112);
+  addSector("1_0", solids, "{}", "[]", "{}");
+  sectorWork(0.001);
+  const p = createPlayer(5005, 112, () => 0, { places: [], areas: [] });
+  let v = p.step({ moveX: 0, moveY: 0, lookX: 0, lookY: 0, run: false, jump: false }, 1 / 60);
+  for (let k = 0; k < 240; k++) v = p.step({ moveX: 0, moveY: -1, lookX: 0, lookY: 0, run: true, jump: false }, 1 / 60);
+  expect(v.z).toBeGreaterThan(106); // (the camera, behind you: you ran 24 m otherwise)
+  expect(v.z).toBeLessThan(112);
+});

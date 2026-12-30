@@ -113,7 +113,7 @@ site until it's restarted. Close it completely (on Xbox: the Xbox button,
 highlight Edge, Menu, Quit) and open it again.
 
 If a device shows the HUD and map but no world, open the menu (Escape or
-Menu), Options, Video Settings and turn on "Rendering: direct
+Menu), Video Settings and turn on "Rendering: direct
 (compatibility)", which skips the effects pass some graphics hardware can't
 run. The game also switches to it by itself if the effects pass errors.
 

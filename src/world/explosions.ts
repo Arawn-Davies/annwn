@@ -28,7 +28,7 @@ export function billow(radius: number, segments: number) {
 }
 
 /** Something burning: until when, and how big it is (1: a car). */
-export type Fire = { x: number; y: number; z: number; until: number; size?: number };
+export type Fire = { x: number; y: number; z: number; until: number; size?: number; /** How wide it is for its height (1: a car's). */ wide?: number; /** A burning car's, or on someone who's alight: it goes where they do. */ car?: boolean };
 
 /** Seconds a fireball lasts. */
 export const BLAST_LIFE = 1.6;
@@ -87,7 +87,7 @@ export function createExplosions<D = undefined>(add: (o: THREE.Object3D) => void
     let n = 0;
     for (const f of near.slice(0, burning)) {
       // (dying down over its last few seconds; the licking about is the shader's: fire.ts)
-      const size = (f.size ?? 1) * 1.5 * Math.min(1, (f.until - at) / 6), turn = f.x * 3.7 + f.z * 1.9, c = Math.cos(turn) * size, s = Math.sin(turn) * size;
+      const size = (f.size ?? 1) * 1.5 * Math.min(1, (f.until - at) / 6), turn = f.car ? 0 : f.x * 3.7 + f.z * 1.9, across = size * (f.wide ?? 1), c = Math.cos(turn) * across, s = Math.sin(turn) * across;
       m.set([c, 0, -s, 0, 0, size, 0, 0, s, 0, c, 0, f.x, f.y - 0.1, f.z, 1], n++ * 16);
     }
     flames.count = n;
@@ -156,3 +156,4 @@ export function createExplosions<D = undefined>(add: (o: THREE.Object3D) => void
     },
   };
 }
+export type Explosions = ReturnType<typeof createExplosions>;

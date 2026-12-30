@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build the Windows game (x64) in Docker, on Linux or a Mac: nothing installed on either.
-#   ports/desktop/windows/build.sh    ports/desktop/out/package-windows/Annwn/  (Annwn.exe and its data)
+#   ports/desktop/windows/build.sh    ports/desktop/out/package-windows/Annwn/  (Annwn.exe and its data), and launcher/ beside it
 # The world isn't included: put a baked one in Annwn/world/, or start the game with --world DIR/.
 # (On Windows itself: ports/desktop/native.sh, under Git Bash.)
 set -e
@@ -14,7 +14,8 @@ docker run --rm --platform linux/amd64 -v "$PWD":/work -v annwn-windows-modules:
   build=ports/desktop/out/cmake-windows
   cmake -S ports -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release -Wno-dev \
     -DCMAKE_TOOLCHAIN_FILE=/work/ports/desktop/windows/toolchain.cmake > /dev/null
-  cmake --build $build --target ardudwy
+  cmake --build $build --target ardudwy launcher
   cmake --install $build --component game --prefix ports/desktop/out/package-windows --strip > /dev/null
+  cmake --install $build --component launcher --prefix ports/desktop/out/package-windows --strip > /dev/null
 '
 echo "built: ports/desktop/out/package-windows/Annwn"

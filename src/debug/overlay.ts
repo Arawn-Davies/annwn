@@ -1,4 +1,6 @@
 import { t } from "../ui/lang";
+import { type StatusView, createStatus } from "../ui/status";
+import { createStatusOverlay } from "../ui/statusOverlay";
 const BOX =
   "position:fixed;font:12px/1.4 ui-monospace,Menlo,monospace;color:#fff;" +
   "background:rgba(0,0,0,.55);padding:6px 8px;pointer-events:none;white-space:pre;";
@@ -23,8 +25,10 @@ export function showFatal(message: string): void {
 export function createOverlay(attribution: string[]): {
   setStats(fps: number, ms: number, e: number, n: number, height: number, mode: string, triangles: number, mph: number, people: number, at?: { x: number; y: number; z: number }, gpu?: { calls: number; geometries: number; textures: number; programs: number; photoMB: number }): void;
   showError(message: string): void;
-  /** Health, wanted level and weapon. (The crosshair is ui/sightOverlay.ts.) */
-  setCombat(view: { health: number; wanted: number; /** (the stars red, not blue) */ violent?: boolean; weapon: string; sanity?: number; cash?: number }): void;
+  /** The box of figures shown, or not. */
+  showStats(on: boolean): void;
+  /** The bar across the top (ui/status.ts), `dt` seconds on. (The crosshair is ui/sightOverlay.ts.) */
+  setStatus(view: StatusView, dt: number): void;
   /** A message in the middle of the screen for a few seconds. */
   say(text: string): void;
   /** What you carry and what you are on. */
@@ -41,10 +45,11 @@ export function createOverlay(attribution: string[]): {
   // controls and credits live in the pause menu (Escape), not on screen
   void attribution;
 
-  const combat = box("top:8px;left:50%;transform:translateX(-50%);font-size:14px;text-align:center;");
-  combat.id = "hud-combat";
-  const before = document.createElement("span"), stars = document.createElement("span"), after = document.createElement("span");
-  combat.append(before, stars, after);
+  // (under the bar across the top, where there's no room beside it)
+  const narrow = document.createElement("style");
+  narrow.textContent = "@media (max-width:1240px) { #hud-stats { top:48px !important; } }";
+  document.head.appendChild(narrow);
+  const status = createStatus(), drawStatus = createStatusOverlay();
   const notice = box(
     "top:38%;left:50%;transform:translateX(-50%);font-size:18px;padding:10px 16px;display:none;white-space:normal;",
   );
@@ -53,17 +58,12 @@ export function createOverlay(attribution: string[]): {
     "bottom:110px;left:50%;transform:translateX(-50%);font-size:15px;padding:12px 16px;max-width:640px;white-space:pre-wrap;",
   );
   talk.style.display = "none";
-  const items = box("top:44px;left:50%;transform:translateX(-50%);font-size:13px;text-align:center;");
+  const items = box("top:48px;left:50%;transform:translateX(-50%);font-size:13px;text-align:center;");
   items.style.display = "none";
 
   return {
-    setCombat({ health, wanted, violent, weapon, sanity = 100, cash = 0 }) {
-      const bar = (v: number) => "█".repeat(Math.ceil(v / 10)).padEnd(10, "░");
-      stars.textContent = "●".repeat(wanted) + "○".repeat(5 - wanted);
-      stars.style.color = wanted > 0 ? (violent ? "#ff5046" : "#5aa2ff") : "";
-      before.textContent = `${t("Health")} ${bar(health)}   ${t("Sanity")} ${bar(sanity)}   ${t("Police")} `;
-      after.textContent = `   £${Number.isInteger(cash) ? cash : cash.toFixed(2)}   ${t(weapon)}`;
-    },
+    showStats: (on) => void (stats.style.display = on ? "" : "none"),
+    setStatus: (view, dt) => drawStatus(status.step({ ...view, weapon: t(view.weapon) }, dt)),
     setHelp() {
       // the controls are in the pause menu now
     },
@@ -83,11 +83,11 @@ export function createOverlay(attribution: string[]): {
     },
     setStats(fps, ms, e, n, height, mode, triangles, mph, people, at, gpu) {
       stats.textContent =
-        `${fps.toFixed(0)} fps  ${ms.toFixed(1)} ms  ${(triangles / 1e6).toFixed(2)}M triangles\n` +
-        (gpu ? `${gpu.calls} draws  ${gpu.programs} shaders  ${gpu.geometries} meshes  ${gpu.textures} textures  photos ~${gpu.photoMB.toFixed(0)} MB\n` : "") +
+        `${fps.toFixed(0)} fps  ${ms.toFixed(1)} ms\n${(triangles / 1e6).toFixed(2)}M triangles` +
+        (gpu ? `  ${gpu.calls} draws\n${gpu.programs} shaders  ${gpu.geometries} meshes\n${gpu.textures} textures  photos ~${gpu.photoMB.toFixed(0)} MB\n` : "\n") +
         `E ${e.toFixed(0)}  N ${n.toFixed(0)}\n` +
         (at ? `x ${at.x.toFixed(1)}  y ${at.y.toFixed(1)}  z ${at.z.toFixed(1)}\n` : "") +
-        `height ${height.toFixed(0)} m  ` +
+        `height ${height.toFixed(0)} m\n` +
         (mode === "drive" ? `driving ${mph.toFixed(0)} mph` : mode === "walk" ? "walking" : "flying") +
         `  ${people} people near`;
     },

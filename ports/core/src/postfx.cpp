@@ -65,6 +65,61 @@ void main() {
 }
 )";
 
+// Where things stand against each other in a room: the shade in its corners, under its tables and round whoever's in it,
+// from how much of what's close by each point has over it (its depth, and its neighbours').
+const char* NEAR = R"(in vec2 vUv;
+uniform highp sampler2D uDepth;
+uniform mat4 uInverse;  // from the screen to metres from the camera
+uniform vec2 uSize;     // the picture this is drawn to
+out vec4 outColour;
+vec3 at(vec2 uv) {
+  vec2 full = vec2(textureSize(uDepth, 0));
+  uv = (floor(uv * full) + 0.5) / full;  // (where that depth was drawn, or flat walls come out ridged)
+  vec4 p = uInverse * vec4(vec3(uv, textureLod(uDepth, uv, 0.0).r) * 2.0 - 1.0, 1.0);
+  return p.xyz / p.w;
+}
+void main() {
+  vec3 p = at(vUv);
+  float off = length(p);
+  if (off > 40.0) { outColour = vec4(1.0, 1.0, 0.0, 1.0); return; }
+  vec2 one = 1.0 / uSize;
+  // (which way it faces, from whichever of its neighbours is on the same thing)
+  vec3 a = at(vUv + vec2(one.x, 0.0)) - p, b = p - at(vUv - vec2(one.x, 0.0));
+  vec3 c = at(vUv + vec2(0.0, one.y)) - p, d = p - at(vUv - vec2(0.0, one.y));
+  vec3 n = normalize(cross(dot(a, a) < dot(b, b) ? a : b, dot(c, c) < dot(d, d) ? c : d));
+  if (dot(n, p) > 0.0) n = -n;
+  float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+  // two reaches: what a thing stands on, close to; and the room's corners
+  float shade = 0.0;
+  for (int k = 0; k < 14; k++) {
+    float wide = k < 7 ? 0.16 : 0.75, t = (float(k < 7 ? k : k - 7) + 0.6) / 7.0;
+    float angle = turn + float(k) * 2.3999632, r = min(wide * t * uSize.y * 0.8 / off, uSize.y * 0.28);
+    vec3 v = at(vUv + vec2(cos(angle), sin(angle)) * r * one) - p;
+    float d2 = dot(v, v);
+    float over = max(0.0, dot(v, n) - 0.016 - 0.006 * off) / (d2 + 0.0025) * (1.0 - smoothstep(wide * 0.6, wide * 1.6, sqrt(d2)));
+    shade += over * (k < 7 ? 0.055 : 0.19);
+  }
+  outColour = vec4(clamp(1.0 - shade * 0.62, 0.0, 1.0), min(off / 40.0, 1.0), 0.0, 1.0);
+}
+)";
+// smoothed over the 4 by 4 its samples are turned round in, only across what's as far off
+const char* NEAR_SMOOTH = R"(in vec2 vUv;
+uniform sampler2D uScene;
+uniform vec2 uStep;
+out vec4 outColour;
+void main() {
+  vec2 here = texture(uScene, vUv).rg, sum = vec2(0.0);
+  for (int j = -2; j < 2; j++)
+    for (int i = -2; i < 2; i++) {
+      vec2 s = texture(uScene, vUv + (vec2(float(i), float(j)) + 0.5) * uStep).rg;
+      float w = max(0.02, 1.0 - abs(s.g - here.g) * 160.0);
+      sum += vec2(s.r * w, w);
+    }
+  // (the picture's already as the screen has it: darker by the same, there)
+  outColour = vec4(vec3(pow(sum.x / sum.y, 0.62)), 1.0);
+}
+)";
+
 unsigned compile(unsigned kind, const char* src) {
   unsigned s = glCreateShader(kind);
   const char* parts[2] = {shaderHeader(), src};
@@ -78,7 +133,11 @@ unsigned compile(unsigned kind, const char* src) {
 PostFX::~PostFX() {
   if (fbo_) glDeleteFramebuffers(1, &fbo_);
   if (colour_) glDeleteTextures(1, &colour_);
-  if (depth_) glDeleteRenderbuffers(1, &depth_);
+  if (depth_) glDeleteTextures(1, &depth_);
+  if (nearProgram_) glDeleteProgram(nearProgram_);
+  if (smoothProgram_) glDeleteProgram(smoothProgram_);
+  if (near_[0]) glDeleteTextures(2, near_);
+  if (nearFbo_[0]) glDeleteFramebuffers(2, nearFbo_);
   if (vbo_) glDeleteBuffers(1, &vbo_);
   if (vao_) glDeleteVertexArrays(1, &vao_);
   if (program_) glDeleteProgram(program_);
@@ -176,7 +235,7 @@ void PostFX::make(int width, int height) {
   if (fbo_) {
     glDeleteFramebuffers(1, &fbo_);
     glDeleteTextures(1, &colour_);
-    glDeleteRenderbuffers(1, &depth_);
+    glDeleteTextures(1, &depth_);
   }
   w_ = width;
   h_ = height;
@@ -187,14 +246,85 @@ void PostFX::make(int width, int height) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glGenRenderbuffers(1, &depth_);
-  glBindRenderbuffer(GL_RENDERBUFFER, depth_);
-  glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+  // (a picture, not only a buffer: a room's shade is worked out from it, `shadeRoom`)
+  glGenTextures(1, &depth_);
+  glBindTexture(GL_TEXTURE_2D, depth_);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, width, height, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   glGenFramebuffers(1, &fbo_);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colour_, 0);
-  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth_);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth_, 0);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void PostFX::shadeRoom(const float inverse[16]) {
+  if (!nearProgram_) {
+    nearProgram_ = glCreateProgram();
+    glAttachShader(nearProgram_, compile(GL_VERTEX_SHADER, VS));
+    glAttachShader(nearProgram_, compile(GL_FRAGMENT_SHADER, NEAR));
+    glLinkProgram(nearProgram_);
+    smoothProgram_ = glCreateProgram();
+    glAttachShader(smoothProgram_, compile(GL_VERTEX_SHADER, VS));
+    glAttachShader(smoothProgram_, compile(GL_FRAGMENT_SHADER, NEAR_SMOOTH));
+    glLinkProgram(smoothProgram_);
+    glGenTextures(2, near_);
+    glGenFramebuffers(2, nearFbo_);
+  }
+  const int w = std::max(1, w_ / 2), h = std::max(1, h_ / 2);
+  if (w != nearW_ || h != nearH_) {
+    nearW_ = w;
+    nearH_ = h;
+    for (int k = 0; k < 2; k++) {
+      glBindTexture(GL_TEXTURE_2D, near_[k]);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      glBindFramebuffer(GL_FRAMEBUFFER, nearFbo_[k]);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, near_[k], 0);
+    }
+  }
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glDisable(GL_BLEND);
+  glDepthMask(GL_FALSE);
+  glActiveTexture(GL_TEXTURE0);
+  glViewport(0, 0, w, h);
+  glBindFramebuffer(GL_FRAMEBUFFER, nearFbo_[0]);
+  glUseProgram(nearProgram_);
+  glUniform1i(glGetUniformLocation(nearProgram_, "uDepth"), 0);
+  glUniformMatrix4fv(glGetUniformLocation(nearProgram_, "uInverse"), 1, GL_FALSE, inverse);
+  glUniform2f(glGetUniformLocation(nearProgram_, "uSize"), float(w), float(h));
+  glBindTexture(GL_TEXTURE_2D, depth_);
+  quad();
+  glUseProgram(smoothProgram_);
+  glUniform1i(glGetUniformLocation(smoothProgram_, "uScene"), 0);
+  glUniform2f(glGetUniformLocation(smoothProgram_, "uStep"), 1.0f / w, 1.0f / h);
+  glBindFramebuffer(GL_FRAMEBUFFER, nearFbo_[1]);
+  glBindTexture(GL_TEXTURE_2D, near_[0]);
+  quad();
+  // over the picture, times it
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
+  glViewport(0, 0, w_, h_);
+  glUseProgram(softProgram_ ? softProgram_ : (makeSoft(), softProgram_));
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
+  glUniform1i(glGetUniformLocation(softProgram_, "uScene"), 0);
+  glUniform2f(glGetUniformLocation(softProgram_, "uStep"), 0, 0);
+  glUniform1f(glGetUniformLocation(softProgram_, "uShade"), 0);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ZERO, GL_SRC_COLOR);
+  glBindTexture(GL_TEXTURE_2D, near_[1]);
+  quad();
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glDisable(GL_BLEND);
+  glDepthMask(GL_TRUE);
+  glEnable(GL_DEPTH_TEST);
+  glEnable(GL_CULL_FACE);
 }
 
 void PostFX::begin(int width, int height) {

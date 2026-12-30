@@ -13,7 +13,8 @@ Leicestershire are drawn, walked, flown and mapped together (see [One map](#one-
 | Layer | Where | Shared by |
 |---|---|---|
 | The world: terrain, roads, buildings, water, places | `public/regions/<id>/`, from the pipeline, baked for the ports by `ports/bake.sh` | the web game and every port |
-| The scenery `main.ts` builds (railway, platforms, lamps, clutter, bus stops, signs) | captured from a dev build in headless Chrome by `ports/capture.sh` | baked in with the world |
+| The scenery `main.ts` builds (railway, platforms, lamps, clutter, signs) | captured from a dev build in headless Chrome by `ports/capture.sh` | baked in with the world |
+| What moves or can be taken (sheep, boats, bus stops and who's waiting) | `src/world/`, made as you play; the copies in older captures are left out (`ports/core/src/captured.h`) | the web game and every port |
 | The rules: everything that plays | `src/` (TypeScript), entered through `src/shared/port.ts` | the web game directly; each port runs them as one bundle (`ports/build/logic.js`) in [QuickJS](https://github.com/quickjs-ng/quickjs) |
 | The look: colours, sea level, the fog's GLSL | `src/shared/look.ts`, `src/world/fog.ts` | the web game imports them; the ports read them from the bundle |
 | The sounds, and which are heard when | `src/audio/` | the web game makes them as it runs; the build writes them out for the ports (`ports/core/js/sounds.ts`) |
@@ -52,6 +53,7 @@ ports/
                      windows/build.sh is the Windows build, in Docker too
   switch/            the .nro, with devkitPro's toolchain in Docker; the debugger and the sampler
   xbox/              the plan for a UWP build in Developer Mode
+  openxr/            what PC VR on an Oculus Quest 2 would need: a note, nothing started
 ```
 
 ## One map
@@ -74,7 +76,7 @@ with its folder and how far it's moved, in metres (always whole sectors of 4096)
 - The browser joins the same worlds at the same places, but takes them from the `joins` in
   `regions/gogledd-cymru/index.ts` (`src/world/openMap.ts` loads them). `&alone` on the address opens one region by itself,
   as the bake, the captures and the native host ask for it.
-- The Switch doesn't use it yet.
+- The Switch is given the same joined map by a [server](../server/README.md); a map on its card is one region.
 
 ## Things that move and bend
 
@@ -137,7 +139,7 @@ ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and 
 - **What the surfaces are made of** (`src/world/materials.ts`): the web game's photographs and surface detail,
   baked beside the world (`looks.json`, `textures/`) and drawn natively the same way (`core/src/looks.*`).
   On by default (`ARDUDWY_LOOKS`). Buildings and streets wear scanned skins (`src/world/skins.ts`): one texture array,
-  each corner of a wall or roof carrying the number of its skin. The Switch keeps a plainer look.
+  each corner of a wall or roof carrying the number of its skin. The Switch has them at half the size.
 - **The bench**: `Annwn --bench` times the ten reference views in `ports/views.json` (1920×1080, or
   `--size`; `--retina` at the screen's own sharpness) and writes `bench.csv`. On macOS, double-click
   `bench.command` beside the app. With `ARDUDWY_HIDDEN=1` its window stays hidden, as a `--shot` run's always
@@ -149,6 +151,10 @@ ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and 
   town, the world and its uploads, the movers).
 - **macOS 11 or later** (Apple Silicon; the bundled ANGLE runs from 10.15). **Unsigned**: the Mac app is signed ad hoc. The first time, macOS says it can't check it: open it from
   System Settings, Privacy & Security, "Open Anyway".
+- **A copy for a friend**: `node server/onefile.ts FOLDER OUT.exe` packs a Windows game's folder, without the maps, into
+  one program, and `ports/desktop/small.sh` makes a small Mac app for any Mac; [the server](../server/README.md) puts a
+  friend's key in each. The maps then come from there as they're needed (`core/src/mapfiles.h`). A game with its own maps
+  joins the others with a `server.txt` beside it (address, then key); `--server FILE` plays the server's maps instead.
 - **CI** builds the macOS app on every push (the `desktop` job), without the world.
 
 ### The Switch and the Linux check (Docker)
@@ -174,7 +180,8 @@ A shot takes these, as environment variables:
 
 ## Performance
 
-The Switch draws what the web game draws, with distance doing the work, as BOTW-class engines do:
+The Switch draws what the web game draws, with distance doing the work, as BOTW-class engines do (what it does with less
+of is in [its README](switch/README.md)):
 
 - **Terrain:** every terrain grid gets coarser versions (every 2nd, 4th and 8th point), made in the
   loader thread from the same vertices with the skirts kept, so tiles at different detail show no
@@ -182,7 +189,7 @@ The Switch draws what the web game draws, with distance doing the work, as BOTW-
 - **Trees:** past 300 m they're an eight-triangle stand-in built from the tree's own canopy.
 - **Fog:** whatever it hides entirely isn't drawn.
 - **Moving things:** anything too far off to see is left out before it reaches the renderer.
-- **People:** only the nearest 80 are stepped, drawn and walked round.
+- **People:** only the nearest 80 (40 on the Switch) are stepped, drawn and walked round.
 - **Whole-map jobs** (the traffic's roads, the walkers' paths, the lamps) are done a little a frame as squares of the
   map come and go, never all at once.
 - **Loot:** only packets, cash and crates within 200 m are placed; the rest are hidden once.

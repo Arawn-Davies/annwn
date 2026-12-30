@@ -23,13 +23,19 @@ export function regionFrom(search: string, warn: (message: string) => void = con
   return PACKS[DEFAULT_REGION];
 }
 
+/** A region's id now, for one kept under the name it had before. */
+export const nowCalled = <T>(id: T): T | string => (id === OLD_ISLAND ? "avalon" : id);
+/** The island before it was laid out again and renamed: a place in it is nowhere on the one there is now. */
+export const OLD_ISLAND = "afallon";
+
 /** Where the player's game last was, kept beside the save (src/save.ts): the region opened next time. The native
  * ports' host reads it too, before the game's made (ports/sdl/main.cpp). */
 export const REGION_KEY = "ardudwy-region";
 
 /** The region a page opens: the one its address names, or the default for a link to a place (?e=, ?n=); else the
  * one the game was left in. */
-export function startRegion(search: string, left: string | null): Region {
+export function startRegion(search: string, was: string | null): Region {
+  const left = nowCalled(was);
   if (/[?&](region|e|n)=/.test(search) || !left || !Object.hasOwn(PACKS, left)) return regionFrom(search);
   return PACKS[left];
 }
@@ -94,6 +100,12 @@ export function homeOf(id?: string): { region: Region; x: number; z: number } {
   return home;
 }
 const homes = new Map<string | undefined, { region: Region; x: number; z: number }>();
+
+let idAt: ((x: number, z: number) => string | undefined) | undefined;
+/** Whose ground each place on the map is, by its region's id: given once the map's worlds are known. */
+export const setRegionAt = (of: typeof idAt): void => void (idAt = of);
+/** The region a place on the map is in, for what goes by where you are (how people talk): the map's own till it's known. */
+export const regionAt = (x: number, z: number): Region => homeOf(idAt?.(x, z)).region;
 
 export const destinations = Object.values(PACKS).flatMap(({id,teleportNames}) =>
   teleportNames?.length ? [{id, names:teleportNames, label:teleportNames[0], shortcut:teleportNames[teleportNames.length-1].toLowerCase()}] : []

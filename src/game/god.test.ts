@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { GOD_DEFAULTS, LIMITS, keepIntact, keepNitrous, parseGod } from "./god";
+import { GOD_DEFAULTS, LIMITS, keepIntact, keepNitrous, parseGod, wholeMiles } from "./god";
 
 test("god mode starts off, with everything at its ordinary value", () => {
   expect(GOD_DEFAULTS.on).toBe(false);
@@ -31,7 +31,7 @@ test("nonsense gives the defaults", () => {
 
 test("time can be frozen or run very fast; you and the car can be very quick", () => {
   expect(LIMITS.timeScale[0]).toBe(0);
-  expect(LIMITS.timeScale[1]).toBeGreaterThanOrEqual(30);
+  expect(LIMITS.timeScale[1]).toBe(20);
   expect(LIMITS.walkPace[1]).toBeGreaterThanOrEqual(5);
   expect(LIMITS.carPower[1]).toBeGreaterThanOrEqual(5);
 });
@@ -62,4 +62,11 @@ test("God Mode's fly speed: once by default, kept within its limits", () => {
   expect(parseGod(JSON.stringify({ flySpeed: 999 })).flySpeed).toBe(LIMITS.flySpeed[1]);
   expect(parseGod(JSON.stringify({ flySpeed: 4 })).flySpeed).toBe(4);
   expect(LIMITS.flySpeed[1]).toBeGreaterThanOrEqual(10);
+});
+
+test("a nuclear bomb's radius: twenty-five miles unless it's changed, and kept with the rest", () => {
+  expect(parseGod(null).nukeMiles).toBe(25);
+  expect(parseGod(JSON.stringify({ nukeMiles: 0.5 })).nukeMiles).toBe(0.5);
+  expect(parseGod(JSON.stringify({ nukeMiles: 9999 })).nukeMiles).toBe(100);
+  expect([0.1, 0.6, 1.1, 25.1, 100].map(wholeMiles)).toEqual([0.1, 0.1, 1, 25, 100]); // (off the slider)
 });

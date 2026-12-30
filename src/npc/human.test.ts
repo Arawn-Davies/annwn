@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { SEATED_DROP, buildHumanFigure, createCrowd, pedestrianLook } from "./human";
 import { bodyPoints, most } from "./testPoints";
 import { type Pedestrian, buildWalkGraph } from "./pedestrians";
+import { newRagdoll, stepRagdoll } from "./ragdoll";
 import { dressFigures } from "./avatar";
 import type { Grip } from "./hands";
 import { buildWeaponMesh } from "../combat/weaponMesh";
@@ -259,27 +260,44 @@ test.each(looks)("under canopy the raised arms join the body at the shoulders (%
   expect(player.group.getObjectByName("leftArm")!.parent!.position.distanceTo(hung)).toBeCloseTo(0);
 });
 
-test("nearby pedestrians use the player rig without duplicating distant instances", () => {
+test("everybody in the street is drawn as themselves once they've been made, near or far, and as a plain figure till then: never both, nor neither", () => {
   const profiles = Array.from({length:10},(_,i) => pedestrianLook(i));
   expect(new Set(profiles.map(a => a.skin)).size).toBe(9);
   for (const sex of ["Male","Female"]) expect(new Set(profiles.filter(a=>a.sex===sex).map(a=>a.build)).size).toBe(5);
-  const close: THREE.Group[] = [];
-  const crowd = createCrowd(2,true,o=>close.push(o));
-  const peds = [walker(0.1),walker(0.15)];
-  const step = () => expect(crowd.update(peds,g,()=>0,0,-10,50,1/60)).toBe(2);
-  // (each made a little a frame, one after the other, and drawn plain until they're whole)
-  step();
-  expect(close).toHaveLength(0);
-  expect((crowd.group.children[0] as THREE.InstancedMesh).count).toBe(2);
+  const crowd = createCrowd(2,true,() => {}), pieces = crowd.throng!.pieces;
+  const peds = [walker(0.1),walker(0.15)], step = (z = -10, range = 50) => crowd.update(peds,g,()=>0,0,z,range,1/60);
+  const plain = () => (crowd.group.children[0] as THREE.InstancedMesh).count;
+  const whole = () => Math.max(0, ...pieces.map((m) => m.count));
+  // (each made a little a frame, one after the other)
+  expect(step()).toBe(2);
+  expect([plain(), whole()]).toEqual([2, 0]);
   let frames = 1;
-  for (; frames<20000 && close.filter(o=>o.visible).length<2; frames++) step();
+  for (; frames<20000 && plain(); frames++) expect(step()).toBe(2);
   expect(frames).toBeGreaterThan(10);
-  expect(close.filter(o=>o.visible)).toHaveLength(2);
-  expect(close[0].children.some(m=>m instanceof THREE.SkinnedMesh)).toBe(true);
-  expect((crowd.group.children[0] as THREE.InstancedMesh).count).toBe(0);
-  crowd.update(peds,g,()=>0,0,-40,50,1/60);
-  expect(close.some(o=>o.visible)).toBe(false);
-});
+  expect(pieces.reduce((n, m) => n + (m.count && m.name.endsWith("skin") ? m.count : 0), 0)).toBe(2);
+  // (from a hundred metres, still themselves, with fewer triangles; and further than anyone's drawn, not at all)
+  const near = triangles();
+  expect(step(100, 200)).toBe(2);
+  expect(plain()).toBe(0);
+  expect(triangles()).toBeLessThan(near / 20);
+  expect(step(100, 50)).toBe(0);
+  expect(whole()).toBe(0);
+  function triangles() { return pieces.reduce((n, m) => n + m.count * m.geometry.index!.count / 3, 0); }
+}, 60_000);
+
+test("someone keeps their own colours whatever they're drawn with, and a dealer's are dark", () => {
+  const crowd = createCrowd(2, true, () => {});
+  crowd.dress(1, false, true, 1);
+  const peds = [walker(0.1), walker(0.15)], c = new THREE.Color(), coat = crowd.group.getObjectByName("crowd:torso") as THREE.InstancedMesh;
+  crowd.update(peds, g, () => 0, 0, -10, 50, 1 / 60);
+  coat.getColorAt(0, c);
+  const top = c.getHex();
+  for (let k = 0; k < 20000 && coat.count; k++) crowd.update(peds, g, () => 0, 0, -10, 50, 1 / 60);
+  const cloth = crowd.throng!.pieces.filter((m) => m.count && m.name.endsWith("cloth")).map((m) => [...m.userData.cloth.array.slice(0, 4)]);
+  expect(cloth.map((l) => l[2])).toContain(top);
+  const dark = cloth.find((l) => l[2] !== top)!;
+  expect(new THREE.Color(dark[2]).getHSL({ h: 0, s: 0, l: 0 }).l).toBeLessThan(0.05);
+}, 60_000);
 
 test("police are plain to see: a bright jacket and black cap at any distance, POLICE on it close to; nobody else has them", () => {
   for (const detailed of [false, true]) {
@@ -326,4 +344,53 @@ test("whoever's armed has their gun in their hands: its grip in the right, a lon
   (people[1] as Pedestrian).down = { x: 0, z: -20, heading: 0, elapsed: 5 };
   draw();
   expect(part("pistol").count).toBe(1);
+});
+
+test("somebody's stood on the ground where they are: at every step near you, and within a stride of it far off, asked for less", () => {
+  const crowd = createCrowd(1, true, () => {}), slope = (_x: number, z: number) => z * 0.2;
+  const ped = { from: 0, to: 1, t: 0, speed: 0, seed: 0, free: { x: 0, z: 0, heading: 0.7 } }, place = new THREE.Matrix4();
+  for (let k = 0; k < 20000 && !crowd.throng!.pieces.some((m) => m.count); k++) crowd.update([ped], g, slope, 0, 10, 500, 1 / 60);
+  for (const [away, most, looks] of [[10, 1e-4, 60], [200, 0.061, 12]]) {
+    let asked = 0;
+    for (let k = 0; k < 60; k++) {
+      ped.free.z += 0.03;
+      crowd.update([ped], g, (x, z) => (asked++, slope(x, z)), 0, ped.free.z + away, 500, 1 / 60);
+      crowd.throng!.pieces.find((m) => m.count)!.getMatrixAt(0, place);
+      expect(place.elements[14]).toBeCloseTo(ped.free.z, 4);
+      expect(Math.abs(place.elements[13] - slope(0, ped.free.z))).toBeLessThan(most);
+    }
+    expect(asked).toBeLessThanOrEqual(looks);
+  }
+  // turned the way they face, and the size they are
+  const want = new THREE.Matrix4().makeRotationY(0.7), size = Math.hypot(place.elements[0], place.elements[2]);
+  for (const k of [0, 2, 8, 10]) expect(place.elements[k] / size).toBeCloseTo(want.elements[k], 5);
+  // and the ground changing under somebody stood still is seen before long
+  for (let k = 0; k < 31; k++) crowd.update([ped], g, () => 7, 0, ped.free.z + 200, 500, 1 / 60);
+  crowd.throng!.pieces.find((m) => m.count)!.getMatrixAt(0, place);
+  expect(place.elements[13]).toBeCloseTo(7, 4);
+}, 60_000);
+
+test("a body that's come to rest is worked out once, and drawn there from then on", () => {
+  const road = buildWalkGraph([{ id: "1:0", kind: "footway", width: 1, points: [0, 0, 0, -100] }]);
+  const crowd = createCrowd(4), rag = newRagdoll(3, 0.2, -5, { x: 2, y: 1, z: 0 }, 9);
+  for (let k = 0; k < 600 && !rag.settled; k++) stepRagdoll(rag, 0.05, () => 0);
+  expect(rag.settled).toBe(true);
+  const lying: Pedestrian = { from: 0, to: 1, t: 0, speed: 1, seed: 1, down: { x: rag.x, z: rag.z, heading: 0, elapsed: 40, lasts: Infinity, rag } };
+  const parts = () => (crowd.group.children.filter((o) => (o as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh[]).filter((m) => m.count === 1).map((m) => [...m.instanceMatrix.array.slice(0, 16)]);
+  const turned = vi.spyOn(THREE.Matrix4.prototype, "makeRotationX");
+  const draw = () => {
+    turned.mockClear();
+    crowd.update([lying], road, () => 0, 0, 0, 500, 0.05);
+    return turned.mock.calls.length;
+  };
+  expect(draw()).toBeGreaterThan(0);
+  const first = parts();
+  expect(first.length).toBeGreaterThan(5);
+  expect(draw()).toBe(0);
+  expect(parts()).toEqual(first);
+  // thrown again: worked out again
+  Object.assign(rag, { settled: false, x: rag.x + 2 });
+  expect(draw()).toBeGreaterThan(0);
+  expect(parts()).not.toEqual(first);
+  turned.mockRestore();
 });

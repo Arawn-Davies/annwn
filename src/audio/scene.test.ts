@@ -140,6 +140,14 @@ describe("voices", () => {
     for (const n of ["cheer", "cash", "star"]) expect(v).not.toContain(n);
   });
 
+  test("a flamethrower roars from where it is, one sound for as long as it's held", () => {
+    const s = scene(), at = { x: 3, y: 1.4, z: 0 };
+    const a = of(s.step(quiet({ flames: [at] }), 1 / 60), "flames"), b = of(s.step(quiet({ flames: [at] }), 1 / 60), "flames");
+    expect(a).toHaveLength(1);
+    expect(a[0].loop && a[0].pan > 0 && a[0].id === b[0].id).toBe(true);
+    expect(of(s.step(quiet({ flames: [] }), 1 / 60), "flames")).toHaveLength(0);
+  });
+
   test("every number is one a player can use", () => {
     const s = scene();
     for (let k = 0; k < 200; k++)

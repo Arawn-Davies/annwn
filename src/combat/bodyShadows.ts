@@ -46,7 +46,7 @@ export const OUTLINES: Limb[][] = [
 ];
 
 const CELL = 0.065, X0 = -0.74, Y0 = -0.18, NX = 24, NY = 34; // the grid they're cut from, metres of the person
-const SOFT = 0.035; // metres the soft edge goes out round them
+export const SOFT = 0.035; // metres the soft edge goes out round them
 
 /** What's cut from the grid inside `edge` metres of an outline: each point between two of the grid's (`t` of the way), and its triangles. */
 type Cut = { from: number[]; to: number[]; t: number[]; triangles: number[] };
@@ -92,9 +92,12 @@ export function cutOut(limbs: Limb[], edge: number): Cut {
     }
   return cut;
 }
-let shapes: Outline[] | undefined;
-const outlines = (): Outline[] => (shapes ??= OUTLINES.map((limbs) => {
-  const core = cutOut(limbs, 0), rim = cutOut(limbs, SOFT), need = new Set<number>();
+/** Points and triangles' corners in the biggest of them. */
+export const ROOM = { core: { points: 409, corners: 1638 }, rim: { points: 463, corners: 2022 } };
+const shapes: Outline[] = [];
+/** The k-th outline, cut out the first time it's laid (one's laid a frame: all of them at once was a jolt on a console). */
+const outline = (k: number): Outline => (shapes[k] ??= (() => {
+  const limbs = OUTLINES[k], core = cutOut(limbs, 0), rim = cutOut(limbs, SOFT), need = new Set<number>();
   // (the grid's points it's laid by, and those next to them)
   for (const n of [...rim.from, ...rim.to])
     for (const dj of [-1, 0, 1]) for (const di of [-1, 0, 1]) {
@@ -102,7 +105,7 @@ const outlines = (): Outline[] => (shapes ??= OUTLINES.map((limbs) => {
       if (i >= 0 && i < NX && j >= 0 && j < NY) need.add(j * NX + i);
     }
   return { core, rim, need: [...need] };
-}));
+})());
 
 /** 0 to 1 for a place, always the same. */
 function lot(x: number, z: number, salt: number): number {
@@ -154,7 +157,7 @@ export function bodyShadows(o: {
 
   const make = (name: string, material: THREE.Material, which: "core" | "rim"): Laid => {
     // (all the one size, whoever's laid in it: the ports fill the buffers they have)
-    const points = Math.max(...outlines().map((s) => s[which].from.length)), corners = Math.max(...outlines().map((s) => s[which].triangles.length));
+    const { points, corners } = ROOM[which];
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(points * 3), 3));
     g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(points * 3).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
@@ -176,7 +179,7 @@ export function bodyShadows(o: {
   const feel = (p: Place) => [0, 0.5, 1].map((t) => o.surface(p.x + p.ax * p.long * t, p.z + p.az * p.long * t));
 
   const lay = (slot: Slot, p: Place) => {
-    const shape = outlines()[p.kind];
+    const shape = outline(p.kind);
     slot.key = p.key;
     slot.seen = feel(p);
     const foot = slot.seen[0];

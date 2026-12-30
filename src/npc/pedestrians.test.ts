@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { buildWalkGraph, pedestrianPose, spawnPedestrians, stepPedestrians } from "./pedestrians";
+import { describe, expect, it, test } from "vitest";
+import { buildWalkGraph, createFallen, pedestrianPose, spawnPedestrians, stepPedestrians } from "./pedestrians";
 
 const road = (id: string, kind: string, points: number[], width = 4) => ({ id, kind, width, points });
 
@@ -382,6 +382,20 @@ test("the network finds its nearest held point itself, kept up to date as roads 
   }
 });
 
+test("the network's nearest point within so many metres, or none", async () => {
+  const { createWalkNetwork, nearestNode } = await import("./pedestrians");
+  const road = (id: string, x: number) => ({ id, kind: "footway", width: 2, points: [x, 0, x, 50, x + 20, 80] });
+  const net = createWalkNetwork();
+  net.setRoads([road("1:0", 0), road("2:0", 1000)]);
+  net.setRoads([road("2:0", 1000)]);
+  const { graph } = net;
+  for (const x of [0, 700, 701, 760, 1000, 1319, 1321, 2024, -5000])
+    for (const most of [40, 300, 400]) {
+      const n = nearestNode(graph, x, 80)!;
+      expect(graph.within!(x, 80, most), `${x} within ${most}`).toBe(Math.hypot(graph.x(n) - x, graph.z(n) - 80) < most ? n : undefined);
+    }
+});
+
 test("the network's nearest point from far off (kilometres from anything held) is still the nearest, found quickly", async () => {
   const { createWalkNetwork, nearestNode } = await import("./pedestrians");
   const road = (id: string, x: number, z: number) => ({ id, kind: "footway", width: 2, points: [x, z, x, z + 50, x + 20, z + 80] });
@@ -417,4 +431,42 @@ test("someone with no way yet (no paths where play started: the named character,
   const graph = buildWalkGraph([]);
   const p: Pedestrian = { from: 0, to: 0, t: 0, speed: 1, seed: 1 };
   expect(() => stepPedestrians([p], graph, 0.1)).not.toThrow();
+});
+
+describe("those knocked down away from you", () => {
+  const lying = (n: number): Pedestrian[] =>
+    Array.from({ length: n }, (_, k) => ({ seed: k, from: 0, to: 1, t: 0, speed: 1, down: { x: k, z: 0, heading: 0, elapsed: 0, lasts: Infinity } }) as unknown as Pedestrian);
+  const run = (peds: Pedestrian[], near: Pedestrian[], frames: number, over = (_: Pedestrian) => false) => {
+    const step = createFallen(8), worst = { looks: 0 };
+    for (let f = 0; f < frames; f++) {
+      let looks = 0;
+      step(peds, near, 0.05, over, (p, dt) => (looks++, void (p.down!.elapsed += dt)));
+      worst.looks = Math.max(worst.looks, looks);
+    }
+    return worst.looks;
+  };
+  it("are looked at an eighth of them a frame, and lose none of the time", () => {
+    const peds = lying(1400);
+    expect(run(peds, [], 400)).toBeLessThanOrEqual(175);
+    for (const p of peds) {
+      expect(p.down!.elapsed).toBeGreaterThan(20 - 0.45);
+      expect(p.down!.elapsed).toBeLessThanOrEqual(20 + 1e-6);
+    }
+  });
+  it("are looked at every frame while they're still being thrown", () => {
+    const peds = lying(80);
+    peds[3].down!.rag = { settled: false } as never;
+    run(peds, [], 100);
+    const step = createFallen(8);
+    let looks = 0;
+    for (let f = 0; f < 100; f++) step(peds, [], 0.05, () => false, (p) => void (looks += p === peds[3] ? 1 : 0));
+    expect(looks).toBeGreaterThan(90);
+  });
+  it("leaves those near you, and those it's over for, alone", () => {
+    const peds = lying(16);
+    run(peds, [peds[2]], 80, (p) => p === peds[5]);
+    expect(peds[2].down!.elapsed).toBe(0);
+    expect(peds[5].down!.elapsed).toBe(0);
+    expect(peds[6].down!.elapsed).toBeGreaterThan(3);
+  });
 });

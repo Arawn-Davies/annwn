@@ -143,6 +143,7 @@ int addGridLods(Geometry& g) {
   if (sense == 0) return 0;
   const size_t cells = n - 1;
   g.gridStep = (ux.back() - ux.front()) / float(cells);
+  g.full = int(g.i.size());
   int added = 0;
   for (size_t step : {2, 4, 8}) {
     if (cells % step || cells / step < 1) break;

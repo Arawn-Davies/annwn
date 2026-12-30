@@ -26,15 +26,15 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
-/** An 8-bit RGB image (rows top first, no padding) as a PNG file. */
-export function encodePng(rgb: Uint8Array, width: number, height: number): Uint8Array {
+/** An 8-bit image (rows top first, no padding), RGB or with `channels` 4 RGBA, as a PNG file. */
+export function encodePng(rgb: Uint8Array, width: number, height: number, channels: 3 | 4 = 3): Uint8Array {
   const ihdr = new Uint8Array(13);
   const v = new DataView(ihdr.buffer);
   v.setUint32(0, width);
   v.setUint32(4, height);
-  ihdr.set([8, 2, 0, 0, 0], 8); // 8 bits, RGB, deflate, no filtering beyond per-row, no interlace
-  const raw = new Uint8Array(height * (1 + width * 3));
-  for (let y = 0; y < height; y++) raw.set(rgb.subarray(y * width * 3, (y + 1) * width * 3), y * (1 + width * 3) + 1);
+  ihdr.set([8, channels === 4 ? 6 : 2, 0, 0, 0], 8); // 8 bits, RGB (or RGBA), deflate, no filtering beyond per-row, no interlace
+  const row = width * channels, raw = new Uint8Array(height * (1 + row));
+  for (let y = 0; y < height; y++) raw.set(rgb.subarray(y * row, (y + 1) * row), y * (1 + row) + 1);
   const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw, { level: 6 })), chunk("IEND", new Uint8Array(0))];
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;

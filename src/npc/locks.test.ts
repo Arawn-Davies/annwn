@@ -5,6 +5,8 @@ import { defaults, choices, appearanceFrom } from "./appearance";
 
 import * as T from "three";
 import { expect, test } from "vitest";
+import { HIP } from "./body";
+import { wear } from "./clothes";
 import { locks } from "./locks";
 
 test.each(["Long","Bob"] as const)("%s covers both temples from the front", style => {
@@ -140,3 +142,63 @@ test("over a thick coat the hair lies on the coat", () => {
   };
   expect(least("Puffer")).toBeGreaterThan(least("None") + 0.015);
 });
+
+/** How near long hair comes to what's worn, metres, behind and in front: under nought, it's through it. */
+const offCloth = (look: Parameters<typeof wear>[0]) => {
+  const f = buildHumanFigure(4242, true, true);
+  dressFigures(look, f.group);
+  const p = (f.group.getObjectByName("lengths") as T.SkinnedMesh).geometry.attributes.position;
+  // the cloth's triangles by the square centimetre of the front view they're over
+  const over = new Map<string, number[][]>(), cm = (v: number) => Math.floor(v * 100);
+  for (const [kind, g] of Object.entries(wear(look, "clear").sheets)) {
+    if (kind === "skin" || !g) continue; // (a vest has no trim)
+    const q = g.attributes.position, ix = g.getIndex();
+    for (let i = 0; i < (ix ?? q).count; i += 3) {
+      const t = [0, 1, 2].flatMap((c) => { const v = ix ? ix.getX(i + c) : i + c; return [q.getX(v), q.getY(v), q.getZ(v)]; });
+      for (let x = cm(Math.min(t[0], t[3], t[6])); x <= cm(Math.max(t[0], t[3], t[6])); x++) for (let y = cm(Math.min(t[1], t[4], t[7])); y <= cm(Math.max(t[1], t[4], t[7])); y++) {
+        const k = `${x}/${y}`, there = over.get(k);
+        if (there) there.push(t);
+        else over.set(k, [t]);
+      }
+    }
+  }
+  /** The outside of the cloth at (x, y), from in front (way -1) or behind (1). */
+  const outside = (x: number, y: number, way: number) => {
+    let out: number | undefined;
+    for (const [ax, ay, az, bx, by, bz, cx, cy, cz] of over.get(`${cm(x)}/${cm(y)}`) ?? []) {
+      const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+      const v = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / area, w = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / area;
+      if (!(v >= 0 && w >= 0 && v + w <= 1)) continue;
+      const z = az + v * (bz - az) + w * (cz - az);
+      if (out === undefined || z * way > out * way) out = z;
+    }
+    return out;
+  };
+  let back = Infinity, front = Infinity, met = 0;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), way = z > 0 ? 1 : -1;
+    if (y > -0.02 || Math.abs(x) > 0.1) continue;
+    const hit = outside(x, HIP + 0.62 + y, way);
+    if (hit === undefined || hit * way < 0) continue;
+    met++;
+    if (z > 0) back = Math.min(back, z - hit);
+    else front = Math.min(front, hit - z);
+  }
+  return { back, front, met };
+};
+test.each(["Blazer", "Linen blazer", "Moto jacket", "Field jacket", "Jumper", "Track jacket"] as const)("long hair lies outside a %s with nothing over it", (top) => {
+  for (const build of ["Regular", "Slim"] as const) {
+    const { back, front } = offCloth({ ...defaults, sex: "Female", build, hair: "Long", top, outerwear: "None", accessory: "None" });
+    expect(back, `${build} behind`).toBeGreaterThan(0.008);
+    expect(front, `${build} in front`).toBeGreaterThan(0.008);
+  }
+});
+test.each(["Wool coat", "Raincoat", "Puffer", "Leather jacket", "Denim jacket", "None"] as const)("long hair lies outside a %s, front and back, with room to swing", (outerwear) => {
+  for (const [hair, top, accessory] of [["Long", "Hoodie", "None"], ["Long", "Shirt", "Scarf"], ["Beach waves", "Vest", "None"], ["Ponytail", "Hoodie", "None"], ["Twin braids", "Jumper", "None"]] as const) {
+    const { back, front, met } = offCloth({ ...defaults, sex: "Female", build: "Regular", hair, top, outerwear, accessory });
+    expect(met, hair).toBeGreaterThan(100);
+    // (its chains let it 8 mm in from where it's laid: locks.ts)
+    expect(back, `${hair} behind`).toBeGreaterThan(0.008);
+    if (hair === "Long" || hair === "Beach waves") expect(front, `${hair} in front`).toBeGreaterThan(0.007);
+  }
+}, 60000);

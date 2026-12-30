@@ -11,7 +11,7 @@ import { lang, setLang, t as tr, type Lang } from "./lang";
 /** What a page is built from (sections add their pages through this). */
 export type UI = {
   toggle: (label: string, get: () => boolean, set: (v: boolean) => void) => void;
-  slider: (label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, show?: (v: number) => string) => void;
+  slider: (label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, show?: (v: number) => string, press?: number) => void;
   cycle: <T extends string | number>(label: string, options: T[], show: (v: T) => string, get: () => T, set: (v: T) => void) => void;
   action: (label: string, act: () => void) => void;
   note: (text: string | (() => string)) => void;
@@ -31,7 +31,8 @@ export type MenuItem = {
   /** The Done button that ends a page. */
   done?: boolean;
   press?: () => void;
-  slider?: { min: number; max: number; step: number; get: () => number; set: (v: number) => void };
+  /** `press`: how many steps left and right take at once (five, if it isn't said). */
+  slider?: { min: number; max: number; step: number; get: () => number; set: (v: number) => void; press?: number };
   /** A choice of values (Weather, Wanted level...): left and right step through them, as on a slider. */
   step?: (dir: number) => void;
 };
@@ -48,6 +49,10 @@ export type MenuPage = {
   items: MenuItem[];
   onShow?: () => void;
 };
+
+/** The pages reached from the main one, in this order whenever each was made (any others after them). */
+const ORDER = ["options", "page:Video Settings", "page:Debug Options", "games", "character", "garage"];
+const place = (id: string) => (ORDER.includes(id) ? ORDER.indexOf(id) : ORDER.length);
 
 export function createMenuModel() {
   const pages = new Map<string, MenuPage>();
@@ -70,7 +75,10 @@ export function createMenuModel() {
     if (k >= 0) focus = k;
   };
 
+  /** Which button was lit on each page you've gone on from: lit again when you come back to it. */
+  const left = new Map<string, number>();
   const show = (id: string) => {
+    if (stack.length) left.set(stack[stack.length - 1], focus);
     stack.push(id);
     pages.get(id)?.onShow?.();
     focus = 0;
@@ -88,8 +96,10 @@ export function createMenuModel() {
     if (titled && stack.length <= 1) return;
     stack.pop();
     if (!stack.length) return close();
-    const id = stack.pop()!;
+    const id = stack.pop()!, at = left.get(id) ?? 0;
     show(id);
+    focus = Math.max(0, Math.min(at, focusable(pages.get(id)!).length - 1));
+    changed();
   };
 
   const makePage = (id: string, title: string, o: { grid?: boolean; done?: boolean; h1?: boolean } = {}): MenuPage => {
@@ -109,8 +119,8 @@ export function createMenuModel() {
     add(page, { kind: "button", text: () => tr(text()), press: act, wide });
   const uiFor = (page: MenuPage): UI => ({
     toggle: (label, get, set) => void addButton(page, () => `${tr(label)}: ${tr(get() ? "On" : "Off")}`, () => set(!get())),
-    slider: (label, min, max, step, get, set, showValue = (v: number) => v.toFixed(2)) =>
-      void add(page, { kind: "slider", text: () => `${tr(label)}: ${showValue(get())}`, slider: { min, max, step, get, set } }),
+    slider: (label, min, max, step, get, set, showValue = (v: number) => v.toFixed(2), press = 5) =>
+      void add(page, { kind: "slider", text: () => `${tr(label)}: ${showValue(get())}`, slider: { min, max, step, get, set, press } }),
     cycle: (label, options, showValue, get, set) => {
       const item = addButton(page, () => `${tr(label)}: ${tr(showValue(get()))}`, () => set(options[(options.indexOf(get()) + 1) % options.length]));
       item.step = (dir) => set(options[(options.indexOf(get()) + dir + options.length) % options.length]);
@@ -205,7 +215,7 @@ export function createMenuModel() {
       const item = this.focused();
       if (item?.slider) {
         const s = item.slider;
-        s.set(Math.max(s.min, Math.min(s.max, s.get() + dir * s.step * 5)));
+        s.set(Math.max(s.min, Math.min(s.max, s.get() + dir * s.step * (s.press ?? 5))));
         sound("tick"); // (after it's set: the volume's heard as it now is)
         changed();
       } else if (item?.step) {
@@ -238,6 +248,8 @@ export function createMenuModel() {
     onClose(fn: () => void) {
       onClose = fn;
     },
+    /** Something shown has changed that the menu itself didn't change. */
+    refresh: changed,
     /** Called whenever anything shown may have changed. */
     onChange(fn: () => void) {
       listeners.push(fn);
@@ -245,6 +257,7 @@ export function createMenuModel() {
     /** A page reached from the main page, before Controls and About. */
     link(label: string, id: string) {
       mainLinks.push([label, id]);
+      mainLinks.sort((a, b) => place(a[1]) - place(b[1]));
       relink();
     },
     /** A page reached from the main page, after the others (Controls, About). */
@@ -294,6 +307,7 @@ export function addOptions(model: MenuModel, s: Settings, changed: () => void, r
   ui.toggle("Sound in the background", () => s.soundAway, (v) => ((s.soundAway = v), changed()));
   ui.note("Display");
   ui.cycle("Blood and gore", [...GORE], v => v, () => s.gore, v => ((s.gore = v), changed()));
+  ui.toggle("Debug info (F3)", () => s.debugInfo, (v) => ((s.debugInfo = v), changed()));
   ui.slider("HUD scale", 0.5, 1.5, 0.05, () => s.hudScale, v => ((s.hudScale = v), changed()), v => Math.round(v*100)+"%");
   return options;
 }

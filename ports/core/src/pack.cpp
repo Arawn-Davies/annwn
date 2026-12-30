@@ -1,6 +1,9 @@
 #include "pack.h"
+#include "blocks.h"
+
+#include "captured.h"
 #include "dress.h"
-#include "files.h"
+#include "mapfiles.h"
 
 #include <cmath>
 #include <algorithm>
@@ -98,10 +101,15 @@ PackMesh moved(PackMesh m, const Pack::Place& at) {
 
 Pack::Pack(const std::vector<Place>& worlds, std::function<void(float)> progress) {
   std::vector<std::pair<int, int>> tiles;
-  for (size_t k = 0; k < worlds.size(); k++)
+  std::vector<std::pair<int, int>> land;
+  for (size_t k = 0; k < worlds.size(); k++) {
+    const size_t before = tiles.size();
     open(worlds[k], tiles, [&](float part) {
       if (progress) progress((float(k) + part) / float(worlds.size()));
     });
+    if (!worlds[k].island) land.insert(land.end(), tiles.begin() + std::ptrdiff_t(before), tiles.end());
+  }
+  if (worlds.size() > 1) landRuns_ = runsOf(land), land_ = Land(landRuns_, tileSize_);
   int x0 = 1 << 30, z0 = 1 << 30, x1 = -(1 << 30), z1 = -(1 << 30);
   for (const auto& [tx, tz] : tiles) {
     x0 = std::min(x0, tx);
@@ -114,6 +122,8 @@ Pack::Pack(const std::vector<Place>& worlds, std::function<void(float)> progress
   tw_ = x1 - x0 + 1;
   th_ = z1 - z0 + 1;
   tileIndex_.assign(size_t(tw_) * th_, -1);
+  tiled_.assign(size_t(tw_) * th_, false);
+  for (const auto& [tx, tz] : tiles) tiled_[size_t(tz - tz0_) * tw_ + (tx - tx0_)] = true;
   // a world in sectors: each sector's floor added as it's held (addFloor), not the whole map's read now
   if (!sectored_)
     for (size_t k = 0; k < tiles.size(); k++) tileIndex_[size_t(tiles[k].second - tz0_) * tw_ + (tiles[k].first - tx0_)] = int(k);
@@ -124,8 +134,9 @@ Pack::Pack(const std::vector<Place>& worlds, std::function<void(float)> progress
     for (size_t k = 0; k < sources_.size(); k++) {
       const size_t end = k + 1 < sources_.size() ? sources_[k + 1].firstTile : tiles.size();
       std::vector<uint16_t> low((end - first) * 16);
-      std::ifstream f(filePath(worlds[k].dir + "floor-low.bin"), std::ios::binary);
-      const bool known = bool(f.read(reinterpret_cast<char*>(low.data()), std::streamsize(low.size() * 2)));
+      const std::string bytes = mapfiles::read(worlds[k].dir + "floor-low.bin");
+      const bool known = bytes.size() >= low.size() * 2;
+      if (known) std::memcpy(low.data(), bytes.data(), low.size() * 2);
       for (size_t t = first; t < end; t++) {
         const size_t c = size_t(tiles[t].second - tz0_) * tw_ + (tiles[t].first - tx0_);
         if (known) lowAt_[c] = int(lows_.size() / 16 + (t - first));
@@ -139,19 +150,31 @@ Pack::Pack(const std::vector<Place>& worlds, std::function<void(float)> progress
       first = end;
     }
   }
+  if (land_.given()) makeGround();
+#ifdef ARDUDWY_CONSOLE
+  partHorizon();
+#endif
   size_t meshes = 0;
   for (const auto& u : units_) meshes += u.meshes.size();
   std::printf("pack: %zu units, %zu meshes, %zu worlds\n", units_.size(), meshes, sources_.size());
-  thread_ = std::thread(&Pack::run, this);
+  // (from a server, several at once: each waits for its answer most of the time)
+#ifdef ARDUDWY_CONSOLE
+  constexpr int ATONCE = 4;
+#else
+  constexpr int ATONCE = 16;
+#endif
+  for (int k = sources_[0].parts[0]->remote() ? ATONCE : 1; k > 0; k--) threads_.emplace_back(Work::Read, [this] { run(); });
 }
 
 void Pack::open(const Place& at, std::vector<std::pair<int, int>>& tiles, const std::function<void(float)>& progress) {
   const std::string& dir = at.dir;
   const int source = int(sources_.size()), first = int(units_.size());
-  sources_.push_back({at, {}, {}, nullptr, tiles.size()});
+  sources_.emplace_back();
+  sources_.back().at = at;
+  sources_.back().firstTile = tiles.size();
   Source& src = sources_.back();
-  std::ifstream f(filePath(dir + "pack.json"), std::ios::binary);
-  if (!f) throw std::runtime_error("can't read " + dir + "pack.json");
+  if (!mapfiles::there(dir + "pack.json")) throw std::runtime_error("can't read " + dir + "pack.json");
+  std::istringstream f(mapfiles::read(dir + "pack.json"));
   // Consume each compact v3 row as it closes. Keep the header and legacy
   // object rows, but never build a second copy of the whole county's index.
   f.seekg(0, std::ios::end);
@@ -182,7 +205,8 @@ void Pack::open(const Place& at, std::vector<std::pair<int, int>>& tiles, const 
   });
   const int version = j.value("version", 0);
   if (version != 2 && version != 3) throw std::runtime_error("pack.json: an older bake; bake the world again");
-  if (version == 3) src.meta = openFile(dir + j["meta"].get<std::string>(), "rb");
+  if (version == 3) src.meta = MapFile::open(dir + j["meta"].get<std::string>());
+  if (version == 3 && !src.meta) throw std::runtime_error("can't read " + dir + j["meta"].get<std::string>());
   for (const auto& u : version == 2 ? j["units"] : json::array()) {
     PackUnit unit;
     const std::string kind = u["kind"].get<std::string>();
@@ -210,24 +234,24 @@ void Pack::open(const Place& at, std::vector<std::pair<int, int>>& tiles, const 
   if (float(ox) * tileSize_ != at.x || float(oz) * tileSize_ != at.z) throw std::runtime_error(dir + ": a joined world must be moved by whole tiles");
   const size_t before = tiles.size();
   for (const auto& t : fl["tiles"]) tiles.emplace_back(t[0].get<int>() + ox, t[1].get<int>() + oz);
-  const bool sectored = std::ifstream(filePath(dir + "sectors.json")).good();
+  const bool sectored = mapfiles::there(dir + "sectors.json");
   if (source == 0) sectored_ = sectored;
   else if (!sectored || !sectored_) throw std::runtime_error(dir + ": only worlds in sectors can be joined");
   if (!sectored_) {
-    std::ifstream ff(filePath(dir + fl["file"].get<std::string>()), std::ios::binary);
+    const auto ff = MapFile::open(dir + fl["file"].get<std::string>());
     floor_.resize((tiles.size() - before) * size_t(floorSamples_) * size_t(floorSamples_));
-    if (!ff.read(reinterpret_cast<char*>(floor_.data()), std::streamsize(floor_.size() * 2))) throw std::runtime_error("can't read the floor");
+    if (!ff || !ff->read(0, floor_.data(), floor_.size() * 2)) throw std::runtime_error("can't read the floor");
   }
 
   // the blocks, in one file or in parts (a big world's: "parts" lists each and where it starts)
   if (j.contains("parts")) {
     for (const auto& p : j["parts"]) {
-      src.parts.push_back(openFile(dir + p["file"].get<std::string>(), "rb"));
+      src.parts.push_back(MapFile::open(dir + p["file"].get<std::string>()));
       src.partAt.push_back(p["at"].get<uint64_t>());
       if (!src.parts.back()) throw std::runtime_error("can't read " + dir + p["file"].get<std::string>());
     }
   } else {
-    src.parts.push_back(openFile(dir + "pack.bin", "rb"));
+    src.parts.push_back(MapFile::open(dir + "pack.bin"));
     src.partAt.push_back(0);
     if (!src.parts.back()) throw std::runtime_error("can't read " + dir + "pack.bin");
   }
@@ -240,12 +264,7 @@ Pack::~Pack() {
     stop_ = true;
   }
   wake_.notify_all();
-  if (thread_.joinable()) thread_.join();
-  for (Source& s : sources_) {
-    for (std::FILE* p : s.parts)
-      if (p) std::fclose(p);
-    if (s.meta) std::fclose(s.meta);
-  }
+  for (Worker& t : threads_) t.join();
 }
 
 void Pack::addFloor(const std::vector<std::pair<int, int>>& tiles, const std::vector<uint16_t>& heights) {
@@ -295,23 +314,61 @@ float Pack::floorAt(float x, float z) const {
   return d + (1 - u) * (b - d) + (1 - v) * (c - d);
 }
 
+float Pack::distantAt(float x, float z) const {
+  const int tx = int(std::floor(x / tileSize_)), tz = int(std::floor(z / tileSize_));
+  if (tx >= tx0_ && tz >= tz0_ && tx < tx0_ + tw_ && tz < tz0_ + th_ && tiled_[size_t(tz - tz0_) * tw_ + (tx - tx0_)]) return NAN;
+  float top = NAN;  // (two worlds' may lie over each other: the higher's the one you see)
+  for (const auto& [unit, pieces] : distant_)
+    for (const DistantPiece& p : pieces) {
+      const float h = p.at(x, z);
+      if (!std::isnan(h) && !(h <= top)) top = h;
+    }
+  return top;
+}
+
+DistantHeights Pack::distantHeights() {
+  DistantHeights out;
+  if (sources_[0].parts[0]->remote()) {  // (all of it on its way at once)
+    std::vector<int> always;
+    for (size_t u = 0; u < units_.size(); u++)
+      if (units_[u].kind == PackUnit::Always) always.push_back(int(u));
+    warm(std::move(always));
+  }
+  for (size_t u = 0; u < units_.size(); u++) {
+    if (units_[u].kind != PackUnit::Always) continue;
+    for (const PackMesh& m : meshesOf(int(u))) {
+      const int n = int(std::lround(std::sqrt(double(m.vertices))));
+      if (m.name.rfind("backdrop", 0) != 0 || n < 2 || size_t(n) * n != m.vertices || !m.position.present()) continue;
+      const std::vector<uint8_t> p = inflate(m.position, units_[u].source);
+      if (p.size() < size_t(m.vertices) * 6) continue;
+      const uint16_t* q = reinterpret_cast<const uint16_t*>(p.data());
+      const auto point = [&](size_t i) {
+        glm::vec4 v(0, 0, 0, 1);
+        for (int k = 0; k < 3; k++) v[k] = m.origin[k] + q[i * 3 + size_t(k)] / 65535.0f * m.extent[k];
+        return m.matrix * v;
+      };
+      const glm::vec4 a = point(0), b = point(size_t(n) * n - 1);
+      if (b.x - a.x < 1 || std::fabs((b.x - a.x) - (b.z - a.z)) > 1) continue;  // (not a square, row by row)
+      std::vector<float> h(m.vertices);
+      for (size_t i = 0; i < h.size(); i++) h[i] = point(i).y;
+      out.add(n, a.x, a.z, (b.x - a.x) / float(n - 1), std::move(h));
+    }
+  }
+  return out;
+}
+
+/** Which part of the blocks a place is in: the last starting at or before it. */
+size_t Pack::partOf(const Source& from, uint64_t at) {
+  size_t k = from.partAt.size() - 1;
+  while (k > 0 && from.partAt[k] > at) k--;
+  return k;
+}
+
 std::vector<uint8_t> Pack::inflate(const PackBlock& b, int source) {
   std::vector<uint8_t> z(b.size), out(b.raw);
-  {
-    std::lock_guard<std::mutex> g(fileLock_);
-    // (the part it's in: the last starting at or before it)
-    const Source& from = sources_[size_t(source)];
-    size_t k = from.partAt.size() - 1;
-    while (k > 0 && from.partAt[k] > b.at) k--;
-    std::FILE* file = from.parts[k];
-    const uint64_t at = b.at - from.partAt[k];
-#ifdef _WIN32
-    _fseeki64(file, int64_t(at), SEEK_SET);
-#else
-    fseeko(file, off_t(at), SEEK_SET);
-#endif
-    if (std::fread(z.data(), 1, z.size(), file) != z.size()) throw std::runtime_error("pack.bin: short read");
-  }
+  const Source& from = sources_[size_t(source)];
+  const size_t k = partOf(from, b.at);
+  if (!from.parts[k]->read(b.at - from.partAt[k], z.data(), z.size())) throw std::runtime_error("pack.bin: short read");
   uLongf len = b.raw;
   if (uncompress(out.data(), &len, z.data(), b.size) != Z_OK || len != b.raw) throw std::runtime_error("pack.bin: bad block");
   return out;
@@ -322,19 +379,12 @@ std::vector<PackMesh> Pack::meshesOf(int unit) {
   if (!u.lazy) return u.meshes;
   const Source& from = sources_[size_t(u.source)];
   std::string text(u.metaSize, '\0');
-  {
-    std::lock_guard<std::mutex> g(fileLock_);
-#ifdef _WIN32
-    _fseeki64(from.meta, int64_t(u.metaAt), SEEK_SET);
-#else
-    fseeko(from.meta, off_t(u.metaAt), SEEK_SET);
-#endif
-    if (std::fread(text.data(), 1, text.size(), from.meta) != text.size()) throw std::runtime_error("pack-meta.bin: short read");
-  }
+  if (!from.meta->read(u.metaAt, text.data(), text.size())) throw std::runtime_error("pack-meta.bin: short read");
   std::vector<PackMesh> out;
   for (const auto& m : json::parse(text)) {
     out.push_back(moved(meshOf(m), from.at));
-    if (!from.at.backdrop && out.back().name.rfind("backdrop", 0) == 0) out.pop_back();
+    const PackMesh& pm = out.back();
+    if ((!from.at.backdrop && pm.name.rfind("backdrop", 0) == 0) || capturedLive(pm.name, pm.extent.x, pm.extent.y, pm.extent.z)) out.pop_back();
   }
   return out;
 }
@@ -342,11 +392,13 @@ std::vector<PackMesh> Pack::meshesOf(int unit) {
 void Pack::adopt(LoadedUnit& l) {
   PackUnit& u = units_[size_t(l.unit)];
   if (u.lazy) u.meshes = std::move(l.meshes);
+  if (!l.distant.empty()) distant_[l.unit] = std::move(l.distant);
 }
 
 void Pack::forget(int unit) {
   PackUnit& u = units_[size_t(unit)];
   if (u.lazy) std::vector<PackMesh>().swap(u.meshes);
+  distant_.erase(unit);
 }
 
 // The original packs retain the ordered 24-vertex boxes from buildBarbedWire,
@@ -388,6 +440,11 @@ static void addFenceWire(Geometry& g) {
 }
 
 void Pack::sinkBackdrop(const PackMesh& m, int source, std::vector<float>& position) const {
+  if (land_.given())
+    for (size_t i = 0; i + 2 < position.size(); i += 3) {
+      const glm::vec4 p = m.matrix * glm::vec4(position[i], position[i + 1], position[i + 2], 1);
+      position[i + 1] += channelBed(p.y, p.x, p.z, land_) - p.y;
+    }
   constexpr float SQUARE = 64, CLEARANCE = 5;  // (the pipeline's own, backdrop.py)
   if (lows_.empty() || position.size() < 6) return;
   const float reach = std::max(std::fabs(position[3] - position[0]), std::fabs(position[5] - position[2]));  // a cell of the grid
@@ -407,10 +464,121 @@ void Pack::sinkBackdrop(const PackMesh& m, int source, std::vector<float>& posit
   }
 }
 
+static const ShoreColours SHORE{rgb(0xcdbf90), rgb(0x9c9379), rgb(0x7b776d), rgb(0x7b964c)};  // (COVER_COLOURS, src/shared/look.ts)
+
+void Pack::makeGround() {
+  heights_ = distantHeights();
+  if (lows_.empty()) return;
+  const auto cell = [&](int tx, int tz) { return tx < tx0_ || tz < tz0_ || tx >= tx0_ + tw_ || tz >= tz0_ + th_ ? size_t(-1) : size_t(tz - tz0_) * tw_ + (tx - tx0_); };
+  // the land's edge: the lowest ground of the tile's 64 m square there
+  const auto edge = [&](const Land::Near& n) {
+    const size_t c = cell(n.tx, n.tz);
+    if (std::isinf(n.away) || c == size_t(-1) || lowAt_[c] < 0) return 0.f;
+    const auto square = [&](double v, int t) { return size_t(std::clamp(int((v / tileSize_ - t) * 4), 0, 3)); };
+    return lows_[size_t(lowAt_[c]) * 16 + square(n.z, n.tz) * 4 + square(n.x, n.tx)] * hScale_ + hOffset_;
+  };
+  for (MadeGround& m : groundPast(land_, heights_, edge)) {
+    PackMesh mesh;
+    mesh.name = "backdrop:made";
+    mesh.vertices = uint32_t(m.heights.size());
+    mesh.matrix[3] = glm::vec4(m.x0, 0, m.z0, 1);
+    const float side = float(MadeGround::N - 1) * MadeGround::STEP;
+    mesh.lo = glm::vec3(m.x0, CHANNEL_BED - 1, m.z0);
+    mesh.hi = glm::vec3(m.x0 + side, *std::max_element(m.heights.begin(), m.heights.end()) + 1, m.z0 + side);
+    PackUnit unit;
+    unit.x = m.x0 + side / 2, unit.z = m.z0 + side / 2;
+    unit.meshes.push_back(mesh);
+    heights_.add(MadeGround::N, m.x0, m.z0, MadeGround::STEP, m.heights);
+    made_.emplace(int(units_.size()), std::move(m));
+    units_.push_back(std::move(unit));
+  }
+  std::printf("ground made past the land's edge: %zu squares\n", made_.size());
+}
+
+/**
+ * The ground out to the horizon, a unit to each square of it rather than a whole world's in one: at 23 km to a square
+ * and nothing seen past 30 (the far plane), most of a county's needn't be on the graphics card. A console's memory.
+ */
+void Pack::partHorizon() {
+  constexpr float SEEN = 30000;
+  const auto far = [](const PackMesh& m) { return m.name.rfind("backdrop", 0) == 0 && m.hi.x - m.lo.x > 1000; };
+  const auto place = [&](PackUnit& u, const PackMesh& m) {
+    u.kind = PackUnit::Horizon;
+    u.x = (m.lo.x + m.hi.x) / 2, u.z = (m.lo.z + m.hi.z) / 2;
+    u.range = SEEN + std::hypot(m.hi.x - m.lo.x, m.hi.z - m.lo.z) / 2;
+  };
+  // (and the counties' own ground, in 8 m and 16 m squares, to 3 and 12 km rather than 5 and 20: it's most of the rest)
+  for (PackUnit& u : units_)
+    if (u.kind == PackUnit::StandIn && u.range >= 5000) u.range *= 0.6f;
+  for (size_t k = 0, all = units_.size(); k < all; k++) {
+    if (units_[k].kind != PackUnit::Always) continue;
+    std::vector<PackMesh> kept;
+    for (PackMesh& m : meshesOf(int(k))) {
+      if (!far(m)) {
+        kept.push_back(std::move(m));
+        continue;
+      }
+      if (made_.count(int(k))) {  // (a square of its own already)
+        place(units_[k], m);
+        kept.push_back(std::move(m));
+        break;
+      }
+      PackUnit one;
+      one.source = units_[k].source;
+      place(one, m);
+      one.meshes.push_back(std::move(m));
+      units_.push_back(std::move(one));
+    }
+    units_[k].lazy = false;
+    units_[k].meshes = std::move(kept);
+  }
+}
+
+LoadedUnit Pack::loadMade(int unit, const MadeGround& ground) const {
+  constexpr int N = MadeGround::N;
+  constexpr float STEP = MadeGround::STEP, DOWN = 50;  // metres it's let down by under the tiles, from their edge in
+  LoadedUnit out;
+  out.unit = unit;
+  out.meshes = units_[size_t(unit)].meshes;
+  const auto tiled = [&](float x, float z) {
+    const int tx = int(std::floor(x / tileSize_)), tz = int(std::floor(z / tileSize_));
+    return tx >= tx0_ && tz >= tz0_ && tx < tx0_ + tw_ && tz < tz0_ + th_ && tiled_[size_t(tz - tz0_) * tw_ + (tx - tx0_)];
+  };
+  const auto h = [&](int i, int j) { return ground.heights[size_t(std::clamp(j, 0, N - 1)) * N + size_t(std::clamp(i, 0, N - 1))]; };
+  const glm::vec3 shore = rgb(0x9c9379), grass = rgb(0x5d7b42);  // (COVER_COLOURS, src/shared/look.ts; backdropColour, world.ts)
+  Arrays a;
+  for (int j = 0; j < N; j++)
+    for (int i = 0; i < N; i++) {
+      const float lx = float(i) * STEP, lz = float(j) * STEP, x = ground.x0 + lx, z = ground.z0 + lz;
+      const bool under = tiled(x - 1, z - 1) && tiled(x + 1, z - 1) && tiled(x - 1, z + 1) && tiled(x + 1, z + 1);
+      const float y = channelBed(h(i, j), x, z, land_) - (under ? DOWN : 0);
+      const glm::vec3 normal = glm::normalize(glm::vec3(h(i - 1, j) - h(i + 1, j), 2 * STEP, h(i, j - 1) - h(i, j + 1)));
+      const glm::vec3 colour = glm::mix(shore, grass, std::clamp((h(i, j) - 2.5f) / 5.5f, 0.f, 1.f));
+      for (int k = 0; k < 3; k++) a.normal.push_back(normal[k]), a.colour.push_back(colour[k]);
+      a.position.insert(a.position.end(), {lx, y, lz});
+    }
+  for (uint32_t j = 0; j + 1 < N; j++)
+    for (uint32_t i = 0; i + 1 < N; i++) {
+      const uint32_t p = j * N + i, q = p + 1, r = p + N, s = r + 1;
+      a.index.insert(a.index.end(), {p, s, q, p, r, s});
+    }
+  out.geometry.push_back(fromArrays(a, 0xffffff, 0));
+  addGridLods(out.geometry.back());
+  out.distant.push_back(layDistant(out.geometry.back(), glm::vec3(ground.x0, 0, ground.z0), ground.heights, land_, SHORE));
+  cutBlocks(out.geometry.back());
+  out.far.emplace_back();
+  out.instances.emplace_back();
+  out.tints.emplace_back();
+  return out;
+}
+
 LoadedUnit Pack::load(int unit) {
+  if (const auto m = made_.find(unit); m != made_.end()) return loadMade(unit, m->second);
   LoadedUnit out;
   out.unit = unit;
   out.meshes = meshesOf(unit);
+  // (from a server: all its blocks sent for together, not one after another)
+  sendFor(out.meshes, unit, true);
   for (const PackMesh& m : out.meshes) {
     Arrays a;
     const size_t n = m.vertices;
@@ -424,7 +592,12 @@ LoadedUnit Pack::load(int unit) {
     const uint16_t* pq = reinterpret_cast<const uint16_t*>(p.data());
     a.position.resize(n * 3);
     for (size_t i = 0; i < n * 3; i++) a.position[i] = m.origin[int(i % 3)] + pq[i] / 65535.0f * m.extent[int(i % 3)];
-    if (m.name.rfind("backdrop", 0) == 0) sinkBackdrop(m, units_[size_t(unit)].source, a.position);
+    const bool distant = m.name.rfind("backdrop", 0) == 0;
+    std::vector<float> before;  // (the distant ground's heights, before the seas between the worlds)
+    if (distant) {
+      for (size_t i = 0; i < n; i++) before.push_back(a.position[i * 3 + 1]);
+      sinkBackdrop(m, units_[size_t(unit)].source, a.position);
+    }
     const std::vector<uint8_t> q = inflate(m.normal, units_[size_t(unit)].source);
     need(q, n * 4, "normals");
     a.normal.resize(n * 3);
@@ -454,11 +627,16 @@ LoadedUnit Pack::load(int unit) {
       else
         for (uint32_t i = 0; i < m.indices; i++) a.index[i] = reinterpret_cast<const uint16_t*>(ix.data())[i];
     }
+    if (!sites_.empty() && !m.instance.present() && m.name.rfind("buildings", 0) == 0) leaveOut(sites_, m.matrix, a.position, a.index);
     out.geometry.push_back(fromArrays(a, m.hex, m.glow));
     dress(out.geometry.back(), m.name, m.hex);  // (dress.h)
     if (m.name.rfind("barriers:barbed:", 0) == 0) addFenceWire(out.geometry.back());
     // terrain grids (the tiles, the backdrop): their coarser versions for far away, made here off the main thread
-    if (!m.instance.present() && (m.name.rfind("tile", 0) == 0 || units_[size_t(unit)].kind == PackUnit::Always)) addGridLods(out.geometry.back());
+    if (!m.instance.present() && (m.name.rfind("tile", 0) == 0 || distant || units_[size_t(unit)].kind == PackUnit::Always)) addGridLods(out.geometry.back());
+    if (distant) {
+      out.distant.push_back(layDistant(out.geometry.back(), glm::vec3(m.matrix[3]), before, land_, SHORE));
+    }
+    cutBlocks(out.geometry.back());
     std::vector<float> inst, tint;
     if (m.instance.present()) {
       const std::vector<uint8_t> b = inflate(m.instance, units_[size_t(unit)].source);
@@ -493,6 +671,33 @@ LoadedUnit Pack::load(int unit) {
 }
 
 LoadedUnit Pack::loadNow(int unit) { return load(unit); }
+
+void Pack::sendFor(const std::vector<PackMesh>& meshes, int unit, bool now) {
+  const Source& from = sources_[size_t(units_[size_t(unit)].source)];
+  if (!from.parts[0]->remote()) return;
+  for (const PackMesh& m : meshes)
+    for (const PackBlock* b : {&m.position, &m.normal, &m.colour, &m.index, &m.instance, &m.tint})
+      if (b->present()) {
+        const size_t k = partOf(from, b->at);
+        if (now) from.parts[k]->here(b->at - from.partAt[k], b->size);
+        else from.parts[k]->soon(b->at - from.partAt[k], b->size);
+      }
+}
+
+void Pack::warm(std::vector<int> units) {
+  // (their lists first, all of them: small, and what says which blocks)
+  const auto list = std::make_shared<const std::vector<int>>(std::move(units));
+  for (int u : *list)
+    if (const PackUnit& unit = units_[size_t(u)]; unit.lazy) sources_[size_t(unit.source)].meta->soon(unit.metaAt, unit.metaSize);
+  const auto next = std::make_shared<std::atomic<size_t>>(0);
+  for (int k = 0; k < 4; k++)
+    threads_.emplace_back(Work::Read, [this, list, next] {
+      try {
+        for (size_t i; !stop_ && (i = (*next)++) < list->size();) sendFor(meshesOf((*list)[i]), (*list)[i], false);
+      } catch (const std::exception&) {  // (loading them says what's wrong)
+      }
+    });
+}
 
 void Pack::around(float x, float z) {
   std::lock_guard<std::mutex> g(lock_);
@@ -542,11 +747,6 @@ std::string Pack::error() const {
 }
 
 void Pack::run() {
-#ifdef __SWITCH__
-  // a core of its own (Horizon never moves threads, nor shares a core between equal priorities)
-  svcSetThreadCoreMask(threadGetCurHandle(), 2, 1u << 2);
-  svcSetThreadPriority(threadGetCurHandle(), 0x2D);
-#endif
   for (;;) {
     int unit;
     {

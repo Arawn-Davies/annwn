@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { BUTTONS, DEFAULT_SETTINGS, TAKE_WINDOW, buttonEdges, padX, parseSettings, readPad, uiTriggers } from "./gamepad";
+import { BUTTONS, DEFAULT_SETTINGS, TAKE_WINDOW, buttonEdges, padX, parseSettings, readPad, uiTriggers, padOthers } from "./gamepad";
 
 const pad = (axes: number[], pressed: number[] = [], values: Record<number, number> = {}) => ({
   axes,
@@ -91,4 +91,19 @@ it("persists HUD scale and rejects unsupported values", () => {
 test("older saves retain full engine and effects levels until adjusted", () => {
   expect(parseSettings("{}")).toMatchObject({ engines: 1, effects: 1 });
   expect(parseSettings('{"engines":0,"effects":0.35}')).toMatchObject({ engines: 0, effects: 0.35 });
+});
+
+describe("the chat and who's on, on a controller", () => {
+  const LB = 4, UP = 12, DOWN = 13;
+  it("opens the chat on LB and D-pad up, once", () => {
+    expect(padOthers(new Set([LB, UP]), [UP])).toEqual({ chat: true, list: false });
+    expect(padOthers(new Set([LB, UP]), [])).toEqual({ chat: false, list: false });
+  });
+  it("shows who's on for as long as LB and D-pad down are held", () => {
+    expect(padOthers(new Set([LB, DOWN]), [DOWN])).toEqual({ chat: false, list: true });
+    expect(padOthers(new Set([LB, DOWN]), [])).toEqual({ chat: false, list: true });
+  });
+  it("leaves the D-pad as it is without LB", () => {
+    expect(padOthers(new Set([UP, DOWN]), [UP, DOWN])).toEqual({ chat: false, list: false });
+  });
 });

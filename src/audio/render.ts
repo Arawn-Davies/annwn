@@ -319,6 +319,14 @@ const RENDER: Record<SoundName, Render> = {
     for (let i = 0; i < x.length; i++) x[i] = Math.tanh(x[i] * 3 * s(i)) + top[i] * 0.6;
     return level(x, 0.2);
   },
+  flames: (r) => {
+    // a flamethrower: fuel roaring out under pressure, a deep flutter to it, and the flames' own tearing over the top
+    const low = hiss(r, 2.4, 45, 420), mid = hiss(r, 2.4, 300, 1900), top = hiss(r, 2.4, 2400, 8000), n = low.length;
+    const s = swell(r, n, 0.35, [19, 31, 47]), f = swell(r, n, 0.5, [7, 13, 23]), snap = grains(r, n, 120, 900, 5200, true);
+    const x = new Float32Array(n);
+    for (let i = 0; i < n; i++) x[i] = Math.tanh((low[i] * 3.2 * f(i) + mid[i] * 1.5 * s(i)) * 1.4) + top[i] * 0.35 * s(i) + snap[i] * 0.3;
+    return level(x, 0.22);
+  },
   train: (r) => {
     // the engine under the floor, the wheels' rumble, and the joints: two axles, then the next bogie's two
     const x = engine(r, { hz: 60, cylinders: 6, cycles: 24, pipe: [[60, 2, 1.2], [130, 2.5, 0.7], [300, 3, 0.3]], top: 1200, rough: 0.2, tick: 0.1, drive: 1.6 });
@@ -529,6 +537,8 @@ const RENDER: Record<SoundName, Render> = {
   choose: () => shaped(mix(0.2, [rung(0.12, [[880, 1, 0.03], [1760, 0.25, 0.02]]), 0.8], [rung(0.14, [[1320, 1, 0.035], [2640, 0.2, 0.02]]), 1, 0.055]), 0.7, 0.002, 0.03),
   back: () => shaped(mix(0.2, [rung(0.12, [[990, 1, 0.03]]), 0.8], [rung(0.14, [[660, 1, 0.035]]), 1, 0.055]), 0.7, 0.002, 0.03),
   cash: (r) => shaped(mix(0.75, [burst(r, 0.08, 0.008, 900, 6000), 0.5], [rung(0.65, [[2093, 1, 0.16], [4190, 0.5, 0.09], [6270, 0.25, 0.05]]), 0.7, 0.07], [rung(0.6, [[2637, 1, 0.16], [5280, 0.4, 0.07]]), 0.6, 0.13]), 0.75, 0.001, 0.08),
+  hit: (r) => shaped(mix(0.09, [burst(r, 0.02, 0.003, 2500, 9000, 0.0003), 0.7], [rung(0.08, [[2900, 1, 0.012], [4300, 0.5, 0.008]]), 1]), 0.7, 0.0005, 0.02),
+  kill: (r) => shaped(mix(0.4, [burst(r, 0.04, 0.006, 1200, 7000, 0.0004), 0.7], [rung(0.12, [[1450, 1, 0.03], [2900, 0.4, 0.02]]), 1], [rung(0.3, [[725, 1, 0.09], [1450, 0.5, 0.05]]), 1, 0.07]), 0.8, 0.0008, 0.05),
   star: () => shaped(mix(0.6, ...[0, 0.13, 0.26].map((at, k): [Float32Array, number, number] => [rung(0.3, [[466 * (k === 2 ? 1.5 : 1), 1, 0.07], [932 * (k === 2 ? 1.5 : 1), 0.5, 0.05], [1398, 0.25, 0.04]]), 1, at])), 0.8, 0.002, 0.05),
   wasted: (r) => {
     const s = 3.6, x = mix(s, [thump(2, 72, 30, 0.2, 0.7), 1.6], [burst(r, 1.2, 0.2, 60, 700, 0.002), 1]);

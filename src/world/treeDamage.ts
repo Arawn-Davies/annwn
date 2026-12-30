@@ -18,6 +18,8 @@ function trunk(f: number[]) {
 
 export function treeDamage(ground: Ground, sound: Sound) {
   const falls: (Point & { yaw: number; age: number; footprint: number[] })[] = [];
+  const news: [x: number, z: number, yaw: number][] = [];
+  let held: ObstacleIndex | undefined;
   const seen = new Set<number[]>();
   const hits: Tree[] = [];
   let time = 0, nextSound = 0;
@@ -48,6 +50,7 @@ export function treeDamage(ground: Ground, sound: Sound) {
       if (falls.length === 32) ignored.delete(falls.shift()!.footprint);
       ignored.add(tree.footprint);
       falls.push({ x,z,yaw,age:0,footprint:tree.footprint });
+      news.push([x,z,yaw]);
     }
   }
   return {
@@ -67,8 +70,18 @@ export function treeDamage(ground: Ground, sound: Sound) {
         data[n++] = 1.48 * Math.min(1, (f.age/0.9)**2);
       }
     },
+    /** Those brought down here since it was last asked; and one brought down in another player's game (`ago`: seconds). */
+    news: () => news.splice(0),
+    fell(x: number, z: number, yaw: number, ago: number) {
+      if (falls.some(f => Math.abs(f.x-x) < 0.1 && Math.abs(f.z-z) < 0.1)) return;
+      if (falls.length === 32) held?.felled?.delete(falls.shift()!.footprint);
+      falls.push({ x,z,yaw,age:ago < 3 ? 0 : 5,footprint:[] });
+      if (ago < 3) sound({ x,z,y:ground(x,z)+1 }, true);
+      this.refresh(held);
+    },
     refresh(index?: ObstacleIndex) {
       if (!index) return;
+      held = index;
       for (const f of falls) {
         sweep(index,f,f,0.04);
         for (const hit of hits) {
@@ -86,18 +99,19 @@ export function treeDamage(ground: Ground, sound: Sound) {
       return hits.some(tree => Math.abs(p.y+4.5-ground(tree.x,tree.z)-crown(tree)) < 1.5);
     },
     car(index: ObstacleIndex, from: Point, to: Point, radius: number, car: Car) {
-      if (Math.abs(car.speed) < 0.4 || (car.airborne && Math.abs(car.y-ground(to.x,to.z)) > 11)) return;
+      if (Math.abs(car.speed) < (car.heavy ? 0.01 : 0.4) || (car.airborne && Math.abs(car.y-ground(to.x,to.z)) > 11)) return;
       sweep(index, from, to, radius+0.31);
       for (const tree of hits) {
         const dx = Math.max(0,Math.abs(tree.x-to.x)-0.22), dz = Math.max(0,Math.abs(tree.z-to.z)-0.22);
         if (dx*dx+dz*dz > radius*radius) continue;
         const speed = Math.abs(car.speed);
-        const broken = speed >= 23;
+        const broken = car.heavy || speed >= 23;
         woodContact = tree;
         knock(index,tree,car.heading + (car.speed > 0 ? Math.PI : 0),broken);
         if (!broken) break;
-        car.speed *= 0.52;
-        car.damage = Math.min(100,car.damage + crashDamage(speed*0.48));
+        // (a heavy one hardly feels it)
+        car.speed *= car.heavy ? 0.92 : 0.52;
+        car.damage = Math.min(100,car.damage + crashDamage(speed*(car.heavy ? 0.08 : 0.48)));
       }
     },
     /** An earthquake brings down up to `count` of the trees within `reach` of `at`. */

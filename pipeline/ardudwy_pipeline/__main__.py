@@ -74,7 +74,7 @@ def cmd_fetch() -> None:
         elif source.kind == "dsm":
             dsm.append(path)
         elif source.kind == "terrain50":
-            terrain50.extend(terrain50_members(path, cfg))
+            terrain50.extend([path] if path.suffix == ".tif" else terrain50_members(path, cfg))  # (one raster, for a made-up region)
     build_vrt("dtm", dtm, _vrt("dtm"))
     build_vrt("terrain50", terrain50, _vrt("terrain50"))
     if dsm:

@@ -5,7 +5,7 @@
  */
 
 import type { SubstanceId } from "../items/substances";
-import { region } from "../region/active";
+import { region, regionAt } from "../region/active";
 import type { DialogueSet } from "../region/api";
 
 export type Action = "end" | "beg" | "insult" | "buy" | "wanted" | "round" | "fine" | "nicked" | "run";
@@ -13,14 +13,35 @@ export type Choice = { text: string; next?: string; action?: Action };
 export type Node = { say: string; choices: Choice[] };
 export type Tree = Record<string, Node>;
 
-/** The region's lines for its people (regions/<id>/content/dialogue.ts), each set a plain one of the engine's if it has none. */
-const LINES: Partial<Record<DialogueSet, string[]>> = region().dialogue ?? {};
+type Lines = Record<DialogueSet, string[]>;
+/** What people say in a region that gives a set no lines of its own. */
+const PLAIN: Lines = {
+  greetings: ["Hello."],
+  tips: ["Have a look round. There's plenty to see."],
+  cheerio: ["Bye now."],
+  startled: ["Who let you in?!"],
+  tea: ["Go on then, I'll put the kettle on."],
+  gossip: ["Nothing much happens round here."],
+  home: ["Thank you. It's home."],
+  shop: ["Can I help you?"],
+  sells: ["Bits and pieces, mostly."],
+  jobs: ["Busy day."],
+  craic: ["Quiet in here tonight."],
+  stories: ["I could tell you stories."],
+  jokes: ["Heard the one about the sheep? Never mind."],
+  banter: ["Your round, is it?"],
+  thanks: ["Thanks"],
+  cheers: ["Cheers"],
+  sport: ["football"],
+};
+type Place = { x: number; z: number };
+/** The lines of the region a place is in (regions/<id>/content), the map's own if no place is given. */
+const linesAt = (at?: Place): Lines => ({ ...PLAIN, ...(at ? regionAt(at.x, at.z) : region()).dialogue });
+/** What's said over a drink there. */
+export const cheersAt = (at: Place): string => `${linesAt(at).cheers[0]}!`;
 
 const pick = <T>(list: T[], seed: number, salt = 0) => list[Math.abs(Math.imul(seed + 1, 2654435761) ^ (salt * 97)) % list.length];
 
-const GREETINGS: string[] = LINES.greetings ?? ["Hello."];
-const TIPS: string[] = LINES.tips ?? ["Have a look round. There's plenty to see."];
-const CHEERIO: string[] = LINES.cheerio ?? ["Bye now."];
 
 /** Your state of mind: how drunk (0 to 1) and what you're on (strongest first). */
 export type Mind = { drunk: number; on: SubstanceId[] };
@@ -93,7 +114,7 @@ export type Speaker = "local" | "dealer" | "police" | "resident" | "worker" | "r
 export function treeFor(
   kind: Speaker,
   seed: number,
-  ctx: { offer?: string; price?: number; mind?: Mind },
+  ctx: { offer?: string; price?: number; mind?: Mind; /** Where they are: they talk as people do there. */ at?: Place },
 ): Tree {
   const tree = soberTree(kind, seed, ctx);
   const voice = voiceOf(ctx.mind);
@@ -122,11 +143,12 @@ export function stopTree(seed: number, canPay: boolean, fine: number): Tree {
   };
 }
 
-function soberTree(kind: Speaker, seed: number, ctx: { offer?: string; price?: number }): Tree {
-  if (kind === "resident") return residentTree(seed);
-  if (kind === "worker") return workerTree(seed);
-  if (kind === "regular") return regularTree(seed);
-  const bye = pick(CHEERIO, seed, 3);
+function soberTree(kind: Speaker, seed: number, ctx: { offer?: string; price?: number; at?: Place }): Tree {
+  const lines = linesAt(ctx.at), thanks = lines.thanks[0];
+  if (kind === "resident") return residentTree(seed, lines);
+  if (kind === "worker") return workerTree(seed, lines);
+  if (kind === "regular") return regularTree(seed, lines);
+  const bye = pick(lines.cheerio, seed, 3);
   if (kind === "dealer") {
     return {
       start: {
@@ -160,7 +182,7 @@ function soberTree(kind: Speaker, seed: number, ctx: { offer?: string; price?: n
   }
   return {
     start: {
-      say: pick(GREETINGS, seed),
+      say: pick(lines.greetings, seed),
       choices: [
         { text: "Anywhere good to go round here?", next: "tip" },
         { text: "Got any spare change?", action: "beg" },
@@ -169,15 +191,15 @@ function soberTree(kind: Speaker, seed: number, ctx: { offer?: string; price?: n
       ],
     },
     tip: {
-      say: pick(TIPS, seed, 1),
+      say: pick(lines.tips, seed, 1),
       choices: [
-        { text: "Diolch, I'll have a look.", action: "end" },
+        { text: `${thanks}, I'll have a look.`, action: "end" },
         { text: "Anything else?", next: "tip2" },
       ],
     },
     tip2: {
-      say: pick(TIPS, seed, 2),
-      choices: [{ text: "Diolch.", action: "end" }],
+      say: pick(lines.tips, seed, 2),
+      choices: [{ text: `${thanks}.`, action: "end" }],
     },
   };
 }
@@ -191,15 +213,11 @@ export function choose(tree: Tree, node: string, index: number): { node?: string
 
 // Indoors: people at home, at work, and in the pub
 
-const STARTLED: string[] = LINES.startled ?? ["Who let you in?!"];
-const TEA: string[] = LINES.tea ?? ["Go on then, I'll put the kettle on."];
-const GOSSIP: string[] = LINES.gossip ?? ["Nothing much happens round here."];
-const HOME: string[] = LINES.home ?? ["Thank you. It's home."];
 
-function residentTree(seed: number): Tree {
+function residentTree(seed: number, lines: Lines): Tree {
   return {
     start: {
-      say: pick(STARTLED, seed),
+      say: pick(lines.startled, seed),
       choices: [
         { text: "Sorry, wrong house.", action: "end" },
         { text: "Any chance of a cuppa?", next: "tea" },
@@ -208,14 +226,14 @@ function residentTree(seed: number): Tree {
       ],
     },
     tea: {
-      say: pick(TEA, seed, 1),
+      say: pick(lines.tea, seed, 1),
       choices: [
-        { text: "Diolch. Any news?", next: "gossip" },
+        { text: `${lines.thanks[0]}. Any news?`, next: "gossip" },
         { text: "Actually, I'd better be off.", action: "end" },
       ],
     },
     home: {
-      say: pick(HOME, seed, 2),
+      say: pick(lines.home, seed, 2),
       choices: [
         { text: "Heard anything interesting lately?", next: "gossip" },
         { text: "What are you looking at?", action: "insult" },
@@ -223,45 +241,38 @@ function residentTree(seed: number): Tree {
       ],
     },
     gossip: {
-      say: pick(GOSSIP, seed, 3),
+      say: pick(lines.gossip, seed, 3),
       choices: [
         { text: "Anything else?", next: "gossip2" },
         { text: "Ta-ra.", action: "end" },
       ],
     },
-    gossip2: { say: pick(GOSSIP, seed, 4), choices: [{ text: "Right, I'm off.", action: "end" }] },
+    gossip2: { say: pick(lines.gossip, seed, 4), choices: [{ text: "Right, I'm off.", action: "end" }] },
   };
 }
 
-const SHOP: string[] = LINES.shop ?? ["Can I help you?"];
-const SELLS: string[] = LINES.sells ?? ["Bits and pieces, mostly."];
-const JOBS: string[] = LINES.jobs ?? ["Busy day."];
 
-function workerTree(seed: number): Tree {
+function workerTree(seed: number, lines: Lines): Tree {
   return {
     start: {
-      say: pick(SHOP, seed),
+      say: pick(lines.shop, seed),
       choices: [
-        { text: "Just looking, diolch.", action: "end" },
+        { text: `Just looking, ${lines.thanks[0].toLowerCase()}.`, action: "end" },
         { text: "What do you sell here?", next: "sells" },
         { text: "Any jobs going?", next: "job" },
         { text: "Hand over the till.", action: "insult" },
       ],
     },
-    sells: { say: pick(SELLS, seed, 1), choices: [{ text: "I'll have a think.", action: "end" }, { text: "Any jobs going?", next: "job" }] },
-    job: { say: pick(JOBS, seed, 2), choices: [{ text: "Fair enough.", action: "end" }] },
+    sells: { say: pick(lines.sells, seed, 1), choices: [{ text: "I'll have a think.", action: "end" }, { text: "Any jobs going?", next: "job" }] },
+    job: { say: pick(lines.jobs, seed, 2), choices: [{ text: "Fair enough.", action: "end" }] },
   };
 }
 
-const CRAIC: string[] = LINES.craic ?? ["Quiet in here tonight."];
-const STORIES: string[] = LINES.stories ?? ["I could tell you stories."];
-const JOKES: string[] = LINES.jokes ?? ["Heard the one about the sheep? Never mind."];
-const BANTER: string[] = LINES.banter ?? ["Your round, is it?"];
 
-function regularTree(seed: number): Tree {
+function regularTree(seed: number, lines: Lines): Tree {
   return {
     start: {
-      say: pick(CRAIC, seed),
+      say: pick(lines.craic, seed),
       choices: [
         { text: "Go on, tell us a story.", next: "story" },
         { text: "Heard any good jokes?", next: "joke" },
@@ -270,24 +281,24 @@ function regularTree(seed: number): Tree {
       ],
     },
     story: {
-      say: pick(STORIES, seed, 1),
+      say: pick(lines.stories, seed, 1),
       choices: [
         { text: "No way! Another one?", next: "story2" },
         { text: "Got any jokes?", next: "joke" },
-        { text: "What's your take on the rugby?", next: "banter" },
-        { text: "Iechyd da.", action: "end" },
+        { text: `What's your take on the ${lines.sport[0]}?`, next: "banter" },
+        { text: `${lines.cheers[0]}.`, action: "end" },
       ],
     },
     story2: {
-      say: pick(STORIES, seed, 2),
+      say: pick(lines.stories, seed, 2),
       choices: [
         { text: "That's brilliant. A joke now!", next: "joke" },
         { text: "Round's on me. (£12)", action: "round" },
-        { text: "Iechyd da.", action: "end" },
+        { text: `${lines.cheers[0]}.`, action: "end" },
       ],
     },
     joke: {
-      say: pick(JOKES, seed, 3),
+      say: pick(lines.jokes, seed, 3),
       choices: [
         { text: "Groan. Another!", next: "joke2" },
         { text: "Tell us a story instead.", next: "story" },
@@ -295,14 +306,14 @@ function regularTree(seed: number): Tree {
       ],
     },
     joke2: {
-      say: pick(JOKES, seed, 4),
+      say: pick(lines.jokes, seed, 4),
       choices: [
         { text: "You should be on the telly.", next: "banter" },
         { text: "I'm off.", action: "end" },
       ],
     },
     banter: {
-      say: pick(BANTER, seed, 5),
+      say: pick(lines.banter, seed, 5),
       choices: [
         { text: "You're not wrong.", action: "end" },
         { text: "Rubbish!", action: "insult" },

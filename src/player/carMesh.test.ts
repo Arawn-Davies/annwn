@@ -263,3 +263,16 @@ test("both front wheels steer, all rims roll and reversing unwinds them", async 
   turnCarWheels(car, -0.29, 0);
   expect(car.getObjectByName("rim:right:front")!.rotation.x).toBeCloseTo(0);
 });
+
+test("a racing car's splitter is a lip under its nose: round as the nose is, close to it, and not hanging in the air", () => {
+  const car = buildCarMesh(), aero = car.getObjectByName("raceAero") as THREE.Mesh, p = aero.geometry.getAttribute("position");
+  const low = Array.from({ length: p.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(p, i)).filter((v) => v.y < 0.5);
+  expect(low.length).toBeGreaterThan(50);
+  expect(Math.min(...low.map((v) => v.z))).toBeGreaterThan(-1.945); // (4 cm past the nose)
+  expect(Math.max(...low.map((v) => Math.abs(v.x)))).toBeLessThan(0.835); // no wider than the car
+  // its corners are off: nothing out at the side by the time it's at the front
+  expect(low.filter((v) => v.z < -1.88 && Math.abs(v.x) > 0.6)).toEqual([]);
+  // it reaches up into the bumper (the body's underside there is 0.28 m up), and clears the road
+  expect(Math.max(...low.map((v) => v.y))).toBeGreaterThan(0.3);
+  expect(Math.min(...low.map((v) => v.y))).toBeGreaterThan(0.18);
+});

@@ -2,23 +2,26 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <fstream>
-#include <sstream>
+#include <initializer_list>
+#include <set>
 #include <vector>
 
-#include "files.h"
+#include "mapfiles.h"
 #include "gl.h"
 #include "json.hpp"
-#include "stb_image.h"
+#include "pictures.h"
 
 namespace {
 
-std::string readAll(const std::string& path) {
-  std::ifstream f(filePath(path), std::ios::binary);
-  std::stringstream ss;
-  ss << f.rdbuf();
-  return ss.str();
-}
+#ifdef ARDUDWY_CONSOLE
+constexpr int CLASSIC_SHRINK = 2;  // (a quarter the memory, and drawn at 720p: nothing's lost but close by)
+constexpr float SLANTED = 4;       // how finely a surface seen edge-on is read, at most
+#else
+constexpr int CLASSIC_SHRINK = 1;
+constexpr float SLANTED = 8;
+#endif
+
+std::string readAll(const std::string& path) { return mapfiles::read(path); }
 
 /** A texture that repeats, mipmapped (and anisotropic where the GL offers it): 0 if there's no image. */
 unsigned upload(const unsigned char* px, int w, int h, bool srgb) {
@@ -36,28 +39,11 @@ unsigned upload(const unsigned char* px, int w, int h, bool srgb) {
   // anisotropic filtering (the web game's 8), where the GL has it: the ground seen low doesn't blur
   float most = 0;
   glGetFloatv(0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY */, &most);
-  if (glGetError() == GL_NO_ERROR && most > 1) glTexParameterf(GL_TEXTURE_2D, 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY */, most < 8 ? most : 8);
+  if (glGetError() == GL_NO_ERROR && most > 1) glTexParameterf(GL_TEXTURE_2D, 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY */, std::min(most, SLANTED));
   while (glGetError() != GL_NO_ERROR) {
   }
   glBindTexture(GL_TEXTURE_2D, 0);
   return t;
-}
-
-/** An image `shrink` times smaller each way (a box of shrink x shrink pixels each): ERYRI's Texture quality. */
-std::vector<unsigned char> smaller(const unsigned char* px, int& w, int& h, int shrink) {
-  const int nw = std::max(1, w / shrink), nh = std::max(1, h / shrink);
-  std::vector<unsigned char> out(size_t(nw) * nh * 4);
-  for (int y = 0; y < nh; y++)
-    for (int x = 0; x < nw; x++)
-      for (int c = 0; c < 4; c++) {
-        unsigned sum = 0;
-        for (int j = 0; j < shrink; j++)
-          for (int i = 0; i < shrink; i++) sum += px[(size_t(y * shrink + j) * w + size_t(x * shrink + i)) * 4 + c];
-        out[(size_t(y) * nw + x) * 4 + c] = static_cast<unsigned char>(sum / unsigned(shrink * shrink));
-      }
-  w = nw;
-  h = nh;
-  return out;
 }
 
 }  // namespace
@@ -71,19 +57,13 @@ Skins::Skins(const std::string& worldDir, const std::string& table, int size) {
   if (layers > most) return;
   const size_t one = size_t(size) * size * 4;
   std::vector<unsigned char> colours(one * layers), surfaces(one * layers);
-  auto pixels = [&](const std::string& file) {
-    int w = 0, h = 0, n = 0;
-    const std::string bytes = readAll(file);
-    unsigned char* px = bytes.empty() ? nullptr : stbi_load_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), int(bytes.size()), &w, &h, &n, 4);
-    std::vector<unsigned char> out;
-    if (px && w == h && w >= size && w % size == 0) out = smaller(px, w, h, w / size);
-    if (px) stbi_image_free(px);
-    return out;
-  };
+  std::vector<Pictures::Wanted> wanted;
+  for (const std::string& f : files(worldDir, table)) wanted.push_back({f, 1, size});
+  Pictures pictures(std::move(wanted));
   for (int k = 0; k < layers; k++) {
     const auto& s = list[size_t(k)];
     const std::string dir = worldDir + "textures/skins/" + s.value("set", std::string()) + "/";
-    const auto c = pixels(dir + "color.jpg"), n = pixels(dir + "normal.jpg"), r = pixels(dir + "roughness.jpg");
+    const auto c = pictures.next().px, n = pictures.next().px, r = pictures.next().px;
     if (c.empty() || n.empty() || r.empty()) {
       std::printf("skins: no %s in the world (its buildings draw in plain colours)\n", dir.c_str());
       mean.clear();
@@ -113,7 +93,7 @@ Skins::Skins(const std::string& worldDir, const std::string& table, int size) {
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     float best = 0;
     glGetFloatv(0x84FF /* GL_MAX_TEXTURE_MAX_ANISOTROPY */, &best);
-    if (glGetError() == GL_NO_ERROR && best > 1) glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, best < 8 ? best : 8);
+    if (glGetError() == GL_NO_ERROR && best > 1) glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, std::min(best, SLANTED));
     while (glGetError() != GL_NO_ERROR) {
     }
     glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
@@ -124,12 +104,34 @@ Skins::Skins(const std::string& worldDir, const std::string& table, int size) {
   std::printf("skins: %d scans at %d\n", layers, size);
 }
 
+std::vector<std::string> Skins::files(const std::string& worldDir, const std::string& table) {
+  std::vector<std::string> out;
+  for (const auto& s : nlohmann::json::parse(table, nullptr, false))
+    for (const char* file : {"color.jpg", "normal.jpg", "roughness.jpg"}) out.push_back(worldDir + "textures/skins/" + s.value("set", std::string()) + "/" + file);
+  return out;
+}
+
 Skins::~Skins() {
   if (colour) glDeleteTextures(1, &colour);
   if (surface) glDeleteTextures(1, &surface);
 }
 
 Looks::Looks(const std::string& worldDir) { read(worldDir, 1, false); }
+
+std::vector<std::string> Looks::files(const std::string& worldDir, bool eryri) {
+  std::vector<std::string> out;
+  const auto set = [&](const nlohmann::json& of, const char* name) {
+    if (of.contains(name))
+      for (const char* file : {"color.jpg", "normal.jpg", "roughness.jpg"}) out.push_back(worldDir + "textures/" + of.value(name, std::string()) + "/" + file);
+  };
+  for (const auto& l : nlohmann::json::parse(readAll(worldDir + "looks.json"), nullptr, false)) {
+    if (l.contains("photo")) set(l["photo"], "set"), out.pop_back();  // (no roughness)
+    if (l.contains("detail")) out.push_back(worldDir + "textures/detail-" + l["detail"].value("kind", std::string("ground")) + ".rgba");
+  }
+  if (eryri)
+    for (const auto& l : nlohmann::json::parse(readAll(worldDir + "looks-eryri.json"), nullptr, false)) set(l, "set"), set(l, "cliff");
+  return out;
+}
 
 Looks::Looks(const std::string& worldDir, int shrink) { read(worldDir, std::max(1, shrink), true); }
 
@@ -139,18 +141,32 @@ void Looks::read(const std::string& worldDir, int shrink, bool eryri) {
     std::printf("looks: no looks.json in the world (everything drawn plain)\n");
     return;
   }
+  const nlohmann::json scans = eryri ? nlohmann::json::parse(readAll(worldDir + "looks-eryri.json"), nullptr, false) : nlohmann::json();
+  if (eryri && !scans.is_object()) failed_ = "the world has no looks-eryri.json (baked before ERYRI came to the native ports)";
+  // ERYRI: a look's scan in place of its photograph, at its own size (applyLook.ts lookPhoto)
+  const auto scanOf = [&](const std::string& name) { return eryri && scans.is_object() && scans.contains(name) ? &scans[name] : nullptr; };
+  const auto folder = [&](const nlohmann::json& of, const char* key) { return worldDir + "textures/" + of.value(key, std::string()) + "/"; };
+  // all of them, unpacked ahead in the order they're come to below
+  std::vector<Pictures::Wanted> wanted;
+  std::set<std::string> asked;
+  const auto want = [&](const std::string& dir, std::initializer_list<const char*> kinds, int by) {
+    for (const char* kind : kinds)
+      if (asked.insert(dir + kind).second) wanted.push_back({dir + kind, by});
+  };
+  for (const auto& [name, spec] : table.items()) {
+    if (const auto* e = scanOf(name)) {
+      want(folder(*e, "set"), {"color.jpg", "normal.jpg", "roughness.jpg"}, shrink);
+      if (e->contains("cliff")) want(folder(*e, "cliff"), {"color.jpg", "normal.jpg", "roughness.jpg"}, shrink);
+    } else if (spec.contains("photo")) want(folder(spec["photo"], "set"), {"color.jpg", "normal.jpg"}, CLASSIC_SHRINK);
+  }
+  Pictures pictures(std::move(wanted));
   // each texture once, however many looks use it
   std::unordered_map<std::string, unsigned> loaded;
-  auto image = [&](const std::string& file, bool srgb, int shrinkBy = 1) -> unsigned {
+  auto image = [&](const std::string& file, bool srgb) -> unsigned {
     const auto hit = loaded.find(file);
     if (hit != loaded.end()) return hit->second;
-    int w = 0, h = 0, n = 0;
-    // (read through files.h, as every file: a folder named in any language opens on Windows too)
-    const std::string bytes = readAll(file);
-    unsigned char* px = bytes.empty() ? nullptr : stbi_load_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), int(bytes.size()), &w, &h, &n, 4);
-    const std::vector<unsigned char> small = px && shrinkBy > 1 ? smaller(px, w, h, shrinkBy) : std::vector<unsigned char>();
-    const unsigned t = upload(small.empty() ? px : small.data(), w, h, srgb);
-    if (px) stbi_image_free(px);
+    const Picture p = pictures.next();
+    const unsigned t = p.px.empty() ? 0 : upload(p.px.data(), p.w, p.h, srgb);
     if (!t) std::printf("looks: no %s (that look draws plain)\n", file.c_str());
     else textures_.push_back(t);
     return loaded[file] = t;
@@ -166,13 +182,12 @@ void Looks::read(const std::string& worldDir, int shrink, bool eryri) {
     else textures_.push_back(t);
     return loaded[file] = t;
   };
-  const nlohmann::json scans = eryri ? nlohmann::json::parse(readAll(worldDir + "looks-eryri.json"), nullptr, false) : nlohmann::json();
-  if (eryri && !scans.is_object()) failed_ = "the world has no looks-eryri.json (baked before ERYRI came to the native ports)";
   for (const auto& [name, spec] : table.items()) {
     SurfaceLook l;
-    if (spec.contains("photo")) {
+    const auto* scan = scanOf(name);
+    if (!scan && spec.contains("photo")) {
       const auto& p = spec["photo"];
-      const std::string dir = worldDir + "textures/" + p.value("set", std::string()) + "/";
+      const std::string dir = folder(p, "set");
       l.colour = image(dir + "color.jpg", true);
       l.normal = image(dir + "normal.jpg", false);
       if (l.colour && l.normal) {
@@ -184,7 +199,7 @@ void Looks::read(const std::string& worldDir, int shrink, bool eryri) {
         l.gain = p.value("gain", 2.0f);
       }
     }
-    if (!l.photo && spec.contains("detail")) {
+    if (!l.photo && !(scan && spec.contains("photo")) && spec.contains("detail")) {
       const auto& d = spec["detail"];
       l.detailMap = detailImage(d.value("kind", std::string("ground")));
       if (l.detailMap) {
@@ -194,13 +209,12 @@ void Looks::read(const std::string& worldDir, int shrink, bool eryri) {
       }
     }
     l.water = spec.value("water", false);
-    // ERYRI: the look's scan in place of its photograph, at its own size (applyLook.ts lookPhoto)
-    if (eryri && scans.is_object() && scans.contains(name)) {
-      const auto& e = scans[name];
-      const std::string dir = worldDir + "textures/" + e.value("set", std::string()) + "/";
-      const unsigned colour = image(dir + "color.jpg", true, shrink);
-      const unsigned normal = image(dir + "normal.jpg", false, shrink);
-      const unsigned mask = image(dir + "roughness.jpg", false, shrink);
+    if (scan) {
+      const auto& e = *scan;
+      const std::string dir = folder(e, "set");
+      const unsigned colour = image(dir + "color.jpg", true);
+      const unsigned normal = image(dir + "normal.jpg", false);
+      const unsigned mask = image(dir + "roughness.jpg", false);
       if (!colour || !normal || !mask) {
         failed_ = "the scan " + e.value("set", std::string()) + " wouldn't load";
         break;
@@ -217,10 +231,10 @@ void Looks::read(const std::string& worldDir, int shrink, bool eryri) {
       l.packed = e.value("packed", false);
       l.weathering = e.value("weathering", false);
       if (e.contains("cliff")) {
-        const std::string rock = worldDir + "textures/" + e.value("cliff", std::string()) + "/";
-        l.cliffColour = image(rock + "color.jpg", true, shrink);
-        l.cliffNormal = image(rock + "normal.jpg", false, shrink);
-        l.cliffMask = image(rock + "roughness.jpg", false, shrink);
+        const std::string rock = folder(e, "cliff");
+        l.cliffColour = image(rock + "color.jpg", true);
+        l.cliffNormal = image(rock + "normal.jpg", false);
+        l.cliffMask = image(rock + "roughness.jpg", false);
         if (!l.cliffColour || !l.cliffNormal || !l.cliffMask) {
           failed_ = "the scan " + e.value("cliff", std::string()) + " wouldn't load";
           break;

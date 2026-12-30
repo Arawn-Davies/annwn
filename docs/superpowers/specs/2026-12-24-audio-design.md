@@ -1,7 +1,8 @@
 # Sound: effects, ambience and music
 
 Status, 2026-12-25: the effects are built, on the web and natively (stages 1 to 5 below), every one of them made in
-code. No recordings are used yet, so there's no `audio/sources.toml`. Music, the radio and voices haven't been started.
+code. No recordings are used yet, so there's no `audio/sources.toml`. There's no music or
+car radio, and there won't be: the owner doesn't want them (2026-12-28). Voices haven't been started: ask first.
 
 ## Today
 
@@ -23,7 +24,7 @@ Before this, two sounds existed: a glass smashing and a pub cheering.
 - You can tell with your eyes shut where you are, what the weather's doing and what you're driving.
 - Every sound comes from its place: louder as you near it, to the left if it's on the left, muffled through a wall.
 - The web and native games sound the same, from the same code deciding what sounds.
-- The Switch keeps its frame rate and stays offline.
+- The Switch keeps its frame rate. (It was to stay offline as well, until 2026-12-30.)
 
 Not goals: spoken dialogue for every line, real radio stations, real brand names, the owner recording anything.
 

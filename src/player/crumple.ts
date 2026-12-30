@@ -58,6 +58,9 @@ export function press(points: Float32Array, normals: Float32Array, rest: ArrayLi
   return any;
 }
 
+/** How far from where it's hit any of `p` is felt. */
+export const farthest = (p: Press): number => Math.hypot(p.reach, Math.max(p.reach, p.depth * ZONE + LEAST));
+
 /** How deep a hit at `speed` (m/s, into it) goes: nothing for a bump, a foot at 35 mph, no more than MOST. */
 export const depthOf = (speed: number): number => Math.min(MOST, Math.max(0, speed - 2.5) * 0.03);
 

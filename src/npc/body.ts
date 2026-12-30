@@ -66,7 +66,7 @@ function topology() {
   return { ...net(quads, n), half, twin, realFine: real * 2 * 4 * 6, weights };
 }
 /** How a mesh of quads is joined up, and the triangles one smoothing pass makes of it. */
-function net(quads: Uint32Array, n: number) {
+export function net(quads: Uint32Array, n: number) {
   const Q = quads.length / 4;
   // the edges, each with the one or two quads beside it
   const edges = new Map<number, number>(), ends: number[] = [], sides: number[] = [], edgeOf = new Uint32Array(Q * 4);
@@ -92,7 +92,7 @@ const mesh = () => (made ??= topology());
 
 /** One Catmull-Clark pass over values held `dim` to a point: the points, then the edges', then the quads'. */
 const smooth = (X: Float32Array, dim: number, on: Net = mesh()): Float32Array => finish(smoothJob(X, dim, on));
-function* smoothJob(X: Float32Array, dim: number, on: Net = mesh()): Job<Float32Array> {
+export function* smoothJob(X: Float32Array, dim: number, on: Net = mesh()): Job<Float32Array> {
   const { n, E, Q, quads, ends, sides, valence, around, border } = on;
   const out = new Float32Array((n + E + Q) * dim), face = (n + E) * dim;
   const facing = new Float32Array(n * dim), edging = new Float32Array(n * dim);
@@ -390,10 +390,10 @@ let apart: { hands: Uint32Array; rest: Uint32Array } | undefined;
 export function handsApart() {
   if (apart) return apart;
   const { arm, reach, at, index } = bodyForm("Female", "Regular"), hand = reachOf(at) + 0.02, hands: number[] = [], rest: number[] = [];
-  for (let i = 0; i < index.length; i += 3) {
-    let own = rest;
-    if ([0, 1, 2].every((k) => arm[index[i + k]] > 0.5 && reach[index[i + k]] > hand)) own = hands;
-    own.push(index[i], index[i + 1], index[i + 2]);
+  // (whole quads, two triangles each: the hands are smoothed again, handSkin.ts)
+  for (let i = 0; i < index.length; i += 6) {
+    const quad = index.subarray(i, i + 6), own = quad.every((p) => arm[p] > 0.5 && reach[p] > hand) ? hands : rest;
+    own.push(...quad);
   }
   return (apart = { hands: Uint32Array.from(hands), rest: Uint32Array.from(rest) });
 }

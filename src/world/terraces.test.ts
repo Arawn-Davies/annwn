@@ -1,6 +1,9 @@
 import { describe, expect, it, test } from "vitest";
 import { type Building, roofOf } from "./buildings";
+import { region } from "../region/active";
 import { splitTerraces } from "./terraces";
+import { facadeLayout } from "./facades";
+import { leicestershire } from "../../regions/leicestershire";
 
 const area = (p: number[]) => {
   let s = 0;
@@ -87,4 +90,47 @@ describe("a row mapped only as a building (`yes`, as most of Harlech is)", () =>
     expect(out.map((h) => h.id)).not.toContain(-1326);
     expect(out.map((h) => h.id)).not.toContain(-1329);
   });
+});
+
+test("a long block deeper than a house is a row of them where its region says so: from the street back, no deeper than a house", () => {
+  const look = (region().look ??= {}), was = look.terraceHouse;
+  const street: Building[] = [-12, 40].flatMap((x, k) => [0, 20, -20].map((z, m) => ({ id: 900 + k * 3 + m, base: 10, top: 17, points: [x, z, x + 8, z, x + 8, z + 7, x, z + 7], kind: "yes", door: [x + 4, z + 7] as [number, number] })));
+  const block: Building = { ...row, kind: "yes", top: 17.3, points: [0, 0, 32, 0, 32, 15.6, 0, 15.6], door: [16, 15.6] };
+  const housesOf = (b: Building) => splitTerraces([b, ...street]).filter((h) => Math.floor(h.id / 100) === row.id);
+  try {
+    look.terraceHouse = { width: 5.5, depth: [5, 12.5], blocks: true };
+    const houses = housesOf(block);
+    expect(houses.length).toBe(6);
+    for (const h of houses) {
+      const zs = h.points.filter((_, i) => i % 2 === 1);
+      expect(Math.max(...zs), "on the street").toBeCloseTo(15.6);
+      expect(Math.min(...zs)).toBeCloseTo(5.6);
+      expect(h.door![1]).toBeCloseTo(15.6);
+    }
+    expect(housesOf({ ...block, top: 22 }), "a warehouse").toEqual([]);
+    look.terraceHouse = { width: 5.5, depth: [5, 12.5] };
+    expect(housesOf(block)).toEqual([]);
+  } finally {
+    if (was) look.terraceHouse = was;
+    else delete look.terraceHouse;
+  }
+});
+
+test("a Leicestershire row's houses each have a window beside the front door, not a door and bare brick", () => {
+  const look = (region().look ??= {}), was = look.terraceHouse;
+  try {
+    look.terraceHouse = leicestershire.look!.terraceHouse;
+    for (const length of [26, 30, 32, 35]) {
+      const houses = splitTerraces([{ ...row, points: [0, 0, length, 0, length, 8, 0, 8], door: [15, 8] }]);
+      expect(houses.length).toBeGreaterThan(3);
+      for (const h of houses) {
+        const { windows, door } = facadeLayout(h, () => h.base);
+        const beside = windows.filter((w) => w.wall === door!.wall && w.y0 < door!.y1);
+        expect(beside.length, `a ${length} m row`).toBeGreaterThan(0);
+      }
+    }
+  } finally {
+    if (was) look.terraceHouse = was;
+    else delete look.terraceHouse;
+  }
 });

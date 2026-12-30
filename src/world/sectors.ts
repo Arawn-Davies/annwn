@@ -12,6 +12,16 @@ function distanceTo(x: number, z: number, [sx, sz]: Sector, size: number): numbe
   return Math.hypot(dx, dz);
 }
 
+/** Whether all the ground within `r` of (x, z) is in, the map's squares being `size` metres: `inIt` says for each square
+ * (a square the map has nothing in is as good as in). */
+export function squaresIn(size: number, inIt: (sx: number, sz: number) => boolean): (x: number, z: number, r: number) => boolean {
+  return (x, z, r) => {
+    for (let i = Math.floor((x - r) / size); i <= Math.floor((x + r) / size); i++)
+      for (let j = Math.floor((z - r) / size); j <= Math.floor((z + r) / size); j++) if (distanceTo(x, z, [i, j], size) <= r && !inIt(i, j)) return false;
+    return true;
+  };
+}
+
 /** The world's sectors (`list`) whose square comes within `radius` of (x, z), in the list's order. */
 export function sectorsWanted(x: number, z: number, radius: number, size: number, list: Sector[]): Sector[] {
   return list.filter((s) => distanceTo(x, z, s, size) <= radius);

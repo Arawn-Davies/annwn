@@ -8,9 +8,7 @@
 #include <set>
 #include <chrono>
 #include <functional>
-#ifndef __SWITCH__
 #include <future>
-#endif
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -18,6 +16,8 @@
 
 #include <glm/glm.hpp>
 
+#include "gputime.h"
+#include "apart.h"
 #include "geometry.h"
 #include "map.h"
 #include "pack.h"
@@ -27,17 +27,24 @@
 #include "body.h"
 #include "script.h"
 #include "underfoot.h"
+#include "underpass.h"
 #include "text.h"
+#include "throng.h"
+#include "threads.h"
+#include "together.h"
 
 struct AppConfig {
   std::string worldDir;     // the baked world (pack.json, pack.bin, floor.bin) and places.json, ending in '/'
   std::string logicSource;  // the logic bundle's text
+  /** The server to play with others on (its address, ending in '/', and your key), or empty. */
+  std::string serverUrl, serverKey;
   std::string installedWorlds;
   /** Make the clothes of the people you pass on a thread of their own (tailor.h). */
   bool tailor = false;
   Script::Crossing flight;  // arriving out of the flight between regions, as the host last drew it (scene 0: not)
   std::string region;       // the region played (its pack's id: the logic's ?region=); empty: the default
   std::string fontFile;     // a TrueType font for the HUD
+  std::string goodsFile;    // what the shops' goods are printed with
   std::string lang = "en";
   float startX = NAN, startZ = NAN;  // where a new game starts (not given: the region's)
   float startYaw = NAN;              // facing (radians), if given
@@ -62,9 +69,15 @@ class App {
   ~App();
   void frame(const PadInput& pad, float dt, int width, int height);
   /** The display's refresh rate (Hz): a frame each refresh is on time, however slow the display. */
+  /** How many frames a second it's held to (pace.h; the player's setting, and only ERYRI's): nought, no limit. */
+  int fpsLimit() const { return eryriOn_ ? fpsLimit_ : 0; }
+  /** Whether you're in a world with others: it goes on, and you in it, whatever you're doing. */
+  bool carriesOn() { return script_->carriesOn(); }
   void setRefresh(int hz) { frameBudget_ = 1.f / float(std::clamp(hz, 30, 60)); }
   /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
   void submitLine(const std::string& line);
+  /** Something said to you, in the chat. */
+  void tell(const std::string& text) { say(text, glm::vec3(1)); }
   /** The chat, open: the line being typed and where in it the caret is (bytes), and how many lines it's scrolled back. */
   struct Chat {
     bool open = false;
@@ -114,14 +127,24 @@ class App {
     std::vector<Drawn> drawn;  // one per mesh, in the pack's order
   };
   void upload(LoadedUnit& u);
-  void stream(float x, float z);
+  void stream(float x, float z, float dt);
   std::vector<glm::vec3> railProfile_;
+  /** Where the map has a structure that isn't there (world/notStructures.ts): x and z from, x and z to. */
+  std::vector<glm::vec4> notStructures_;
+  /** The roads that go under a junction (underpass.h): opened as each tile comes in. */
+  std::vector<Underpass> underpasses_;
+  /** The light in each (world/underLight.ts underNumbers). */
+  std::vector<std::array<float, 12>> underLights_;
   float cutBed(float x, float z, float terrain) const;
   /** The tiles with ground under a bridge: their roads laid on it as they come in (underfoot.h layUnderBridges). */
   std::set<std::pair<int, int>> bridged_;
   /** Where the ground is grassy, by the colours it's drawn in: a square of 2 m to a bit, a tile to an entry. */
   std::map<std::pair<int, int>, std::vector<bool>> grassy_;
   bool grassy(float x, float z) const;
+  /** Where it's farmland or meadow (cover.h), the same way: for the sheep. */
+  std::map<std::pair<int, int>, std::vector<bool>> fields_;
+  /** Whether (x, z) is a field: 1, 0, or -1 where the ground's not in yet at its finest. */
+  int field(float x, float z) const;
   std::set<std::pair<int, int>> piersInRoads_;  // (by half metre)
   float floorAt(float x, float z) const;
   /** A world in sectors: hold those round (x, z) (read the new ones, let the far ones go, and the script merges them). */
@@ -141,15 +164,18 @@ class App {
   std::string skinsDir_;  // whose folder the building scans are read from
   std::unordered_map<std::string, std::pair<int, std::string>> sectorFrom_;  // (its world, and its key there)
   SectorData sectorAt(const std::string& key);
+  /** Where a sector's files are, and where its world stands. */
+  std::pair<std::string, Pack::Place> placeOfSector(const std::string& key) const;
+  /** What's read in before play from (x, z): what's always there, and the scenery round it. */
+  std::vector<int> startUnits(float x, float z, float distance) const;
   /** A whole-map file of the map's worlds, as one. */
   std::string joinedText(const std::string& kind);
   void adoptSector(const std::string& key, SectorData data);
-#ifndef __SWITCH__
   std::future<SectorData> sectorRead_;
+  Worker sectorReader_;
   std::vector<std::string> waitingSectors_;
   std::string readingKey_;
   void pumpSector();
-#endif
   /** Whether a unit is read in and let go by how far you are from it (else it's there from the start). */
   static bool byDistance(const PackUnit& u);
   /** The sectors read indexed for up to `ms` (0: all), and the held sectors laid out again once they're done. */
@@ -187,18 +213,74 @@ class App {
   int selectedMatch_ = 0;
   bool mapSearch(const PadInput& pad, int width, int height);
   void drawBigMap(int width, int height);
+  glm::vec2 bigCentre() const;
   void drawBoards(int width, int height);
   void drawPerf(int width, int height);
+  void drawStatus(const HudView& h, int width, float s);
+  void drawPlayers(const HudView& h, int width, float s);
 
   std::unique_ptr<Pack> pack_;
   Underfoot underfoot_;  // the roads and pavements being drawn, to stand on
-  std::unique_ptr<Script> script_;
+  Apart rules_;
+  Held<Script> script_{rules_};
+  /** A frame of the rules: what they're told, and all they say of it. On a console it's worked out on a core of its own while
+   * the one before it is drawn (apart.h); elsewhere there and then. */
+  struct Turn {
+    PadInput in;
+    float dt = 0, hudDt = 0;
+    bool steps = false;  // the game goes on (else it's stood still behind the menu, or waiting for the ground)
+    bool live = false;   // with the menu up
+    bool scene = false;  // it's the world that's to be drawn, not the title or the fitting room
+    bool away = false, menuOpen = false, bigMap = false, leaving = false, sounds = false, online = false, heard = false;
+    bool saves = false, wantsBoards = false, wantsMarks = false, wantsShops = false, tellsMenu = false;
+    net::Reply reply;  // the others' server's
+    // and what they say
+    View view;
+    Sky sky;
+    MenuView menu;
+    std::string travel, word;
+    std::vector<std::pair<std::string, unsigned>> lines;
+    std::vector<Script::Board> boards;
+    std::vector<Script::ShopSign> shopSigns;
+    std::vector<Script::Mark> marks, shopMarks;
+    Script::Way way;
+    std::vector<Script::Instances> town;
+    std::vector<float> voices, room;
+    float cut[7] = {}, turf[4] = {0, -1e4f, 0, 24};
+    bool cuts = false;
+    std::vector<Script::MoverShape> added;
+    std::vector<Script::MoverDraw> draws;
+    std::vector<int> gone;
+    std::vector<Script::MoverSkin> skins;
+    Script::ThrongFrame crowd;
+    people::Crowd people;
+    HudView hud;
+    size_t cleanUpAt = 0;
+    double stepMs = 0, otherMs = 0, townMs = 0, soundMs = 0, shownMs = 0;
+  };
+  Turn told_, coming_;  // what's being drawn, and what's being worked out
+  bool apart_ = false, due_ = false;
+  Turn turnFor(const PadInput& in, float dt, bool steps, bool live, bool scene, bool away);
+  /** The rules' part of it: the step, the town, the sound, the others; and what's to be seen from there. */
+  void turnOn(Turn& t);
+  void turnShown(Turn& t, const View& from);
+  /** What they've said, taken up; and the shapes and the poses among it, sent to the card. */
+  void hear(Turn& t);
+  void takeMovers(Turn& t);
+  std::pair<int, float> waterWindow_{0, 0.f}, wasteWindow_{0, 0.f};  // (waterLook.ts, wasteLook.ts: squares across, and how big)
+  std::vector<glm::vec4> castlesToLight_;  // first drawn this frame: the rules told before their next turn
   std::unique_ptr<Renderer> renderer_;
   std::unique_ptr<Skins> skins_, eryriSkins_;  // the buildings' scans, at 512 and (ERYRI, full textures) 1024
   std::unique_ptr<Looks> looks_;  // what the surfaces are made of (photos, details), where drawn
   // ERYRI (docs/eryri.md): its looks (the scans, at the texture quality chosen) while it's the renderer
   std::unique_ptr<Looks> eryriLooks_;
   bool eryriOn_ = false;
+  bool waitForGround(float dt);
+  bool stepped_ = false;    // the rules have run, so there's a place you are
+  float waiting_ = 0;       // seconds it's stood still for the ground
+  float jumpedFor_ = -1;    // since the ground came in after a jump, seconds (under 0: no jump)
+  float serverAway_ = 0;     // seconds the map's server hasn't answered
+  bool videoWaits_ = false;  // ERYRI's chosen, and its photographs aren't here yet
   Plants plants_;
   float leafScale_ = 1;  // how far the leaves are drawn, times the usual: less when frames run long
   int eryriTextures_ = 0;
@@ -227,12 +309,14 @@ class App {
   float sinceSectors_ = 0;
   float detailPressure_ = 0;
   float frameBudget_ = 1.f / 60;  // (setRefresh)
+  float busy_ = 0;  // (the last frame's own work, in seconds: not the wait for the screen)
   float flightLod_ = 0, streamedLod_ = 0;
   // In pack order. Recompute the candidate list after moving through its
   // margin. A far terrain range must not force a county-wide sort per frame.
-  struct Reach { float x, z, range; int id; enum Kind : int { Near, Wide, Blocks, Ground } kind; };
+  struct Reach { float x, z, range; int id; enum Kind : int { Near, Wide, Blocks, Ground, Horizon } kind; };
   Script::FarReach farReach_;  // (Options, "Draw everything in view": src/ui/nativeVideo.ts)
   float reachOf(const Reach& r) const {
+    if (r.kind == Reach::Horizon) return r.range;
     return r.range * renderDistance_ * (r.kind == Reach::Wide ? farReach_.wide : r.kind == Reach::Blocks ? farReach_.blocks : 1.f);
   }
   float renderDistance_ = 1.f;
@@ -246,7 +330,9 @@ class App {
   Mesh sea_;
   std::unordered_map<int, Mesh> moverShapes_;     // your figure's and your car's pieces, by id
   std::unordered_map<int, Instanced> movers_;     // and where each is this frame
-  std::unordered_map<int, Body> bodies_;          // the figures' bodies among them, to bend
+  std::unordered_map<int, int> bodies_;           // how many bones each of the bodies among them has
+  Throng throng_;                                 // the crowd
+  Poses poses_;                                   // and where they are
   std::vector<Mesh> townShapes_;  // the people's body parts and the cars' pieces
   std::vector<Instanced> town_;   // and everyone and everything near, a shape at a time
   float seaLevel_ = 0;
@@ -284,19 +370,23 @@ class App {
   float lightning_ = 0;
   // the stats box, as the web game's (top left): frames a second, and where each frame's time goes (ms)
   struct Perf {
-    double step = 0, town = 0, other = 0, world = 0, movers = 0, hud = 0, frame = 0;
+    double step = 0, town = 0, other = 0, world = 0, movers = 0, hud = 0, frame = 0, waited = 0, busy = 0;
     long draws = 0, triangles = 0;
     int n = 0;
   } perf_;
   std::string perfText_;
+  GpuTime gpu_;
+  std::unordered_set<int> lightened_;  // (a console's: the parts of people sent to its card with fewer triangles)
+  std::vector<std::pair<int, int>> inView_;  // (the parts to draw of the ground that's being drawn)
+  glm::ivec2 drawnAt_{0};  // the size the world was drawn at
   int uploads_ = 0;        // units uploaded this frame
   std::chrono::steady_clock::time_point jumped_{};  // when much of the world round you was last found missing (a jump)
+  int missing_ = 0;        // units in range not read in yet
   int missingNear_ = 0;    // units round you not read in yet
   bool nearIn_ = false;    // and whether what's nearest has come in since
   double uploadMs_ = 0;    // and what it cost
   double sectorMs_ = 0;    // the squares of the map taken in and indexed this frame, for the hitch log
   size_t cleanUpDueAt_ = 0;  // (the script's heap clean-up, seen to have happened when this moves)
-  double moversScriptMs_ = 0;  // the game's movers this frame, read from the script
   int moversAdded_ = 0;        // and how many shapes were new
   double moversFormMs_ = 0;    // making those
   int moversListed_ = 0, moversDrawn_ = 0, moversSent_ = 0;  // how many shapes there were to draw, were in view, and had moved
@@ -306,6 +396,8 @@ class App {
   std::function<std::string(const std::string&)> askText_;
   std::function<void(const float*, size_t)> playVoices_;
   std::vector<std::string> pendingCommands_;
+  std::unique_ptr<Mail> mail_;  // to and from the others' games, if there's a server
+  bool toldMenu_ = false;  // the menu's been read again since there was a server
   /** Everything said in the chat and by its commands, oldest first: `age`, seconds since; and it wrapped to `wrapped_` px. */
   struct ChatLine {
     std::string text;
@@ -315,6 +407,10 @@ class App {
   };
   std::vector<ChatLine> chatLog_;
   float chatWidth_ = 0, caretBlink_ = 0;
+  int fpsLimit_ = 30;
+  bool debugInfo_ = true;         // (the box of figures: the player's setting)
+  glm::vec2 statusTop_{1e9f, 0};  // the bar across the top: its left edge and its foot
+  float hudDt_ = 0;
   std::vector<std::string> chatOffers_;  // (Script::chatOffers, a line each)
   void say(const std::string& text, const glm::vec3& colour);
   void drawChat(int width, int height, float s);

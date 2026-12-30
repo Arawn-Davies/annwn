@@ -4,7 +4,9 @@
  * loaded long after it went off is found destroyed too. Kept in the saved game, till a new one. Shared by the web
  * game and the native ports.
  */
-export const NUKE_RADIUS = 40234; // metres: twenty-five miles
+export const MILE = 1609.344;
+export const NUKE_RADIUS = 40234; // metres: twenty-five miles, unless the Debug menu says otherwise (game/god.ts nukeMiles)
+const WIDEST = 100 * MILE; // the most it can say
 export const FRONT_SPEED = 1000; // metres a second the front goes out
 /** As many as are kept (and the shaders are told of): past that the oldest gives way. */
 export const MOST_DEVASTATION = 8;
@@ -24,11 +26,19 @@ export type Devastation = {
 const MOST_DEAD = 200; // whose places are kept: the rest of the dead are miles off
 
 let circles: Devastation[] = [];
+let changes = 0;
+/** A number that's another whenever they've changed: one gone off, a front further out, some put back. */
+export const wasteVersion = (): number => changes;
+let mended = 0;
+/** One that's another only when some of it's been put back: till then, wherever a front's been over it still has. */
+export const mendings = (): number => mended;
 
-/** One goes off at (x, z): its front starts out. */
-export function devastate(x: number, z: number, r = NUKE_RADIUS): Devastation {
-  const d = { x, z, r, reach: 0 };
+/** One goes off at (x, z): its front starts out (from `reach`, if it went off a while ago: another player's). */
+export function devastate(x: number, z: number, r = NUKE_RADIUS, reach = 0): Devastation {
+  const d = { x, z, r, reach: Math.min(r, reach) };
+  if (circles.length >= MOST_DEVASTATION) mended++;
   circles = [...circles.slice(-(MOST_DEVASTATION - 1)), d];
+  changes++;
   return d;
 }
 
@@ -45,13 +55,17 @@ export function stepDevastation(dt: number): boolean {
   let going = false;
   if (circles.some((d) => d.left !== undefined)) {
     for (const d of circles) if (d.left !== undefined) d.left -= dt / HEALS;
+    const were = circles.length;
     circles = circles.filter((d) => (d.left ?? 1) > 0);
+    if (circles.length < were) mended++;
+    changes++;
   }
   for (const d of circles) {
     if (d.reach >= d.r || d.left !== undefined) continue;
     going = true;
     d.reach = Math.min(d.r, d.reach + FRONT_SPEED * dt);
   }
+  if (going) changes++;
   return going;
 }
 
@@ -74,15 +88,15 @@ export function devastated(x: number, z: number): boolean {
 
 export const devastation = (): readonly Devastation[] => circles;
 /** A new game: the land as it was. */
-export const clearDevastation = (): void => void (circles = []);
-export const restoreDevastation = (all: Devastation[]): void => void (circles = all.map((d) => ({ ...d })));
+export const clearDevastation = (): void => void ((circles = []), changes++, mended++);
+export const restoreDevastation = (all: Devastation[]): void => void ((circles = all.map((d) => ({ ...d }))), changes++, mended++);
 
 /** Those in a saved game, checked one by one (an old save has none). */
 export function parseDevastation(v: unknown): Devastation[] {
   if (!Array.isArray(v)) return [];
   return v.flatMap((d) => {
     if (!d || ![d.x, d.z, d.r, d.reach].every(Number.isFinite) || d.r <= 0 || d.reach < 0) return [];
-    const r = Math.min(d.r, NUKE_RADIUS);
+    const r = Math.min(d.r, WIDEST);
     const dead = Array.isArray(d.dead) ? d.dead.slice(0, MOST_DEAD * 2) : [];
     return [{ x: d.x, z: d.z, r, reach: Math.min(d.reach, r), ...(dead.length && dead.length % 2 === 0 && dead.every(Number.isInteger) ? { dead } : {}) }];
   }).slice(-MOST_DEVASTATION);
@@ -102,8 +116,9 @@ export function restoreWaste(all: Record<string, Devastation[]> | undefined, reg
 }
 
 const WELL_PAST = 400; // metres: so that what's round about has been reached as well
-/** How many have been over (x, z) and well past it: it changes as one goes, for what's laid out afresh when it does. */
-export const passes = (x: number, z: number): number => circles.reduce((n, d) => n + (Math.hypot(x - d.x, z - d.z) <= Math.min(d.r, d.reach - WELL_PAST) ? 1 : 0), 0);
+/** How many have been over (x, z) and well past it, or have stopped with it inside or not far outside: it changes as
+ * one goes, for what's laid out afresh when it does. (A small one never gets well past anywhere.) */
+export const passes = (x: number, z: number): number => circles.reduce((n, d) => n + (Math.hypot(x - d.x, z - d.z) <= (d.reach >= d.r ? d.r + WELL_PAST : d.reach - WELL_PAST) ? 1 : 0), 0);
 
 /** How high the rubble lies over the ground at (x, z): the shaders' own sum (WASTE_GLSL), so your feet are on what's drawn. */
 export const rubble = (x: number, z: number): number => 0.42 + 0.14 * Math.sin(x * 0.83) * Math.sin(z * 1.07);
@@ -203,6 +218,7 @@ vec3 wasteColour(vec3 c, vec2 p, int kind, float burnt) {
 /** What becomes of a mesh of the world's, by its name. (The native renderer's: app.cpp wasteKind, the same.) */
 export function wasteKind(name: string): WasteKind {
   if (/^(vegetation:trees|grove|clutter:)/.test(name)) return WASTE.tree;
-  if (/^(buildings|structure|barriers|walls|vegetation)/.test(name)) return WASTE.pressed;
+  // (a landmark's pieces go by its own name or its model's: landmarks.ts)
+  if (/^(buildings|structure|barriers|walls|vegetation|landmark|clockTower|maidOfHarlech)/.test(name)) return WASTE.pressed;
   return /^(tile|backdrop|roads)/.test(name) ? WASTE.scorched : WASTE.none;
 }

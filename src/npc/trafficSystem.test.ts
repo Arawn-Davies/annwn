@@ -64,3 +64,18 @@ test("the traffic's cars are life-size family cars, about 4.3 m long and 1.8 m w
   expect(l.min.z).toBeLessThan(b.min.z + 0.03); // (the headlamps at the nose, not inside it)
   expect(l.min.z).toBeGreaterThan(b.min.z - 0.05);
 });
+
+test("no more than usual's thirty-six cars at once; with more asked for, up to sixty", () => {
+  const roads = Array.from({ length: 12 }, (_, r) => ({ id: `${r}:0`, kind: "primary", width: 6, points: Array.from({ length: 41 }, (_, i) => [r * 40, -50 * i]).flat() }));
+  const most = (scale: number) => {
+    const traffic = createTraffic(roads, () => 0);
+    let seed = 7, now = 0;
+    const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    for (let k = 0; k < 400; k++) traffic.step({ me: { x: 200, z: -1000 }, camera: { x: 200, z: -1000 }, minutes: 8 * 60, scale, inTheWay: [], dt: 0.02, now: (now += 0.5), lampsOn: false, random });
+    return traffic.poses().length;
+  };
+  expect(most(0)).toBe(0);
+  expect(most(1)).toBeLessThanOrEqual(36);
+  expect(most(20)).toBeGreaterThan(50);
+  expect(most(20)).toBeLessThanOrEqual(60);
+});

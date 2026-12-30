@@ -22,12 +22,12 @@ uniform vec4 uPaneHits[${MAX_PANES*2}];
 bool paneGone = false; // (set by fracture: its glass is out here, and what's left is the room behind)
 float paneHash(float n) { return fract(sin(n) * 43758.5453); }
 // A radial fracture with irregular spokes and short connecting cracks.
-// Only damaged windows pay for the fracture pattern.
-float fracture(vec3 world) {
+// Only damaged windows pay for the fracture pattern. From: from the eye to the glass, exact however far out on the map.
+float fracture(vec3 from, vec3 eye) {
   for (int i=0;i<${MAX_PANES*2};i+=2) {
     vec4 a=uPaneHits[i];
     if (a.w==0.0) break;
-    vec3 d=world-a.xyz;
+    vec3 d=from-(a.xyz-eye);
     if (dot(d,d)>36.0) continue;
     vec4 b=uPaneHits[i+1];
     float along=dot(d.xz,b.xy);
@@ -36,8 +36,14 @@ float fracture(vec3 world) {
     float r=length(p);
     float angle=atan(p.y,p.x+0.00001);
     if (a.w<0.0) {
-      float edge=min(abs(a.w)-abs(along),b.z-abs(d.y));
-      if (edge>0.018+0.075*paneHash(floor(angle*32.0))) { paneGone = true; return 0.0; }
+      // shot out: jagged teeth of it left standing in the frame, their edges catching the light
+      float side=abs(a.w)-abs(along), end=b.z-abs(d.y), edge=min(side,end);
+      float s=side<end ? d.y*5.0+(along<0.0 ? 40.0 : 80.0) : along*5.0+(d.y<0.0 ? 120.0 : 160.0);
+      float tooth=floor(s)+floor(fract(a.x)*64.0)+floor(fract(a.z)*64.0)*7.0, t=fract(s), tip=0.2+0.6*paneHash(tooth);
+      float deep=min(0.04+0.34*paneHash(tooth+0.37), 0.4*min(abs(a.w),b.z));
+      float reach=0.012+deep*(t<tip ? t/tip : (1.0-t)/(1.0-tip));
+      if (edge>reach) { paneGone = true; return 0.0; }
+      return 0.12+0.88*smoothstep(0.016,0.004,reach-edge);
     }
     float twist=angle*1.91+0.07*sin(31.0*r+angle*3.0);
     float spoke=abs(fract(twist)-0.5)*r*0.52;
@@ -49,7 +55,8 @@ float fracture(vec3 world) {
 }
 // the colour of what's behind the glass (rgb), and how brightly lit it is after dark (a)
 vec4 roomBehind(vec3 p, vec3 N, vec3 eye, vec4 pane) {
-  vec3 T = normalize(vec3(N.z, 0.0, -N.x));
+  // (which way's along the pane; one lying flat, a rooflight's, has any)
+  vec3 T = abs(N.y) > 0.999 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(N.z, 0.0, -N.x));
   float along = (pane.x - 0.5) * 8.0, up = pane.y * 3.0, w = pane.w * 4.0;
   // which window this is: its middle's place along the wall, and its floor
   float middle = floor(dot(p, T) - along + 0.5), storey = floor(p.y - up + 0.5);
@@ -132,7 +139,7 @@ export function glassMaterial(clear: number, opaque: number, nearOpacity: number
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPane = pane;\nvPanePos = position;\nvPaneNormal = normal;\nvPaneEye = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;");
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\nuniform float furnished[${MOST_FURNISHED}];\nvarying vec4 vPane;\nvarying vec3 vPanePos;\nvarying vec3 vPaneNormal;\nvarying vec3 vPaneEye;\nvec4 room;\n${GLASS_GLSL}`)
-      .replace("#include <color_fragment>", "#include <color_fragment>\nroom = roomBehind(vPanePos, normalize(vPaneNormal), vPaneEye, vPane);\ndiffuseColor.rgb = room.rgb * 0.62 + vec3(0.68,0.79,0.85) * fracture(cameraPosition + vPaneEye);\nif (paneGone && !gl_FrontFacing) discard;")
+      .replace("#include <color_fragment>", "#include <color_fragment>\nroom = roomBehind(vPanePos, normalize(vPaneNormal), vPaneEye, vPane);\nfloat struck = fracture(vPaneEye, cameraPosition);\ndiffuseColor.rgb = room.rgb * (paneGone ? 0.35 : 0.62) + vec3(0.68,0.79,0.85) * struck;\nif (paneGone && !gl_FrontFacing) discard;")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= room.a * (0.25 + 1.6 * room.rgb);")
       // (two faces of glass, or four: twice the mirror one surface is)
       .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\nmaterial.specularColor = vec3(paneGone ? 0.0 : 0.09);\nmaterial.specularColorBlended = material.specularColor;")

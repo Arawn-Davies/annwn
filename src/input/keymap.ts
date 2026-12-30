@@ -17,7 +17,8 @@ export type DesktopAction =
   | "rudderLeft" | "rudderRight"
   | "turretLeft" | "turretRight"
   | "digit1" | "digit2" | "digit3" | "digit4" | "digit5" | "digit6" | "digit7" | "digit8" | "digit9" | "digit0"
-  | "zoomIn" | "zoomOut" | "wheelUp" | "wheelDown" | "console";
+  | "zoomIn" | "zoomOut" | "wheelUp" | "wheelDown" | "console"
+  | "players" | "debugInfo";
 
 /** A key, by KeyboardEvent.code: a controller button it presses, or a desktop action. */
 export type KeyBinding = { code: string; button: number } | { code: string; does: DesktopAction };
@@ -32,6 +33,7 @@ const OWN: [string, DesktopAction][] = [
   ["Digit6", "digit6"], ["Digit7", "digit7"], ["Digit8", "digit8"], ["Digit9", "digit9"], ["Digit0", "digit0"],
   ["Equal", "zoomIn"], ["Minus", "zoomOut"],
   ["KeyT", "console"], ["Backquote", "console"], ["Slash", "console"],
+  ["Tab", "players"], ["F3", "debugInfo"],
 ];
 
 export const KEYMAP: KeyBinding[] = [

@@ -37,17 +37,53 @@ export const JET_SPEED = { ground: 70, air: 190, change: 40 };
 const RELIEF = 30;
 export const SHOT_DOWN: Record<Kind, string> = { helicopter: "Helicopter shot down", fighter: "Fighter shot down", jumpjet: "Jump jet shot down" };
 
-type Unit = { kind: Kind; model: THREE.Group; next: number; angle: number; back: number; left: number; speed: number };
+const KINDS: Kind[] = ["helicopter", "fighter", "jumpjet"];
+/** One of them, as another player's game's told of it: which of its own it is, what, where and how it's flying. */
+export type Aloft = { n: number; kind: Kind; x: number; y: number; z: number; heading: number; roll: number };
+export const kindOf = (n: number): Kind | undefined => KINDS[n % KINDS.length];
+
+/** Those after the other players, where their games have them. `key`: whose. */
+export function theirAircraft(scene: { add: (o: THREE.Object3D) => unknown; remove: (o: THREE.Object3D) => unknown }) {
+  const up = new Map<string, { model: THREE.Group; seen: boolean }>();
+  return {
+    show(list: readonly (Aloft & { key: string })[], dt: number) {
+      for (const u of up.values()) u.seen = false;
+      for (const a of list) {
+        const key = `${a.key}/${a.n}`;
+        let u = up.get(key);
+        if (!u) up.set(key, (u = { model: vehicle(a.kind), seen: true })), scene.add(u.model);
+        u.seen = true;
+        u.model.position.set(a.x, a.y, a.z);
+        u.model.rotation.set(0, a.heading, a.roll);
+        if (a.kind === "helicopter") spinPropeller(u.model, 0.6, dt);
+      }
+      for (const [key, u] of up) if (!u.seen) scene.remove(u.model), up.delete(key);
+    },
+    model: (key: string, n: number) => up.get(`${key}/${n}`)?.model,
+  };
+}
+
+type Unit = { n: number; kind: Kind; model: THREE.Group; next: number; angle: number; back: number; left: number; speed: number };
 export function response(scene: THREE.Scene, ground: (x: number, z: number) => number) {
   const pool = new Map<string, Unit>();
   let last: Point | undefined;
   let marks: MapMarker[] = [];
   let previous = "";
-  for (const kind of ["helicopter", "fighter", "jumpjet"] as const) vehicle(kind);
+  for (const kind of KINDS) vehicle(kind);
   return {
     markers: () => marks,
     /** Where each of them is, those in the air after you now. */
     aloft: (): Position[] => [...pool.values()].filter((u) => u.model.visible).map((u) => u.model.position),
+    /** The same, for the other players' games; and one of them shot by one of those players: what it was and where, if
+     * that's brought it down. */
+    told: (): Aloft[] => [...pool.values()].filter((u) => u.model.visible).map(({ n, kind, model: { position: p, rotation: r } }) => ({ n, kind, x: p.x, y: p.y, z: p.z, heading: r.y, roll: r.z })),
+    shot(n: number, amount: number, now: number): { kind: Kind; at: Position } | undefined {
+      const u = [...pool.values()].find((x) => x.n === n && x.model.visible);
+      if (!u || (u.left -= amount) > 0) return undefined;
+      u.model.visible = false;
+      u.back = now + RELIEF;
+      return { kind: u.kind, at: u.model.position };
+    },
     /** A blast at `at`: those within `radius` of it come down. Which they were. */
     strike(at: Position, radius: number, now: number): Kind[] {
       const down = [...pool.values()].filter((u) => u.model.visible && Math.hypot(u.model.position.x - at.x, u.model.position.y - at.y, u.model.position.z - at.z) <= radius);
@@ -106,7 +142,7 @@ export function response(scene: THREE.Scene, ground: (x: number, z: number) => n
           const model = vehicle(kind);
           model.visible = false;
           scene.add(model);
-          u = { kind, model, next: 0, angle: 0, back: -Infinity, left: 0, speed: 0 };
+          u = { n: i * KINDS.length + KINDS.indexOf(kind), kind, model, next: 0, angle: 0, back: -Infinity, left: 0, speed: 0 };
           pool.set(key, u);
         }
         if (now < u.back) return;

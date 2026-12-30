@@ -6,9 +6,10 @@
 
 import { SECONDS_PER_MINUTE } from "./sky";
 
+const FELT = 4000; // metres from someone else's earthquake that it's felt
 export const DISASTER_CHANCE = 0.01;
 export type DisasterKind = "surge" | "earthquake" | "gale";
-export type Disaster = { kind: DisasterKind; start: number; length: number; magnitude?: number };
+export type Disaster = { kind: DisasterKind; start: number; length: number; magnitude?: number; /** Where an earthquake is. */ at?: { x: number; z: number }; /** Another player's: it's they who are in the middle of it. */ theirs?: boolean; /** Not to be said: it's miles off. */ quiet?: boolean };
 
 const LENGTHS: Record<DisasterKind, number> = { surge: 90, earthquake: 3, gale: 120 };
 /** An earthquake's length, game minutes (two seconds each): the stronger, the longer. */
@@ -46,7 +47,7 @@ export type DisasterNow = { floodRise: number; quake: number; lightning: boolean
  * gale brings rain and gusts that shove the car and lightning, an earthquake shakes everything, knocks the
  * car about and frays your nerves). Shared by the web game and the native ports.
  */
-export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?: (magnitude: number, seconds: number) => void }) {
+export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?: (magnitude: number, seconds: number, d: Disaster) => void }) {
   let disaster: Disaster | undefined;
   let hour = -1;
   /** Start one: false if one's already on (it says so). */
@@ -54,12 +55,12 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
     // one at a time: another started (God Mode, the console) while one's on would cut it off (a surge's 3 m of
     // water gone in a frame)
     if (disaster) {
-      o.say("One disaster at a time");
+      if (!d.theirs) o.say("One disaster at a time");
       return false;
     }
     disaster = { ...d, length: d.length || (d.kind === "earthquake" ? quakeLength(d.magnitude ?? 6) : LENGTHS[d.kind]) };
-    if (d.kind === "earthquake") o.quakeStarts?.(d.magnitude ?? 6, disaster.length * SECONDS_PER_MINUTE); // everyone runs, and what breaks breaks
-    o.say(
+    if (d.kind === "earthquake") o.quakeStarts?.(d.magnitude ?? 6, disaster.length * SECONDS_PER_MINUTE, disaster); // everyone runs, and what breaks breaks
+    if (!d.quiet) o.say(
       d.kind === "surge"
         ? "STORM SURGE: get to high ground"
         : d.kind === "earthquake"
@@ -79,13 +80,13 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
       nowMin: number,
       dt: number,
       nowMs: number,
-      w: { weather: { kind: string; next: string; blend: number; left: number }; car?: { x: number; damage: number }; habit: { sanity: number }; rand?: () => number },
+      w: { weather: { kind: string; next: string; blend: number; left: number }; car?: { x: number; damage: number }; habit: { sanity: number }; rand?: () => number; /** Whether one may come by itself: with others about, only in the game of whoever's been there longest. */ rolls?: boolean; you?: { x: number; z: number } },
     ): DisasterNow {
       const rand = w.rand ?? Math.random;
       const h = Math.floor(nowMin / 60);
       if (h !== hour) {
         hour = h;
-        if (!disaster) {
+        if (!disaster && w.rolls !== false) {
           const d = rollDisaster(rand, nowMin);
           if (d) start(d);
         }
@@ -93,7 +94,7 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
       const I = disaster ? intensityOf(disaster, nowMin) : 0;
       // over, or the clock turned back to before it began (God Mode, the console): ended either way
       if (disaster && (nowMin > disaster.start + disaster.length || nowMin < disaster.start)) {
-        o.say(disaster.kind === "surge" ? "Water going down" : disaster.kind === "gale" ? "Wind dropping" : "Earthquake over");
+        if (!disaster.quiet) o.say(disaster.kind === "surge" ? "Water going down" : disaster.kind === "gale" ? "Wind dropping" : "Earthquake over");
         disaster = undefined;
       }
       const out: DisasterNow = { floodRise: disaster?.kind === "surge" ? 3 * I : 0, quake: 0, lightning: false };
@@ -110,7 +111,9 @@ export function createDisasterRun(o: { say: (text: string) => void; quakeStarts?
         if (rand() < dt * 0.25 * I) out.lightning = true;
       }
       if (disaster?.kind === "earthquake" && I > 0) {
-        const shaking = I * ((disaster.magnitude ?? 6) / 6) ** 2;
+        // (someone else's is felt the less the further off they are)
+        const far = disaster.theirs && disaster.at && w.you ? Math.hypot(disaster.at.x - w.you.x, disaster.at.z - w.you.z) : 0;
+        const shaking = I * ((disaster.magnitude ?? 6) / 6) ** 2 * Math.max(0, 1 - Math.max(0, far - 150) / FELT);
         out.quake = Math.min(0.55, 0.35 * shaking);
         if (w.car) w.car.damage = Math.min(99, w.car.damage + dt * 4 * shaking);
         w.habit.sanity = Math.max(0, w.habit.sanity - dt * 1.5 * shaking);

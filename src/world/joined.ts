@@ -4,6 +4,7 @@
  * their files, for the web game and the native ports (through port.ts) alike; the meshes are moved as they're drawn.
  */
 
+import { type Land, channelBed } from "./channel";
 import { type Sector, sectorKey } from "./sectors";
 
 /** Where a joined world stands: how far its own metres are moved. */
@@ -77,9 +78,17 @@ function namer({ size, worlds }: Squares): (world: number, x: number, z: number)
   };
 }
 
-type Named = { name?: string; x?: number; z?: number; points?: number[] };
+type Named = { name?: string; kind?: string; x?: number; z?: number; points?: number[] };
 /** Metres within which two worlds' things of one name are the same thing. */
 const SAME = { places: 600, streets: 150, areas: 600 };
+
+/** Whether one of a world's named things is under the sea round the worlds' land (the sea's own names aren't). */
+function drowned(v: Named, land: Land): boolean {
+  if (v.kind === "bay" || v.kind === "island" || v.kind === "islet") return false;
+  return channelBed(LOW, v.x ?? v.points?.[0] ?? 0, v.z ?? v.points?.[1] ?? 0, land) < 0;
+}
+/** Metres over the sea: land this low is under it from the shore out. */
+const LOW = 10;
 
 /** Each world's named things (moved already) as one list: each from the world it belongs to, one both have once. */
 function namedOnce(lists: Named[][], squares: Squares, same: number): Named[] {
@@ -98,8 +107,9 @@ function namedOnce(lists: Named[][], squares: Squares, same: number): Named[] {
 }
 
 /** A whole-map file (its text) with the joined worlds' own added after it, moved. A world without one adds nothing. With
- * the worlds' `squares`, places are named each by the world whose ground they stand on. */
-export function joinedWorld(kind: keyof typeof LISTS | "sectors", text: string, others: (At & { text: string })[], squares?: Squares): string {
+ * the worlds' `squares`, places are named each by the world whose ground they stand on, and none under the sea
+ * round their `land` (channel.ts: a world knows the villages a little past its own edge); an island's are its own. */
+export function joinedWorld(kind: keyof typeof LISTS | "sectors", text: string, others: (At & { text: string; island?: boolean })[], squares?: Squares, land?: Land): string {
   const more = others.map((o, i) => ({ ...o, world: i + 1 })).filter((o) => o.text);
   if (!more.length) return text;
   const j = JSON.parse(text || "{}") as Record<string, unknown[]>;
@@ -122,7 +132,7 @@ export function joinedWorld(kind: keyof typeof LISTS | "sectors", text: string, 
   if (kind === "places" && squares) {
     const worlds: Record<string, unknown[]>[] = [j, ...others.map((o) => (o.text ? JSON.parse(o.text) : {}))];
     others.forEach((o, k) => LISTS.places.forEach((l) => moveAll(worlds[k + 1][l] ?? [], o)));
-    for (const k of LISTS.places) j[k] = namedOnce(worlds.map((w) => (w[k] ?? []) as Named[]), squares, SAME[k]);
+    for (const k of LISTS.places) j[k] = namedOnce(worlds.map((w, n) => ((w[k] ?? []) as Named[]).filter((v) => !land || others[n - 1]?.island || !drowned(v, land))), squares, SAME[k]);
     return JSON.stringify(j);
   }
   for (const o of more) {

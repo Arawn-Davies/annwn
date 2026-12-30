@@ -31,6 +31,8 @@ export function createLoot(ground: (x: number, z: number) => number) {
   const weaponPickups: ({ id: string; x: number; z: number; taken: boolean } & Keyed)[] = [];
   // what's been taken, by key: still taken when its sector comes again
   const takenKeys = new Set<string>();
+  const took: string[] = [];
+  const taken = (k: string) => void (takenKeys.add(k), took.push(k));
   // drawn: only what's within DRAW_NEAR of you, the meshes filled with those each frame (CAP at most)
   const CAP = 512;
   const packets = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.14, 0.22), new THREE.MeshStandardMaterial({ emissive: 0x222222, roughness: 0.6 }), CAP);
@@ -115,6 +117,13 @@ export function createLoot(ground: (x: number, z: number) => number) {
       notesNear = local(cashDrops);
       cratesNear = local(weaponPickups);
     },
+    /** Which have been picked up here since it was last asked; and one picked up by another player. */
+    news: () => took.splice(0),
+    gone(k: string) {
+      if (takenKeys.has(k)) return;
+      takenKeys.add(k);
+      for (const list of [pickups, cashDrops, weaponPickups]) for (const p of list as (Keyed & { taken: boolean })[]) if (p.key === k) p.taken = true;
+    },
     /**
      * Spin and bob what's lying about (`now` in milliseconds): only what's within DRAW_NEAR of you, the rest not
      * drawn (moving thousands a frame cost the Switch milliseconds it hasn't got).
@@ -162,17 +171,17 @@ export function createLoot(ground: (x: number, z: number) => number) {
       for (const p of cratesNear(x, z)) {
         if (p.taken || Math.hypot(p.x - x, p.z - z) > 1.0) continue;
         p.taken = true;
-        if (p.key) takenKeys.add(p.key);
+        if (p.key) taken(p.key);
         const w = WEAPONS.find((k) => k.id === p.id)!;
         say(give(p.id) ? `Picked up: ${w.name}` : w.magazine ? `Ammo: ${w.name}` : `Already have: ${w.name}`);
       }
       const cash = notesNear(x, z);
       const found = pickUpCash(cash, wallet, x, z, 1.0);
-      for (const d of cash) if (d.taken && d.key) takenKeys.add(d.key);
+      for (const d of cash) if (d.taken && d.key && !takenKeys.has(d.key)) taken(d.key);
       if (found > 0) say(`Picked up £${found}`);
       const here = packetsNear(x, z).filter((p) => !!p.indoors === inside);
       const got = collect(here, x, z, 0.9);
-      for (const p of here) if (p.taken && p.key) takenKeys.add(p.key);
+      for (const p of here) if (p.taken && p.key && !takenKeys.has(p.key)) taken(p.key);
       for (const id of got) {
         stash(id);
         say(`Picked up: ${substance(id).name}`);

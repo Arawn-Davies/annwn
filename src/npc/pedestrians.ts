@@ -40,8 +40,12 @@ export type WalkGraph = {
   z(node: number): number;
   /** Points on the town's own streets, pavements and steps. */
   streets: number[];
+  /** Goes up when any way between two points changes (the network as sectors come and go). */
+  version?: number;
   /** How far to the right of the line between two neighbouring points people walk, metres. */
   side(a: number, b: number): number;
+  /** The nearest point with a way on under `most` metres from (x, z), if there's one: from the network's own grid, where it has one. */
+  within?(x: number, z: number, most: number): number | undefined;
 };
 
 /** The network of streets and paths, joined wherever two ways share a point. */
@@ -127,7 +131,8 @@ export type Pedestrian = {
   /** Their own run of random choices. */
   seed: number;
   /** Set while they are on the ground after being hit: where they lie and for how long so far. */
-  down?: { x: number; z: number; heading: number; elapsed: number; lasts?: number; rag?: Ragdoll };
+  /** `rest`: laid to rest (behaviour.ts laidToRest), as of that many mendings. */
+  down?: { x: number; z: number; heading: number; elapsed: number; lasts?: number; rag?: Ragdoll; rest?: number };
   /** Set while they have left their way (running off, or coming at you): where they are. */
   free?: { x: number; z: number; heading: number };
   /** Where they are drawn: follows their place on the way without ever jumping. */
@@ -237,28 +242,31 @@ export function spawnPedestrians(graph: WalkGraph, count: number, seed: number):
 
 const length = (g: WalkGraph, a: number, b: number) => Math.hypot(g.x(b) - g.x(a), g.z(b) - g.z(a));
 
+/** Whether someone has no place yet: no paths where play started, till they come (rehomeStranded). */
+export const stranded = (p: Pedestrian, graph: WalkGraph): boolean => !p.down && !p.free && p.from >= graph.count;
+
 /** Walk everyone on for `dt` seconds; at a junction each picks a way on, turning back only at a dead end. */
 export function stepPedestrians(
   peds: Pedestrian[],
   graph: WalkGraph,
   dt: number,
-  ground: (x: number, z: number) => number = () => 0,
-  clear: (x: number, z: number) => { x: number; z: number } = (x, z) => ({ x, z }),
+  ground: (x: number, z: number, who?: Pedestrian) => number = () => 0,
+  clear: (x: number, z: number, who?: Pedestrian) => { x: number; z: number } = (x, z) => ({ x, z }),
 ): void {
   for (const p of peds) {
-    if (!p.down && !p.free && p.from >= graph.count) continue; // (no way yet: stranded till the paths come, rehomeStranded)
+    if (stranded(p, graph)) continue;
     if (p.down) {
-      const rag = p.down.rag;
-      if (rag?.off) stepSevered(rag, dt, ground, clear);
+      const rag = p.down.rag, lies = (x: number, z: number) => ground(x, z, p); // (what's under them: an underpass's floor, or what's on top)
+      if (rag?.off) stepSevered(rag, dt, lies, (x, z) => clear(x, z, p));
       if (rag && !rag.settled) {
         // thrown: flying, tumbling and sliding, stopped by walls. A body's made at height 0 (above the
         // ground where it was hit, here): off the ground at Harlech's height, not under it and sliding at once
         if (!rag.lifted) {
-          rag.y += ground(rag.x, rag.z);
+          rag.y += lies(rag.x, rag.z);
           rag.lifted = true; // (by a flag: paused, elapsed stays 0 and it climbed every frame)
         }
-        stepRagdoll(rag, dt, ground);
-        const free = clear(rag.x, rag.z);
+        stepRagdoll(rag, dt, lies);
+        const free = clear(rag.x, rag.z, p);
         if (free.x !== rag.x || free.z !== rag.z) {
           rag.x = free.x;
           rag.z = free.z;
@@ -330,6 +338,31 @@ export function stepPedestrians(
 }
 
 // where they're drawn, moved in place (not a new object every frame for every walker)
+/**
+ * Whoever's been knocked down away from you, `near` being those already stepped: they lie there, get up in time, or are
+ * dead. Everybody's looked at once in `frames` frames, and anyone lying still is moved on by all the time since: after a
+ * bomb that's a whole county, and every one of them every frame was a third of it on a console. Only those still being
+ * thrown are moved on each frame. `over`: nothing more to work out for this one.
+ */
+export function createFallen<P extends Pedestrian>(frames: number) {
+  let at = 0, clock = 0, thrown: P[] = [], found: P[] = [];
+  let looked: number[] = [];
+  return (peds: P[], near: P[], dt: number, over: (p: P) => boolean, step: (p: P, dt: number) => void): void => {
+    clock += dt;
+    if (looked.length !== peds.length) looked = peds.map((_, k) => looked[k] ?? clock - dt);
+    for (const p of thrown) if (p.down && near.indexOf(p) < 0) step(p, dt);
+    for (let n = Math.ceil(peds.length / frames); n > 0; n--) {
+      if (--at < 0 || at >= peds.length) (at = peds.length - 1), (thrown = found), (found = []);
+      const p = peds[at], since = clock - looked[at];
+      looked[at] = clock;
+      if (!p?.down || over(p)) continue;
+      const rag = p.down.rag;
+      if (rag && !rag.settled) found.push(p);
+      else if (thrown.indexOf(p) < 0 && near.indexOf(p) < 0) step(p, since);
+    }
+  };
+}
+
 const setShown = (p: Pedestrian, x: number, z: number) => {
   if (p.shown) {
     p.shown.x = x;
@@ -424,6 +457,34 @@ export function avoidPedestrians(
     }
   }
   return { x: px, z: pz };
+}
+
+/** Whether somebody's more than `reach` from (x, z) by a look at the way they're on, both ends of it off to the same side:
+ * most of a county's people, told without working out where along it each of them is. (False: they may be.) */
+export function wellOff(p: Pedestrian, graph: WalkGraph, x: number, z: number, reach: number): boolean {
+  if (p.down || p.free || p.from >= graph.count || p.to >= graph.count) return false;
+  reach += 15; // (they keep to a side of the road)
+  const ax = graph.x(p.from) - x, bx = graph.x(p.to) - x;
+  if ((ax > reach && bx > reach) || (ax < -reach && bx < -reach)) return true;
+  const az = graph.z(p.from) - z, bz = graph.z(p.to) - z;
+  return (az > reach && bz > reach) || (az < -reach && bz < -reach);
+}
+
+/** As avoidPedestrians, out of the bodies at `spots`, x and z by turns (NaN: nobody there). */
+export function avoidSpots(x: number, z: number, radius: number, spots: ArrayLike<number>, count: number): { x: number; z: number } {
+  const reach = radius + BODY;
+  for (let i = 0; i < 2 * count; i += 2) {
+    const dx = x - spots[i], dz = z - spots[i + 1];
+    if (!(dx < reach && dx > -reach && dz < reach && dz > -reach)) continue;
+    const d = Math.hypot(dx, dz);
+    if (d >= reach) continue;
+    if (d < 1e-9) x = spots[i] + reach;
+    else {
+      x = spots[i] + (dx / d) * reach;
+      z = spots[i + 1] + (dz / d) * reach;
+    }
+  }
+  return { x, z };
 }
 
 /**
@@ -563,7 +624,8 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
   const adj: number[][] = [];
   // each edge's sides, by the roads that make it (the latest held road's side), and how many roads make each point
   // a town street's
-  const edgeSides = new Map<string, { road: string; side: number }[]>();
+  const edgeSides = new Map<number, { road: string; side: number }[]>();
+  let version = 0;
   const streetCount = new Map<number, number>();
   const held = new Map<string, { edges: [number, number, number][]; streets: number[] }>();
   let streets: number[] | undefined;
@@ -657,7 +719,18 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
     }
     return found.best;
   };
-  const edgeKey = (a: number, b: number) => `${Math.min(a, b)}_${Math.max(a, b)}`;
+  const within = (x: number, z: number, most: number): number | undefined => {
+    // (nothing held anywhere round it: a few looks at the coarse cells, for the many places a county or more away)
+    const size = CELL * COARSE;
+    let any = false;
+    for (let i = Math.floor((x - most) / size); i <= Math.floor((x + most) / size) && !any; i++)
+      for (let j = Math.floor((z - most) / size); j <= Math.floor((z + most) / size) && !any; j++) any = live.has(key(i, j));
+    if (!any) return undefined;
+    const found: { best?: number; d: number } = { d: most * most };
+    search(x, z, CELL, cells, Math.ceil(most / CELL), () => false, found);
+    return found.best;
+  };
+  const edgeKey = (a: number, b: number) => (a < b ? a * 67108864 + b : b * 67108864 + a); // (2^26 points of each)
   const through = (ax: number, az: number, bx: number, bz: number) => {
     if (!inside) return false;
     const key = `${ax},${az},${bx},${bz}`;
@@ -705,11 +778,13 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
       }
     }
     held.set(road.id, mine);
+    version++;
   };
   const remove = (id: string) => {
     const mine = held.get(id);
     if (!mine) return;
     held.delete(id);
+    version++;
     for (const [a, b] of mine.edges) {
       const k = edgeKey(a, b);
       const by = edgeSides.get(k);
@@ -734,6 +809,9 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
     get count() {
       return xs.length;
     },
+    get version() {
+      return version;
+    },
     get streets() {
       return (streets ??= [...streetCount.keys()].filter((n) => adj[n].length > 0));
     },
@@ -741,6 +819,7 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
     neighbours: (n) => adj[n],
     x: (n) => xs[n],
     z: (n) => zs[n],
+    within,
     side: (a, b) => {
       const by = edgeSides.get(edgeKey(a, b));
       return by ? by[by.length - 1].side : 0;

@@ -1,9 +1,16 @@
 #include "app.h"
+#include "blocks.h"
+#include "lighter.h"
+#include "cover.h"
+
+#include "waste.h"
 #include "dress.h"
 #include "gl.h"
 #include "files.h"
+#include "mapfiles.h"
 #include "json.hpp"
 #include "mixer.h"
+#include "pace.h"
 
 #include <algorithm>
 #include <iterator>
@@ -24,7 +31,7 @@ namespace {
 
 // as the web game streams its chunks (src/world/chunks.ts): freed past range x 1.3 + 150 m
 // a unit read in is let go this far past its range (times it, and more): the Switch keeps less (its memory)
-#ifdef __SWITCH__
+#ifdef ARDUDWY_CONSOLE
 constexpr float FREE_FACTOR = 1.15f;
 #else
 constexpr float FREE_FACTOR = 1.3f;
@@ -32,24 +39,16 @@ constexpr float FREE_FACTOR = 1.3f;
 constexpr float FREE_MARGIN = 150;
 constexpr float STREAM_MARGIN = 256;
 // metres round you whose sectors of the map are held (as the web game's: what's drawn, 3.5 km, and a margin; the
-// Switch's nearer, for its memory: its world's buildings, solids and roads to 3 km)
-#ifdef __SWITCH__
-constexpr float SECTOR_RADIUS = 3000;
+// Switch's nearer, for its memory: its world's buildings, solids and roads to 2 km)
+#ifdef ARDUDWY_CONSOLE
+constexpr float SECTOR_RADIUS = 2000;
 #else
 constexpr float SECTOR_RADIUS = 4000;
 #endif
-constexpr int UPLOADS_PER_FRAME = 2;  // maximum during ordinary traversal
-constexpr double UPLOAD_MS = 2;       // that time, a frame; and while what's round you is missing (a jump)
-constexpr double UPLOAD_NEAR_MS = 8;
 constexpr float NEAR_YOU = 600;       // metres: what's round you, timed as it's read in after a jump
 constexpr float BIG = 20000;          // metres across: the backdrop, pushed back in depth
 
-std::string readText(const std::string& path) {
-  std::ifstream f(filePath(path), std::ios::binary);
-  std::stringstream ss;
-  ss << f.rdbuf();
-  return ss.str();
-}
+std::string readText(const std::string& path) { return mapfiles::read(path); }
 
 // the fog as the shader has it (world/fog.ts's fogAmount), for leaving out what it hides entirely
 float fogAmount(const Frame& f, float d, float eyeY, float atY) {
@@ -69,12 +68,21 @@ App::App(const AppConfig& cfg) {
     const float secs = std::chrono::duration<float>(std::chrono::steady_clock::now() - began).count();
     cfg.progress(f, script_->loadingLine(secs, lineStart, cfg.lang));
   };
+  // (where the time goes, starting: minutes of it on a console)
+  double marked = 0;
+  auto mark = [&](const char* what) {
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    std::printf("start: %5.1f s  %s (to %.1f)\n", now - marked, what, now);
+    marked = now;
+  };
   script_ = std::make_unique<Script>(cfg.logicSource, [this](float x, float z) { return floorAt(x, z); }, cfg.saveDir, cfg.region);
+  script_->starting(true);
   script_->drawnTop = [this](float x, float z, float low, float high) { return underfoot_.topAt(x, z, low, high); };
   if (cfg.tailor) script_->tailor = std::make_unique<Tailor>(cfg.logicSource);
   // your settings, God Mode and language, as you left them
   const std::string storedLang = script_->loadSettings();
   const std::string lang = cfg.langGiven ? cfg.lang : storedLang;
+  mark("the rules read");
   stage(0.02f);
   worlds_ = {{cfg.worldDir}};
   // (joined.json: the worlds beside this one, each its folder from here and how far it's moved)
@@ -82,15 +90,25 @@ App::App(const AppConfig& cfg) {
   if (const auto joins = nlohmann::json::parse(readText(cfg.worldDir + "joined.json"), nullptr, false); joins.is_array())
     for (const auto& j : joins) {
       const std::string dir = cfg.worldDir + j.at("dir").get<std::string>();
-      if (std::FILE* there = openFile(dir + "pack.json", "rb")) {
-        std::fclose(there);
-        worlds_.push_back({dir, j.at("x").get<float>(), j.at("z").get<float>(), j.value("backdrop", true)});
+      if (mapfiles::there(dir + "pack.json")) {
+        // (an island: said so, or as it was at first, by the box of sea round it)
+        worlds_.push_back({dir, j.at("x").get<float>(), j.at("z").get<float>(), j.value("backdrop", true), j.value("island", false) || j.contains("sea")});
         if (j.contains("region")) counties.push_back({{"region", j["region"]}, {"x", j["x"]}, {"z", j["z"]}});
       } else
         std::printf("joined: %s isn't here\n", dir.c_str());
     }
   script_->setJoins(counties.dump());
+  if (mapfiles::remote(cfg.worldDir)) {
+    // everything the start reads whole, sent for together (one after another, most of the time went on waiting for each)
+    std::vector<std::string> all;
+    for (const char* name : {"pack.json", "floor-low.bin", "sectors.json", "places.json", "airfield.json", "water.json", "railway-built.json", "map.json", "map.bin", "map-shapes.json"})
+      for (const auto& w : worlds_) all.push_back(w.dir + name);
+    mapfiles::soon(all, true);
+  }
   pack_ = std::make_unique<Pack>(worlds_, [&](float part) { stage(0.02f + part * 0.20f); });
+  mark("the pack");
+  if (const auto sites = nlohmann::json::parse(script_->text("LANDMARK_SITES"), nullptr, false); sites.is_array()) pack_->leaveOutAt(sites.get<Sites>());
+  if (pack_->land().given()) script_->setLand(pack_->landRuns(), pack_->tileSize());
   stage(0.22f);
   // the look comes from the web game's own code, through the bundle
   seaLevel_ = float(script_->look("SEA_LEVEL"));
@@ -106,6 +124,20 @@ App::App(const AppConfig& cfg) {
   const auto profile = nlohmann::json::parse(script_->text("RAIL_PROFILE"), nullptr, false);
   if (profile.is_array()) for (const auto& p : profile)
     railProfile_.emplace_back(p.at(0).get<float>(),p.at(2).get<float>(),p.at(1).get<float>());
+  const auto none = nlohmann::json::parse(script_->text("NOT_STRUCTURES"), nullptr, false);
+  if (none.is_array()) for (const auto& r : none) notStructures_.emplace_back(r.at("x0"), r.at("z0"), r.at("x1"), r.at("z1"));
+  const auto under = nlohmann::json::parse(script_->text("UNDERPASSES"), nullptr, false);
+  if (under.is_array()) for (const auto& u : under) {
+    const auto &a = u.at("from"), &b = u.at("to");  // (x, z, and the road's height there)
+    Underpass p{{a.at(0), a.at(2), a.at(1)}, {b.at(0), b.at(2), b.at(1)}, u.at("half"), u.at("headroom"), {}};
+    for (const auto& w : u.at("ways")) {
+      const auto& c = w.at("points");
+      p.ways.push_back({{c.at(0), c.at(1)}, {c.at(c.size() - 2), c.at(c.size() - 1)}, w.at("width")});
+    }
+    underpasses_.push_back(std::move(p));
+  }
+  const auto underLights = nlohmann::json::parse(script_->text("UNDER_LIGHTS"), nullptr, false);
+  if (underLights.is_array()) for (const auto& u : underLights) underLights_.push_back(u.get<std::array<float, 12>>());
   sectored_ = pack_->sectored();
   if (sectored_) {
     // (named as src/world/joined.ts names them: a square an earlier world has too, with this world's number after)
@@ -121,6 +153,18 @@ App::App(const AppConfig& cfg) {
     }
     std::printf("sectors: %d in the world\n", script_->setSectors(joinedText("sectors"), SECTOR_RADIUS));
     holdSectors(regionX, regionZ, true);
+#ifdef ARDUDWY_LOOKS
+    if (mapfiles::remote(cfg.worldDir)) {  // (the photographs, after the ground, and before they're looked at)
+      bool eryri = false;
+      int textures = 1;
+      float distance = 1;
+      Script::FarReach reach;
+      script_->nativeVideo(eryri, textures, distance, fpsLimit_, reach);
+      mapfiles::soon(Looks::files(cfg.worldDir, eryri));
+      mapfiles::soon(Skins::files(cfg.worldDir, script_->text("SKIN_TABLE")));
+    }
+#endif
+    mark("the ground, roads and buildings round you");
     stage(0.48f);
   } else {
     // every deck stood on, exactly (an older bake has none: the floor grid alone, as before)
@@ -149,6 +193,7 @@ App::App(const AppConfig& cfg) {
   if (cfg.straightIn) script_->menuCommand("skipTitle");
   menu_ = script_->menuView();
   // the people: the web game's walkers, near you
+  mark("you, the sky and the menu");
   stage(0.55f);
   // everything solid, so you (and everyone) walk round walls and buildings, not through them
   if (!sectored_) {
@@ -168,6 +213,7 @@ App::App(const AppConfig& cfg) {
   if (!sectored_)
     if (const std::string bj = readText(cfg.worldDir + "buildings.json"); !bj.empty()) std::printf("buildings: %d\n", script_->setBuildings(bj));
   // (in sectors, the town's roads are the held sectors' already: "null")
+  mark("the airfield and the water");
   script_->createTown(sectored_ ? std::string("null") : readText(cfg.worldDir + "roads-public.json"));
   for (const Script::Shape& sh : script_->townShapes()) {
     townShapes_.emplace_back();
@@ -176,6 +222,7 @@ App::App(const AppConfig& cfg) {
     townShapes_.back().surface = {sh.roughness, sh.metalness, sh.detailKind};
   }
   town_.resize(townShapes_.size());
+  mark("the town");
   stage(0.85f);
   // the buildings: their doors, and the rooms behind them
   // the trains, on the railway the bake cut to the built world
@@ -184,6 +231,7 @@ App::App(const AppConfig& cfg) {
   for (size_t k = 1; k < worlds_.size(); k++)
     if (const std::string rail = readText(worlds_[k].dir + "railway-built.json"); !rail.empty())
       std::printf("railway: %d stations more\n", script_->joinRailway(rail, worlds_[k].x, worlds_[k].z));
+  mark("the railways");
   // carry on where you left off (and read the world round there, not round the start)
   float startX = regionX, startZ = regionZ;
   if (script_->loadGame(startX, startZ)) std::printf("save: carrying on at %.0f, %.0f\n", startX, startZ);
@@ -201,30 +249,47 @@ App::App(const AppConfig& cfg) {
       }
     }
   }
-  if (sectored_) holdSectors(startX, startZ, true);  // (where the game carries on: its sectors before the first frame)
-#ifndef __SWITCH__
+  if (mapfiles::remote(cfg.worldDir)) {  // (the scenery round there, coming in while everything else is made ready)
+    bool eryri = false;
+    int textures = 1;
+    float distance = 1;
+    Script::FarReach reach;
+    script_->nativeVideo(eryri, textures, distance, fpsLimit_, reach);
+    pack_->warm(startUnits(startX, startZ, distance));
+  }
+  if (sectored_) holdSectors(startX, startZ, true);
   // (left to itself, the script's heap was gone through whole each time it grew by half, as squares of the map came in:
   // 180 ms, and nothing found to clear. What's let go of is freed as it goes; this is only for what goes round in circles)
+#ifdef ARDUDWY_CONSOLE
+  script_->cleanUpAt(size_t(1) << 30);  // (as much as it can spare)
+#else
   script_->cleanUpAt(size_t(2) << 30);
 #endif
   if (cfg.startMinutes >= 0) script_->setTime(cfg.startMinutes);
 
-  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL") + "\n" + script_->text("FOLIAGE_GLSL") + "\n" + script_->text("SURFACE_GLSL") + "\n" + script_->text("FIRE_GLSL"), script_->text("FALLEN_GLSL") + "\n" + script_->text("WASTE_GLSL") + "\n" + script_->text("FIRE_GLSL"));
+  mark("your save, and round there");
+  renderer_ = std::make_unique<Renderer>(script_->text("FOG_GLSL"), script_->text("WATER_GLSL") + "\n" + script_->text("CLOSE_DETAIL_GLSL") + "\n" + script_->text("GRASS_LIGHT_GLSL") + "\n" + script_->text("FOLIAGE_GLSL") + "\n" + script_->text("SURFACE_GLSL") + "\n" + script_->text("FIRE_GLSL"), script_->text("FALLEN_GLSL") + "\n" + script_->text("WASTE_GLSL") + "\n" + script_->text("FIRE_GLSL") + "\n" + script_->text("TURF_GLSL"), script_->text("UNDER_GLSL"));
 #ifdef ARDUDWY_LOOKS
+  mark("the shaders");
   // what the surfaces are made of (the web game's photos and details), where this build draws them
   looks_ = std::make_unique<Looks>(cfg.worldDir);
   skinsDir_ = worlds_[0].dir;  // (the first of the joined worlds baked with them: one from before draws plain)
   for (const auto& w : worlds_)
-    if (std::FILE* there = openFile(w.dir + "textures/skins/plastered_wall/color.jpg", "rb")) {
-      std::fclose(there);
+    if (mapfiles::there(w.dir + "textures/skins/plastered_wall/color.jpg")) {
       skinsDir_ = w.dir;
       break;
     }
-  skins_ = std::make_unique<Skins>(skinsDir_, script_->text("SKIN_TABLE"), 512);
+#ifdef ARDUDWY_CONSOLE
+  constexpr int side = 256;
+#else
+  constexpr int side = 512;
+#endif
+  skins_ = std::make_unique<Skins>(skinsDir_, script_->text("SKIN_TABLE"), side);
   looks_->setSkins(skins_.get());
   renderer_->setLooks(looks_.get());
 #endif
   {
+    mark("the photographs");
     // the trees and bushes in leaf (src/world/foliage.ts)
     const Script::Foliage f = script_->foliage();
     if (f.shapes.size() == size_t(Plants::KINDS) * Plants::STRENGTHS) {
@@ -241,12 +306,20 @@ App::App(const AppConfig& cfg) {
     renderer_->setLeaves(plants_.leaves);
   }
   applyVideo();  // Restore streaming distance before choosing the initial units.
+  mark("the leaves");
   stage(0.89f);
   sea_.upload(seaMesh(45000, seaLevel_));
+#ifdef ARDUDWY_CONSOLE
+  renderer_->setGoods(Pictures({{cfg.goodsFile, 2}}).next());
+#else
+  renderer_->setGoods(Pictures({{cfg.goodsFile, 1}}).next());
+#endif
   text_ = std::make_unique<Text>(cfg.fontFile);
   script_->wooded = [this](float x, float z, bool bare) { return (map_ && map_->wooded(x,z,bare)) || (bare && !grassy(x, z)); };
-  map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); }, script_->text("WASTED_MAP_GLSL"));
+  script_->field = [this](float x, float z) { return field(x, z); };
+  map_ = std::make_unique<MapView>(worlds_, [this](float x, float z) { return pack_->worldAt(x, z); }, pack_->land(), pack_->takeDistantHeights(), seaLevel_, script_->text("WASTED_MAP_GLSL"));
 
+  mark("the map");
   // what's always there (the coarse ground everywhere, the backdrop, water) and the chunks round the
   // start, read before play so you never stand in an empty world
   const auto t0 = std::chrono::steady_clock::now();
@@ -255,42 +328,63 @@ App::App(const AppConfig& cfg) {
     const PackUnit& pu = pack_->units()[k];
     if (byDistance(pu)) {
       // (by its usual range: the ground's levels go 5 km and more, the buildings' plain blocks 3.5, trees and roads over 1)
-      const auto kind = pu.kind == PackUnit::StandIn ? (pu.range < 5000 ? Reach::Blocks : Reach::Ground) : pu.range >= 1200 ? Reach::Wide : Reach::Near;
+      const auto kind = pu.kind == PackUnit::Horizon ? Reach::Horizon : pu.kind == PackUnit::StandIn ? (pu.range == 3500 ? Reach::Blocks : Reach::Ground) : pu.range >= 1200 ? Reach::Wide : Reach::Near;
       distances_.push_back({pu.x, pu.z, pu.range, int(k), kind});
     } else {
       units_[k].shown = true;  // (what's always there, and an older pack's stand-ins, until a chunk over one is shown)
       fixedUnits_.push_back(int(k));
     }
   }
-  std::vector<int> initial;
-  for (size_t k = 0; k < units_.size(); k++) {
-    const PackUnit& u = pack_->units()[k];
-    const bool start = byDistance(u) && std::hypot(u.x - startX, u.z - startZ) <= u.range * renderDistance_;
-    if (byDistance(u) && !start) continue;
-    // Keep the full landscape and nearby streets. Let the nearest-first
-    // worker bring in distant chunks once their fallback is on screen.
-    if (start && u.kind == PackUnit::Chunk && u.standIn >= 0 &&
-        std::hypot(u.x - startX, u.z - startZ) > 850) continue;
-    if (start) activeUnits_.push_back(int(k));
-    initial.push_back(int(k));
-  }
+  const std::vector<int> initial = startUnits(startX, startZ, renderDistance_);
+  for (int k : initial) if (byDistance(pack_->units()[size_t(k)])) activeUnits_.push_back(k);
   auto lastProgress = t0;
+  // (from a server: all sent for, and taken as they come)
+  const bool remote = mapfiles::remote(cfg.worldDir);
+  if (remote) {
+    pack_->around(startX, startZ);
+    for (int k : initial) units_[size_t(k)].state = Unit::Loading, pack_->request(k);
+  }
   for (size_t k = 0; k < initial.size(); k++) {
-    LoadedUnit l = pack_->loadNow(initial[k]);
+    LoadedUnit l;
+    if (!remote) l = pack_->loadNow(initial[k]);
+    else
+      while (!pack_->take(l)) {
+        if (const std::string e = pack_->error(); !e.empty()) throw std::runtime_error(e);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        if (std::chrono::steady_clock::now() - lastProgress > std::chrono::milliseconds(100)) {
+          stage(0.90f + 0.09f * float(k) / float(initial.size()));
+          lastProgress = std::chrono::steady_clock::now();
+        }
+      }
     upload(l);
     if (std::chrono::steady_clock::now() - lastProgress > std::chrono::milliseconds(100)) {
       stage(0.90f + 0.09f * float(k) / float(initial.size()));
       lastProgress = std::chrono::steady_clock::now();
     }
   }
+#ifdef ARDUDWY_CONSOLE
+  apart_ = true;
+#endif
+  if (const char* say = std::getenv("ARDUDWY_APART")) apart_ = *say == '1';  // (to see one against the other)
+  waterWindow_ = {int(script_->look("WATER_WINDOW_SIZE")), float(script_->look("WATER_WINDOW_STEP"))};
+  wasteWindow_ = {int(script_->look("WASTE_WINDOW_SIZE")), float(script_->look("WASTE_WINDOW_STEP"))};
   askText_ = cfg.askText;
   playVoices_ = cfg.playVoices;
   pendingCommands_ = cfg.commands;
+  if (!cfg.serverUrl.empty() && net::able()) mail_ = std::make_unique<Mail>(cfg.serverUrl, cfg.serverKey);
+  script_->starting(false);
   stage(1.f);
+  mark("the world round you");
   std::printf("world: read in %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
 }
 
 App::~App() {
+  try {
+    rules_.finish();
+  } catch (...) {  // (it's over either way)
+  }
+  mapfiles::letGo();  // (nothing more's waited for: the loaders end)
+  if (sectorReader_.joinable()) sectorReader_.join();
   // what's on the GPU, let go (the Switch goes to another region, or another game, in the same program)
   for (Unit& u : units_)
     for (Drawn& d : u.drawn) {
@@ -316,9 +410,23 @@ App::~App() {
   }
 }
 
+std::vector<int> App::startUnits(float x, float z, float distance) const {
+  std::vector<int> out;
+  for (size_t k = 0; k < pack_->units().size(); k++) {
+    const PackUnit& u = pack_->units()[k];
+    const bool start = byDistance(u) && std::hypot(u.x - x, u.z - z) <= u.range * (u.kind == PackUnit::Horizon ? 1 : distance);
+    if (byDistance(u) && !start) continue;
+    // Keep the full landscape and nearby streets. Let the nearest-first
+    // worker bring in distant chunks once their fallback is on screen.
+    if (start && u.kind == PackUnit::Chunk && u.standIn >= 0 && std::hypot(u.x - x, u.z - z) > 850) continue;
+    out.push_back(int(k));
+  }
+  return out;
+}
+
 bool App::byDistance(const PackUnit& u) {
   // (the chunks, and a newer pack's stand-ins: each tile's 8 m and 16 m ground, which have a range)
-  return u.kind == PackUnit::Chunk || (u.kind == PackUnit::StandIn && u.range > 0);
+  return u.kind == PackUnit::Chunk || u.kind == PackUnit::Horizon || (u.kind == PackUnit::StandIn && u.range > 0);
 }
 
 void App::applyVideo() {
@@ -326,7 +434,8 @@ void App::applyVideo() {
   int textures = 1;
   float distance = 1.f;
   Script::FarReach reach;
-  script_->nativeVideo(want, textures, distance, reach);
+  script_->nativeVideo(want, textures, distance, fpsLimit_, reach);
+  renderer_->useClouds(reach.clouds);
   const bool further = reach.wide != farReach_.wide || reach.blocks != farReach_.blocks;
   farReach_ = reach;
   if (distance != renderDistance_ || further) {
@@ -348,6 +457,12 @@ void App::applyVideo() {
     }
   };
   if (!want) return classic("");
+  // (chosen as you play from a server: its photographs come first, then it's drawn: a few seconds, or half a minute)
+  if (!units_.empty() && !mapfiles::here(Looks::files(worldDir_, true))) {
+    videoWaits_ = true;
+    return;
+  }
+  videoWaits_ = false;
   if (!eryriLooks_ || textures != eryriTextures_) {
     const auto t0 = std::chrono::steady_clock::now();
     eryriLooks_.reset();  // (the other size's freed before this one's read)
@@ -367,29 +482,35 @@ void App::applyVideo() {
 
 std::string App::joinedText(const std::string& kind) {
   std::vector<Script::Joined> others;
-  for (size_t k = 1; k < worlds_.size(); k++) others.push_back({worlds_[k].x, worlds_[k].z, readText(worlds_[k].dir + kind + ".json")});
+  for (size_t k = 1; k < worlds_.size(); k++) others.push_back({worlds_[k].x, worlds_[k].z, readText(worlds_[k].dir + kind + ".json"), worlds_[k].island});
   return script_->joined(kind, readText(worlds_[0].dir + kind + ".json"), others);
+}
+
+/** A sector's files from a server, sent for together. */
+static void sendForSector(const std::string& dir) {
+  if (!mapfiles::remote(dir)) return;
+  std::vector<std::string> all;
+  for (const char* name : {"sector.json", "floor.bin", "under.bin", "solids.bin", "decks.json", "roads-public.json", "buildings.json"}) all.push_back(dir + name);
+  mapfiles::soon(all, true);
 }
 
 App::SectorData App::readSector(std::string dir, Pack::Place at) {
   SectorData data;
   data.at = at;
+  sendForSector(dir);
   const auto sj = nlohmann::json::parse(readText(dir + "sector.json"));
   for (const auto& t : sj.at("tiles")) data.tiles.emplace_back(t.at(0).get<int>(), t.at(1).get<int>());
   auto binary = [&](const char* name, auto& dest) {
-    std::ifstream file(filePath(dir + name), std::ios::binary | std::ios::ate);
-    const auto bytes = file.tellg();
-    if (bytes < 0 || size_t(bytes) % sizeof(dest[0])) throw std::runtime_error("Invalid sector file " + dir + name);
-    dest.resize(size_t(bytes) / sizeof(dest[0]));
-    file.seekg(0);
-    if (bytes > 0 && !file.read(reinterpret_cast<char*>(dest.data()), bytes))
-      throw std::runtime_error("Short sector read " + dir + name);
+    const std::string bytes = readText(dir + name);
+    if ((bytes.empty() && !mapfiles::there(dir + name)) || bytes.size() % sizeof(dest[0])) throw std::runtime_error("Invalid sector file " + dir + name);
+    dest.resize(bytes.size() / sizeof(dest[0]));
+    if (!bytes.empty()) std::memcpy(dest.data(), bytes.data(), bytes.size());
   };
   for (auto& [tx, tz] : data.tiles) tx += int(std::lround(at.x / 256)), tz += int(std::lround(at.z / 256));
   binary("floor.bin", data.heights);
   // (the ground under the bridges, where the floor has their decks: ports/core/js/underDecks.ts. The decks themselves
   // are decks.json's, for whoever's up on them)
-  if (std::ifstream file(filePath(dir + "under.bin"), std::ios::binary); file) {
+  if (std::istringstream file(readText(dir + "under.bin")); !file.str().empty()) {
     uint32_t n = 0;
     file.read(reinterpret_cast<char*>(&n), sizeof n);
     if (file && n <= data.heights.size()) {
@@ -429,14 +550,18 @@ void App::adoptSector(const std::string& key, SectorData data) {
   script_->addSector(key, data.solids, data.decks, data.roads, data.buildings, data.at.x, data.at.z);
 }
 
-App::SectorData App::sectorAt(const std::string& key) {
+std::pair<std::string, Pack::Place> App::placeOfSector(const std::string& key) const {
   const auto from = sectorFrom_.find(key);
-  if (from == sectorFrom_.end()) return readSector(worldDir_ + "sectors/" + key + "/", worlds_[0]);
+  if (from == sectorFrom_.end()) return {worldDir_ + "sectors/" + key + "/", worlds_[0]};
   const Pack::Place& at = worlds_[size_t(from->second.first)];
-  return readSector(at.dir + "sectors/" + from->second.second + "/", at);
+  return {at.dir + "sectors/" + from->second.second + "/", at};
 }
 
-#ifndef __SWITCH__
+App::SectorData App::sectorAt(const std::string& key) {
+  const auto [dir, at] = placeOfSector(key);
+  return readSector(dir, at);
+}
+
 // One read in flight. The worker owns its bytes and never touches QuickJS
 // or the live floor. A cancelled read is discarded when it finishes.
 void App::pumpSector() {
@@ -449,10 +574,14 @@ void App::pumpSector() {
   if (!waitingSectors_.empty()) {
     readingKey_ = waitingSectors_.front();
     waitingSectors_.erase(waitingSectors_.begin());
-    sectorRead_ = std::async(std::launch::async, [this, key = readingKey_] { return sectorAt(key); });
+    sendForSector(placeOfSector(readingKey_).first);
+    if (!waitingSectors_.empty()) sendForSector(placeOfSector(waitingSectors_.front()).first);  // (and the next: no more, or the one you're in comes no sooner than all of them)
+    auto read = std::make_shared<std::packaged_task<SectorData()>>([this, key = readingKey_] { return sectorAt(key); });
+    sectorRead_ = read->get_future();
+    if (sectorReader_.joinable()) sectorReader_.join();  // (done: its answer's been had)
+    sectorReader_ = Worker(Work::Read, [read] { (*read)(); });
   }
 }
-#endif
 
 void App::holdSectors(float x, float z, bool now) {
   const auto tRead = std::chrono::steady_clock::now();
@@ -461,24 +590,22 @@ void App::holdSectors(float x, float z, bool now) {
   bool changed = false;
   for (const auto& k : j.value("drop", nlohmann::json::array())) {
     const std::string key = k.get<std::string>();
-#ifndef __SWITCH__
     if (readingKey_ == key) readingKey_.clear();
     waitingSectors_.erase(std::remove(waitingSectors_.begin(), waitingSectors_.end(), key), waitingSectors_.end());
-#endif
     if (!sectorTiles_.count(key)) continue;
     script_->dropSector(key);
     pack_->dropFloor(sectorTiles_[key]);
     sectorTiles_.erase(key);
     changed = true;
   }
+  if (now)
+    for (const auto& k : j.value("fetch", nlohmann::json::array())) sendForSector(placeOfSector(k.get<std::string>()).first);
   for (const auto& k : j.value("fetch", nlohmann::json::array())) {
     const std::string key = k.get<std::string>();
-#ifndef __SWITCH__
     if (!now) {
       waitingSectors_.push_back(key);
       continue;
     }
-#endif
     adoptSector(key, sectorAt(key));
     changed = true;
   }
@@ -491,7 +618,25 @@ std::string App::memoryReport() const {
   char out[160];
   std::snprintf(out, sizeof out, "script heap %.0f MB, GPU buffers %.0f MB, floor %.0f MB, %zu sectors", double(script_->heapBytes()) / 1048576.0,
                 double(gpuBytes) / 1048576.0, double(pack_->floorBytes()) / 1048576.0, sectorTiles_.size());
-  return std::string(out) + "; " + script_->heapReport();
+  // the scenery on the graphics card, by how far off it's seen from: what's always there, then nearest first
+  static const char* const KINDS[] = {"always", "near", "wide", "blocks", "ground", "horizon"};
+  size_t bytes[6] = {}, held[6] = {};
+  const auto count = [&](size_t k, int kind) {
+    const Unit& u = units_[k];
+    if (u.state != Unit::In && u.drawn.empty()) return;
+    held[kind]++;
+    for (const Drawn& d : u.drawn) bytes[kind] += d.mesh.bytes + d.farMesh.bytes + d.instanced.bytes + d.farInstanced.bytes;
+  };
+  for (const int k : fixedUnits_) count(size_t(k), 0);
+  for (const Reach& r : distances_) count(size_t(r.id), 1 + int(r.kind));
+  std::string scenery;
+  for (int k = 0; k < 6; k++) scenery += std::string(k ? ", " : "") + KINDS[k] + " " + std::to_string(bytes[k] >> 20) + " MB in " + std::to_string(held[k]);
+  size_t town = 0, moving = 0;
+  for (const Mesh& m : townShapes_) town += m.bytes;
+  for (const auto& [id, m] : moverShapes_) moving += m.bytes;
+  scenery += ", far ground " + std::to_string(groundPages().bytes() >> 20) + " MB; the town's shapes " + std::to_string(town >> 20) + " MB in " + std::to_string(townShapes_.size()) + ", movers' " +
+             std::to_string(moving >> 20) + " MB in " + std::to_string(moverShapes_.size());
+  return std::string(out) + "; " + script_->heapReport() + "; scenery: " + scenery + "; " + std::to_string(units_.size() * (sizeof(PackUnit) + sizeof(Unit) + sizeof(Reach)) >> 20) + " MB of lists";
 }
 
 void App::relayerIfReady(double ms) {
@@ -519,26 +664,48 @@ float App::cutBed(float x, float z, float terrain) const {
 
 float App::floorAt(float x, float z) const {
   const float h = pack_->floorAt(x, z);
-  return std::isnan(h) ? seaLevel_ : cutBed(x,z,h);
+  if (!std::isnan(h)) return cutBed(x, z, h);
+  const float far = pack_->distantAt(x, z);  // (past the tiles)
+  return std::isnan(far) ? seaLevel_ : far;
+}
+
+/** What a mesh of the map counts as in the log of the graphics chip's time, by its name. */
+static Draws drawsOf(const std::string& name) {
+  static constexpr std::pair<const char*, Draws> KINDS[] = {
+      {"tile", Draws::Ground}, {"backdrop", Draws::Ground}, {"roads:", Draws::Roads}, {"buildings:far:", Draws::FarBuildings},
+      {"buildings", Draws::Buildings}, {"structure", Draws::Buildings}, {"vegetation:trees", Draws::Trees}, {"vegetation:", Draws::Plants}};
+  for (const auto& [start, kind] : KINDS)
+    if (name.rfind(start, 0) == 0) return kind;
+  return Draws::Rest;
 }
 
 /** What becomes of a mesh of the world's where a bomb's been (src/world/devastation.ts wasteKind, the same). */
 static int wasteKind(const std::string& name) {
   const auto is = [&](const char* start) { return name.rfind(start, 0) == 0; };
   if (is("vegetation:trees") || is("grove")) return 2;
-  if (is("buildings") || is("structure") || is("barriers") || is("walls") || is("vegetation")) return 1;
+  if (is("buildings") || is("structure") || is("barriers") || is("walls") || is("vegetation") ||
+      is("landmark") || is("clockTower") || is("maidOfHarlech"))
+    return 1;
   return is("tile") || is("backdrop") || is("roads") ? 3 : 0;
 }
 
 int App::lookOf(const PackMesh& pm) const {
   // (found once per mesh, by its name, then kept)
-  if (pm.lookId == -2) pm.lookId = looks_ ? looks_->index(pm.look) : -1;
+  // (the distant ground's baked as plain paint: now you can walk on it, it's ground like any other)
+  if (pm.lookId == -2) pm.lookId = looks_ ? looks_->index(pm.name.rfind("backdrop", 0) == 0 ? "ground" : pm.look) : -1;
   return pm.lookId;
 }
 
 bool App::grassy(float x, float z) const {
   const auto tile = grassy_.find({int(std::floor(x / 256)), int(std::floor(z / 256))});
   if (tile == grassy_.end()) return true;  // (not known yet)
+  const int i = std::clamp(int((x - 256 * std::floor(x / 256)) / 2 + 0.5f), 0, 128), j = std::clamp(int((z - 256 * std::floor(z / 256)) / 2 + 0.5f), 0, 128);
+  return tile->second[size_t(j) * 129 + i];
+}
+
+int App::field(float x, float z) const {
+  const auto tile = fields_.find({int(std::floor(x / 256)), int(std::floor(z / 256))});
+  if (tile == fields_.end()) return -1;
   const int i = std::clamp(int((x - 256 * std::floor(x / 256)) / 2 + 0.5f), 0, 128), j = std::clamp(int((z - 256 * std::floor(z / 256)) / 2 + 0.5f), 0, 128);
   return tile->second[size_t(j) * 129 + i];
 }
@@ -552,7 +719,24 @@ void App::upload(LoadedUnit& l) {
     // Legacy bridge batches store each slab or pier as 12 consecutive
     // triangles. Collapse only narrow vertical boxes inside a clear span.
     const auto& mesh = pu.meshes[k];
+    if (mesh.name.rfind("structure", 0) == 0) {
+      // (treetops the map took for a castle: with nothing in it, it's never drawn, nor lit)
+      const float x = (mesh.lo.x + mesh.hi.x) / 2, z = (mesh.lo.z + mesh.hi.z) / 2;
+      for (const glm::vec4& r : notStructures_)
+        if (x >= r.x && x <= r.z && z >= r.y && z <= r.w) l.geometry[k] = {};
+    }
     auto& vertices = l.geometry[k].v;
+    for (const Underpass& p : underpasses_) {
+      const glm::vec3 lo = glm::min(p.from, p.to) - 20.f, hi = glm::max(p.from, p.to) + 20.f;
+      if (mesh.hi.x < lo.x || mesh.lo.x > hi.x || mesh.hi.z < lo.z || mesh.lo.z > hi.z) continue;
+      const glm::vec3 at(mesh.matrix[3]);
+      if (mesh.name.rfind("tile:", 0) == 0) openMouths(l.geometry[k], at, p);
+      else if (mesh.name.rfind("roads:", 0) == 0) {
+        const bool street = mesh.name.rfind("roads:street", 0) == 0;
+        dropWays(l.geometry[k], at, p, street);
+        layOver(l.geometry[k], at, p, street);
+      }
+    }
     if (mesh.lod && !railProfile_.empty() && mesh.hi.z >= railProfile_.front().z && mesh.lo.z <= railProfile_.back().z) {
       for (size_t i=1; i<railProfile_.size(); ++i) {
         if (mesh.hi.x < std::min(railProfile_[i-1].x,railProfile_[i].x)-11 ||
@@ -603,13 +787,16 @@ void App::upload(LoadedUnit& l) {
     if (mesh.name.rfind("tile:", 0) == 0 && vertices.size() >= 129 * 129) {
       const glm::vec3 at(mesh.matrix[3]);
       const float x0 = std::floor((mesh.lo.x + mesh.hi.x) / 512) * 256, z0 = std::floor((mesh.lo.z + mesh.hi.z) / 512) * 256;
-      std::vector<bool> green(129 * 129, true);
+      std::vector<bool> green(129 * 129, true), fields(129 * 129, false);
       for (const auto& v : vertices) {
         const int i = int(std::lround((v.x + at.x - x0) / 2)), j = int(std::lround((v.z + at.z - z0) / 2));
-        if (i >= 0 && j >= 0 && i < 129 && j < 129) green[size_t(j) * 129 + i] = v.b < 0.62f * v.g;
+        if (i < 0 || j < 0 || i >= 129 || j >= 129) continue;
+        green[size_t(j) * 129 + i] = v.b < 0.62f * v.g;
+        fields[size_t(j) * 129 + i] = isField(v.r, v.g, v.b);
       }
-      if (grassy_.size() > 900) grassy_.clear();  // (a long way gone)
+      if (grassy_.size() > 900) grassy_.clear(), fields_.clear();  // (a long way gone)
       grassy_[{int(x0 / 256), int(z0 / 256)}] = std::move(green);
+      fields_[{int(x0 / 256), int(z0 / 256)}] = std::move(fields);
     }
     // (what you walk on, kept to stand on as it's drawn: the roads, the paths, the streets' pavements)
     if (mesh.name.rfind("roads:", 0) == 0) {
@@ -643,28 +830,28 @@ void App::upload(LoadedUnit& l) {
   u.state = Unit::In;
 }
 
-void App::stream(float x, float z) {
+void App::stream(float x, float z, float dt) {
+  // what this frame may spend on it, after what the last one took without it
+  const Loading may = loading(dt, busy_ - float(sectorMs_ + uploadMs_) / 1000, fpsLimit(), view_.flying, missingNear_ > 0);
   const auto tSectors = std::chrono::steady_clock::now();
   // a world in sectors: those round you held, looked at twice a second
-  if (sectored_ && (sinceSectors_ += 1.0f / 60) >= 0.5f) {
+  if (sectored_ && (sinceSectors_ += dt) >= 0.5f) {
     sinceSectors_ = 0;
     holdSectors(x, z, false);
+    if (videoWaits_) applyVideo();
   }
-#ifndef __SWITCH__
   if (sectored_) pumpSector();
-#endif
   // a few milliseconds a frame indexing the sectors read
-  if (sectored_) relayerIfReady(view_.flying || detailPressure_ > 0.25f ? 2.0 : SECTOR_WORK_MS);
+  if (sectored_) relayerIfReady(std::max(may.ms * 0.4, view_.flying || detailPressure_ > 0.25f ? 2.0 : SECTOR_WORK_MS));
   sectorMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tSectors).count();
   // what the loader has read since
   pack_->around(x, z);
   LoadedUnit l;
   const auto t0 = std::chrono::steady_clock::now();
-  const double budget = view_.flying ? 1.5 : missingNear_ > 0 ? UPLOAD_NEAR_MS : UPLOAD_MS;
+  const double budget = std::max(1.0, may.ms - sectorMs_);
   // Always advance the queue, but do not start another upload after an
   // expensive first unit. Preserve catch-up throughput after teleporting.
-  const int limit = view_.flying ? 1 : missingNear_ ? 32 : UPLOADS_PER_FRAME;
-  for (int n = 0; n < limit; ++n) {
+  for (int n = 0; n < may.pieces; ++n) {
     if (n && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() >= budget) break;
     if (!pack_->take(l)) break;
     upload(l);
@@ -734,6 +921,7 @@ void App::stream(float x, float z) {
     }
     if (u.state != Unit::Out || u.shown) activeUnits_.push_back(ki);
   }
+  missing_ = missing;
   missingNear_ = missingNear;
   // how long the world took to come in after a jump, to the log
   if (jumped_ == std::chrono::steady_clock::time_point{} && missing > 200) jumped_ = std::chrono::steady_clock::now(), nearIn_ = false;
@@ -755,13 +943,254 @@ void App::stream(float x, float z) {
   }
 }
 
-void App::frame(const PadInput& input, float dt, int width, int height) {
-  const PadInput idle{};
-  const PadInput& pad = bigOpen_ && !menu_.open && mapSearch(input, width, height) ? idle : input;
-  using Clock = std::chrono::steady_clock;
-  const auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+/**
+ * Whether the game stands still for the ground under you, not read yet: over a web server's connection (or a slow disk)
+ * it takes seconds after a jump, and you'd be down at the sea's level under it all meanwhile. After a jump it waits for
+ * what's round you to be seen too, a while. Flying, there's nothing to stand on: it never waits.
+ */
+bool App::waitForGround(float dt) {
+  if (!stepped_) return stepped_ = true, false;  // (nobody's anywhere yet)
+  const bool bare = sectored_ && pack_->groundToCome(view_.x, view_.z);
+  if (jumpedFor_ >= 0) {
+    if (!bare) jumpedFor_ += dt;
+    if (!bare && (missingNear_ == 0 || jumpedFor_ > 5)) jumpedFor_ = -1;
+  }
+  const bool wait = (bare && (!view_.flying || jumpedFor_ >= 0)) || (jumpedFor_ > 0 && !bare);
+  waiting_ = wait ? waiting_ + dt : 0;
+  return wait;
+}
+
+namespace {
+using Clock = std::chrono::steady_clock;
+double ms(Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); }
+}  // namespace
+
+App::Turn App::turnFor(const PadInput& in, float dt, bool steps, bool live, bool scene, bool away) {
+  Turn t;
+  t.in = in;
+  t.dt = dt;
+  t.steps = steps;
+  t.live = live;
+  t.scene = scene;
+  t.away = away;
+  t.menuOpen = menu_.open;
+  t.bigMap = bigOpen_;
+  t.sounds = bool(playVoices_);
+  if (steps) {
+    t.leaving = !travelGoing_.empty();
+    hudDt_ = dt;
+    if ((t.saves = (saveAge_ += dt) > 2)) saveAge_ = 0;
+    if ((t.wantsBoards = (boardsAge_ += dt) > 1)) boardsAge_ = 0;
+    if ((t.wantsMarks = (marksAge_ += dt) > 0.25f)) {
+      if (bigOpen_ && (t.wantsShops = (shopsAge_ += marksAge_) > 3)) shopsAge_ = 0;  // (some of them may have been blown up)
+      marksAge_ = 0;
+    }
+  }
+  t.hudDt = hudDt_;
+  t.online = mail_ != nullptr;
+  if (mail_) t.heard = mail_->answered(t.reply);
+  t.tellsMenu = menu_.open && (live || (mail_ && (t.heard || !toldMenu_)));
+  if (t.tellsMenu && mail_) toldMenu_ = true;
+  return t;
+}
+
+void App::turnOn(Turn& t) {
+  const float dt = std::min(t.dt, 0.1f);
   const auto f0 = Clock::now();
   auto f1 = f0, f2 = f0, f3 = f0;
+  if (t.steps) {
+    t.view = script_->step(t.in, dt);
+    // flown past this region's edge: what you carry, left for the next
+    if (!t.leaving) t.travel = script_->travelPending();
+    f1 = Clock::now();
+    t.sky = script_->tickSky(dt);
+    if (t.saves) script_->saveGame();
+    if (t.wantsBoards) {
+      t.boards = script_->boards(t.view.x, t.view.z);
+      t.shopSigns = script_->shopSigns(t.view.x, t.view.z);
+    }
+    if (t.wantsMarks) {
+      t.marks = t.bigMap ? script_->mapMarks() : script_->mapMarks(t.view.x, t.view.z);
+      t.way = script_->mapWay();
+    }
+    if (t.wantsShops) t.shopMarks = script_->shopMarks();
+    f2 = Clock::now();
+    t.town = script_->stepTown(t.view.x, t.view.z, dt, t.sky.minutes, t.view.camX, t.view.camZ, t.sky.lampsOn);
+    f3 = Clock::now();
+  }
+  // what's sounding now (with the game stood still behind the menu, only the menu's own)
+  if (t.sounds) t.voices = script_->soundFrame(dt, t.menuOpen && !t.live, t.away);
+  t.soundMs = ms(f3, Clock::now());
+  if (t.online) {
+    if (t.heard) script_->othersSaid(t.reply.status, t.reply.body);
+    t.word = script_->toOthers(t.dt);
+    t.lines = script_->newLines();
+  }
+  // (shut, if that's been the end of you; and the title says how the server stands)
+  if (t.tellsMenu) t.menu = script_->menuView();
+  t.stepMs = ms(f0, f1), t.otherMs = ms(f1, f2) + ms(f3, Clock::now()), t.townMs = ms(f2, f3);
+}
+
+void App::turnShown(Turn& t, const View& from) {
+  const auto f0 = Clock::now();
+  if (t.scene) {
+    t.room = script_->roomLight(from.camX, from.camY, from.camZ);
+    t.cuts = script_->groundCut(t.cut);
+  }
+  script_->moversFrame(t.added, t.draws, from.camX, from.camZ, &t.gone, &t.skins, t.turf);
+  t.crowd = script_->throngFrame();
+  t.people = script_->crowd;
+  if (t.scene) t.hud = script_->hud(t.hudDt);
+  t.cleanUpAt = script_->cleanUpDueAt();
+  t.shownMs = ms(f0, Clock::now());
+}
+
+void App::hear(Turn& t) {
+  const float dt = t.dt;
+  if (t.tellsMenu && menu_.open) menu_ = std::move(t.menu);
+  if (t.steps) {
+    const std::string was = view_.place;
+    const bool began = view_.x != 0 || view_.z != 0;
+    const glm::vec2 stood(view_.x, view_.z);
+    view_ = std::move(t.view);
+    if (began && std::hypot(view_.x - stood.x, view_.z - stood.y) > 150) jumpedFor_ = 0;  // (somewhere else altogether, in one step)
+    // flown past this region's edge: what you carry left for the next (travel.json), where you're going said for a
+    // moment, then the host starts it (travelTo)
+    if (travelGoing_.empty()) {
+      if (!t.travel.empty()) {
+        const nlohmann::json j = nlohmann::json::parse(t.travel, nullptr, false);
+        if (j.is_object() && j.contains("to")) {
+          std::ofstream(filePath(saveDir_ + "travel.json"), std::ios::binary) << t.travel;
+          travelGoing_ = j["to"].get<std::string>();
+          travelClock_ = 0;
+        }
+      }
+    } else {
+      // leaving: the fade to black, the flight between over the clouds, then the host starts the other region
+      crossing_ = script_->crossingFrame(travelClock_ += dt, float(screenW_));
+      // (as soon as you're up over the clouds: the flight goes on over the other region's loading, main.cpp)
+      if ((crossing_.go || crossing_.scene >= 1) && travelTo_.empty()) travelTo_ = travelGoing_;
+    }
+    // arriving: in from black over a second and a half
+    fade_ = std::max(0.0f, fade_ - dt / 1.5f);
+    if (view_.place != was) std::printf("%s\n", view_.place.c_str());
+    sky_ = t.sky;
+    if (sky_.lightning) lightning_ = 0.12f;
+    lightning_ = std::max(0.0f, lightning_ - dt);
+    // the command console: from the menu, a line on the Switch's keyboard, run by the web game's commands
+    if (script_->wantsConsole() && askText_) {
+      const std::string line = askText_("Chat or /help for commands");
+      if (!line.empty()) submitLine(line);
+    }
+    if (!pendingCommands_.empty() && worldReady()) {
+      for (const auto& c : pendingCommands_) runConsole(c);
+      pendingCommands_.clear();
+    }
+    for (auto& l : chatLog_) l.age += dt;
+    caretBlink_ += dt;
+    if (t.wantsBoards) boards_ = std::move(t.boards), shopSigns_ = std::move(t.shopSigns);
+    if (t.wantsMarks) marks_ = std::move(t.marks), way_ = std::move(t.way);
+    if (t.wantsShops) shopMarks_ = std::move(t.shopMarks);
+    const auto tu = Clock::now();
+    for (size_t k = 0; k < t.town.size() && k < town_.size(); k++) town_[k].place(townShapes_[k], t.town[k].matrices, t.town[k].colours);
+    const double sending = ms(tu, Clock::now());
+    townMs_ += t.townMs + sending;
+    townUploadMs_ += sending;
+    if (++townFrames_ == 1800) {
+      std::printf("town: %.2f ms a frame (of it, uploading the instances %.2f ms)\n", townMs_ / townFrames_, townUploadMs_ / townFrames_);
+      townMs_ = 0;
+      townUploadMs_ = 0;
+      townFrames_ = 0;
+    }
+  }
+  if (t.sounds) {
+    playVoices_(t.voices.data(), t.voices.size() / kVoiceNumbers);
+    soundMs_ += t.soundMs;
+    if (++soundFrames_ == 1800) {
+      std::printf("sound: %.2f ms a frame\n", soundMs_ / soundFrames_);
+      soundMs_ = 0;
+      soundFrames_ = 0;
+    }
+  }
+  if (t.online) {
+    if (!t.word.empty()) mail_->send(std::move(t.word));
+    for (const auto& [text, colour] : t.lines) say(text, rgb(colour));
+  }
+}
+
+void App::takeMovers(Turn& t) {
+  const auto t0 = Clock::now();
+  renderer_->setTurf(t.turf);
+  moversAdded_ = int(t.added.size());
+  // shapes no longer in the scene: freed on the GPU
+  for (int id : t.gone) {
+    lightened_.erase(id);
+    if (auto it = movers_.find(id); it != movers_.end()) {
+      it->second.free();
+      movers_.erase(it);
+    }
+    if (auto it = moverShapes_.find(id); it != moverShapes_.end()) {
+      if (auto b = bodies_.find(id); b != bodies_.end()) {
+        if (it->second.pose >= 0) poses_.give(it->second.pose, b->second);
+        bodies_.erase(b);
+      }
+      it->second.free();
+      moverShapes_.erase(it);
+    }
+  }
+  for (auto& a : t.added) {
+    Geometry shape = fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow);
+    dress(shape, a.name, a.shape.hex);  // (a branch's track, a joined region's platforms)
+#ifdef ARDUDWY_CONSOLE
+    // you, and whoever else is made as finely: as fine as the people about (a second time, it's a part that changes its form
+    // as they move, a skirt: that's sent as it comes)
+    if (const Fineness fine = shape.i.size() > 9000 && !lightened_.erase(a.id) && !moverShapes_[a.id].ready() ? finenessOf(a.name) : Fineness()) {
+      if (!goodBones(a.bone, a.share, shape.v.size())) a.bone.clear(), a.share.clear();
+      const auto t = Clock::now();
+      const size_t was = shape.i.size() / 3;
+      lighten(shape, a.bone, a.share, fine);
+      lightened_.insert(a.id);
+      std::printf("lighter: %s, %zu triangles to %zu, %.0f ms\n", a.name.c_str(), was, shape.i.size() / 3, std::chrono::duration<double, std::milli>(Clock::now() - t).count());
+    }
+#endif
+    // (one that's changed its form, a skirt in a stride: into the buffers it has, which its copies draw from)
+    if (moverShapes_[a.id].refill(shape)) continue;
+    moverShapes_[a.id].upload(shape);
+    moverShapes_[a.id].twoSided = a.shape.twoSided;
+    moverShapes_[a.id].worldLook = looks_ && !a.look.empty() ? looks_->index(a.look) : -1;
+    moverShapes_[a.id].surface = {a.shape.roughness, a.shape.metalness, a.shape.detailKind};
+    if (goodBones(a.bone, a.share, shape.v.size())) {
+      moverShapes_[a.id].bend(a.bone, a.share);
+      bodies_.try_emplace(a.id, 0);
+    }
+  }
+  const auto formed = Clock::now();
+  // the bodies that have moved, bent to how they stand now
+  for (const auto& s : t.skins)
+    if (auto it = bodies_.find(s.id); it != bodies_.end()) {
+      Mesh& body = moverShapes_[s.id];
+      if (body.pose < 0) body.pose = poses_.take(it->second = int(s.matrices.size() / 16));
+      if (int(s.matrices.size() / 16) == it->second) poses_.set(body.pose, s.matrices);
+    }
+  throng_.poses = &poses_;
+  throng_.take(t.crowd);
+  moversFormMs_ = ms(t0, formed);
+  moversBendMs_ = ms(formed, Clock::now());
+  moversBent_ = int(t.skins.size());
+}
+
+void App::frame(const PadInput& input, float dt, int width, int height) {
+  const auto f0 = Clock::now();
+  // what the rules worked out while the last frame was drawn
+  if (due_) {
+    due_ = false;
+    rules_.finish();
+    std::swap(told_, coming_);
+    hear(told_);
+    takeMovers(told_);
+  }
+  const PadInput idle{};
+  const PadInput& pad = bigOpen_ && !menu_.open && mapSearch(input, width, height) ? idle : input;
   // a keyboard's keys, pressed and held, as the menu's and the large map's moves (the rules see them as
   // they are, for what you're doing): the arrows and W A S D
   bool kUp = false, kDown = false, kLeft = false, kRight = false;
@@ -829,7 +1258,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   pointerX_ = pad.pointerX;
   pointerY_ = pad.pointerY;
   keyboard_ = pad.keyboard;
-  // the menu: + opens and shuts it; while it's open the game stands still
+  // the menu: + opens and shuts it; while it's open the game stands still (but for on a server)
   const bool mUp = pad.up || kUp, mDown = pad.down || kDown, mLeft = pad.left || kLeft, mRight = pad.right || kRight;
   const char* cmd = escBack ? "back" : pad.plus && !escDialog ? "toggle" : !menu_.open ? nullptr : pad.b ? "back" : pad.a ? "choose" : mUp ? "up" : mDown ? "down" : mLeft ? "left" : mRight ? "right" : nullptr;
   if (cmd) {
@@ -869,7 +1298,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       const bool overKey = mapKey_.open && pad.pointerX >= keyX_ && pad.pointerX <= keyX_ + keyW_ && pad.pointerY >= keyY_ && pad.pointerY <= keyY_ + keyRow_ * float(mapKey_.rows.size() + 1);
       const bool taken = mapKeyInput(pad);  // (the key's: the D-pad, A, B and RB while a kind's picked out in it)
       if (!taken && (pad.b || pad.up)) bigOpen_ = false;
-      const float bigMax = std::max(12000.0f, map_->extent());  // (out to the whole world, as the web map: the six counties' 100 km and more)
+      const float bigMax = std::max(12000.0f, map_->extent(bigMapHeight_ / std::max(1.0f, bigMapWidth_)));  // (out to the whole world, as the web map: the six counties' 100 km and more)
       if (!taken && pad.left) bigRange_ = std::min(bigMax, bigRange_ * 1.25f);
       if (!taken && pad.right) bigRange_ = std::max(200.0f, bigRange_ * 0.8f);
       const float zoom = pad.zoom + pad.wheel + travel * 8.f;
@@ -878,31 +1307,25 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       // the mouse: drag the map round (the ground follows the pointer)
       if (pad.drag && !overKey && pad.pointerX >= 0 && dragFromX_ >= 0) {
         const float perPixel = bigRange_ / std::max(1.0f, bigMapWidth_);
-        if (!bigPanned_) {
-          bigX_ = view_.x;
-          bigZ_ = view_.z;
-          bigPanned_ = true;
-        }
-        bigX_ -= (pad.pointerX - dragFromX_) * perPixel;
-        bigZ_ -= (pad.pointerY - dragFromY_) * perPixel;
+        const glm::vec2 from = bigCentre();
+        bigPanned_ = true;
+        bigX_ = from.x - (pad.pointerX - dragFromX_) * perPixel;
+        bigZ_ = from.y - (pad.pointerY - dragFromY_) * perPixel;
       }
       dragFromX_ = pad.drag ? pad.pointerX : -1;
       dragFromY_ = pad.drag ? pad.pointerY : -1;
       const float dz = 0.15f;
       const float panX = std::clamp(pad.moveX + heldX, -1.0f, 1.0f), panY = std::clamp(pad.moveY + heldY, -1.0f, 1.0f);  // (the stick, or W A S D / the arrows)
       if (std::fabs(panX) > dz || std::fabs(panY) > dz) {
-        if (!bigPanned_) {
-          bigX_ = view_.x;
-          bigZ_ = view_.z;
-          bigPanned_ = true;
-        }
-        bigX_ += panX * dt * bigRange_ * 0.6f;
-        bigZ_ += panY * dt * bigRange_ * 0.6f;
+        const glm::vec2 from = bigCentre();
+        bigPanned_ = true;
+        bigX_ = from.x + panX * dt * bigRange_ * 0.6f;
+        bigZ_ = from.y + panY * dt * bigRange_ * 0.6f;
       }
       // a right-click on the map: a waypoint there, or cleared if it's on it; Y (E) the same at the map's middle
       // (src/ui/waypoint.ts, as the web game's)
       const float perPx = bigRange_ / std::max(1.0f, bigMapWidth_);
-      const float mcx = bigPanned_ ? bigX_ : view_.x, mcz = bigPanned_ ? bigZ_ : view_.z;
+      const float mcx = bigCentre().x, mcz = bigCentre().y;
       if (pad.rightClick && !overKey && pad.pointerX >= bigMapX0_ && pad.pointerX <= bigMapX0_ + bigMapWidth_ && pad.pointerY >= bigMapY0_ && pad.pointerY <= bigMapY0_ + bigMapHeight_)
         script_->waypointAt(mcx + (pad.pointerX - (bigMapX0_ + bigMapWidth_ / 2)) * perPx, mcz + (pad.pointerY - (bigMapY0_ + bigMapHeight_ / 2)) * perPx, bigRange_ / 40);
       else if (pad.use)  // (Y; E presses it)
@@ -910,11 +1333,10 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       // a double-click on the map: you, at the spot under the pointer (the web game's)
       if (pad.doubleClick && !overKey && pad.pointerX >= bigMapX0_ && pad.pointerX <= bigMapX0_ + bigMapWidth_ && pad.pointerY >= bigMapY0_ && pad.pointerY <= bigMapY0_ + bigMapHeight_) {
         const float perPixel = bigRange_ / std::max(1.0f, bigMapWidth_);
-        const float cx = bigPanned_ ? bigX_ : view_.x, cz = bigPanned_ ? bigZ_ : view_.z;
-        script_->teleport(cx + (pad.pointerX - (bigMapX0_ + bigMapWidth_ / 2)) * perPixel, cz + (pad.pointerY - (bigMapY0_ + bigMapHeight_ / 2)) * perPixel);
+        script_->teleport(mcx + (pad.pointerX - (bigMapX0_ + bigMapWidth_ / 2)) * perPixel, mcz + (pad.pointerY - (bigMapY0_ + bigMapHeight_ / 2)) * perPixel);
         bigOpen_ = false;
       } else if (pad.x) {
-        script_->teleport(bigPanned_ ? bigX_ : view_.x, bigPanned_ ? bigZ_ : view_.z);
+        script_->teleport(mcx, mcz);
         bigOpen_ = false;
       }
       in = PadInput{};  // the map has the controller
@@ -922,92 +1344,24 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       in.lookY = pad.lookY;
     }
   }
-  if (!menu_.open) {
-    const std::string was = view_.place;
-    view_ = script_->step(in, std::min(dt, 0.1f));
-    // flown past this region's edge: what you carry left for the next (travel.json), where you're going said for a
-    // moment, then the host starts it (travelTo)
-    if (travelGoing_.empty()) {
-      const std::string out = script_->travelPending();
-      if (!out.empty()) {
-        const nlohmann::json j = nlohmann::json::parse(out, nullptr, false);
-        if (j.is_object() && j.contains("to")) {
-          std::ofstream(filePath(saveDir_ + "travel.json"), std::ios::binary) << out;
-          travelGoing_ = j["to"].get<std::string>();
-          travelClock_ = 0;
-        }
-      }
-    } else {
-      // leaving: the fade to black, the flight between over the clouds, then the host starts the other region
-      crossing_ = script_->crossingFrame(travelClock_ += dt, float(screenW_));
-      // (as soon as you're up over the clouds: the flight goes on over the other region's loading, main.cpp)
-      if ((crossing_.go || crossing_.scene >= 1) && travelTo_.empty()) travelTo_ = travelGoing_;
-    }
-    // arriving: in from black over a second and a half
-    fade_ = std::max(0.0f, fade_ - dt / 1.5f);
-    f1 = Clock::now();
-    if (view_.place != was) std::printf("%s\n", view_.place.c_str());
-    sky_ = script_->tickSky(std::min(dt, 0.1f));
-    if (sky_.lightning) lightning_ = 0.12f;
-    lightning_ = std::max(0.0f, lightning_ - dt);
-    // the command console: from the menu, a line on the Switch's keyboard, run by the web game's commands
-    if (script_->wantsConsole() && askText_) {
-      const std::string line = askText_("Chat or /help for commands");
-      if (!line.empty()) submitLine(line);
-    }
-    if (!pendingCommands_.empty() && worldReady()) {
-      for (const auto& c : pendingCommands_) runConsole(c);
-      pendingCommands_.clear();
-    }
-    for (auto& l : chatLog_) l.age += dt;
-    caretBlink_ += dt;
-    saveAge_ += dt;
-    if (saveAge_ > 2) {
-      script_->saveGame();
-      saveAge_ = 0;
-    }
-    boardsAge_ += dt;
-    if (boardsAge_ > 1) {
-      boards_ = script_->boards(view_.x, view_.z);
-      shopSigns_ = script_->shopSigns(view_.x, view_.z);
-      boardsAge_ = 0;
-    }
-    marksAge_ += dt;
-    if (marksAge_ > 0.25f) {
-      marks_ = script_->mapMarks();
-      way_ = script_->mapWay();
-      if (bigOpen_ && (shopsAge_ += marksAge_) > 3) {  // (some of them may have been blown up)
-        shopMarks_ = script_->shopMarks();
-        shopsAge_ = 0;
-      }
-      marksAge_ = 0;
-    }
-    const auto tp = std::chrono::steady_clock::now();
-    f2 = tp;
-    const auto shapes = script_->stepTown(view_.x, view_.z, std::min(dt, 0.1f), sky_.minutes, view_.camX, view_.camZ, sky_.lampsOn);
-    const auto tu = std::chrono::steady_clock::now();
-    for (size_t k = 0; k < shapes.size() && k < town_.size(); k++) town_[k].update(townShapes_[k], shapes[k].matrices, shapes[k].colours);
-    townMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count();
-    townUploadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tu).count();
-    if (++townFrames_ == 1800) {
-      std::printf("town: %.2f ms a frame (of it, uploading the instances %.2f ms)\n", townMs_ / townFrames_, townUploadMs_ / townFrames_);
-      townMs_ = 0;
-      townUploadMs_ = 0;
-      townFrames_ = 0;
-    }
-    f3 = Clock::now();
-  } else
-    f1 = f2 = f3 = Clock::now();
-  // what's sounding now (with the menu up, only its own)
-  if (playVoices_) {
-    const std::vector<float> voices = script_->soundFrame(std::min(dt, 0.1f), menu_.open, pad.away);
-    playVoices_(voices.data(), voices.size() / kVoiceNumbers);
-    soundMs_ += std::chrono::duration<double, std::milli>(Clock::now() - f3).count();
-    if (++soundFrames_ == 1800) {
-      std::printf("sound: %.2f ms a frame\n", soundMs_ / soundFrames_);
-      soundMs_ = 0;
-      soundFrames_ = 0;
-    }
+  // on a server it goes on behind the menu, with nothing pressed: you're still there to be hurt, to fall and to roll on
+  const bool live = menu_.open && script_->carriesOn();
+  if (live) {
+    in = PadInput{};
+    in.keyboard = pad.keyboard;
+  }
+  for (const auto& c : castlesToLight_) script_->castleAt(c.x, c.y, c.z, c.w);
+  castlesToLight_.clear();
+  const bool steps = (!menu_.open || live) && !waitForGround(dt);
+  const bool shows = !(menu_.open && (menu_.atTitle || menu_.portrait > 0));  // (the world itself, not the title or the fitting room)
+  // On a core of its own the rules work out the next frame while this one's drawn, from what they said last (which is there
+  // once they've done one like it here).
+  const bool apart = apart_ && steps && shows && told_.scene;
+  Turn turn = turnFor(in, dt, steps, live, shows, pad.away);
+  if (!apart) {
+    told_ = std::move(turn);
+    turnOn(told_);
+    hear(told_);
   }
   // the title: the game stood still, and the camera flying round where it'll start, on a fine evening (view_ and the
   // sky are the game's own again with its first step)
@@ -1033,23 +1387,37 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   // Ignore menu edits and isolated stalls. Recover more slowly than we
   // back off, keeping near detail and the normal cache eviction radius.
   if (!menu_.open && dt > 0 && dt < 0.1f) {
-    if (dt > frameBudget_ * 1.14f) detailPressure_ = std::min(1.f, detailPressure_ + dt * 0.85f);
-    else if (dt < frameBudget_ * 1.05f) detailPressure_ = std::max(0.f, detailPressure_ - dt * 0.15f);
+    detailPressure_ = fpsLimit() ? thinned(detailPressure_, dt, busy_, 1.f / float(fpsLimit())) : thinned(detailPressure_, dt, 0, frameBudget_);
   }
   if (farReach_.everything) detailPressure_ = 0;  // (everything in view, whatever the frame rate)
   const float altitude = view_.flying && !farReach_.everything ? glm::smoothstep(25.f, 180.f, clearance) : 0.f;
   const float wanted = std::max(altitude, 0.65f * glm::smoothstep(0.12f, 1.f, detailPressure_));
   flightLod_ = glm::mix(flightLod_, wanted, 1.f - std::exp(-3.f * dt));
   if (std::abs(flightLod_ - wanted) < 0.001f) flightLod_ = wanted;
-  stream(view_.x, view_.z);
+  const auto fs = Clock::now();
+  stream(view_.x, view_.z, dt);
+  const double streamMs = ms(fs, Clock::now());
+  // (all that the rules look at is changed above here, and only looked at below: the ground, the roads, the fields)
+  if (apart) {
+    coming_ = std::move(turn);
+    due_ = true;
+    rules_.begin([this] {
+      turnOn(coming_);
+      turnShown(coming_, coming_.view);
+    });
+  } else {
+    turnShown(told_, view_);
+    takeMovers(told_);
+  }
+  const auto f3 = Clock::now();
 
   Frame f;
   glm::vec3 eye(view_.camX, view_.camY, view_.camZ);
   // an earthquake: the camera shakes, as the web game's
   float roll = view_.roll;
   auto jitter = [] { return float(std::rand()) / float(RAND_MAX) - 0.5f; };
-  const glm::vec3 groundShake = menu_.open ? glm::vec3(0) : glm::vec3(jitter(), jitter() * 0.7f, jitter()) * sky_.groundQuake;
-  if (sky_.quake > 0 && !menu_.open) {  // (nothing shakes behind the menu)
+  const glm::vec3 groundShake = menu_.open && !live ? glm::vec3(0) : glm::vec3(jitter(), jitter() * 0.7f, jitter()) * sky_.groundQuake;
+  if (sky_.quake > 0 && (!menu_.open || live)) {  // (nothing shakes with the game stood still)
     eye.x += jitter() * sky_.quake;
     eye.y += jitter() * sky_.quake;
     roll += jitter() * sky_.quake * 0.05f;
@@ -1081,6 +1449,11 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   f.fallen = view_.fallen;
   f.waste = view_.waste;
   f.lamps = sky_.lampsOn;
+  float nearest = 600;  // (from further off than this there's no seeing in)
+  for (const auto& u : underLights_) {
+    const float d = glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(u[0] + u[4] * u[6] / 2, u[1] + u[5] * u[6] / 2)) - u[6] / 2;
+    if (d < nearest) nearest = d, f.under = u;
+  }
   if (f.lamps && view_.headlights) {
     f.beam = glm::vec4(view_.x, view_.y, view_.z, 55.f);
     f.forward = glm::vec3(-std::sin(view_.beamYaw), std::sin(view_.beamPitch), -std::cos(view_.beamYaw));
@@ -1094,8 +1467,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   // the ground round the camera, for the water's depth (waterLook.ts groundWindow and windowStale, the same
   // numbers): filled again once the camera's a quarter of it from its middle
   {
-    const int n = int(script_->look("WATER_WINDOW_SIZE"));
-    const float step = float(script_->look("WATER_WINDOW_STEP"));
+    const int n = waterWindow_.first;
+    const float step = waterWindow_.second;
     if (n > 0 && step > 0 && (!groundFilled_ || std::max(std::abs(eye.x - groundAt_.x), std::abs(eye.z - groundAt_.y)) > n * step / 4)) {
       const float x0 = std::floor(eye.x / step) * step - n / 2 * step, z0 = std::floor(eye.z / step) * step - n / 2 * step;
       std::vector<float> h(size_t(n) * size_t(n));
@@ -1111,8 +1484,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   }
   // and closer in, once a bomb's been, for the rubble to lie on (wasteLook.ts drawWaste, the web game's)
   if (!f.waste.empty()) {
-    const int n = int(script_->look("WASTE_WINDOW_SIZE"));
-    const float step = float(script_->look("WASTE_WINDOW_STEP"));
+    const int n = wasteWindow_.first;
+    const float step = wasteWindow_.second;
     if (n > 0 && step > 0 && (!wasteFilled_ || std::max(std::abs(eye.x - wasteAt_.x), std::abs(eye.z - wasteAt_.y)) > n * step / 4)) {
       const float x0 = std::floor(eye.x / step) * step - n / 2 * step, z0 = std::floor(eye.z / step) * step - n / 2 * step;
       std::vector<float> h(size_t(n) * size_t(n));
@@ -1149,14 +1522,18 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     f.night = f.fogBeta = 0;
     f.lamps = false;
   }
-  const bool filtered = !preview && (title || view_.filtered() || scale < 1);
+  std::vector<float> room = preview || title ? std::vector<float>() : told_.room;
+  const bool inRoom = !room.empty();
+  const bool inClouds = !preview && !inRoom && renderer_->marchClouds(f, rw, rh);
+  const bool filtered = !preview && (title || view_.filtered() || scale < 1 || inRoom || inClouds);
+  renderer_->setRoom(std::move(room));
+  drawnAt_ = {rw, rh};
+  gpu_.now(Draws::Rest, 0);
   if (filtered) post_.begin(rw, rh);
   renderer_->begin(f, preview ? width : rw, preview ? height : rh);
   {
     // indoors: the ground not drawn in the room (a hill behind a house on a steep plot came up through it)
-    float box[7];
-    const bool in = !preview && !title && script_->groundCut(box);
-    renderer_->setCut(in, box);
+    renderer_->setCut(!preview && !title && told_.cuts, told_.cut);
   }
 
   if (!preview) {
@@ -1196,14 +1573,21 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
         const float dy = std::max({pm.lo.y - eye.y, 0.0f, eye.y - pm.hi.y});
         if (fogAmount(f, std::sqrt(dx * dx + dy * dy + dz * dz), eye.y, pm.hi.y) > 0.997f) continue;
+#ifdef ARDUDWY_CONSOLE
+        // (a whole railway's narrower than one point of the screen by then: 98,000 triangles of rails nobody can see)
+        if (dx * dx + dz * dz > 3000.f * 3000.f && (pm.name.rfind("railway", 0) == 0 || pm.name.rfind("platforms", 0) == 0)) continue;
+#endif
       }
       renderer_->cutGround(pm.name.rfind("tile", 0) == 0);
+      gpu_.now(drawsOf(pm.name), renderer_->triangles);
       renderer_->setFallen(!f.fallen.empty() && pm.name.rfind("buildings", 0) == 0);
-      renderer_->setWaste(f.waste.empty() ? 0 : wasteKind(pm.name));
+      const int waste = f.waste.empty() ? 0 : wasteKind(pm.name);
+      renderer_->setWaste(waste);
+      renderer_->seeInside(waste == 1 && halfDown(f.waste, pm.lo, pm.hi));
       if (pm.name.rfind("structure", 0) == 0) {
         // a castle: floodlit after dark (main.ts world.floodlit), its lamps placed the first time it's seen
         const float cx = (pm.lo.x + pm.hi.x) / 2, cz = (pm.lo.z + pm.hi.z) / 2;
-        if (pm.name[9] == ':' && castlesSeen_.insert({int(pm.lo.x), int(pm.lo.z)}).second) script_->castleAt(pm.lo.x, pm.lo.z, pm.hi.x, pm.hi.z);
+        if (pm.name[9] == ':' && castlesSeen_.insert({int(pm.lo.x), int(pm.lo.z)}).second) castlesToLight_.emplace_back(pm.lo.x, pm.lo.z, pm.hi.x, pm.hi.z);
         renderer_->setFlood(cx, cz, floorAt(cx, cz), sky_.lampsOn ? std::min(1.f, 0.4f + sky_.night) : 0.f);
       } else renderer_->setFlood(0, 0, 0, 0);
       if (dr.instanced.count) {
@@ -1231,7 +1615,11 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         // throughout, and only seen past the tiles) every 2nd (any coarser and it bulges up through the valleys)
         int lod = 0;
         if (!dr.mesh.lods.empty()) {
-          if (big || dr.mesh.gridStep >= 50) lod = 1;
+          if (big || dr.mesh.gridStep >= 50) {
+            // (where the sea between two worlds has cut a coast in it, that's a great deal finer: from 5 km off, every point)
+            const bool coast = dr.mesh.lods[0].second * 7 > dr.mesh.lods.back().first * 2;
+            lod = coast && std::hypot(std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z})) > 5000 ? 0 : 1;
+          }
           else {
             const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
             const float want = std::hypot(dx, dz) / ((75 - 25 * flightLod_) * renderDistance_) / std::max(dr.mesh.gridStep, 0.01f);
@@ -1239,70 +1627,53 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
           }
         }
         if (dr.mesh.page >= 0) groundPages().queue(dr.mesh, lod);
+        else if (const size_t level = size_t(lod); level < dr.mesh.blocks.size() && !dr.mesh.blocks[level].empty() && glm::mat3(pm.matrix) == glm::mat3(1)) {
+          // the ground in blocks: of a big piece, only what's in view and not lost in the haze (a bomb digs under it)
+          const glm::vec3 at(pm.matrix[3]), dug(0, f.waste.empty() ? 0 : 150, 0);
+          pickBlocks(dr.mesh.blocks[level], [&](const Block& b) {
+            const glm::vec3 lo = b.lo + at - dug, hi = b.hi + at;
+            if (!renderer_->visible(lo, hi, 30000)) return false;
+            const glm::vec3 off = glm::max(glm::max(lo - eye, eye - hi), glm::vec3(0));
+            return fogAmount(f, glm::length(off), eye.y, hi.y) <= 0.997f;
+          }, inView_);
+          if (!inView_.empty()) renderer_->draw(dr.mesh, pm.matrix, big, lod, lookOf(pm), &inView_);
+        }
         else renderer_->draw(dr.mesh, pm.matrix, big, lod, lookOf(pm));
       }
     }
   }
   renderer_->setFlood(0, 0, 0, 0);
   renderer_->setFallen(false);
+  renderer_->seeInside(false);
   renderer_->cutGround(true);
   renderer_->setWaste(3);
+  gpu_.now(Draws::Ground, renderer_->triangles);
   renderer_->drawGround();
+  gpu_.now(Draws::Town, renderer_->triangles);
   renderer_->setWaste(0);
   renderer_->setShake(glm::vec3(0));
   renderer_->cutGround(false);  // (nothing after the world's units is ground)
-  for (const Instanced& t : town_)
-    if (t.count) renderer_->draw(t);
+  const auto seen = [this](const glm::vec3& lo, const glm::vec3& hi) { return renderer_->visible(lo, hi, 1e9f); };
+  for (size_t k = 0; k < town_.size(); k++) {
+    if (town_[k].placed.empty()) continue;
+    town_[k].sendSeen(townShapes_[k], seen);
+    if (town_[k].count) renderer_->draw(town_[k]);
+  }
+  gpu_.now(Draws::Sky, renderer_->triangles);
   renderer_->drawSky();
   } else renderer_->cutGround(false);
   const auto f4 = Clock::now();
+  gpu_.now(Draws::Movers, renderer_->triangles);
   // you and your car, as the web game builds them
   {
-    std::vector<Script::MoverShape> added;
-    std::vector<Script::MoverDraw> draws;
-    std::vector<int> gone;
-    std::vector<Script::MoverSkin> skins;
-    script_->moversFrame(added, draws, view_.camX, view_.camZ, &gone, &skins);
-    moversScriptMs_ = std::chrono::duration<double, std::milli>(Clock::now() - f4).count();
-    moversAdded_ = int(added.size());
-    // shapes no longer in the scene: freed on the GPU
-    for (int id : gone) {
-      if (auto it = movers_.find(id); it != movers_.end()) {
-        it->second.free();
-        movers_.erase(it);
-      }
-      if (auto it = moverShapes_.find(id); it != moverShapes_.end()) {
-        it->second.free();
-        moverShapes_.erase(it);
-      }
-      bodies_.erase(id);
-    }
-    for (auto& a : added) {
-      Geometry shape = fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow);
-      dress(shape, a.name, a.shape.hex);  // (a branch's track, a joined region's platforms)
-      // (one that's changed its form, a skirt in a stride: into the buffers it has, which its copies draw from)
-      if (moverShapes_[a.id].refill(shape)) continue;
-      moverShapes_[a.id].upload(shape);
-      moverShapes_[a.id].twoSided = a.shape.twoSided;
-      moverShapes_[a.id].worldLook = looks_ && !a.look.empty() ? looks_->index(a.look) : -1;
-      moverShapes_[a.id].surface = {a.shape.roughness, a.shape.metalness, a.shape.detailKind};
-      if (!a.bone.empty()) bodies_[a.id] = {std::move(shape), {}, std::move(a.bone), std::move(a.share)};
-    }
-    const auto formed = Clock::now();
-    // the bodies that have moved, bent to how they stand now
-    for (const auto& s : skins)
-      if (auto it = bodies_.find(s.id); it != bodies_.end()) {
-        it->second.bend(s.matrices);
-        moverShapes_[s.id].refill(it->second.posed);
-      }
-    moversFormMs_ = std::chrono::duration<double, std::milli>(formed - f4).count() - moversScriptMs_;
-    moversBendMs_ = std::chrono::duration<double, std::milli>(Clock::now() - formed).count();
-    moversBent_ = int(skins.size());
-    moversListed_ = int(draws.size());
+    renderer_->setPoses(poses_.send());
+    moversListed_ = int(told_.draws.size());
     moversDrawn_ = moversSent_ = 0;
+    moversDrawn_ += throng_.draw(*renderer_, told_.people);
     // the solid ones first, then the see-through (flames, smoke) over them
-    for (int pass = 0; pass < 2; pass++)
-      for (auto& d : draws) {
+    for (int pass = 0; pass < 2; pass++) {
+      if (pass) gpu_.now(Draws::Glow, renderer_->triangles);
+      for (auto& d : told_.draws) {
         if ((d.alpha < 1) != (pass == 1)) continue;
         auto shape = moverShapes_.find(d.id);
         if (shape == moverShapes_.end() || !shape->second.ready()) continue;
@@ -1315,13 +1686,21 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         // (behind you, or to the side: neither sent nor drawn)
         if (!renderer_->visible(inst.lo, inst.hi, 1e9f)) continue;
         moversDrawn_++;
-        moversSent_ += inst.send(shape->second);
+        moversSent_ += inst.sendSeen(shape->second, [this](const glm::vec3& lo, const glm::vec3& hi) { return renderer_->visible(lo, hi, 1e9f); });
+        if (!inst.count) continue;
         renderer_->draw(inst, glm::mat4(1), d.alpha, d.unlit, shape->second.worldLook);
       }
+    }
   }
   const auto f5 = Clock::now();
+  gpu_.now(Draws::Over, renderer_->triangles);
   perf_.draws += renderer_->draws;
   perf_.triangles += renderer_->triangles;
+  if (inClouds) renderer_->cloudsOver(post_.depth());
+  if (inRoom) {
+    const glm::mat4 back = glm::inverse(f.viewProjRel);
+    post_.shadeRoom(&back[0][0]);
+  }
   // the station boards and the shops' signs, while the scene's depth is there to hide them behind what's in front
   if (!preview) drawBoards(width, height);
   if (filtered && title) post_.endSoft(width, height);
@@ -1330,23 +1709,34 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   if (!preview && bigOpen_) drawBigMap(width, height);
   if (title && menu_.logo && !preview) drawTitle(width, height);
   else if (menu_.open) drawMenu(width, height);
+  gpu_.over(renderer_->triangles);
   const auto f6 = Clock::now();
-  // a frame that took long enough to be seen: logged with where the time went (ARDUDWY_HITCHES)
-  if (static const bool hitches = std::getenv("ARDUDWY_HITCHES") != nullptr; hitches) {
-    const size_t due = script_->cleanUpDueAt();
-    if (ms(f0, f6) > 10 || due != cleanUpDueAt_)
+  busy_ = float(ms(f0, f6) / 1000);
+  perf_.busy += ms(f0, f6);
+  // a frame that took long enough to be seen: logged with where the time went (ARDUDWY_HITCHES; always, the worst of them
+  // on a console, where nobody can ask for it)
+#ifdef ARDUDWY_CONSOLE
+  constexpr double WORST = 120;
+#else
+  constexpr double WORST = 0;
+#endif
+  if (static const double over = std::getenv("ARDUDWY_HITCHES") ? 10 : WORST; over > 0) {
+    const size_t due = told_.cleanUpAt;
+    if (ms(f0, f6) > over || due != cleanUpDueAt_)
       std::printf("hitch: %.1f ms  script %.1f other %.1f town %.1f world %.1f (sectors %.1f, uploads %d, %.1f ms) movers %.1f (script %.1f, %d new %.1f, %d bodies %.1f, %d drawn of %d, %d sent) hud %.1f%s\n", ms(f0, f6),
-                  ms(f0, f1), ms(f1, f2), ms(f2, f3), ms(f3, f4), sectorMs_, uploads_, uploadMs_, ms(f4, f5), moversScriptMs_, moversAdded_, moversFormMs_, moversBent_, moversBendMs_, moversDrawn_, moversListed_, moversSent_, ms(f5, f6),
+                  told_.stepMs, told_.otherMs, told_.townMs, streamMs + ms(f3, f4), sectorMs_, uploads_, uploadMs_, ms(f4, f5) + told_.shownMs, told_.shownMs, moversAdded_, moversFormMs_, moversBent_, moversBendMs_, moversDrawn_, moversListed_, moversSent_, ms(f5, f6),
                   due != cleanUpDueAt_ ? (" CLEAN-UP, next at " + std::to_string(due >> 20) + " MB").c_str() : "");
     cleanUpDueAt_ = due;
   }
   uploads_ = 0;
   uploadMs_ = 0;
-  perf_.step += ms(f0, f1);
-  perf_.other += ms(f1, f2);
-  perf_.town += ms(f2, f3);
-  perf_.world += ms(f3, f4);
-  perf_.movers += ms(f4, f5);
+  perf_.step += told_.stepMs;
+  perf_.other += told_.otherMs;
+  perf_.town += told_.townMs;
+  perf_.world += streamMs + ms(f3, f4);
+  perf_.movers += ms(f4, f5) + told_.shownMs;
+  perf_.waited += rules_.waited() * 1000;
+  rules_.forget();
   perf_.hud += ms(f5, f6);
   perf_.frame += dt * 1000;
   perf_.n++;
@@ -1354,12 +1744,23 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   if (perfAge_ >= 0.5f && perf_.n > 0) {
     const double n = perf_.n;
     char line[320];
-    std::snprintf(line, sizeof line, "%.0f fps  %.1f ms  %.2fM triangles  %ld draws\nscript %.1f  town %.1f  other %.1f  world %.1f  movers %.1f  hud %.1f ms",
+    std::snprintf(line, sizeof line, "%.0f fps  %.1f ms\n%.2fM triangles  %ld draws\nscript %.1f  town %.1f  other %.1f\nworld %.1f  movers %.1f  hud %.1f ms",
                   1000.0 / std::max(1e-3, perf_.frame / n), perf_.frame / n, perf_.triangles / n / 1e6, long(perf_.draws / n), perf_.step / n, perf_.town / n, perf_.other / n, perf_.world / n,
                   perf_.movers / n, perf_.hud / n);
     perfText_ = line;
+    // (on a core of their own: how long this one waited for them, and how long it took itself but for that)
+    if (apart_) {
+      std::snprintf(line, sizeof line, "\napart: waited %.1f of %.1f ms", perf_.waited / n, perf_.busy / n);
+      perfText_ += line;
+    }
     static int logged = 0;
-    if (++logged % 10 == 0) std::printf("perf: %s\n", line);  // every five seconds, to the card's log
+    // (a line of its own, in the log only)
+    if (logged % 10 == 9)
+      if (const std::string chip = gpu_.said(); !chip.empty()) std::printf("%s, at %dx%d\n", chip.c_str(), drawnAt_.x, drawnAt_.y);
+    if (++logged % 10 == 0) std::printf("perf: %s%s%s%s\n", perfText_.c_str(), inRoom ? "  indoors" : "", bigOpen_ ? "  map" : "", missing_ ? ("  still to come " + std::to_string(missing_) + " (" + std::to_string(missingNear_) + " near)").c_str() : "");  // every five seconds, to the card's log
+#ifdef ARDUDWY_CONSOLE
+    if (logged % 60 == 30) std::printf("memory: %s\n", memoryReport().c_str());  // (what there's least of on one)
+#endif
     perf_ = Perf{};
     perfAge_ = 0;
   }
@@ -1375,6 +1776,19 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   }
   if (!travelGoing_.empty()) drawCrossing(*text_, crossing_, width, height, uiScale_);
   if (!title) drawPerf(width, height);
+  // a map from a server: said when it's not answering (it's asked again till it does), or when ERYRI's photographs are on their way
+  serverAway_ = mapfiles::progress().trouble ? serverAway_ + dt : 0;
+  if (waiting_ > 0.3f) {
+    text_->begin(width, height);
+    if (jumpedFor_ >= 0) text_->rect(0, 0, float(width), float(height), glm::vec3(0.02f), 1);
+    writeOutlined("Loading…", width / 2.f, height * 0.5f, 20 * uiScale_ * float(height) / 720, glm::vec3(1), 0.5f);
+    text_->end();
+  }
+  if (serverAway_ > 3 || videoWaits_) {
+    text_->begin(width, height);
+    writeOutlined(serverAway_ > 3 ? "The map's server isn't answering: trying again…" : "Downloading ERYRI's textures…", width / 2.f, height * 0.12f, 15 * uiScale_ * float(height) / 720, glm::vec3(1), 0.5f);
+    text_->end();
+  }
 }
 
 std::string App::keymap() { return script_->keymap(); }
@@ -1389,7 +1803,7 @@ void App::benchView(float x, float z, float yaw, const std::string& time, const 
 void App::hud(int width, int height) {
   screenH_ = height;
   screenW_ = width;
-  const HudView h = script_->hud();
+  const HudView& h = told_.hud;
   // the corner map, top right; under it where you are, the date, the time and the weather, as the web game's
   if (uiScale_ != h.scale) {
     uiScale_ = h.scale;
@@ -1410,49 +1824,8 @@ void App::hud(int width, int height) {
     drawWay(view_.x, view_.z, 400, width - 8 * s - mapSize, 56 * s, mapSize, mapSize, true);
     drawMarks(view_.x, view_.z, 400, width - 8 * s - mapSize, 56 * s, mapSize, mapSize, true, false);
   }
-  // the bar across the top, as the web game's: Health and Sanity as bars, Police as rings, cash, and what's in your hand
-  {
-    const float fs = 15 * s, bh = 26 * s, bw = 70 * s, gap = 16 * s;
-    auto label = [&](const std::string& t) { return text_->width(t, fs); };
-    // whole pounds as they are, pence when there are any (as the web game's)
-    char cashText[32];
-    const long long pence = std::llround(h.cash * 100.0);
-    if (pence % 100 == 0) std::snprintf(cashText, sizeof cashText, "%lld", pence / 100);
-    else std::snprintf(cashText, sizeof cashText, "%.2f", pence / 100.0);
-    const std::string police = "Police", money = std::string("£") + cashText;
-    const float ringW = h.maxWanted * 12 * s;
-    const float total = label("Health") + 6 * s + bw + gap + label("Sanity") + 6 * s + bw + gap + label(police) + 6 * s + ringW + gap + label(money) + gap + label(h.weapon);
-    float bx = (width - total) / 2 - 8 * s;
-    const float by = 8 * s;
-    text_->rect(bx, by, total + 16 * s, bh, glm::vec3(0.12f, 0.13f, 0.14f), 0.8f);
-    bx += 8 * s;
-    const float ty = by + bh / 2 + fs * 0.35f;
-    auto bar = [&](const std::string& name, float v) {
-      text_->write(name, bx, ty, fs, glm::vec3(1));
-      bx += label(name) + 6 * s;
-      text_->rect(bx, by + 8 * s, bw, bh - 16 * s, glm::vec3(0.25f), 1);
-      text_->rect(bx, by + 8 * s, bw * std::clamp(v / 100.0f, 0.0f, 1.0f), bh - 16 * s, glm::vec3(1), 1);
-      bx += bw + gap;
-    };
-    bar("Health", h.health);
-    bar("Sanity", h.sanity);
-    text_->write(police, bx, ty, fs, glm::vec3(1));
-    bx += label(police) + 6 * s;
-    for (int k = 0; k < h.maxWanted; k++) {
-      const float cx = bx + k * 12 * s + 5 * s, cy = by + bh / 2;
-      const glm::vec3 c = k >= h.wanted ? glm::vec3(1) : h.violent ? glm::vec3(0.9f, 0.2f, 0.2f) : glm::vec3(0.25f, 0.55f, 1.0f);
-      text_->rect(cx - 4 * s, cy - 4 * s, 8 * s, 8 * s, c, k < h.wanted ? 1.0f : 0.0f);
-      // a ring: four thin sides
-      text_->rect(cx - 4 * s, cy - 4 * s, 8 * s, 1.2f * s, c);
-      text_->rect(cx - 4 * s, cy + 2.8f * s, 8 * s, 1.2f * s, c);
-      text_->rect(cx - 4 * s, cy - 4 * s, 1.2f * s, 8 * s, c);
-      text_->rect(cx + 2.8f * s, cy - 4 * s, 1.2f * s, 8 * s, c);
-    }
-    bx += ringW + gap;
-    text_->write(money, bx, ty, fs, glm::vec3(1));
-    bx += label(money) + gap;
-    text_->write(h.weapon, bx, ty, fs, glm::vec3(1));
-  }
+  drawStatus(h, width, s);
+  debugInfo_ = h.debugInfo;
   if (!h.speed.empty() && !bigOpen_ && !menu_.open) {
     const float k = std::min(s,width / 342.f), x = width*0.5f, y = height-78*k;
     text_->rect(x-165*k,y-51*k,330*k,102*k,glm::vec3(0.04f,0.07f,0.11f),0.86f);
@@ -1480,6 +1853,28 @@ void App::hud(int width, int height) {
     text_->write(h.flightGear,x-104*k,y+30*k,12*k,glm::vec3(1),.5f);
     text_->write(h.flightStatus,x+104*k,y+30*k,12*k,h.flightAlert ? glm::vec3(1,.53f,.39f) : glm::vec3(.55f,.87f,.76f),.5f);
   }
+  const bool instruments = !view_.flightMarks.empty();
+  if (instruments && !bigOpen_ && !menu_.open) {
+    // ERYRI's instruments, as the web game draws them (src/ui/flightCanvas.ts), first to last
+    const float k = std::min(s, width / 296.f), x = width * 0.5f, y = height - 102 * k;
+    const auto& m = view_.flightMarks;
+    for (size_t i = 0; i + 7 < m.size(); i += 8) {
+      const float *a = &m[i], ax = x + a[1] * k, ay = y + a[2] * k;
+      const int n = int(a[6]);
+      const glm::vec3 colour = glm::vec3(n >> 16 & 255, n >> 8 & 255, n & 255) / 255.f;  // (as it's seen: not for the lights)
+      if (a[0] == 0) text_->line(ax, ay, x + a[3] * k, y + a[4] * k, a[5] * k, colour, a[7]);
+      else if (a[0] == 1) text_->rect(ax, ay, a[3] * k, a[4] * k, colour, a[7]);
+      else if (a[0] == 3) text_->disc(ax, ay, a[3] * k, colour, a[7]);
+      else if (size_t(a[4]) < view_.flightWords.size()) text_->write(view_.flightWords[size_t(a[4])], ax, ay + a[3] * 0.36f * k, a[3] * k, colour, a[5], a[7]);
+    }
+  }
+  // the others' names, over their heads
+  if (!bigOpen_ && !menu_.open)
+    for (const auto& n : view_.names) {
+      const glm::vec4 p = viewProj_ * glm::vec4(n.x, n.y, n.z, 1);
+      if (p.w <= 0.1f) continue;  // (behind you)
+      writeOutlined(n.text, (p.x / p.w * 0.5f + 0.5f) * width, (0.5f - p.y / p.w * 0.5f) * height, std::clamp(16 - p.w * 0.02f, 11.f, 16.f) * s, rgb(0xffb3f0), 0.5f);
+    }
   // the crosshair (src/ui/sights.ts): strokes about the middle of the screen, or about a place in the world; a dark
   // edge under them all, then each in its colour
   if (!bigOpen_ && !menu_.open && view_.wheel.empty()) {
@@ -1531,6 +1926,7 @@ void App::hud(int width, int height) {
     text_->rect(cx - 60 * s, cy - 18 * s, 120 * s, 36 * s, glm::vec3(0.04f), 0.85f);
     text_->write(view_.wheelCurrent, cx, cy + 5 * s, 13 * s, glm::vec3(1), 0.5f);
   }
+  if (!menu_.open && !bigOpen_) drawPlayers(h, width, s);
   drawChat(width, height, s);
   // a panel of text (the timetable), bottom centre, as the web game's dialogue box
   if (!view_.panel.empty()) {
@@ -1584,9 +1980,20 @@ void App::hud(int width, int height) {
     y += 28 * s;
   }
   // driving: the speed, bottom right; and what you can do here, bottom centre
-  if (view_.driving) text_->write(std::to_string(int(std::round(view_.mph))) + " mph", x, height - 30 * s, 28 * s, glm::vec3(1), 1);
+  if (!view_.dialStrokes.empty()) {
+    // the speedometer, as the web game draws it (src/ui/speedoCanvas.ts), fuel and nitrous round its rim
+    const glm::vec2 mid(width - 100 * s, height - 100 * s);
+    auto rgb = [](float c) { const int n = int(c); return glm::vec3(n >> 16 & 255, n >> 8 & 255, n & 255) / 255.f; };
+    text_->disc(mid.x, mid.y, 84 * s, glm::vec3(0.03f, 0.043f, 0.055f), 0.62f);
+    const auto& k = view_.dialStrokes;
+    for (size_t i = 0; i + 6 < k.size(); i += 7)
+      text_->line(mid.x + k[i] * s, mid.y + k[i + 1] * s, mid.x + k[i + 2] * s, mid.y + k[i + 3] * s, k[i + 4] * s, rgb(k[i + 5]), k[i + 6]);
+    const auto& l = view_.dialLabels;
+    for (size_t i = 0; i + 4 < l.size(); i += 5)
+      text_->write(l[i] == -1 ? "mph" : l[i] == -2 ? "R" : std::to_string(int(l[i])), mid.x + l[i + 1] * s, mid.y + (l[i + 2] + l[i + 3] * 0.36f) * s, l[i + 3] * s, rgb(l[i + 4]), 0.5f);
+  } else if (view_.driving) text_->write(std::to_string(int(std::round(view_.mph))) + " mph", x, height - 30 * s, 28 * s, glm::vec3(1), 1);
   // in a vehicle, the nitrous bar over the speed: blue, glowing orange while it burns (as the web game's)
-  if (view_.nitroTank >= 0) {
+  if (view_.nitroTank >= 0 && view_.dialStrokes.empty() && !instruments) {
     const float bw = 170 * s, bh = 9 * s, bx = x - bw, by = height - 66 * s;
     const glm::vec3 fill = view_.nitroOn ? glm::vec3(1.0f, 0.55f, 0.1f) : glm::vec3(0.35f, 0.7f, 1.0f);
     text_->write("NITROUS", x, by - 6 * s, 14 * s, view_.nitroOn ? fill : glm::vec3(0.85f), 1);
@@ -1594,17 +2001,94 @@ void App::hud(int width, int height) {
     text_->rect(bx, by, bw * std::clamp(view_.nitroTank, 0.0f, 1.0f), bh, fill, 1);
   }
   // (flying, over the instruments, not on them)
-  if (!view_.hint.empty()) text_->write(view_.hint, width / 2.0f, height - (h.speed.empty() ? 30 * s : 129 * std::min(s, width / 342.f) + 16 * s), 20 * s, glm::vec3(1), 0.5f);
+  if (!view_.hint.empty() && !menu_.open) text_->write(view_.hint, width / 2.0f, height - (instruments ? 192 * std::min(s, width / 296.f) + 16 * s : h.speed.empty() ? 30 * s : 129 * std::min(s, width / 342.f) + 16 * s), 20 * s, glm::vec3(1), 0.5f);
   text_->end();
 }
 
+/** The bar across the top, as the web game's (src/ui/statusOverlay.ts): what's on it is src/ui/status.ts's. */
+void App::drawStatus(const HudView& h, int width, float s) {
+  const float fs = 13.5f * s, small = 12 * s, bh = 30 * s, bw = 92 * s, gap = 16 * s, pad = 13 * s, high = 14 * s, near = 7 * s;
+  const glm::vec3 quiet(0.68f, 0.73f, 0.77f);
+  const std::string star = "\u2605";
+  const float starW = 15 * s;
+  float total = pad * 2 + starW * h.maxWanted + gap + text_->width(h.cash, fs) + gap + text_->width(h.held, fs);
+  for (const auto& b : h.bars) total += text_->width(b.label, small) + near + bw + gap;
+  if (!h.ammo.empty()) total += near + text_->width(h.ammo, fs);
+  float x = (width - total) / 2;
+  const float y = 8 * s, mid = y + bh / 2, line = mid + fs * 0.36f;
+  text_->rect(x, y, total, bh, glm::vec3(0.04f, 0.055f, 0.07f), 0.66f);
+  statusTop_ = {x, y + bh};
+  x += pad;
+  for (const auto& b : h.bars) {
+    text_->write(b.label, x, mid + small * 0.36f, small, quiet);
+    x += text_->width(b.label, small) + near;
+    const float top = mid - high / 2, beat = b.alarm ? 0.5f + 0.5f * std::sin(caretBlink_ * 9) : 0;
+    if (b.alarm) text_->rect(x - 2 * s, top - 2 * s, bw + 4 * s, high + 4 * s, glm::vec3(1, 0.35f, 0.31f), 0.85f * beat);
+    text_->rect(x, top, bw, high, glm::mix(glm::vec3(0.19f, 0.21f, 0.23f), glm::vec3(0.5f, 0.15f, 0.13f), beat), 1);
+    text_->rect(x, top, bw * std::clamp(b.trail, 0.f, 1.f), high, glm::vec3(0.8f), 1);
+    const float full = bw * std::clamp(b.share, 0.f, 1.f);
+    text_->rect(x, top, full, high, rgb(b.colour), 1);
+    text_->rect(x, top, full, high * 0.45f, glm::vec3(1), 0.16f);
+    text_->write(b.text, x + bw / 2, mid + 4 * s, 11 * s, glm::vec3(1), 0.5f);
+    x += bw + gap;
+  }
+  for (int k = 0; k < h.maxWanted; k++) {
+    const bool lit = k < h.wanted;
+    text_->write(star, x + (k + 0.5f) * starW, mid + 5.6f * s, 16 * s, !lit ? glm::vec3(1) : h.violent ? glm::vec3(1, 0.31f, 0.27f) : glm::vec3(0.35f, 0.64f, 1), 0.5f, lit ? 1.f : 0.22f);
+  }
+  x += starW * h.maxWanted + gap;
+  text_->write(h.cash, x, line, fs, glm::vec3(0.61f, 0.89f, 0.64f));
+  x += text_->width(h.cash, fs) + gap;
+  text_->write(h.held, x, line, fs, glm::vec3(1));
+  if (!h.ammo.empty()) text_->write(h.ammo, x + text_->width(h.held, fs) + near, line, fs, quiet);
+}
+
+/** Everyone on the server, while the key's held (src/ui/playerList.ts; the web game's is src/ui/othersOverlay.ts). */
+void App::drawPlayers(const HudView& h, int width, float s) {
+  if (h.title.empty()) return;
+  const float fs = 15 * s, small = 12 * s, row = 25 * s, pad = 18 * s, gap = 26 * s;
+  std::vector<float> w(h.head.size(), 0);
+  for (size_t i = 0; i < w.size(); i++) {
+    w[i] = text_->width(h.head[i], small);
+    for (const auto& p : h.players)
+      if (i < p.cells.size()) w[i] = std::max(w[i], text_->width(p.cells[i], fs) + (i || p.note.empty() ? 0 : text_->width(p.note, 11 * s) + 24 * s));
+  }
+  float inner = text_->width(h.title, 17 * s), cols = 0;
+  for (size_t i = 0; i < w.size(); i++) cols += w[i] + (i ? gap : 0);
+  inner = std::max({inner, cols, w.empty() ? 0.f : 420 * s});
+  if (!w.empty()) w[0] += inner - cols;
+  const float bw = inner + 2 * pad, bh = 2 * pad + 17 * s + (h.players.empty() ? 0 : 12 * s + row * float(h.players.size() + 1)), x0 = (width - bw) / 2;
+  float y = 84 * s;
+  text_->rect(x0, y, bw, bh, glm::vec3(0.04f, 0.055f, 0.07f), 0.82f);
+  y += pad + 14 * s;
+  text_->write(h.title, x0 + pad, y, 17 * s);
+  y += 12 * s;
+  auto put = [&](const std::vector<std::string>& cells, float size, glm::vec3 name, glm::vec3 rest) {
+    y += row;
+    float x = x0 + pad;
+    for (size_t i = 0; i < cells.size() && i < w.size(); i++) {
+      if (i) text_->write(cells[i], x + w[i], y, size, rest, 1);
+      else text_->write(cells[i], x, y, size, name);
+      x += w[i] + gap;
+    }
+  };
+  if (!h.head.empty()) put(h.head, small, glm::vec3(0.62f, 0.69f, 0.74f), glm::vec3(0.62f, 0.69f, 0.74f));
+  for (const auto& p : h.players) {
+    put(p.cells, fs, rgb(p.you ? 0xffe25c : 0xffb3f0), p.you ? rgb(0xffe25c) : glm::vec3(1));
+    if (p.note.empty() || p.cells.empty()) continue;
+    const float nx = x0 + pad + text_->width(p.cells[0], fs) + 9 * s;
+    text_->rect(nx, y - 12 * s, text_->width(p.note, 11 * s) + 14 * s, 16 * s, glm::vec3(0.784f, 0.063f, 0.18f), 0.7f);
+    text_->write(p.note, nx + 7 * s, y, 11 * s);
+  }
+}
+
 void App::drawMenu(int width, int height) {
-  // as the web game's menu (src/ui/menu.ts): the game darkened behind a card; a title with a red
+  // as the web game's menu (src/ui/menu.ts): the game seen behind a card; a title with a red
   // rule under it; buttons in one or two columns, the highlighted one lit with a red edge; Done last
   const float s = height / 720.0f * uiScale_;
   const glm::vec3 white(0.93f, 0.95f, 0.96f), red(0.784f, 0.063f, 0.18f), muted(0.62f, 0.69f, 0.74f);
   text_->begin(width, height);
-  if (!menu_.portrait) text_->rect(0, 0, float(width), float(height), glm::vec3(0.02f, 0.03f, 0.04f), menu_.atTitle ? 0.2f : 0.7f);  // (the title's scenery shows round its pages)
+  if (!menu_.portrait) text_->rect(0, 0, float(width), float(height), glm::vec3(0.02f, 0.03f, 0.04f), menu_.atTitle ? 0.2f : 0.12f);  // (the game's in plain sight behind it: on a server it's still going on)
   const float cw = menu_.portrait ? std::min(454 * s, width * 0.46f) : std::min(720 * s, width * 0.94f);
   const float x0 = menu_.portrait ? width * 0.96f - cw : (width - cw) / 2, pad = 26 * s;
   const float bh = 44 * s, gap = 6 * s;
@@ -1675,8 +2159,9 @@ void App::drawMenu(int width, int height) {
   const float titleH = (menu_.h1 ? 30 : 21) * s + 26 * s;
   // taller than the screen: the card fills it and the items scroll, keeping the highlighted one in view
   const float fullH = pad + titleH + y + (done ? bh + 14 * s : 0) + pad * 0.8f;
-  const float cardH = std::min(fullH, height - 20 * s);
-  const float y0 = std::max(10 * s, (height - cardH) / 2);
+  const float over = menu_.atTitle ? 10 * s : std::max(10 * s, statusTop_.y + 8 * s);  // (under the bar across the top)
+  const float cardH = std::min(fullH, height - over - 10 * s);
+  const float y0 = std::max(over, (height - cardH) / 2);
   const float view = cardH - (fullH - y);  // the room the items have
   if (scrollPage_ != menu_.title) {
     scrollPage_ = menu_.title;
@@ -1722,7 +2207,7 @@ void App::drawMenu(int width, int height) {
   revealFocus_ = false;
   scroll = std::clamp(scroll, 0.f, limit);
   menuScroll_ = scroll / s;
-  text_->rect(x0, y0, cw, cardH, glm::vec3(0.055f, 0.07f, 0.086f), 0.9f);
+  text_->rect(x0, y0, cw, cardH, glm::vec3(0.055f, 0.07f, 0.086f), menu_.atTitle ? 0.9f : 0.42f);
   const float ts = (menu_.h1 ? 30 : 21) * s;
   text_->write(menu_.title, x0 + pad, y0 + pad + ts * 0.8f, ts, white);
   text_->rect(x0 + pad, y0 + pad + ts + 8 * s, 56 * s, 3 * s, red);
@@ -1977,12 +2462,15 @@ void App::drawPlaceNames(float cx, float cz, float range, float x0, float y0, fl
     if (k == "wood") return rgb(0xbfe3a4);
     return rgb(0xf2f2f2);
   };
-  std::vector<const MapPlace*> order;
-  for (const auto& p : places_) order.push_back(&p);
-  std::stable_sort(order.begin(), order.end(), [&](const MapPlace* a, const MapPlace* b) { return rank(*a) < rank(*b); });
-  for (const MapPlace* p : order) {
-    const int k = rank(*p);
-    if (range > reach(k)) continue;
+  // (only those on this piece of the map: sorting and measuring all six counties' names took 9 ms a frame)
+  std::vector<std::pair<int, const MapPlace*>> order;
+  for (const auto& p : places_) {
+    const float px = x0 + w / 2 + (p.x - cx) * scale, py = y0 + h / 2 + (p.z - cz) * scale;
+    if (px < x0 || px > x0 + w || py < y0 - 60 * s || py > y0 + h) continue;
+    if (const int k = rank(p); range <= reach(k)) order.emplace_back(k, &p);
+  }
+  std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  for (const auto& [k, p] : order) {
     const float px = x0 + w / 2 + (p->x - cx) * scale, py = y0 + h / 2 + (p->z - cz) * scale;
     const float size = (k == 0 ? 19 : k == 1 ? 16 : k == 4 ? 11 : 13) * s;
     const std::string label = (p->kind == "peak" ? std::string("\u25B2 ") : std::string()) + p->name;
@@ -2125,8 +2613,11 @@ void App::drawMarkNames(float cx, float cz, float range, float x0, float y0, flo
   for (const auto* list : {&marks_, &shopMarks_}) for (const auto& m : *list) {
     if (m.label.empty() || m.size <= 0.5f) continue;
     const float px = x0 + w / 2 + (m.x - cx) * scale, py = y0 + h / 2 + (m.z - cz) * scale;
-    const float r = std::max(1.2f, m.size * s * 0.8f), size = 12 * s, tw = text_->width(m.label, size);
-    if (px + r + 3 + tw > x0 + w || py - size < y0 || py + 4 > y0 + h || px < x0) continue;
+    const float r = std::max(1.2f, m.size * s * 0.8f), size = 12 * s;
+    // (where it is first: measuring the name of each of the whole map's 21,000 shops took 12 ms a frame)
+    if (px + r + 3 > x0 + w || py - size < y0 || py + 4 > y0 + h || px < x0) continue;
+    const float tw = text_->width(m.label, size);
+    if (px + r + 3 + tw > x0 + w) continue;
     if (!roomFor(glm::vec4(px + r + 2, py - size + 4, px + r + 5 + tw, py + 6))) continue;
     writeOutlined(m.label, px + r + 3, py + 4, size, glm::vec3(1), 0);
   }
@@ -2265,15 +2756,20 @@ void App::drawMapKey(float x0, float y0, float h, float s) {
   }
 }
 
+/** Where the large map looks: at you, or where it's been moved to, kept so that it stays on the map. */
+glm::vec2 App::bigCentre() const {
+  return map_->keptOn(bigPanned_ ? bigX_ : view_.x, bigPanned_ ? bigZ_ : view_.z, bigRange_, bigRange_ * bigMapHeight_ / std::max(1.0f, bigMapWidth_));
+}
+
 void App::drawBigMap(int width, int height) {
   // the large map, as the web game's: most of the screen, north up, with every marker and the places named
   const float s = height / 720.0f * uiScale_, pad = 30 * s;
   const float x0 = pad, y0 = pad + 24 * s, w = width - 2 * pad, h = height - 2 * pad - 24 * s;
-  const float cx = bigPanned_ ? bigX_ : view_.x, cz = bigPanned_ ? bigZ_ : view_.z;
   bigMapWidth_ = w;
   bigMapX0_ = x0;
   bigMapY0_ = y0;
   bigMapHeight_ = h;
+  const float cx = bigCentre().x, cz = bigCentre().y;
   text_->begin(width, height);
   text_->rect(0, 0, float(width), float(height), glm::vec3(0), 0.6f);
   text_->end();
@@ -2521,9 +3017,13 @@ void App::submitLine(const std::string& line) {
   const auto start = line.find_first_not_of(" \t");
   if (start == std::string::npos) return;
   if (line[start] == '/') runConsole(line.substr(start));
-  else say("You: " + line.substr(start), glm::vec3(1));
+  else {
+    say("You: " + line.substr(start), glm::vec3(1));
+    if (mail_) script_->sayToAll(line.substr(start));
+  }
 }
 
+/** Word to and from the others' games, whatever this one's doing (you're still there with the menu up). */
 void App::runConsole(const std::string& line) {
   const std::string said = script_->command(line);
   std::printf("console: %s\n", line.c_str());
@@ -2536,19 +3036,20 @@ void App::runConsole(const std::string& line) {
 void App::drawPerf(int width, int height) {
   // the stats box, top left, as the web game's: frames a second, frame time, triangles and draws, and the
   // CPU time of each part of the frame (the GPU's shows in the frame time beyond them)
-  if (perfText_.empty()) return;
+  if (perfText_.empty() || !debugInfo_) return;
   const float s = height / 720.0f * uiScale_, fs = 11 * s, line = 15 * s;
   text_->begin(width, height);
-  const size_t nl = perfText_.find('\n');
-  const std::string a = perfText_.substr(0, nl), b = nl == std::string::npos ? "" : perfText_.substr(nl + 1);
+  std::vector<std::string> lines = linesOf(perfText_);
   // and where you are, in the world's metres (x east, y up, z south), every frame
   char at[96];
   std::snprintf(at, sizeof at, "x %.1f  y %.1f  z %.1f", view_.x, view_.y, view_.z);
-  const std::string c = at;
-  const float w = std::max({text_->width(a, fs), text_->width(b, fs), text_->width(c, fs)}) + 16 * s;
-  text_->rect(8 * s, 8 * s, w, 3 * line + 10 * s, glm::vec3(0.07f, 0.08f, 0.09f), 0.75f);
-  text_->write(a, 16 * s, 8 * s + 5 * s + fs, fs, glm::vec3(1));
-  text_->write(b, 16 * s, 8 * s + 5 * s + fs + line, fs, glm::vec3(0.85f));
-  text_->write(c, 16 * s, 8 * s + 5 * s + fs + 2 * line, fs, glm::vec3(1));
+  lines.push_back(at);
+  float w = 0;
+  for (const auto& l : lines) w = std::max(w, text_->width(l, fs) + 16 * s);
+  // (under the bar across the top, where there's no room beside it)
+  const float x = 8 * s, y = x + w > statusTop_.x - 4 * s ? statusTop_.y + 6 * s : 8 * s;
+  text_->rect(x, y, w, float(lines.size()) * line + 9 * s, glm::vec3(0.04f, 0.055f, 0.07f), 0.66f);
+  for (size_t i = 0; i < lines.size(); i++)
+    text_->write(lines[i], x + 8 * s, y + 5 * s + fs + float(i) * line, fs, i == 0 || i + 1 == lines.size() ? glm::vec3(1) : glm::vec3(0.78f));
   text_->end();
 }

@@ -8,7 +8,7 @@
 
 #include <zlib.h>
 
-#include "files.h"
+#include "mapfiles.h"
 #include "gl.h"
 #include "json.hpp"
 
@@ -110,15 +110,14 @@ unsigned program(const char* vs, const char* fs) {
 MapShapes::MapShapes(const std::vector<Pack::Place>& worlds) {
   size_t cells = 0;
   for (const Pack::Place& world : worlds) {
-    std::ifstream f(filePath(world.dir + "map-shapes.json"), std::ios::binary);
-    if (!f) continue;
-    std::stringstream text;
-    text << f.rdbuf();
-    const nlohmann::json j = nlohmann::json::parse(text.str(), nullptr, false);
+    const nlohmann::json j = nlohmann::json::parse(mapfiles::read(world.dir + "map-shapes.json"), nullptr, false);
     if (j.is_discarded()) continue;
-    std::FILE* file = openFile(world.dir + j.value("file", "map-shapes.bin"), "rb");
-    if (!file) continue;
-    files_.push_back(file);
+    files_.push_back(MapFile::open(world.dir + j.value("file", "map-shapes.bin")));
+    MapFile* file = files_.back().get();
+    if (!file) {
+      files_.pop_back();
+      continue;
+    }
     size_t at = 0;
     for (const auto& l : j["levels"]) {
       if (at == levels_.size()) levels_.push_back({l["cell"].get<float>(), l["to"].get<float>(), {}});
@@ -155,7 +154,6 @@ MapShapes::~MapShapes() {
   for (unsigned p : {fill_, line_, picture_})
     if (p) glDeleteProgram(p);
   if (empty_) glDeleteVertexArrays(1, &empty_);
-  for (std::FILE* f : files_) std::fclose(f);
 }
 
 void MapShapes::letGo(Entry& e) {
@@ -164,9 +162,10 @@ void MapShapes::letGo(Entry& e) {
   glDeleteVertexArrays(1, &e.fills);
   glDeleteVertexArrays(1, &e.lines);
   e.vbo = e.fills = e.lines = 0;
+  held_--;
+  std::lock_guard<std::mutex> g(woodsLock_);
   std::vector<int16_t>().swap(e.woods);
   std::vector<int16_t>().swap(e.bare);
-  held_--;
 }
 
 // The same woodland triangles as the corner map. Never read a cell for wildlife.
@@ -176,6 +175,7 @@ bool MapShapes::wooded(float x, float z, bool bare) const {
   const int cx = int(std::floor(x/l.cell)), cz = int(std::floor(z/l.cell));
   const float u = (x/l.cell - cx - 0.5f)*16384, v = (z/l.cell - cz - 0.5f)*16384;
   const auto [first, end] = l.cells.equal_range(key(cx,cz));
+  std::lock_guard<std::mutex> g(woodsLock_);
   for (auto it=first; it!=end; ++it) {
     const auto& pts = bare ? it->second.bare : it->second.woods;
     for (size_t i=0; i+5<pts.size(); i+=6) {
@@ -191,14 +191,9 @@ bool MapShapes::wooded(float x, float z, bool bare) const {
 
 void MapShapes::read(Entry& e) {
   std::vector<uint8_t> z(e.size), b(e.raw);
-#ifdef _WIN32
-  _fseeki64(e.file, int64_t(e.at), SEEK_SET);
-#else
-  fseeko(e.file, off_t(e.at), SEEK_SET);
-#endif
   uLongf len = e.raw;
   const uint32_t head = (FILLS + LINES) * 4;
-  bool good = std::fread(z.data(), 1, z.size(), e.file) == z.size() && uncompress(b.data(), &len, z.data(), uLong(z.size())) == Z_OK && len == e.raw && e.raw >= head;
+  bool good = e.file->read(e.at, z.data(), z.size()) && uncompress(b.data(), &len, z.data(), uLong(z.size())) == Z_OK && len == e.raw && e.raw >= head;
   // (its counts come to its size, or it's damaged: nothing of it is drawn)
   if (good) {
     const uint32_t* n = reinterpret_cast<const uint32_t*>(b.data());
@@ -214,6 +209,7 @@ void MapShapes::read(Entry& e) {
   }
   if (good) {
     const auto* vertices = reinterpret_cast<const int16_t*>(b.data() + head);
+    std::lock_guard<std::mutex> g(woodsLock_);
     // Exclude sand, water and airfield pavement from nearby grass.
     if (e.fillAt[3] <= e.fillAt[6] && e.fillAt[6] <= e.fillAt[FILLS])
       e.bare.assign(vertices + 2 * e.fillAt[3], vertices + 2 * e.fillAt[6]);
@@ -328,6 +324,10 @@ unsigned MapShapes::draw(int target, float cx, float cz, float range, int w, int
     if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > READ_MS) {
       t.whole = false;
       break;
+    }
+    if (!e->file->here(e->at, e->size)) {  // (on its way from the server: drawn once it's come)
+      t.whole = false;
+      continue;
     }
     read(*e);
     cells.push_back(e);

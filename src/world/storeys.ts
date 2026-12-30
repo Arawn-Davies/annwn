@@ -1,4 +1,4 @@
-import type { Wall } from "./fitout";
+import type { Solid, Wall } from "./fitout";
 import { type Building, gardenEntrance, rectangleOf, roofOf } from "./buildings";
 
 /**
@@ -69,8 +69,8 @@ export function storeyCount(b: Building, floor0: number): number {
 
 /** A straight flight: foot centred at (x, z), climbing `run` metres along (ux, uz), `width` across (vx, vz). */
 export type Stairs = { x: number; z: number; ux: number; uz: number; vx: number; vz: number; run: number; width: number };
-/** (`walls`: the ones between its rooms, once they're built: interiors.ts) */
-export type Plan = { floor0: number; storeys: number; stairs?: Stairs; walls?: Wall[] };
+/** (`walls`: the ones between its rooms, once they're built: interiors.ts; `solids`: what stands in them, under ERYRI) */
+export type Plan = { floor0: number; storeys: number; stairs?: Stairs; walls?: Wall[]; solids?: Solid[] };
 
 function insidePoly(pts: number[], x: number, z: number): boolean {
   let c = false;

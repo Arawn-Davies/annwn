@@ -53,7 +53,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: annwn-nro
-          path: ports/switch/out/ardudwy.nro
+          path: |
+            ports/switch/out/ardudwy.nro
+            ports/switch/out/launcher.nro
           if-no-files-found: error
 
   desktop:

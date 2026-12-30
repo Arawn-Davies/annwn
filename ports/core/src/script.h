@@ -9,9 +9,13 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
+#include "channel.h"
+#include "moverwalk.h"
+#include "people.h"
 #include "tailor.h"
 
 
@@ -53,11 +57,27 @@ struct HudView {
   float scale = 1, pitch = 0, roll = 0;
   std::string speed, altitude, heading, climb, flightGear, flightMode, flightStatus;
   bool flightAlert = false;
-  float health = 100, sanity = 100;
+  /** The bars across the top (src/ui/status.ts): how full, and how full it's shown to have just been, 0 to 1. */
+  struct Bar {
+    std::string label, text;
+    float share = 1, trail = 1;
+    unsigned colour = 0;
+    bool alarm = false;  // little left: it flashes
+  };
+  std::vector<Bar> bars;
+  bool debugInfo = true;  // the box of figures in the corner
+  /** Everyone on the server, while its key's held (src/ui/playerList.ts); `title` empty: it isn't. */
+  struct Player {
+    std::vector<std::string> cells;
+    std::string note;
+    bool you = false;
+  };
+  std::string title;
+  std::vector<std::string> head;
+  std::vector<Player> players;
   int wanted = 0, maxWanted = 5;
   bool violent = false;  // the stars red, not blue
-  double cash = 0;  // pounds and pence (as an int, a £4.20 pint left £95 showing for £95.80)
-  std::string weapon, word, cause;
+  std::string cash, held, ammo, word, cause;
   std::string waypoint;  // "Waypoint 1.2 km" (empty: none set), under the place name
 };
 
@@ -104,7 +124,15 @@ struct View {
   bool driving = false, flying = false;
   float mph = 0;
   std::vector<float> treeFalls, paneHits, fallen, waste;
+  struct Name {
+    std::string text;
+    float x, y, z;
+  };
+  std::vector<Name> names;   // the others playing, and where each name goes
   std::vector<float> sight;  // the crosshair's strokes (src/ui/sights.ts), nine numbers each
+  std::vector<float> dialStrokes, dialLabels;  // driving, the speedometer (src/ui/speedo.ts): seven numbers a stroke, five a label
+  std::vector<float> flightMarks;        // flying with ERYRI on, the instruments (src/ui/flightHud.ts): eight numbers a mark
+  std::vector<std::string> flightWords;  // and the words among them
   bool headlights = false;
   float beamYaw = 0, beamPitch = 0;
   float nitroTank = -1;  // in a vehicle, its nitrous (0 to 1; -1 on foot)
@@ -150,17 +178,27 @@ class Script {
   void saveGame();
   /** True once after the menu's "Command console": ask for a line. */
   bool wantsConsole();
+  /** Whether the game goes on with its menu up: on a server it does. */
+  bool carriesOn();
   /** What's sounding now, for the mixer (mixer.h VoiceAsked, one after another). Call it every frame, `paused` with
    * the menu up; `away`: another window's in front. */
   std::vector<float> soundFrame(float dt, bool paused, bool away);
   /** Run a console line: what it says back (lines split by '\n'). */
   std::string command(const std::string& line);
+  /** Playing with others (src/shared/together.ts): what to send their server now, if anything; what it answered; a line
+   * said to them all; and lines for the chat since last asked, each in its colour. */
+  std::string toOthers(float dt);
+  void othersSaid(int status, const std::string& text);
+  void sayToAll(const std::string& line);
+  std::vector<std::pair<std::string, unsigned>> newLines();
   /** The chat's Tab (`back`: with Shift): the line with its last word finished, the next that fits each time. */
   std::string chatTab(const std::string& line, bool back);
   /** What fits the line as it's typed: which is in it (or -1), a note, and the words, a line each (port.ts chatOffers). */
   std::string chatOffers(const std::string& line);
   void chatTyping();
   ~Script();
+  /** Told before it's used from another thread than the last (apart.h): how deep it may go is measured from there. */
+  void onThisThread();
   Script(const Script&) = delete;
   Script& operator=(const Script&) = delete;
 
@@ -187,9 +225,12 @@ class Script {
   struct Joined {
     float x = 0, z = 0;
     std::string text;
+    bool island = false;  // (its names are its own, whatever sea it stands in)
   };
   /** The counties joined on (JSON [{region, x, z}]), told before a game's loaded. */
   void setJoins(const std::string& json);
+  /** Where the worlds' ground is (Pack::landRuns), told before the places are asked for: none under the sea are named. */
+  void setLand(const std::vector<int>& runs, float tileSize);
   std::string joined(const std::string& kind, const std::string& text, const std::vector<Joined>& others);
   void dropSector(const std::string& key);
   void relayerSectors(float tileSize);
@@ -197,20 +238,26 @@ class Script {
   bool sectorWork(double ms);
   /** Indoors, the room's box the ground isn't drawn in (cx, cz, ux, uz, hu, hv, floor); false outdoors. */
   bool groundCut(float out[7]);
+  /** And its light, seen from (x, y, z), as the shader takes it (src/world/roomLight.ts); empty outdoors. */
+  std::vector<float> roomLight(float x, float y, float z);
   /** Going to another region (flown past this one's edge): what you carry (its "to" the region), once; else "". */
   std::string travelPending();
   /** The renderer chosen in the menu (port.ts nativeVideo): ERYRI or not, and its texture quality (1, 2 or 4). */
   struct FarReach {
+    bool clouds = true;  // ERYRI's with depth to them, not painted flat
     bool everything = false;  // nothing cut back for the frame rate, or in the air
     float wide = 1, blocks = 1;  // times the usual range: trees and roads; the buildings' plain blocks
   };
-  void nativeVideo(bool& eryri, int& textures, float& distance, FarReach& reach);
+  void nativeVideo(bool& eryri, int& textures, float& distance, int& fps, FarReach& reach);
   /** ERYRI couldn't start (`reason`): the menu's back on Classic, kept, and the player told. */
   void nativeEryriFailed(const std::string& reason);
   /** Arriving from another region: what was carried taken up, you on approach; false if it wasn't for here. */
   bool arrive(const std::string& text);
   /** Bytes the script's heap has from malloc just now. */
   size_t heapBytes() const;
+  /** The start is on (seconds at a time in the rules, making the town and the people): the window's kept alive meanwhile
+   * (mapfiles::stillWaiting). Off once playing. */
+  void starting(bool on);
   /** No whole clean-up of the heap until it's this many bytes: one stops the game for a sixth of a second. */
   void cleanUpAt(size_t bytes);
   /** The heap size its next whole clean-up is due at, in bytes: it moves each time one has been done. */
@@ -278,9 +325,33 @@ class Script {
   };
   /** The movers seen from the camera at (camX, camZ): those too far off to see are left out. */
   /** `removed`: shapes no longer in the scene, to free. */
-  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX = 0, float camZ = 0, std::vector<int>* removed = nullptr, std::vector<MoverSkin>* skins = nullptr);
+  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX = 0, float camZ = 0, std::vector<int>* removed = nullptr, std::vector<MoverSkin>* skins = nullptr, float* turf = nullptr);
 
-  HudView hud();
+  /** The crowd (throng.h): new shapes, each with its look (and what each point takes the colour of, as its code); each look's strides
+   * as they're made, as rows of a texture; where anybody thrown has their bones, when that's changed; and who's where. */
+  struct ThrongDraw {
+    int id;
+    std::vector<float> matrices, poses, cloth;
+  };
+  struct ThrongFrame {
+    int bones = 0;
+    struct Shape {
+      int look, level;  // (as people::Crowd has them)
+      MoverShape shape;
+    };
+    std::vector<Shape> added;
+    struct Strides {
+      int look;
+      std::vector<float> rows;
+    };
+    std::vector<Strides> strides;
+    std::vector<float> moving;
+    std::vector<ThrongDraw> draws;
+    bool hidden = false;  // nobody's to be drawn (you're choosing your clothes)
+  };
+  ThrongFrame throngFrame();
+
+  HudView hud(float dt);
   /** The maps' markers (the web game's, ui/mapMarkers.ts). */
   struct Mark {
     float x, z, size;
@@ -288,6 +359,8 @@ class Script {
     std::string shape, label;
   };
   std::vector<Mark> mapMarks();
+  /** Only what's near enough to (x, z) to be on the corner map. */
+  std::vector<Mark> mapMarks(float x, float z);
   /** The whole map's shops, for the large map (src/world/shopList.ts). */
   std::vector<Mark> shopMarks();
   /** The large map's key (src/ui/mapKey.ts): the row picked out, the one last gone to, and its rows. */
@@ -379,13 +452,23 @@ class Script {
   std::unordered_map<std::string, uint32_t> coverColours();
 
   std::function<float(float, float)> floorAt;
+  /** The people near you, walked and drawn here for the rules (people.h): how their strides are, and who's where this frame. */
+  people::Strides strides{};
+  people::Crowd crowd;
+  /** All that moves, placed and noted for drawing. */
+  MoverWalk walked;
+  struct Names;
+  const Names& names() const;
   /** The highest road, path or pavement being drawn at a place, between two heights (NaN: none there). */
   std::function<float(float, float, float, float)> drawnTop;
   /** Makes the clothes of the people you pass, if the host has a thread for it (the script makes them itself otherwise). */
   std::unique_ptr<Tailor> tailor;
   std::function<bool(float, float, bool)> wooded;
+  /** Whether it's a field: 1, 0, or -1 where the ground isn't known yet. */
+  std::function<int(float, float)> field;
 
  private:
   struct Impl;  // the QuickJS runtime and values, kept out of this header
   Impl* impl_ = nullptr;
+  std::thread::id thread_ = std::this_thread::get_id();
 };

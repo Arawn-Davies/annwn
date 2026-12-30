@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { SectorSet, sectorsWanted } from "./sectors";
+import { SectorSet, sectorsWanted, squaresIn } from "./sectors";
 
 const SIZE = 4096;
 // a strip of sectors along x: (0..9, 0)
@@ -63,4 +63,18 @@ test("the sector you're in is read first, then the nearest", () => {
   const { fetch } = new SectorSet(SIZE, LIST, SIZE * 2).update(SIZE * 5.2, SIZE / 2);
   expect(fetch[0]).toEqual([5, 0]);
   expect(fetch.map(([x]) => x)).toEqual([5, 4, 6, 3, 7]);
+});
+
+test("the ground round a place is in only once every square its circle touches is", () => {
+  const got = new Set(["0_0", "1_0"]), held = squaresIn(1000, (i, j) => got.has(`${i}_${j}`));
+  expect(held(500, 500, 0)).toBe(true);
+  expect(held(900, 500, 400)).toBe(true);
+  expect(held(900, 700, 400)).toBe(false); // (the square south of it)
+  expect(held(1990, 500, 9)).toBe(true);
+  expect(held(1990, 500, 11)).toBe(false);
+  expect(held(-900, -900, 1000)).toBe(false);
+  // (the corner square's in its box, not in its circle)
+  got.add("0_1");
+  expect(held(900, 900, 140)).toBe(true);
+  expect(held(900, 900, 142)).toBe(false);
 });

@@ -4,6 +4,9 @@
 //
 //   ardudwy [--world DIR/] [--logic FILE] [--lang en|cy] [--at X Z] [--time HH:MM] [--shot OUT.ppm [--frames N]] [--size WxH]
 //           [--press plus,down,a,...]   (buttons pressed one by one, for checking the menu in a shot)
+//           [--server FILE]   (play from a server: its address on the FILE's first line, your key on its second; else
+//           server.txt beside the program or the launcher that started it (ports/launcher), or a friend's copy's own:
+//           core/src/onefile.h. On the Switch, the card's folder)
 //           [--title]   (start at the title even so: --at, --shot, --bench and --command go straight into the game)
 #include <SDL.h>
 
@@ -29,8 +32,20 @@
 #endif
 
 #include "app.h"
+#ifdef ARDUDWY_CONSOLE
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+
+#include "../launcher/builds.h"
+#include "../launcher/publickey.h"
+#include "net.h"
+#endif
 #include "gl.h"
 #include "json.hpp"
+#include "mapfiles.h"
+#include "onefile.h"
+#include "pace.h"
 #include "splash.h"
 #include "text.h"
 
@@ -83,18 +98,31 @@ static bool numberArg(const char* flag, const char* text, float& out) {
 #ifdef __SWITCH__
 #include <switch.h>
 #include <sys/stat.h>
-static const char* WORLD_DIR = "sdmc:/switch/ardudwy/world/";
+static const std::string CARD = "sdmc:/switch/ardudwy/";
+static const std::string WORLD_DIR = CARD + "world/";
 static const char* LOGIC_FILE = "romfs:/logic.js";
 static const char* LOGO_FILE = "romfs:/logo.png";
 static const char* FONT_FILE = "romfs:/DejaVuSans-Bold.ttf";
+static const char* GOODS_FILE = "romfs:/goods.jpg";
 static const char* SOUND_DIR = "romfs:/sounds/";
 static const char* BENCH_VIEWS = "romfs:/views.json";
 #else
 #include <filesystem>
 // A desktop's data: beside the app (its folder; on macOS, the bundle's Resources), or,
 // a build in the repo, where the build leaves it. The first that's there.
+/** The folder the launcher that started this is in (ports/launcher), or "": the maps and server.txt may be there. */
+static std::string besideLauncher() {
+#ifdef _WIN32
+  const wchar_t* there = _wgetenv(L"ANNWN_BESIDE");
+  return there ? std::filesystem::path(there).u8string() : std::string();
+#else
+  const char* there = std::getenv("ANNWN_BESIDE");
+  return there ? there : "";
+#endif
+}
 static std::vector<std::string> dataPlaces(const std::string& name, const char* inRepo) {
   std::vector<std::string> out;
+  if (const std::string there = besideLauncher(); !there.empty() && name.rfind("world", 0) == 0) out.push_back(there + name);
   if (char* base = SDL_GetBasePath()) {
     const std::string b = base;
     SDL_free(base);
@@ -113,6 +141,8 @@ static std::vector<std::string> dataPlaces(const std::string& name, const char* 
   return out;
 }
 static std::string dataPath(const std::string& name, const char* inRepo) {
+  static const bool one = onefile::open(onefile::program());  // (the game in one file: what it reads is inside it)
+  if (one && onefile::has(name.back() == '/' ? name + "sounds.json" : name)) return "own:/" + name;
   for (const auto& p : dataPlaces(name, inRepo))
     if (std::filesystem::exists(filePath(p))) return p;
   return inRepo;
@@ -121,18 +151,91 @@ static const std::string WORLD_DIR = dataPath("world/", "ports/build/world/");  
 static const std::string LOGIC_FILE = dataPath("logic.js", "ports/build/logic.js");
 static const std::string LOGO_FILE = dataPath("logo.png", "public/logo.png");
 static const std::string FONT_FILE = dataPath("DejaVuSans-Bold.ttf", "ports/core/assets/DejaVuSans-Bold.ttf");
+static const std::string GOODS_FILE = dataPath("goods.jpg", "public/goods.jpg");  // scripts/goods.ts
 static const std::string SOUND_DIR = dataPath("sounds/", "ports/build/sounds/");  // ports/core/js/sounds.ts
 static const std::string BENCH_VIEWS = dataPath("views.json", "ports/views.json");  // the reference views
 #endif
 
 namespace {
 
-std::string readText(const std::string& path) {
-  std::ifstream f(filePath(path), std::ios::binary);
-  std::stringstream ss;
-  ss << f.rdbuf();
-  return ss.str();
+std::string readText(const std::string& path) { return mapfiles::read(path); }
+
+/** What's stopped the game, said on the screen: a program started from Finder, Explorer or the Homebrew Menu has nowhere
+ * else to say it. */
+void sayProblem(const std::string& what, SDL_Window* win = nullptr) {
+#ifdef __SWITCH__
+  (void)win;
+  ErrorApplicationConfig said;
+  if (R_SUCCEEDED(errorApplicationCreate(&said, what.c_str(), nullptr))) errorApplicationShow(&said);
+#else
+  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", what.c_str(), win);
+#endif
 }
+
+#ifdef __SWITCH__
+/** The console's processor at its loading speed for as long as this is held (its graphics are slowed meanwhile). */
+struct LoadingSpeed {
+  LoadingSpeed() { appletSetCpuBoostMode(ApmCpuBoostMode_FastLoad); }
+  ~LoadingSpeed() { appletSetCpuBoostMode(ApmCpuBoostMode_Normal); }
+};
+/** Its network, for a map on a server and playing with others. (Each thread that's asking holds one of the sockets'
+ * sessions while it waits: the usual three would have the rest standing in line.) */
+struct Online {
+  Online() {
+    SocketInitConfig how = *socketGetDefaultInitConfig();
+    how.num_bsd_sessions = 6;
+    if (R_FAILED(socketInitialize(&how))) socketInitializeDefault();
+    sslInitialize(4);  // (as many as there are)
+    nifmInitialize(NifmServiceType_User);
+  }
+  ~Online() {
+    net::hangUp();
+    nifmExit();
+    sslExit();
+    socketExit();
+  }
+  static bool connected() {
+    NifmInternetConnectionType type;
+    u32 strength = 0;
+    NifmInternetConnectionStatus status;
+    return R_SUCCEEDED(nifmGetInternetConnectionStatus(&type, &strength, &status)) && status == NifmInternetConnectionStatus_Connected;
+  }
+};
+std::string keepDir() { return CARD + "map/"; }
+const std::string LAUNCHER = CARD + "ardudwy.nro";
+#else
+struct LoadingSpeed {
+  LoadingSpeed() {}
+};
+/** Where what's come from a server is kept: the system's own place for what can be fetched again. */
+std::string keepDir() {
+  const auto env = [](const char* name) {
+    const char* v = std::getenv(name);
+    return std::string(v ? v : "");
+  };
+  if (const std::string given = env("ARDUDWY_KEEP"); !given.empty()) return given;  // (a check's own)
+#ifdef _WIN32
+  const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
+  return (local ? std::filesystem::path(local) : std::filesystem::temp_directory_path()).generic_u8string() + "/Annwn/map/";
+#elif defined(__APPLE__)
+  return env("HOME") + "/Library/Caches/Annwn/map/";
+#else
+  return (env("XDG_CACHE_HOME").empty() ? env("HOME") + "/.cache" : env("XDG_CACHE_HOME")) + "/annwn/map/";
+#endif
+}
+
+/** As much as may be kept there: 6 GB, or less on a disk without much left (half of what's free). */
+uint64_t keepMost(const std::string& dir) {
+  std::error_code no;
+  uint64_t held = 0;
+  std::filesystem::create_directories(filePath(dir), no);
+  for (const auto& e : std::filesystem::recursive_directory_iterator(filePath(dir), no))
+    if (e.is_regular_file(no)) held += e.file_size(no);
+  const auto space = std::filesystem::space(filePath(dir), no);
+  const uint64_t most = uint64_t(6) << 30;
+  return no ? most : std::min(most, held + uint64_t(space.available) / 2);
+}
+#endif
 
 /**
  * A face button by the label on it. SDL names them by position on an Xbox pad (A at the bottom), but a
@@ -162,6 +265,57 @@ float axis(SDL_GameController* pad, SDL_GameControllerAxis a) {
   return v;  // (the dead zone is the shared settings', applied by the logic bundle)
 }
 
+#ifdef __SWITCH__
+/** The last of what's been printed, kept in memory as well as on the card: a debugger can read it while the game's played
+ * (it goes round: logAt is how much there's been in all). */
+__attribute__((used)) char logKept[1 << 16];  // (nothing here reads it: it'd be left out of the program)
+__attribute__((used)) size_t logAt = 0;
+static ssize_t (*toCard)(struct _reent*, void*, const char*, size_t) = nullptr;
+static ssize_t keepLog(struct _reent* r, void* card, const char* s, size_t n) {
+  for (size_t k = 0; k < n; k++) logKept[(logAt + k) % sizeof logKept] = s[k];
+  logAt += n;
+  return toCard(r, card, s, n);
+}
+#endif
+
+#ifdef ARDUDWY_CONSOLE
+/** While the game's played: asks the server, a few times a minute, for a newer build that says to start again for it
+ * (server/release.ts … restart). Only for a build the launcher started: it's the launcher that fetches the new one. */
+class NewBuild {
+ public:
+  NewBuild(std::string file, std::string dir, std::string server, std::string key) {
+    const uint64_t running = builds::numberIn(file);
+    if (!running || server.empty()) return;
+    asker_ = Worker(Work::Fetch, [this, running, shelf = builds::Shelf{std::move(dir), "switch", ".nro", PUBLIC_KEY}, server = std::move(server), key = std::move(key)] {
+      std::unique_lock<std::mutex> g(lock_);
+      while (!changed_.wait_for(g, std::chrono::seconds(10), [&] { return over_; })) {
+        g.unlock();
+        const uint64_t n = builds::again(shelf, server, key, running);
+        g.lock();
+        if (n) return void(come_ = true);
+      }
+    });
+  }
+  /** (Whatever's being asked is given up: net::stop.) */
+  ~NewBuild() {
+    {
+      std::lock_guard<std::mutex> g(lock_);
+      over_ = true;
+    }
+    changed_.notify_all();
+    asker_.join();
+  }
+  bool come() const { return come_; }
+
+ private:
+  std::mutex lock_;
+  std::condition_variable changed_;
+  bool over_ = false;
+  std::atomic<bool> come_{false};
+  Worker asker_;
+};
+#endif
+
 #if !defined(__SWITCH__) && !defined(_WIN32)
 /** Set by SIGUSR1: the running game writes its next frame to its save folder (frame.ppm, and frame.txt for where). */
 volatile std::sig_atomic_t frameWanted = 0;
@@ -185,7 +339,7 @@ SDL_Scancode scancodeOf(const std::string& code) {
   static const std::vector<std::pair<const char*, SDL_Scancode>> named = {
       {"Space", SDL_SCANCODE_SPACE}, {"Escape", SDL_SCANCODE_ESCAPE}, {"ShiftLeft", SDL_SCANCODE_LSHIFT}, {"ShiftRight", SDL_SCANCODE_RSHIFT},
       {"ArrowUp", SDL_SCANCODE_UP}, {"ArrowDown", SDL_SCANCODE_DOWN}, {"ArrowLeft", SDL_SCANCODE_LEFT}, {"ArrowRight", SDL_SCANCODE_RIGHT},
-      {"Equal", SDL_SCANCODE_EQUALS}, {"Minus", SDL_SCANCODE_MINUS}, {"Backquote", SDL_SCANCODE_GRAVE}, {"Slash", SDL_SCANCODE_SLASH}, {"Enter", SDL_SCANCODE_RETURN}, {"Tab", SDL_SCANCODE_TAB}};
+      {"Equal", SDL_SCANCODE_EQUALS}, {"Minus", SDL_SCANCODE_MINUS}, {"Backquote", SDL_SCANCODE_GRAVE}, {"Slash", SDL_SCANCODE_SLASH}, {"Enter", SDL_SCANCODE_RETURN}, {"Tab", SDL_SCANCODE_TAB}, {"F3", SDL_SCANCODE_F3}};
   for (const auto& [name, sc] : named)
     if (code == name) return sc;
   return SDL_SCANCODE_UNKNOWN;
@@ -285,10 +439,24 @@ int main(int argc, char** argv) {
 #ifdef __SWITCH__
   romfsInit();
   // everything printed goes to a log on the card (the Switch has no console), so a failure says why
+  // (the one before's kept beside it: how it ended is the last thing in it)
+  constexpr const char* BEFORE = "sdmc:/switch/ardudwy/ardudwy-before.log";
+  std::remove(BEFORE);
+  std::rename("sdmc:/switch/ardudwy/ardudwy.log", BEFORE);
   std::freopen("sdmc:/switch/ardudwy/ardudwy.log", "w", stdout);
   std::freopen("sdmc:/switch/ardudwy/ardudwy.log", "a", stderr);
   setvbuf(stdout, nullptr, _IOLBF, 0);
   setvbuf(stderr, nullptr, _IONBF, 0);
+  toCard = stdout->_write, stdout->_write = keepLog;
+  if (std::ifstream was(BEFORE, std::ios::binary | std::ios::ate); was) {
+    // (how it started and how it ended)
+    const std::streamoff size = was.tellg();
+    std::string line;
+    was.seekg(0);
+    while (was.tellg() < 8000 && std::getline(was, line)) std::printf("before: %s\n", line.c_str());
+    if (const std::streamoff at = was.tellg(); at >= 0 && at < size - 3000) was.seekg(size - 3000), std::getline(was, line), std::puts("before: ...");
+    while (std::getline(was, line)) std::printf("before: %s\n", line.c_str());
+  }
   {
     u64 total = 0, used = 0;
     svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
@@ -301,25 +469,27 @@ int main(int argc, char** argv) {
   AppConfig cfg;
   cfg.worldDir = WORLD_DIR;
   cfg.fontFile = FONT_FILE;
-#ifndef __SWITCH__
+  cfg.goodsFile = GOODS_FILE;
   cfg.tailor = true;
-#endif
 #ifdef __SWITCH__
+  const Online network;
   mkdir("sdmc:/switch/ardudwy/save", 0777);
   cfg.saveDir = "sdmc:/switch/ardudwy/save/";  // kept on the card, beside the world
   // the console's line, typed on the Switch's own keyboard
   cfg.askText = [](const std::string& header) -> std::string {
     SwkbdConfig kbd;
-    char out[256] = {0};
+    char out[801] = {0};  // (a letter can be four bytes)
     if (R_FAILED(swkbdCreate(&kbd, 0))) return "";
     swkbdConfigMakePresetDefault(&kbd);
     swkbdConfigSetHeaderText(&kbd, header.c_str());
-    swkbdConfigSetGuideText(&kbd, "tp barmouth · give all · spawn plane · time 21:00");
+    swkbdConfigSetGuideText(&kbd, "Say something, or /tp barmouth · /give all · /spawn plane · /time 21:00");
+    swkbdConfigSetStringLenMax(&kbd, 200);
     const Result rc = swkbdShow(&kbd, out, sizeof out);
     swkbdClose(&kbd);
     return R_SUCCEEDED(rc) ? std::string(out) : std::string();
   };
 #endif
+  std::string serverFile;
   std::string logic = LOGIC_FILE, shot, splashShot, presses, bench, benchOut = "bench.csv";
   bool retina = false;  // (the bench at the screen's full sharpness, not the size asked for)
   bool sizeGiven = false;
@@ -332,6 +502,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (a == "--world" && k + 1 < argc) cfg.worldDir = argv[++k];
+    else if (a == "--server" && k + 1 < argc) serverFile = argv[++k];
     else if (a == "--region" && k + 1 < argc) cfg.region = argv[++k];  // (its world baked by ports/bake.sh --region)
     else if (a == "--logic" && k + 1 < argc) logic = argv[++k];
     else if (a == "--lang" && k + 1 < argc) {
@@ -369,10 +540,7 @@ int main(int argc, char** argv) {
   cfg.logicSource = readText(logic);
   if (cfg.logicSource.empty()) {
     std::fprintf(stderr, "can't read %s\n", logic.c_str());
-#ifndef __SWITCH__
-    if (shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr)
-      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", ("Annwn can't read its rules (" + logic + "): the download is incomplete.").c_str(), nullptr);
-#endif
+    if (shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr) sayProblem("Annwn can't read its rules (" + logic + "): the download is incomplete.");
     return 1;
   }
 
@@ -389,6 +557,64 @@ int main(int argc, char** argv) {
       SDL_free(pref);
     }
 #endif
+  // the map from a server: whose address and key are in this copy, or in a file
+  const struct Leaving {
+    ~Leaving() { mapfiles::leave(); }
+  } leaving;
+  const std::string home = cfg.worldDir;  // (the map this copy comes with, if there's no server)
+  bool online = false;
+  bool beside = false;  // (the server's only in a file put beside a game that has the maps: they're played from there, and it's for playing with others)
+  if (cfg.worldDir == WORLD_DIR) {
+#ifdef __SWITCH__
+    if (argc > 0) onefile::open(argv[0]);  // (a friend's copy has whose it is after its end)
+    mapfiles::Server server{onefile::server(), onefile::key(), keepDir()};
+    if (serverFile.empty() && server.url.empty() && mapfiles::there(CARD + "server.txt")) serverFile = CARD + "server.txt", beside = mapfiles::there(cfg.worldDir + "pack.json");
+#else
+    mapfiles::Server server{onefile::server(), onefile::key(), keepDir()};
+    if (const std::string there = besideLauncher(); !there.empty() && serverFile.empty() && server.url.empty() && mapfiles::there(there + "server.txt"))
+      serverFile = there + "server.txt", beside = mapfiles::there(cfg.worldDir + "pack.json");
+    if (serverFile.empty() && server.url.empty())
+      if (char* base = SDL_GetBasePath()) {
+        // a friend's copy of the Mac app has them here: the one kind of file an app's signature leaves out, so its being
+        // put there (server/annwn.ts) doesn't break the app
+        const auto own = nlohmann::json::parse(readText(std::string(base) + "friend.lproj/locversion.plist"), nullptr, false);
+        if (own.is_object()) server.url = own.value("server", std::string()), server.key = own.value("key", std::string());
+        else if (mapfiles::there(std::string(base) + "server.txt")) serverFile = std::string(base) + "server.txt", beside = mapfiles::there(cfg.worldDir + "pack.json");
+        SDL_free(base);
+      }
+#endif
+    if (!serverFile.empty()) {
+      std::istringstream lines(readText(serverFile));
+      lines >> server.url >> server.key;
+    }
+    if (!server.url.empty()) {
+      if (server.url.back() != '/') server.url += '/';
+#ifdef ARDUDWY_CONSOLE
+      server.listed = true;
+      server.most = uint64_t(4) << 30;
+      server.piece = 256 * 1024;  // (fewer files on the card)
+      server.askers = 3;          // (its https answers four at once: one's left for word of the others)
+#else
+      server.most = keepMost(server.keep);
+#endif
+      cfg.serverUrl = server.url;
+      cfg.serverKey = server.key;
+      if (!beside) try {
+        mapfiles::join(server);
+        cfg.worldDir = server.url + "map/world/";
+        online = true;
+      } catch (const std::exception& e) {
+        std::string said = e.what();
+#ifdef __SWITCH__
+        if (!Online::connected()) said = "This Switch isn't connected to the internet, and Annwn's map comes from its server.";
+#endif
+        std::fprintf(stderr, "server: %s\n", said.c_str());
+        if (shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr) sayProblem(said);
+        return 1;
+      }
+    }
+  }
+  const bool usual = online || home == WORLD_DIR;  // (not one given with --world)
   // a region's world, beside the one played
   auto worldFor = [&](const std::string& region) {
     if (region == (cfg.region.empty() ? "gogledd-cymru" : cfg.region)) return cfg.worldDir;
@@ -404,28 +630,47 @@ int main(int argc, char** argv) {
     return std::any_of(joins.begin(), joins.end(), [&](const nlohmann::json& j) { return j.value("region", std::string()) == region; });
   };
   // the region the game was left in (src/region/active.ts REGION_KEY, kept with the save), unless one's asked for
-  if (cfg.region.empty() && cfg.worldDir == WORLD_DIR && std::isnan(cfg.startX) && !cfg.saveDir.empty()) {
-    const std::string left = readText(cfg.saveDir + "ardudwy-region.json");
-    if (left == "leicestershire" && !joinedOn(left)) {
-      if (auto* index = openFile(worldFor(left) + "pack.json", "rb")) {
-        std::fclose(index);
+  if (cfg.region.empty() && usual && std::isnan(cfg.startX) && !cfg.saveDir.empty()) {
+    std::string left = readText(cfg.saveDir + "ardudwy-region.json");
+    if (left == "afallon") left = "avalon";  // (its name before: src/region/active.ts nowCalled)
+    if ((left == "leicestershire" || left == "avalon") && !joinedOn(left)) {
+      if (mapfiles::there(worldFor(left) + "pack.json")) {
         cfg.worldDir = worldFor(left);
         cfg.region = left;
       }
     }
   }
+  // the game that comes with Avalon alone (no download of the whole map): it's what opens
+  if (cfg.region.empty() && usual) {
+    const auto there = [](const std::string& dir) { return mapfiles::there(dir + "pack.json"); };
+    std::string alone = worldFor("avalon");
 #ifndef __SWITCH__
+    if (!there(alone)) alone = dataPath("world-avalon/", "ports/build/world-avalon/");  // (with no map found, it's not known beside what)
+#endif
+    if (!there(cfg.worldDir) && there(alone)) {
+      cfg.worldDir = alone;
+      cfg.region = "avalon";
+    }
+  }
+#ifdef __SWITCH__
+  if (!mapfiles::there(cfg.worldDir + "pack.json")) {
+    const std::string said = "Annwn has no map. Put server.txt, from whoever runs the server, in the switch/ardudwy folder of the SD card (or a map in switch/ardudwy/world).";
+    std::fprintf(stderr, "%s\n", said.c_str());
+    sayProblem(said);
+    return 1;
+  }
+#else
   // problems before the game starts are said in a box too (a program started from Finder or Explorer has no
   // console to read), unless it's a check run (a shot, the bench) or a build machine (ARDUDWY_NO_DIALOG)
   const bool dialogs = shot.empty() && bench.empty() && std::getenv("ARDUDWY_NO_DIALOG") == nullptr;
   // no world, no game: say where it looked
-  if (!std::filesystem::exists(filePath(cfg.worldDir + "pack.json"))) {
+  if (!mapfiles::there(cfg.worldDir + "pack.json")) {
     std::string looked;
     for (const auto& p : dataPlaces("world/", "ports/build/world/")) looked += "\n  " + p;
     if (cfg.worldDir != WORLD_DIR) looked += "\n  " + cfg.worldDir;
     const std::string said = "Annwn can't find its world (looked in:" + looked + "\n). Download the full zip from the share.";
     std::fprintf(stderr, "%s\n", said.c_str());
-    if (dialogs) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", said.c_str(), nullptr);
+    if (dialogs) sayProblem(said);
     return 1;
   }
 #endif
@@ -453,14 +698,15 @@ int main(int argc, char** argv) {
   SDL_LogSetPriority(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_WARN);
 #endif
   // a hidden check run (below) on a Mac: a background app, never brought to the front, nor in the Dock
-  if (!shot.empty() || (!bench.empty() && std::getenv("ARDUDWY_HIDDEN") != nullptr)) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
+  const bool hidden = !shot.empty() || std::getenv("ARDUDWY_HIDDEN") != nullptr;  // (a check: no window, no sound)
+  if (hidden) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
     std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
     return 1;
   }
   // the sound (silent, not stopped, if there's no audio); a check run makes none, unless it's told where
   // (SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=...: kept in a file, to look at)
-  if (!shot.empty() || (!bench.empty() && std::getenv("ARDUDWY_HIDDEN") != nullptr)) SDL_setenv("SDL_AUDIODRIVER", "dummy", 0);
+  if (hidden) SDL_setenv("SDL_AUDIODRIVER", "dummy", 0);
   std::unique_ptr<Audio> audio;
   if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) audio = std::make_unique<Audio>(SOUND_DIR);
   else std::printf("sound: %s\n", SDL_GetError());
@@ -493,7 +739,7 @@ int main(int argc, char** argv) {
   if (retina) windowFlags |= SDL_WINDOW_ALLOW_HIGHDPI;
   // a shot never shows its window (the frame is read from the GL back buffer, not the screen), and the bench
   // doesn't either with ARDUDWY_HIDDEN: check runs that don't take over the desktop or the keyboard's focus
-  if (!shot.empty() || (!bench.empty() && std::getenv("ARDUDWY_HIDDEN") != nullptr)) windowFlags |= SDL_WINDOW_HIDDEN;
+  if (hidden) windowFlags |= SDL_WINDOW_HIDDEN;
 #endif
   SDL_Window* win = SDL_CreateWindow("Annwn", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
   if (!win) {
@@ -513,10 +759,10 @@ int main(int argc, char** argv) {
     const char* offered = gl ? reinterpret_cast<const char*>(glGetString ? glGetString(GL_VERSION) : nullptr) : nullptr;
     const std::string said = std::string(needs) + " (this computer offers: " + (offered ? offered : "none") + "). " + SDL_GetError();
     std::fprintf(stderr, "%s\n", said.c_str());
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", said.c_str(), win);
+    sayProblem(said, win);
     return 1;
   }
-  SDL_GL_SetSwapInterval(1);
+  SDL_GL_SetSwapInterval(hidden && shot.empty() ? 0 : 1);  // (a hidden run in real time: no screen to wait for, and macOS makes it)
 #ifndef __SWITCH__
   bool slashPressed = false;
   std::string unsent;
@@ -534,12 +780,23 @@ int main(int argc, char** argv) {
 #endif
   std::printf("GL: %s / %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
-  for (const std::string region : {"gogledd-cymru", "leicestershire"}) {
-    if (auto* index = openFile(worldFor(region) + "pack.json", "rb")) {
-      std::fclose(index);
-      cfg.installedWorlds += region + " ";
-    }
+  for (const std::string region : {"gogledd-cymru", "leicestershire", "avalon"}) {
+    if (mapfiles::there(worldFor(region) + "pack.json")) cfg.installedWorlds += region + " ";
   }
+#ifdef ARDUDWY_CONSOLE
+#ifdef __SWITCH__
+  const std::string thisFile = argc > 0 ? argv[0] : "", buildsDir = CARD + "builds/";
+#else
+  const char *as = std::getenv("ARDUDWY_RUNNING"), *shelf = std::getenv("ARDUDWY_BUILDS");  // (a check of it, not on a Switch)
+  const std::string thisFile = as ? as : "", buildsDir = shelf ? shelf : "";
+#endif
+  // (started again for this build while someone was playing: straight back into the game, not to its title)
+  const bool back = builds::startedAgain({buildsDir, "", "", ""}, builds::numberIn(thisFile));
+  if (back) std::printf("started again for this build: straight in\n"), cfg.straightIn = true;
+  auto newBuild = std::make_unique<NewBuild>(thisFile, buildsDir, cfg.serverUrl, cfg.serverKey);
+  double againAt = 0;
+  bool startAgain = false;
+#endif
   // Going to another region, or another game: the same program and window, once the App you left has let its
   // world and its QuickJS runtime go.
   for (;;) {
@@ -553,7 +810,10 @@ int main(int argc, char** argv) {
       Text text(cfg.fontFile);
       bool shotTaken = false;
       Uint64 drawn = SDL_GetPerformanceCounter();
+      float reached = 0;
+      std::string said;
       auto drawSplash = [&](float f, const std::string& line) {
+        reached = f, said = line;
         int w = width, h = height;
         drawableSize(win, &w, &h);
         if (cfg.flight.scene > 0) {
@@ -582,6 +842,10 @@ int main(int argc, char** argv) {
         text.rect((w - barW) / 2, top + 14 * sc, barW, 5 * sc, glm::vec3(1), 0.12f);
         text.rect((w - barW) / 2, top + 14 * sc, barW * std::clamp(f, 0.0f, 1.0f), 5 * sc, glm::vec3(0.784f, 0.063f, 0.18f));
         text.write(line, w / 2.0f, top + 44 * sc, 14 * sc, glm::vec3(0.91f, 0.86f, 0.81f), 0.5f);
+        if (const auto p = mapfiles::progress(); p.trouble || p.fetched >= 1000000) {
+          const std::string from = p.trouble ? "THE MAP'S SERVER ISN'T ANSWERING: TRYING AGAIN…" : std::to_string(p.fetched / 1000000) + " MB OF THE MAP DOWNLOADED";
+          text.write(from, w / 2.0f, top + 68 * sc, 11 * sc, glm::vec3(0.79f, 0.73f, 0.66f), 0.5f);
+        }
         text.end();
         if (!splashShot.empty() && !shotTaken && f >= 0.5f) {
           savePpm(splashShot, w, h);
@@ -593,7 +857,17 @@ int main(int argc, char** argv) {
       };
       for (int k = 0; k < 2; k++) drawSplash(0, "Putting the kettle on…");  // both buffers, so it shows whichever is up
       cfg.progress = drawSplash;
+      mapfiles::playing(false);
+      const struct Waiting {
+        ~Waiting() { mapfiles::whileWaiting({}); }
+      } waiting;
+      mapfiles::whileWaiting([&] { drawSplash(float(reached), std::string(said)); });
+      const Uint64 began = SDL_GetPerformanceCounter();
+      const LoadingSpeed quick;
       made = std::make_unique<App>(cfg);
+      mapfiles::playing(true);
+      std::printf("ready in %.1f s", double(SDL_GetPerformanceCounter() - began) / double(SDL_GetPerformanceFrequency()));
+      std::printf(online ? ", %.1f MB from the server\n" : "\n", double(mapfiles::progress().fetched) / 1e6);
       cfg.progress = nullptr;
       cfg.flight = {};
     }
@@ -651,6 +925,9 @@ int main(int argc, char** argv) {
     float mouseDX = 0, mouseDY = 0, wheelRemainder = 0;
     const bool logInput = std::getenv("ARDUDWY_LOG_INPUT") != nullptr;  // (a check: the input each frame)
     Uint64 last = SDL_GetPerformanceCounter();
+    Pace pace;
+    double refresh = 1.0 / 60;  // (how long the screen shows each frame)
+    const auto seconds = [] { return double(SDL_GetPerformanceCounter()) / double(SDL_GetPerformanceFrequency()); };
     bool running = true;
     std::vector<std::string> pressList;
     for (size_t at = 0; !presses.empty() && at <= presses.size();) {
@@ -694,8 +971,12 @@ int main(int argc, char** argv) {
             case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: pressed.rb = true; break;
             case SDL_CONTROLLER_BUTTON_A: pressed.a = true; break;
             case SDL_CONTROLLER_BUTTON_B: pressed.b = true; break;
-            case SDL_CONTROLLER_BUTTON_DPAD_UP: pressed.up = true; break;
-            case SDL_CONTROLLER_BUTTON_DPAD_DOWN: pressed.down = true; break;
+            // (with LB: the chat, and who's on for as long as they're held, below. As the web game's: src/input/gamepad.ts)
+            case SDL_CONTROLLER_BUTTON_DPAD_UP:
+              if (held(pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER) && !app.menuOpen() && !app.bigMapOpen()) pressed.keysPressed.push_back("console");
+              else pressed.up = true;
+              break;
+            case SDL_CONTROLLER_BUTTON_DPAD_DOWN: pressed.down = !held(pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER) || app.menuOpen() || app.bigMapOpen(); break;
             case SDL_CONTROLLER_BUTTON_DPAD_LEFT: pressed.left = true; break;
             case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: pressed.right = true; break;
             case SDL_CONTROLLER_BUTTON_RIGHTSTICK: pressed.summon = true; break;  // R3: your car, as the web pad's
@@ -947,6 +1228,7 @@ int main(int argc, char** argv) {
       in.jump = held(pad, SDL_CONTROLLER_BUTTON_A);
       in.sink = held(pad, SDL_CONTROLLER_BUTTON_B);
       in.lb = held(pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+      if (in.lb && held(pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN) && !app.menuOpen() && !app.bigMapOpen()) in.keysHeld.push_back("players");
       // the keys held: buttons as the controller's, actions for the rules to read for what you're doing
       const Uint8* keys = SDL_GetKeyboardState(nullptr);
       for (const auto& b : keymap) {
@@ -985,14 +1267,22 @@ int main(int argc, char** argv) {
 
       int w = width, h = height;
       drawableSize(win, &w, &h);
-      if (w <= 0 || h <= 0) {  // minimised: nothing to draw (and no aspect to draw it at) until it's back
+      // minimised: nothing to draw (and no aspect to draw it at) until it's back. But a world with others in it goes on,
+      // and you in it (you fall, burn and are shot at, and they see you): a small picture nobody sees, thirty times a second
+      const bool minimised = w <= 0 || h <= 0 || (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED);
+      if (minimised && !app.carriesOn()) {
         cfg.playVoices(nullptr, 0);
         SDL_Delay(16);
         continue;
       }
+      if (minimised) w = 160, h = 90;
+      const double began = seconds();
       if (frame % 120 == 0) {  // (the display it's on now: the window can be moved to another)
         SDL_DisplayMode shown;
-        if (SDL_GetCurrentDisplayMode(std::max(0, SDL_GetWindowDisplayIndex(win)), &shown) == 0 && shown.refresh_rate > 0) app.setRefresh(shown.refresh_rate);
+        if (SDL_GetCurrentDisplayMode(std::max(0, SDL_GetWindowDisplayIndex(win)), &shown) == 0 && shown.refresh_rate > 0) {
+          app.setRefresh(shown.refresh_rate);
+          refresh = 1.0 / shown.refresh_rate;
+        }
       }
 #ifndef __SWITCH__
       if (typing) {
@@ -1014,6 +1304,14 @@ int main(int argc, char** argv) {
         else SDL_StopTextInput();
       }
       if (app.quit()) running = false;
+#ifdef ARDUDWY_CONSOLE
+      if (newBuild && newBuild->come() && !againAt) {
+        againAt = seconds() + 4;
+        app.tell("There's a new build of Annwn: starting again to get it.");
+        std::printf("a new build's up: starting again for it\n");
+      }
+      if (againAt && seconds() > againAt) running = false, startAgain = true;
+#endif
       if (!app.travelTo().empty()) {
         travelTo = app.travelTo();
         cfg.flight = app.crossing();
@@ -1046,18 +1344,25 @@ int main(int argc, char** argv) {
         std::printf("saved %s (%dx%d) at %.0f, %.0f: %s\n", shot.c_str(), w, h, app.view().x, app.view().z, app.view().place.c_str());
         running = false;
       }
+      if (minimised) {  // (not shown: a window that isn't on the screen can keep whoever draws in it waiting a second)
+        glFlush();
+        if (const double left = 1.0 / 30 - (seconds() - began); left > 0) SDL_Delay(Uint32(left * 1000));
+        continue;
+      }
+      if (app.fpsLimit() && shot.empty()) {
+        glFlush();  // (the graphics card gets on with it meanwhile)
+        for (double left; (left = pace.until(refresh) - seconds()) > 0;) SDL_Delay(left > 0.002 ? Uint32(left * 1000 - 1) : 0);
+      }
       SDL_GL_SwapWindow(win);
+      pace.shown(seconds(), app.fpsLimit());
     }
     if (pad) SDL_GameControllerClose(pad);
     cfg.playVoices(nullptr, 0);  // (off to another region: quiet while it loads)
   } catch (const std::exception& ex) {
     std::fprintf(stderr, "error: %s\n", ex.what());
     std::fflush(stdout);
-#ifndef __SWITCH__
-    // said in a box too, unless it's a check run (a shot or the bench): a desktop program started from Finder
-    // or Explorer has nowhere else to say it
-    if (shot.empty() && bench.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Annwn", (std::string("Annwn stopped: ") + ex.what()).c_str(), win);
-#endif
+    // said on the screen too, unless it's a check run (a shot or the bench)
+    if (shot.empty() && bench.empty()) sayProblem(std::string("Annwn stopped: ") + ex.what(), win);
     SDL_Quit();
     return 1;
   }
@@ -1071,14 +1376,29 @@ int main(int argc, char** argv) {
     }
     cfg.startX = cfg.startZ = cfg.startYaw = NAN;
     cfg.startMinutes = -1;
+#ifdef ARDUDWY_CONSOLE
+    if (back) cfg.straightIn = false;  // (that was for the first of them)
+#endif
     cfg.commands.clear();
     presses.clear();
   }
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(win);
+  audio.reset();
   SDL_Quit();
+#ifdef ARDUDWY_CONSOLE
+  // nothing of it still going once it's over: whatever's being asked is given up
+  net::stop(true);
+  newBuild.reset();
+  mapfiles::leave();
+  const bool clear = Worker::allOver(20);
+  std::printf("over: %s%s\n", clear ? "nothing left going" : "something's still going", startAgain ? ", and to the launcher" : "");
+#endif
 #ifdef __SWITCH__
   romfsExit();
+  if (startAgain && envHasNextLoad()) envSetNextLoad(LAUNCHER.c_str(), ("\"" + LAUNCHER + "\"").c_str());
+  std::fflush(stdout);
+  if (!clear) svcExitProcess();  // (back to the console's own menu)
 #endif
   return 0;
 }

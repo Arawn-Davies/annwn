@@ -1,9 +1,19 @@
 import { type ObstacleIndex, type Spans, eachAlong } from "../world/obstacles";
 import { heightOn } from "../world/roofs";
+import type { Inside } from "../world/underpass";
 import * as THREE from "three";
 import { type HitShape, type Shootable, hitShape, meets } from "./hitShape";
 
 type V3 = { x: number; y: number; z: number };
+/** The ground at (x, z), to something at height `y` there: an underpass's floor, to what's down in it (world/underpass.ts). */
+export type ShotGround = (x: number, z: number, y?: number) => number;
+/** What a shot from `o` along `dir` does down in an underpass, if it's ever in one (world/underpass.ts insideHit). */
+export type ShotInside = (o: V3, dir: V3, range: number) => Inside | undefined;
+/** Whether a shot's gone into the ground `d` metres along: while it's down in an underpass that's its floor, right up to the ceiling. */
+const groundMet = (origin: V3, dir: V3, ground: ShotGround, inner: Inside | undefined) => (d: number): boolean => {
+  const y = origin.y + dir.y * d, down = inner && d >= inner.from && d <= Math.min(inner.to, inner.distance);
+  return y < ground(origin.x + dir.x * d, origin.z + dir.z * d, down ? y - 0.4 : y);
+};
 /** A vehicle to a bullet: `x`, `y`, `z` on the ground under its middle. */
 export type HitBox = {
   x: number; y: number; z: number; heading: number; length: number; width: number; height: number;
@@ -91,12 +101,15 @@ export function firstHit(
   dir: V3,
   range: number,
   people: { x: number; z: number; y: number }[],
-  groundHeight: (x: number, z: number) => number,
+  groundHeight: ShotGround,
   walls: ObstacleIndex | undefined,
   tops?: Spans,
   vehicles?: readonly HitBox[],
+  inside?: ShotInside,
 ): Hit {
   let best: Hit = { kind: "nothing", distance: range };
+  const inner = inside?.(origin, dir, range);
+  if (inner && inner.distance < range) best = { kind: "wall", distance: inner.distance, facing: inner.facing };
 
   const hl2 = dir.x * dir.x + dir.z * dir.z;
   if (hl2 > 1e-12) {
@@ -121,8 +134,11 @@ export function firstHit(
   }
 
   if (walls) {
-    const met = firstWall(walls, origin.x, origin.z, origin.x + dir.x * range, origin.z + dir.z * range, tops && ((f, t) =>
-      tops.has(f) || origin.y + dir.y * range * t > groundHeight(origin.x + dir.x * range * t, origin.z + dir.z * range * t) + FENCE_TOP));
+    const met = firstWall(walls, origin.x, origin.z, origin.x + dir.x * range, origin.z + dir.z * range, tops && ((f, t) => {
+      if (tops.has(f)) return true;
+      const x = origin.x + dir.x * range * t, z = origin.z + dir.z * range * t, y = origin.y + dir.y * range * t, floor = groundHeight(x, z, y);
+      return y > floor + FENCE_TOP || floor < groundHeight(x, z) - 1; // (or it goes under it, in an underpass)
+    }));
     if (met !== undefined && met * range < best.distance) best = { kind: "wall", distance: met * range };
     const built = tops && buildingAhead(origin, dir, range, walls, tops);
     if (built && built.distance < best.distance) {
@@ -146,13 +162,14 @@ export function firstHit(
     if (met && met.distance < best.distance) best = { kind: "vehicle", index, vehicle, ...met };
   });
 
+  const under = groundMet(origin, dir, groundHeight, inner);
   for (let t = GROUND_STEP; t < best.distance; t += GROUND_STEP) {
-    if (origin.y + dir.y * t < groundHeight(origin.x + dir.x * t, origin.z + dir.z * t)) {
+    if (under(t)) {
       // (somewhere in that last step: where)
       let near = t - GROUND_STEP, far = t;
       while (far - near > 0.02) {
         const mid = (near + far) / 2;
-        if (origin.y + dir.y * mid < groundHeight(origin.x + dir.x * mid, origin.z + dir.z * mid)) far = mid;
+        if (under(mid)) far = mid;
         else near = mid;
       }
       best = { kind: "ground", distance: far };
@@ -210,9 +227,10 @@ function buildingAhead(origin: V3, dir: V3, range: number, index: ObstacleIndex,
  * the roof itself, come down on) or the ground, within `range`; undefined if it meets neither. Fences, hedges and trunks
  * (no height of their own) don't stop one.
  */
-export function solidAhead(origin: V3, dir: V3, range: number, solids: { index: ObstacleIndex; spans: Spans } | undefined, ground: (x: number, z: number) => number): number | undefined {
-  const best = (solids && buildingAhead(origin, dir, range, solids.index, solids.spans)?.distance) ?? Infinity;
-  const under = (d: number) => origin.y + dir.y * d < ground(origin.x + dir.x * d, origin.z + dir.z * d);
+export function solidAhead(origin: V3, dir: V3, range: number, solids: { index: ObstacleIndex; spans: Spans } | undefined, ground: ShotGround, inside?: ShotInside): number | undefined {
+  const inner = inside?.(origin, dir, range);
+  const best = Math.min((solids && buildingAhead(origin, dir, range, solids.index, solids.spans)?.distance) ?? Infinity, inner?.distance ?? Infinity);
+  const under = groundMet(origin, dir, ground, inner);
   // (in steps that lengthen with the distance: a look right across the valley is a hundred or so heights, not thousands)
   const end = Math.min(range, best);
   for (let was = 0, d = Math.min(1, end); ; was = d, d = Math.min(end, d + Math.max(1, d * 0.03))) {

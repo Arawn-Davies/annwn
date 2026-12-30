@@ -101,7 +101,10 @@ const BACK = 700; // and one that's been taken or wrecked is there again once yo
 /** The `posts` near you kept stood there. `fits`: whether there's room and it's level, once the place is loaded. */
 export function createParked(loose: Pick<ReturnType<typeof createLoose>, "list" | "put" | "gone">, fits: (p: Post) => boolean) {
   let posts: Post[] = [], next = 0;
-  const used = new Set<string>();
+  // (each till so many seconds from now, at the soonest)
+  const used = new Map<string, number>(), news: string[] = [];
+  let time = 0;
+  const use = (place: string) => void (used.has(place) || (used.set(place, 0), news.push(place)));
   return {
     set(all: Post[]) {
       posts = all;
@@ -109,12 +112,13 @@ export function createParked(loose: Pick<ReturnType<typeof createLoose>, "list" 
     },
     posts: (): readonly Post[] => posts,
     step(dt: number, me: { x: number; z: number }) {
+      time += dt;
       const stood = new Map<string, ReturnType<typeof loose.list>[number]>();
       for (const l of loose.list()) {
         if (!l.place) continue;
         // (moved, or knocked about: no longer parked there, and cleared away as anything else left about)
         if (l.age > 0.5 && (l.damage > 0 || l.burnt || l.vx || l.vz || l.air || l.look.battered)) {
-          used.add(l.place);
+          use(l.place);
           l.place = undefined;
         } else stood.set(l.place, l);
       }
@@ -125,13 +129,21 @@ export function createParked(loose: Pick<ReturnType<typeof createLoose>, "list" 
         if (there) {
           if (d > GOES) loose.gone(there);
         } else if (used.has(p.key)) {
-          if (d > BACK) used.delete(p.key);
+          if (d > BACK && time > used.get(p.key)!) used.delete(p.key);
         } else if (d < COMES && fits(p)) loose.put({ ...p, place: p.key });
       }
     },
     /** That one's been taken. */
     taken(place: string | undefined) {
-      if (place) used.add(place);
+      if (place) use(place);
+    },
+    /** Those taken or knocked about here since it was last asked; and one taken (perhaps in another player's game), not
+     * to be there again for `seconds`. */
+    news: () => news.splice(0),
+    gone(place: string, seconds: number) {
+      used.set(place, time + seconds);
+      const l = loose.list().find((x) => x.place === place);
+      if (l) loose.gone(l);
     },
     clear() {
       used.clear();

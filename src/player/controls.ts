@@ -1,19 +1,21 @@
 import { KEY_ORBIT, KEY_ORBIT_TILT, KEY_TILT, KEY_TURN, MOUSE_LOOK } from "../input/gamepad";
+import { flyIn, underCeiling } from "../world/underpass";
+import { region } from "../region/active";
 import * as THREE from "three";
 import type { FlightInput } from "../air/flight";
 import { EYE_CLEARANCE, flyInput, keepAboveGround, stepFly } from "../camera/flyCamera";
 import { CAR_RADIUS, CHASE_DISTANCE, type Car, type Surface, newCar, stepCar } from "./car";
 import { reachOf } from "./carKinds";
-import { type Wall, clearToWalls } from "../world/fitout";
+import { type Solid, type Wall, clearToWalls } from "../world/fitout";
 import { keepInRoom } from "../world/interiors";
 import { type Probe, holdClear } from "../camera/clearView";
-import { type OnFoot, STEP_OUT, createOnFoot, thrownFrom } from "./onFoot";
+import { type OnFoot, STEP_OUT, createOnFoot, leftAt, thrownFrom } from "./onFoot";
 import { coast, driveStep } from "./drive";
 import { SHOULDER_REST, createDriveView, createFlightView, createWalkView, driveTilt, driveTrail, walkTrail } from "../camera/followView";
 import { createWalkZoom, vehicleZoom } from "../camera/zoom";
 import { CANNON } from "../combat/mounted";
 import { TANK_LIFT, TANK_PITCH, tankDrive } from "./tank";
-import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, chaseCamera, followCamera, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
+import { CHASE_LIFT, CAMERA_CLEARANCE, FOLLOW_DISTANCE, INDOOR_DISTANCE, INDOOR_HEIGHT, ROOM_DISTANCE, ROOM_SHOULDER, RIDE_DISTANCE, RIDE_LIFT, SHOULDER, type Walker, inWater, chaseCamera, followCamera, HOP_CLEAR, SWIM_PACE, WALKER_RADIUS } from "./walker";
 
 export type Mode = "fly" | "walk" | "drive" | "pilot";
 export type ControlState = {
@@ -102,7 +104,7 @@ export function attachControls(
   /** Called first when E is pressed; returning true means it was used (a door). */
   setUse(fn: () => boolean): void;
   /** The footprint you are inside, which the camera stays within, or undefined outdoors. */
-  setIndoors(points: number[] | undefined, walls?: Wall[]): void;
+  setIndoors(points: number[] | undefined, walls?: Wall[], solids?: Solid[]): void;
   /** What can be in the camera's way about here (the world's solids and the vehicles near you), for it to stop short of. */
   setCameraProbe(probe: () => Probe): void;
   /** While true the mouse does not turn the view (something else, such as the weapon wheel, has it). */
@@ -171,12 +173,13 @@ export function attachControls(
   const onFoot = createOnFoot();
   const canopyUp = () => onFoot.chute() === "open";
   const walker: Walker = { pos: new THREE.Vector3(), vy: 0, grounded: false };
+  const unders = region().underpasses ?? []; // (world/underpass.ts)
   const held = new Set<string>();
   let use: () => boolean = () => false;
   let pace = 1, superJump = false, moonGravity = false;
   let flyPace = 1;
   let indoors: number[] | undefined;
-  let innerWalls: Wall[] | undefined;
+  let innerWalls: Wall[] | undefined, innerSolids: Solid[] | undefined;
   let cameraProbe: () => Probe = () => ({});
   /** The camera out from `pivot` towards where it is (`p`), as far as the first thing in the way allows, eased. */
   const clearOut = (pivot: { x: number; y: number; z: number }, p: THREE.Vector3, dt: number) => {
@@ -431,12 +434,11 @@ export function attachControls(
       } else if (mode === "drive" && car) {
         const door = beside(car.x, car.z, car.heading, -2);
         yaw = car.heading;
-        const v = car.speed;
-        if (Math.abs(v) <= STEP_OUT) startWalking(door.x, floorAt(door.x, door.z, car.y), door.z);
+        if (leftAt(car) <= STEP_OUT) startWalking(door.x, floorAt(door.x, door.z, car.y), door.z);
         else {
           // out of it as it goes: thrown clear of the door, at its speed (it rolls on without you)
           const out = solidAt(door.x, door.z, WALKER_RADIUS, true);
-          throwOut({ x: out.x, y: Math.max(car.y, floorAt(out.x, out.z, car.y)), z: out.z }, { ...thrownFrom(car.heading, v, -1), y: car.vy });
+          throwOut({ x: out.x, y: Math.max(car.y, floorAt(out.x, out.z, car.y)), z: out.z }, { ...thrownFrom(car.heading, car.speed, -1, car.slip), y: car.vy });
         }
       }
     }
@@ -546,9 +548,10 @@ export function attachControls(
     setCameraProbe: (probe: () => Probe) => {
       cameraProbe = probe;
     },
-    setIndoors: (points: number[] | undefined, walls?: Wall[]) => {
+    setIndoors: (points: number[] | undefined, walls?: Wall[], solids?: Solid[]) => {
       indoors = points;
       innerWalls = walls;
+      innerSolids = solids;
     },
     snapshot: (): ControlState => ({
       mode: mode === "pilot" ? "walk" : mode, // saved in the air, you come back on foot
@@ -592,7 +595,7 @@ export function attachControls(
       startWalking(x, floorAt(x, z), z, exact);
       figure.visible = true;
     },
-    mph: () => (car ? Math.abs(car.speed) * MPH : 0),
+    mph: () => (car ? Math.hypot(car.speed, car.slip) * MPH : 0),
     enterCar: () => {
       if (mode === "walk" && car && Math.hypot(car.x - walker.pos.x, car.z - walker.pos.z) <= reachOf(car) + 2) {
         mode = "drive";
@@ -700,6 +703,7 @@ export function attachControls(
           yaw -= turnX * KEY_TURN * dt;
           pitch = Math.min(MAX_PITCH, Math.max(-MAX_PITCH, pitch + tiltY * KEY_TILT * dt));
         }
+        const was = { x: p.x, y: p.y, z: p.z };
         stepFly(
           p,
           yaw,
@@ -708,7 +712,8 @@ export function attachControls(
           dt,
           flyVelocity,
         );
-        keepAboveGround(p, floorAt(p.x, p.z, p.y), EYE_CLEARANCE);
+        // (into an underpass by its mouth, and under a bridge: the ground there, not what's on top)
+        if (!flyIn(unders, was, p, EYE_CLEARANCE)) keepAboveGround(p, floorAt(p.x, p.z, Math.max(was.y, p.y)), EYE_CLEARANCE);
       } else {
         // on foot, the arrow keys turn and tilt the view too (for when the mouse can't: a mouse shared
         // from another computer stops at the screen's edge)
@@ -722,21 +727,24 @@ export function attachControls(
           sitNow(); // (sat in your seat: carried there, the camera from it; nothing you press moves you)
           return;
         }
-        swimNow = swimAt ? swimAt(walker.pos.x, walker.pos.z).swimming : false;
+        const sea = swimAt?.(walker.pos.x, walker.pos.z);
+        swimNow = !!sea && inWater(walker.pos.y, sea);
         // you go where the camera looks; it only comes round behind you when you leave it alone
         const mx = axis("KeyD","KeyA"), mz = axis("KeyW","KeyS");
         if (!aiming && !rideView && !lookHeld && shift()) yaw += walkView.step(mx, mz, dt); // (running only: walking, you may be on a wall's top, going straight along it)
         const [right, forward] = impairment.move(mx, mz, dt);
-        const chute = onFoot.chute();
+        const chute = onFoot.chute(), stood = { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z };
         onFoot.step(
           walker,
-          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, superJump, moonGravity, climbs: bridgeAt, indoors: !!indoors, pace: pace * (swimNow ? SWIM_PACE : 1) },
+          { forward, right, run: shift(), jump: held.has("Space"), swimming: swimNow, overWater: !!sea?.swimming, superJump, moonGravity, climbs: bridgeAt, indoors: !!indoors, pace: pace * (swimNow ? SWIM_PACE : 1) },
           yaw,
           dt,
           // (up on a wall: the castle's wall-walk; in the water, wading or swimming)
           (x, z) => Math.max(swimAt ? swimAt(x, z).floor : floorAt(x, z, walker.pos.y), topAt(x, z, walker.pos.y)),
           (x, z, over) => solidAt(x, z, WALKER_RADIUS, over ? "hop" : undefined, walker.pos.y),
         );
+        underCeiling(unders, stood, walker); // (a jump in an underpass: your head stops at its ceiling)
+        swimNow = !!swimAt && inWater(walker.pos.y, swimAt(walker.pos.x, walker.pos.z)); // (come down into it this frame: you're in it)
         if (chute === "packed" && canopyUp()) tell("Parachute open");
         // (in the air from a jump, over a fence: fences aren't in your way)
         const hopping = !walker.grounded && walker.pos.y - floorAt(walker.pos.x, walker.pos.z, walker.pos.y) > HOP_CLEAR;
@@ -752,9 +760,9 @@ export function attachControls(
         const shoulder = SHOULDER * (SHOULDER_REST + (1 - SHOULDER_REST) * shoulderBlend);
         if (indoors) {
           // close in over the shoulder, and never through the walls
-          p.copy(followCamera(walker.pos, yaw, Math.max(pitch, -0.6), INDOOR_DISTANCE * walkScale, shoulderBlend * SHOULDER * 0.4));
+          p.copy(followCamera(walker.pos, yaw, Math.max(pitch, -0.6), ROOM_DISTANCE * walkScale, ROOM_SHOULDER));
           p.lerp(new THREE.Vector3(walker.pos.x, p.y, walker.pos.z), 1 - clearToWalls(walker.pos, p, innerWalls)); // (never in the next room)
-          const held = keepInRoom(p.x, p.z, 0.15, indoors, innerWalls);
+          const held = keepInRoom(p.x, p.z, 0.15, indoors, innerWalls, innerSolids, walker.pos.y, p.y - 0.12); // (nor inside a set of shelves)
           p.x = held.x;
           p.z = held.z;
           p.y = Math.max(walker.pos.y + CAMERA_CLEARANCE, Math.min(p.y, walker.pos.y + INDOOR_HEIGHT));

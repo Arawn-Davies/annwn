@@ -14,7 +14,7 @@ import type { CastlePlan } from "../world/castlePlan";
 export const REGION_API = 1;
 
 /** The sets of lines a region's people say from (src/npc/dialogue.ts strings them into conversations). */
-export type DialogueSet = "greetings" | "tips" | "cheerio" | "startled" | "tea" | "gossip" | "home" | "shop" | "sells" | "jobs" | "craic" | "stories" | "jokes" | "banter";
+export type DialogueSet = "greetings" | "tips" | "cheerio" | "startled" | "tea" | "gossip" | "home" | "shop" | "sells" | "jobs" | "craic" | "stories" | "jokes" | "banter" | "thanks" | "cheers" | "sport";
 
 /** Something said (and given or taken) at a bus stop. */
 export type BusEncounter = { say: string; cash?: number; sanity?: number };
@@ -30,8 +30,10 @@ export type RegionLook = {
   doors?: number[];
   /** The colour of the steps up to doors (sRGB). */
   step?: number;
-  /** A terraced house's width along its row, and the depths [shallow, deep] a row of them is taken to have. */
-  terraceHouse?: { width: number; depth: [number, number] };
+  /** A terraced house's width along its row, and the depths [shallow, deep] a row of them is taken to have;
+   * `blocks`: a long block deeper than that is a row of them too (world/terraces.ts BLOCK); `door`: metres from the
+   * party wall to the middle of its front door (else three tenths of its width). */
+  terraceHouse?: { width: number; depth: [number, number]; blocks?: boolean; door?: number };
   /** A town split by height (`town`: Harlech's Upper and Lower Town; none named, every town): above `splitAbove`
    * metres the `upper` part, else the `lower`. */
   districts?: { town?: string; splitAbove: number; upper: string; lower: string };
@@ -69,10 +71,29 @@ export type Character = {
 
 export type View = { x: number; z: number; y: number; yaw: number; pitch: number };
 
+export type Landmark = {
+  model: "clockTower" | "maidOfHarlech" | "cathedral" | "bowl" | "fourStands" | "market";
+  x: number;
+  z: number;
+  heading?: number;
+  replaces?: number[];
+  /** The outlines of the map's buildings it's drawn in place of, [x, z, x, z...] each and not closed: gone altogether,
+   * what was solid of them with them. Natively what the bake has inside them isn't drawn (ports/core/src/sites.h). */
+  site?: number[][];
+  /** It's in the native maps as they're baked: not drawn again. (One without it's drawn as the game runs.) */
+  baked?: true;
+};
+
 export type Region = {
   gardens?: import("../world/gardens").GardenRow[];
   railProfile?: import("../world/railBed").RailProfile;
+  /** The lines its trains run on besides the one its map was built with (src/world/railLines.ts). */
+  railLines?: import("../world/railLines").RailLines;
   railCuttings?: {x:number; z:number; halfWidth:number; halfLength:number; height:number}[];
+  /** Roads that go under others through a covered way (src/world/underpass.ts). */
+  underpasses?: import("../world/underpass").Underpass[];
+  /** Structures its map was built with that aren't there (src/world/notStructures.ts). */
+  notStructures?: import("../world/notStructures").Patch[];
   infill?: { id:number; base:number; top:number; points:number[]; kind:string; region?:string }[]; // (`region`: whose look it has, on a map of several)
   api: typeof REGION_API;
   /** Lower-case letters, digits and dashes: its pack's folder, and its world's under public/regions/. */
@@ -91,8 +112,9 @@ export type Region = {
   /** Tower centres in world metres, aligned with the road deck. */
   suspensionSpans?: import("../world/spanGrade").Span[];
   /** Landmarks drawn from the engine's own models (src/world/landmarks.ts), each where it stands (world metres,
-   * facing `heading`), in place of the map's building(s) `replaces` (OSM ids: their footprints stay solid). */
-  landmarks?: { model: "clockTower" | "maidOfHarlech"; x: number; z: number; heading?: number; replaces?: number[] }[];
+   * facing `heading`), in place of the map's building(s) `replaces` (OSM ids: their footprints stay solid, unless it
+   * has its `site` given). */
+  landmarks?: Landmark[];
   /** The regions joined on to this one as one map, and how far each is moved (src/region/joinedPack.ts). */
   joins?: import("./joinedPack").JoinedOn[];
   /** The regions reached from this one, by air (src/region/travel.ts): past an edge, arriving on approach to theirs. */

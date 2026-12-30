@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type Press, type V3, depthOf, press } from "./crumple";
+import { MOST, type Press, type V3, depthOf, farthest, press } from "./crumple";
 
 /**
  * How battered a vehicle looks: its bodywork pressed in where it's been hit (crumple.ts), and what's come off it or broken
@@ -42,12 +42,75 @@ function door(of: string, x: number, y: number, z: number, nx: number): boolean 
   if (of === "body" || of.startsWith("vehicle:")) return x > 0.66 && y > DOOR.sill && y < DOOR.waist;
   return false;
 }
+const WHITE = new THREE.Color(0xffffff);
 const SOCKET = new THREE.MeshStandardMaterial({ color: 0x141517, roughness: 0.8 });
 /** What's glass or a lamp breaks up; the rest comes off whole. */
 const BREAKS = (p: Part) => p.startsWith("glass") || p.startsWith("lamps");
 
+/** The parts that a bit of bodywork by that name may be some of (PARTS says which of its triangles are). */
+const DOORS: Part[] = ["door:left", "door:right"], BUMPERS: Part[] = ["bumper:front", "bumper:rear"];
+const MAY: Record<string, Part[]> = {
+  "bumper:front": ["bumper:front"], "bumper:rear": ["bumper:rear"], plates: BUMPERS, bodyTrim: [...BUMPERS, ...DOORS], mirrors: ["mirror:left", "mirror:right", ...DOORS],
+  glass: ["glass:front", "glass:rear", "glass:left", "glass:right", ...DOORS], headlamps: ["lamps:front"], taillamps: ["lamps:rear"], cabin: DOORS, body: DOORS,
+};
+const BLOCK = 32; // points
+/**
+ * A shape gone over once, for every vehicle that shares it: which of its triangles are each part (places in its index), and
+ * the box round every BLOCK of its points. Going over all of it for each part and each dent stopped the game for a third of a
+ * second in a crash.
+ */
+type Known = { out: number[]; parts: Partial<Record<Part, number[]>>; boxes: Float32Array };
+const known = new WeakMap<object, Known>();
+function knowing(g: THREE.BufferGeometry, runs: Run[], out: THREE.Matrix4): Known {
+  // (the same in any paint: they share what their runs are)
+  const key = (g.userData.runs as object | undefined) ?? g, e = out.elements, had = known.get(key);
+  if (had && had.out.every((v, i) => v === e[i])) return had;
+  const p = g.getAttribute("position").array, idx = g.getIndex()?.array, parts: Known["parts"] = {};
+  for (const run of runs) {
+    const may = MAY[run.name] ?? (run.name.startsWith("vehicle:") ? DOORS : undefined);
+    if (!may || !idx) continue;
+    const doors = may === DOORS, pane = run.name === "glass";
+    for (let k = run.from; k < run.to; k += 3) {
+      const a = idx[k] * 3, b = idx[k + 1] * 3, c = idx[k + 2] * 3;
+      const mx = (p[a] + p[b] + p[c]) / 3, my = (p[a + 1] + p[b + 1] + p[c + 1]) / 3, mz = (p[a + 2] + p[b + 2] + p[c + 2]) / 3;
+      const z = e[2] * mx + e[6] * my + e[10] * mz + e[14];
+      if (doors && !doorway(z)) continue;
+      const x = e[0] * mx + e[4] * my + e[8] * mz + e[12], y = e[1] * mx + e[5] * my + e[9] * mz + e[13];
+      let nx = 0, nz = 0;
+      if (pane) {
+        // (only a window's told by the way it faces)
+        const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+        const Ux = e[0] * ux + e[4] * uy + e[8] * uz, Uy = e[1] * ux + e[5] * uy + e[9] * uz, Uz = e[2] * ux + e[6] * uy + e[10] * uz;
+        const Vx = e[0] * vx + e[4] * vy + e[8] * vz, Vy = e[1] * vx + e[5] * vy + e[9] * vz, Vz = e[2] * vx + e[6] * vy + e[10] * vz;
+        const cx = Uy * Vz - Uz * Vy, cy = Uz * Vx - Ux * Vz, cz = Ux * Vy - Uy * Vx, l = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1;
+        (nx = cx / l), (nz = cz / l);
+      }
+      for (const part of may) if (PARTS[part](run.name, x, y, z, nx, nz)) (parts[part] ??= []).push(k);
+    }
+  }
+  const n = p.length / 3, boxes = new Float32Array(Math.ceil(n / BLOCK) * 6);
+  for (let b = 0, k = 0; k < p.length; b += 6) {
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (const end = Math.min(p.length, k + BLOCK * 3); k < end; k += 3) {
+      const x = p[k], y = p[k + 1], z = p[k + 2];
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      if (z < z0) z0 = z;
+      if (z > z1) z1 = z;
+    }
+    (boxes[b] = x0), (boxes[b + 1] = y0), (boxes[b + 2] = z0), (boxes[b + 3] = x1), (boxes[b + 4] = y1), (boxes[b + 5] = z1);
+  }
+  const k: Known = { out: [...e], parts, boxes };
+  known.set(key, k);
+  return k;
+}
+
 type Skin = {
   mesh: THREE.Mesh;
+  /** Its shape gone over (as it was made), and how far any of it's been pushed from there. */
+  known: Known; moved: number;
   /** The mesh's own frame to the shell's, and back. */
   out: THREE.Matrix4; back: THREE.Matrix4;
   /** What each run of its triangles is. */
@@ -73,15 +136,22 @@ export type Battered = ReturnType<typeof createBattered>;
 
 /**
  * `shell`: what holds the vehicle's bodywork, scaled for its kind. `family`: it's built on the hatchback's body, so its
- * doors, bumpers and glass are where the hatchback's are, and can come off.
+ * doors, bumpers and glass are where the hatchback's are, and can come off. `slowly`: what a crash does to it is known at
+ * once but shown bit by bit, as whoever has it asks (work): all in one frame, it stopped the game.
  */
-export function createBattered(shell: THREE.Object3D, family: () => boolean, on: Shedding = {}) {
+export function createBattered(shell: THREE.Object3D, family: () => boolean, on: Shedding = {}, slowly = false) {
   const marks: Mark[] = [];
   const gone = new Set<Part>();
   let flats = 0, front = 0, rear = 0;
   const sides = { left: 0, right: 0 };
   const skins = new Map<THREE.Mesh, Skin>();
   const N = new THREE.Matrix3(), V = new THREE.Vector3(), W = new THREE.Vector3();
+
+  const waiting: (() => void)[] = [];
+  const caughtUp = () => {
+    while (waiting.length) waiting.shift()!();
+  };
+  const soon = (job: () => void) => (slowly ? void waiting.push(job) : job());
 
   /** Its bodywork as it's shown now (not its wheels, its flames, nor whoever's in it). */
   const each = (visit: (s: Skin) => void) => {
@@ -96,7 +166,8 @@ export function createBattered(shell: THREE.Object3D, family: () => boolean, on:
       if (!s) {
         const g = mesh.geometry, out = new THREE.Matrix4();
         for (let p: THREE.Object3D = mesh; p !== shell; p = p.parent!) (p.updateMatrix(), out.premultiply(p.matrix));
-        s = { mesh, out, back: out.clone().invert(), runs: (g.userData.runs as Run[] | undefined) ?? [{ name: nameOf(mesh, shell), from: 0, to: g.getIndex()?.count ?? 0, first: 0, last: g.getAttribute("position").count }] };
+        const runs = (g.userData.runs as Run[] | undefined) ?? [{ name: nameOf(mesh, shell), from: 0, to: g.getIndex()?.count ?? 0, first: 0, last: g.getAttribute("position").count }];
+        s = { mesh, out, back: out.clone().invert(), runs, known: knowing(g, runs, out), moved: 0 };
         skins.set(mesh, s);
       }
       visit(s);
@@ -132,87 +203,91 @@ export function createBattered(shell: THREE.Object3D, family: () => boolean, on:
       const points = g.getAttribute("position").array as Float32Array, normals = g.getAttribute("normal").array as Float32Array;
       const q: Press = { at: { x: at.x, y: at.y, z: at.z }, into: { x: into.x, y: into.y, z: into.z }, depth: p.depth, reach: p.reach };
       let any = false;
-      for (const r of s.runs) if (!WHEEL.test(r.name)) any = press(points, normals, rest, q, r.first, r.last) || any;
-      if (any) changed(s);
+      const boxes = s.known.boxes, far = farthest(p) + s.moved, far2 = far * far;
+      for (const r of s.runs) {
+        if (WHEEL.test(r.name)) continue;
+        for (let from = r.first; from < r.last; ) {
+          const block = Math.floor(from / BLOCK), to = Math.min(r.last, (block + 1) * BLOCK), b = block * 6;
+          const dx = Math.max(boxes[b] - at.x, 0, at.x - boxes[b + 3]), dy = Math.max(boxes[b + 1] - at.y, 0, at.y - boxes[b + 4]), dz = Math.max(boxes[b + 2] - at.z, 0, at.z - boxes[b + 5]);
+          if (dx * dx + dy * dy + dz * dz <= far2) any = press(points, normals, rest, q, from, to) || any;
+          from = to;
+        }
+      }
+      if (!any) return;
+      s.moved = Math.min(MOST, s.moved + p.depth * 1.3);
+      changed(s);
     });
   };
 
   /** What of it is `part`, taken off it: its shape, in the vehicle's own metres, or undefined if it has none (or it's gone already). */
   const cut = (part: Part): { piece: THREE.BufferGeometry; at: V3 } | undefined => {
-    const is = PARTS[part], at: number[] = [], nor: number[] = [], rgb: number[] = [];
-    const P = [0, 1, 2].map(() => new THREE.Vector3()), Q = new THREE.Vector3(), c = new THREE.Color();
+    const at: number[] = [], nor: number[] = [], rgb: number[] = [], lamps = part.startsWith("lamps");
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    const { x: sx, y: sy, z: sz } = shell.scale;
     each((s) => {
-      const g0 = s.made ?? s.mesh.geometry, idx0 = g0.getIndex(), rest = g0.getAttribute("position");
-      if (!idx0) return;
-      const picked: number[] = [];
-      for (const run of s.runs) {
-        for (let k = run.from; k < run.to; k += 3) {
-          // (by where it was made, not where it's been knocked to)
-          for (let i = 0; i < 3; i++) P[i].fromBufferAttribute(rest, idx0.getX(k + i)).applyMatrix4(s.out);
-          const x = (P[0].x + P[1].x + P[2].x) / 3, y = (P[0].y + P[1].y + P[2].y) / 3, z = (P[0].z + P[1].z + P[2].z) / 3;
-          Q.crossVectors(P[1].sub(P[0]), P[2].sub(P[0])).normalize();
-          if (is(run.name, x, y, z, Q.x, Q.z)) picked.push(k);
-        }
-      }
-      if (!picked.length) return;
-      const g = own(s), idx = g.getIndex()!, pos = g.getAttribute("position"), n = g.getAttribute("normal"), colours = g.getAttribute("color");
+      const picked = s.known.parts[part];
+      if (!picked) return;
+      const g = own(s), index = g.getIndex()!, idx = index.array, pos = g.getAttribute("position").array, n = g.getAttribute("normal").array, colours = g.getAttribute("color") as THREE.BufferAttribute | undefined;
       const m = (Array.isArray(s.mesh.material) ? s.mesh.material[0] : s.mesh.material) as THREE.MeshStandardMaterial;
-      N.getNormalMatrix(s.out);
-      if (part.startsWith("lamps")) {
-        // (broken where they are: dark sockets, not bare paint)
-        for (const k of picked) for (let i = 0; i < 3; i++) {
-          const v = idx.getX(k + i);
-          V.fromBufferAttribute(pos, v).applyMatrix4(s.out).multiply(shell.scale);
-          at.push(V.x, V.y, V.z);
-          if (m.vertexColors && colours) colours.setXYZ(v, 0.012, 0.013, 0.015);
-        }
-        if (m.vertexColors && colours) colours.needsUpdate = true;
-        else (s.of ??= s.mesh.material), (s.mesh.material = SOCKET);
-        changed(s);
-        return;
-      }
+      const e = s.out.elements, w = N.getNormalMatrix(s.out).elements, own3 = m.vertexColors ? colours : undefined, { r, g: green, b } = m.color ?? WHITE;
       for (const k of picked) {
-        if (idx.getX(k) === idx.getX(k + 1)) continue; // (gone with something else)
+        if (!lamps && idx[k] === idx[k + 1]) continue; // (gone with something else)
         for (let i = 0; i < 3; i++) {
-          const v = idx.getX(k + i);
-          V.fromBufferAttribute(pos, v).applyMatrix4(s.out).multiply(shell.scale);
-          at.push(V.x, V.y, V.z);
-          V.fromBufferAttribute(n, v).applyMatrix3(N).normalize();
-          nor.push(V.x, V.y, V.z);
-          c.copy(m.color ?? c.set(0xffffff));
-          if (m.vertexColors && colours) (c.r *= colours.getX(v)), (c.g *= colours.getY(v)), (c.b *= colours.getZ(v));
-          rgb.push(c.r, c.g, c.b);
+          const v = idx[k + i], a = v * 3, px = pos[a], py = pos[a + 1], pz = pos[a + 2];
+          const x = (e[0] * px + e[4] * py + e[8] * pz + e[12]) * sx, y = (e[1] * px + e[5] * py + e[9] * pz + e[13]) * sy, z = (e[2] * px + e[6] * py + e[10] * pz + e[14]) * sz;
+          at.push(x, y, z);
+          (x0 = Math.min(x0, x)), (y0 = Math.min(y0, y)), (z0 = Math.min(z0, z)), (x1 = Math.max(x1, x)), (y1 = Math.max(y1, y)), (z1 = Math.max(z1, z));
+          if (lamps) {
+            // (broken where they are: dark sockets, not bare paint)
+            own3?.setXYZ(v, 0.012, 0.013, 0.015);
+            continue;
+          }
+          const qx = n[a], qy = n[a + 1], qz = n[a + 2];
+          const nx = w[0] * qx + w[3] * qy + w[6] * qz, ny = w[1] * qx + w[4] * qy + w[7] * qz, nz = w[2] * qx + w[5] * qy + w[8] * qz, l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+          nor.push(nx / l, ny / l, nz / l);
+          if (own3) rgb.push(r * own3.getX(v), green * own3.getY(v), b * own3.getZ(v));
+          else rgb.push(r, green, b);
         }
-        idx.setX(k + 1, idx.getX(k));
-        idx.setX(k + 2, idx.getX(k));
+        if (!lamps) idx[k + 1] = idx[k + 2] = idx[k];
       }
-      idx.needsUpdate = true;
-      g.userData.triangles = undefined; // (what the native games were sent of it: portShape)
+      if (lamps) {
+        if (own3) own3.needsUpdate = true;
+        else (s.of ??= s.mesh.material), (s.mesh.material = SOCKET);
+      } else {
+        index.needsUpdate = true;
+        g.userData.triangles = undefined; // (what the native games were sent of it: portShape)
+      }
       changed(s);
     });
     if (!at.length) return undefined;
     const piece = new THREE.BufferGeometry();
     piece.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
     if (nor.length) piece.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)).setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3));
-    piece.computeBoundingBox();
-    const mid = piece.boundingBox!.getCenter(new THREE.Vector3());
-    return { piece, at: { x: mid.x, y: mid.y, z: mid.z } };
+    piece.boundingBox = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
+    return { piece, at: { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2 } };
   };
-  const off = (part: Part, quietly = false): boolean => {
+  const off = (part: Part, quietly = false, later = false): boolean => {
     if (gone.has(part) || !family()) return false;
     gone.add(part);
     marks.push({ off: part });
-    const c = cut(part);
-    if (!c) return false;
     if (part.startsWith("door")) gone.add(part === "door:left" ? "mirror:left" : "mirror:right"); // (it's on the door)
-    if (!quietly) BREAKS(part) ? on.smash?.(part, c.at) : on.shed?.(c.piece, part, c.at);
-    return true;
+    const take = () => {
+      const c = cut(part);
+      if (c && !quietly) BREAKS(part) ? on.smash?.(part, c.at) : on.shed?.(c.piece, part, c.at);
+      return !!c;
+    };
+    if (later) return soon(take), true;
+    caughtUp();
+    return take();
   };
-  const pressed = (p: Press) => {
+  const pressed = (p: Press, later = false) => {
     marks.push({ press: p });
+    if (later) return soon(() => dent(p));
+    caughtUp();
     dent(p);
   };
 
+  const knockOff = off;
   const self = {
     /** Which tyres are flat (WHEELS). */
     get flats() {
@@ -237,7 +312,8 @@ export function createBattered(shell: THREE.Object3D, family: () => boolean, on:
       const depth = depthOf(speed);
       if (!depth) return;
       const s = shell.scale, a = { x: at.x / s.x, y: at.y / s.y, z: at.z / s.z };
-      pressed({ at: a, into, depth, reach });
+      const off = (part: Part) => knockOff(part, false, true);
+      pressed({ at: a, into, depth, reach }, true);
       if (into.z > 0.6) {
         front += depth;
         if (front > 0.11) off("lamps:front");
@@ -283,7 +359,19 @@ export function createBattered(shell: THREE.Object3D, family: () => boolean, on:
       marks.push({ flat: k });
       return true;
     },
-    off: (part: Part) => off(part),
+    off: (part: Part) => off(part, false, true),
+    /** Once all that's been shown. */
+    then: soon,
+    /** The next bit of it shown: whether there's more. */
+    work(): boolean {
+      waiting.shift()?.();
+      return waiting.length > 0;
+    },
+    /** Its shape gone over, ready for its first knock (while there's time: as the game loads, or you get in). */
+    know() {
+      each(() => {});
+      if (!marks.length) skins.clear();
+    },
     /** As another of its kind that's had `done` happen to it. */
     wear(done: readonly Mark[]) {
       for (const m of done) {
@@ -294,6 +382,7 @@ export function createBattered(shell: THREE.Object3D, family: () => boolean, on:
     },
     /** As new. */
     mend() {
+      waiting.length = 0;
       if (!marks.length) return;
       for (const s of skins.values()) {
         if (!s.made) continue;

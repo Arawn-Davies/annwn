@@ -3,6 +3,18 @@ import type { Places } from "../world/districts";
 
 export type WakePlace = { name: string; x: number; z: number };
 
+/** The point people walk to nearest (x, z), under `most` metres from it: by the network's own grid if it has one, else a look at them all. */
+function pathNear(graph: WalkGraph, x: number, z: number, most: number): number | undefined {
+  if (graph.within) return graph.within(x, z, most);
+  let best: number | undefined, bestD = most;
+  for (let k = 0; k < graph.count; k++) {
+    if (graph.neighbours(k).length === 0) continue; // (a dropped sector's point, kept with no way on)
+    const d = Math.hypot(graph.x(k) - x, graph.z(k) - z);
+    if (d < bestD) (best = k), (bestD = d);
+  }
+  return best;
+}
+
 /**
  * Where you come round after going down: the hospitals and health centres (Ysbyty Alltwen in Tremadog,
  * the health centre on Ffordd Morfa in Harlech), each on the path nearest the middle of its grounds.
@@ -20,17 +32,9 @@ export function hospitalsOf(places: Places, graph: WalkGraph): WakePlace[] {
       x /= n;
       z /= n;
       // the nearest point people walk to, so you're not put inside a ward
-      let best = -1, bestD = 300;
-      for (let k = 0; k < graph.count; k++) {
-        if (graph.neighbours(k).length === 0) continue; // (a dropped sector's point, kept with no way on)
-        const d = Math.hypot(graph.x(k) - x, graph.z(k) - z);
-        if (d < bestD) {
-          bestD = d;
-          best = k;
-        }
-      }
+      const best = pathNear(graph, x, z, 300);
       // (no path near it, its sector not held: not one to wake at; its middle was inside its ward)
-      return best >= 0 ? { name: a.name, x: graph.x(best), z: graph.z(best) } : undefined;
+      return best !== undefined ? { name: a.name, x: graph.x(best), z: graph.z(best) } : undefined;
     })
     .filter((w): w is WakePlace => w !== undefined);
 }
@@ -66,12 +70,8 @@ export function nearbyStreet(graph: WalkGraph, me: { x: number; z: number }, nam
 export function releasedAt(places: Places, graph: WalkGraph, me: { x: number; z: number }): WakePlace | undefined {
   const towns = places.places.filter((p) => p.kind === "town" || p.kind === "city").sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z));
   for (const { name, x, z } of towns) {
-    let best = -1, bestD = 400;
-    for (let k = 0; k < graph.count; k++) {
-      const d = Math.hypot(graph.x(k) - x, graph.z(k) - z);
-      if (d < bestD && graph.neighbours(k).length) (best = k), (bestD = d);
-    }
-    if (best >= 0) return { name, x: graph.x(best), z: graph.z(best) };
+    const best = pathNear(graph, x, z, 400);
+    if (best !== undefined) return { name, x: graph.x(best), z: graph.z(best) };
     if (Math.hypot(x - me.x, z - me.z) > 6000) return undefined; // (none with its streets here)
   }
   return undefined;

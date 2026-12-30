@@ -3,14 +3,15 @@ import { expect, test } from "vitest";
 import { newAircraft } from "../air/flight";
 import { OWN_BODIES } from "../player/vehicleMesh";
 import { buildObstacleIndex } from "../world/obstacles";
+import type { Deed } from "./deeds";
 import { CANNON, HAND_ROUNDS, ROCKETS, armedAircraft, createMounted } from "./mounted";
 import { solidAhead } from "./rays";
 import { response } from "./response";
 
 type P = { x: number; y: number; z: number };
 /** A range: what's on it, and a tank at the origin facing north (-z), the camera behind it looking along `yaw`, `pitch`. */
-const range = (o: { cars?: P[]; hostiles?: P[]; people?: P[]; wall?: number[]; high?: number } = {}) => {
-  const fires: P[] = [], bursts: P[] = [], blasts: P[] = [], cars = [...(o.cars ?? [])], shown: THREE.Object3D[] = [];
+const range = (o: { cars?: P[]; hostiles?: P[]; people?: P[]; wall?: number[]; high?: number; parked?: (P & { r: number; theirs?: boolean })[]; did?: (d: Deed) => void; water?: number } = {}) => {
+  const licks: P[] = [], fires: P[] = [], bursts: P[] = [], blasts: P[] = [], cars = [...(o.cars ?? [])], shown: THREE.Object3D[] = [];
   const index = o.wall ? buildObstacleIndex([o.wall], 32) : undefined;
   const mounted = createMounted({
     add: (m) => shown.push(m),
@@ -18,11 +19,13 @@ const range = (o: { cars?: P[]; hostiles?: P[]; people?: P[]; wall?: number[]; h
     solids: () => (index ? { index, spans: new Map([[o.wall!, { bottom: 0, top: o.high ?? 8 }]]) } : undefined),
     cars: () => cars,
     wreckCar: (i) => void cars.splice(i, 1),
-    parked: () => [],
-    combat: { blast: (at) => void blasts.push({ ...at }), hostiles: () => o.hostiles ?? [], standing: () => o.people ?? [] },
+    parked: () => (o.parked ?? []).map((p) => ({ ...p, wreck: () => {} })),
+    water: () => o.water,
+    combat: { blast: (at) => void blasts.push({ ...at }), scorch: (at) => void licks.push({ ...at }), hostiles: () => o.hostiles ?? [], standing: () => o.people ?? [] },
     explode: (x, y, z) => bursts.push({ x, y, z }),
     burn: (at) => fires.push({ ...at }),
     sound: () => {},
+    did: o.did,
   });
   const camera = new THREE.PerspectiveCamera(), tank = new THREE.Group().add(OWN_BODIES.tank!());
   const look = (yaw: number, pitch: number) => {
@@ -39,7 +42,7 @@ const range = (o: { cars?: P[]; hostiles?: P[]; people?: P[]; wall?: number[]; h
     for (let t = 0; t < seconds; t += 1 / 60) mounted.step(1 / 60, (now += 1 / 60));
   };
   const send = (kind: keyof typeof HAND_ROUNDS, dir: THREE.Vector3) => mounted.send(kind, { x: 0, y: 1.4, z: 0 }, { x: 0, y: 1.6, z: 0 }, dir.normalize(), now);
-  return { mounted, bursts, blasts, cars, look, run, tank, camera, shown, fires, wait, send };
+  return { mounted, licks, bursts, blasts, cars, look, run, tank, camera, shown, fires, wait, send };
 };
 const aimOf = (tank: THREE.Object3D) => {
   tank.updateWorldMatrix(true, true);
@@ -254,20 +257,27 @@ test("a homing missile with nothing to go after flies straight", () => {
 });
 
 test("a flamethrower's flame reaches a dozen metres, burns who it meets and what it lands on, with no explosion", () => {
-  const { send, wait, blasts, bursts } = range({ people: [{ x: 0, y: 0, z: -8 }] });
+  const { send, wait, licks, blasts, bursts } = range({ people: [{ x: 0, y: 0, z: -8 }] });
   send("flame", new THREE.Vector3(0, 0, -1));
   wait(1.5);
-  expect(blasts.length).toBe(1);
-  expect(blasts[0].z).toBeLessThan(-6);
+  expect(licks.length).toBe(1);
+  expect(licks[0].z).toBeLessThan(-6);
+  expect(blasts.length).toBe(0);
   expect(bursts.length).toBe(0);
   const far = range({ people: [{ x: 0, y: 0, z: -25 }] });
   far.send("flame", new THREE.Vector3(0, 0, -1));
   far.wait(1.5);
-  expect(far.blasts.length).toBe(0);
+  expect(far.licks.length).toBe(0);
   const wall = range({ wall: [-20, -5, 20, -5, 20, -9, -20, -9] });
   for (let i = 0; i < 12; i++) wall.send("flame", new THREE.Vector3(0, 0, -1)), wall.wait(0.07);
   wall.wait(1);
   expect(wall.fires.length).toBeGreaterThan(0);
+  // (nothing's left burning on water)
+  const sea = range({ water: 0.4 });
+  for (let i = 0; i < 12; i++) sea.send("flame", new THREE.Vector3(0, -0.4, -1)), sea.wait(0.07);
+  sea.wait(1);
+  expect(sea.licks.length).toBeGreaterThan(0);
+  expect(sea.fires.length).toBe(0);
 });
 
 test("a car's on fire after a second or two in the flames, and goes up", () => {
@@ -277,6 +287,20 @@ test("a car's on fire after a second or two in the flames, and goes up", () => {
   for (let i = 0; i < 24; i++) send("flame", new THREE.Vector3(0, -0.05, -1)), wait(0.07);
   expect(cars.length).toBe(0);
   expect(bursts.length).toBe(1);
+});
+
+test("another player's tank in the flames takes the harm of them, with no explosion each time", () => {
+  const told: Deed[] = [], { send, wait, bursts, blasts } = range({ parked: [{ x: 0, y: 1, z: -7, r: 3, theirs: true }], did: (d) => told.push(d) });
+  for (let i = 0; i < 60; i++) send("flame", new THREE.Vector3(0, -0.05, -1)), wait(0.07);
+  const harm = told.filter((d) => d.is === "burst" && d.harm);
+  expect(harm.length).toBeGreaterThan(2);
+  expect(harm.every((d) => d.is === "burst" && d.round === "flame")).toBe(true);
+  expect(bursts.length).toBe(0);
+  expect(blasts.length).toBe(0); // (nor to whoever's stood by it)
+  // and in their game: the tank's harm is roadDamage's to do; nobody by it's blown up
+  const there = range();
+  for (const d of harm) if (d.is === "burst") there.mounted.theirs(d, "Dai", 1, "Killed by Dai");
+  expect([there.bursts, there.blasts]).toEqual([[], []]);
 });
 
 test("a mine lies where it's dropped till someone comes near it, and isn't set off by what's already there", () => {
@@ -327,4 +351,38 @@ test("its bullets fell people, but a car takes a second or so of them before it 
   run(2, true, bike);
   expect(cars).toHaveLength(0);
   expect(bursts.length).toBeGreaterThan(0);
+});
+
+test("what you fire is told to the others, and another's does here what it did there", () => {
+  const told: Deed[] = [], there = range({ cars: [{ x: 0, y: 0, z: -30 }], people: [{ x: 0, y: 0, z: -30 }], wall: [-20, -100, 20, -100, 20, -110, -20, -110] });
+  const here = range({ wall: [-20, -100, 20, -100, 20, -110, -20, -110], did: (d) => told.push(d) });
+  here.look(0, 0);
+  here.run(1);
+  here.run(1, true);
+  expect(told.map((d) => d.is)).toEqual(["round", "sound", "burst"]);
+  const [off, , burst] = told as [Deed & { is: "round" }, Deed, Deed & { is: "burst" }];
+  expect(burst.at[2]).toBeCloseTo(-100, 0);
+  expect(burst.id).toBe(off.id);
+  there.mounted.theirs(off, "Dai", 0);
+  there.wait(0.1);
+  const shell = there.shown.find((o) => o.name === "shell")!;
+  expect(shell.visible && shell.position.z).toBeLessThan(-20);
+  there.wait(1);
+  expect([shell.visible, there.bursts, there.blasts, there.cars.length]).toEqual([false, [], [], 1]);
+  there.mounted.theirs(burst, "Dai", 1);
+  expect(there.bursts).toHaveLength(1);
+  // a grenade lies where it's come to rest till it goes off
+  here.send("grenade", new THREE.Vector3(0, 0, -1));
+  there.mounted.theirs(told[3] as typeof off, "Dai", 1.1);
+  there.wait(2.5);
+  expect(there.shown.find((o) => o.name === "thrown:grenade")!.visible).toBe(true);
+  here.wait(3.2);
+  there.mounted.theirs(told[told.length - 1] as typeof burst, "Dai", 3.6);
+  there.wait(0.1);
+  expect(there.shown.find((o) => o.name === "thrown:grenade")!.visible).toBe(false);
+  // (whoever and whatever's near where they went off is hurt in this game by them going off, not by where they went)
+  expect([there.bursts.length, there.blasts.length]).toEqual([2, 2]);
+  // a petrol bomb's fires, and nothing burst
+  there.mounted.theirs({ is: "burst", round: "petrol", at: [5, 0, 5] }, "Dai", 4);
+  expect([there.fires.length, there.bursts.length]).toEqual([5, 2]);
 });

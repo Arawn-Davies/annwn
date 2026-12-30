@@ -30,7 +30,8 @@ from OpenStreetMap. The hills beyond come from OS Terrain 50.
   buildings and plants are built in tile-sized pieces as you approach. Terrain gets coarser with
   distance.
 - **Sheep.** Flocks graze the farmland and meadows: each sheep grazes a while, head down, then
-  ambles a few metres and grazes again, keeping to its flock and its field. (Not on the Switch yet.)
+  ambles a few metres and grazes again, keeping to its flock and its field. The same flocks in the web
+  and desktop games.
 - **Where you are.** It shows under the corner map: a named area you're in (Castell Harlech, Traeth
   Harlech, an estate, the golf course), else the nearest town, village or hamlet. Harlech itself
   splits into its Upper and Lower Town.
@@ -97,7 +98,7 @@ from OpenStreetMap. The hills beyond come from OS Terrain 50.
   often small than great, and `/earthquake 1` to `10` sets one off. Under 5 it's a shaking, broken windows and
   fallen bins. From 5 up the ground splits open in cracks that run across fields, roads and tracks, buildings come
   down in heaps you can climb on, bricks and slates fall off the ones still standing, and gas mains and cars go up.
-  What's burning burns for a minute or so, and burns you if you stand in it. From 6.5 there are aftershocks. People
+  What's burning burns for a minute or so, and sets you alight if you stand in it, as any fire does: get into water, or it burns itself out. From 6.5 there are aftershocks. People
   run for it, and are killed by all of this; so are you, unless God Mode's on. None of it counts as your crime. At
   the end you're told how many were hurt or killed and how many buildings are down. The building you're in, and the
   landmarks, are always left standing. At most 12 are down at once; the first is up again for a 13th, and all of
@@ -125,8 +126,11 @@ Cars are hatchbacks (small, about 84 mph flat out) or SUVs (bigger and stronger,
 touring racer and a GT racer, faster again.
 
 - **How it drives.** The car follows the terrain and feels the slope. Tyres have a grip limit: past
-  it the front runs wide, the handbrake lets the back step out, and grass and mud slide where tarmac
-  holds.
+  it the front runs wide, and grass and mud slide where tarmac holds (roads, runways, taxiways and aprons). The GT racer's wings press it
+  down harder the faster it goes, so it turns much quicker at speed than the rest.
+- **Handbrake turns.** Steer and hold Space (A), and the back swings round: a tap takes you round a
+  corner, and a second or so faces you the way you came. Let go with your foot down and it drives off
+  the new way. Space with no steering just stops you.
 - **In the air.** Cars leave the ground over a crest taken fast or off a wall, and a hard landing
   hurts.
 - **Where it can't go.** Off the road it's slower and gives up on hills. You can't drive into the
@@ -224,7 +228,8 @@ and you walk up the slope at either end to stand on them.
 - **Trains.** One from each end of the line every hour, 06:00 to 22:00. Most run to time: about a
   quarter run a few minutes late, and one in twenty is a replacement coach instead, by road.
 - **Buses.** A red bus runs the coast road every hour each way, 07:00 to 21:00, calling at every stop.
-  A stop is a yellow BWS / BUS sign with its name, and BUS STOP painted on the road. At a stop, E (Y on
+  A stop is a yellow BWS / BUS sign with its name, and BUS STOP painted on the road, by each station and
+  on the main road of each town and village, in the same places in every game. At a stop, E (Y on
   a controller) gets you on a standing bus or coach (£20, or free if you're broke) to the next stop,
   where you get off by the kerb. J at a stop shows its times.
 - **Riding.** At a station, E (Y on a controller) boards a standing train from anywhere along either
@@ -295,7 +300,8 @@ W A S D; let go and you come down. It never runs out, and wearing it, Space catc
   its map loads first, which takes a few seconds.
 - Your money, health, weapons and clothes are the same everywhere. A game saved in Leicestershire when it was a map of
   its own opens at the same spot on this one.
-- (Before 2026-12-25 the browser had separate maps, with a flight over the clouds between them. The Switch still does.)
+- (Before 2026-12-25 the browser had separate maps, with a flight over the clouds between them. A Switch
+  with a map on its card and no server still has one region.)
 
 ### The map
 
@@ -352,7 +358,10 @@ Weapons come in six slots: melee, pistols, shotguns, submachine guns, rifles and
   wreck any vehicle well inside the blast.
 - **Homing launcher.** Point it near an aircraft or a vehicle: a ring goes round what it's locked on to, and its missile
   goes after that.
-- **Flamethrower.** Burns whoever's within 14 metres, and a vehicle after a few seconds of it.
+- **Flamethrower.** One long stream of flame for as long as it's held, reaching 14 metres. Whoever it touches is set
+  alight, and it's the burning that hurts: about half their health if it's left to burn out, all of it in four or five
+  seconds if the flames are kept on them. Going into any water puts it out, and in the water you can't be set alight. The
+  same goes for you when it's another player's. A vehicle takes a few seconds of it (a tank a lot longer).
 - **Proximity mine.** Throw it and walk away: it's live after a moment, and goes off when anyone, or anything driven,
   comes near. Up to eight at once.
 - **Nuclear launcher.** One slow, heavy round, and no more unless you find another. Where it lands, everything within 25
@@ -363,7 +372,8 @@ Weapons come in six slots: melee, pistols, shotguns, submachine guns, rifles and
   health is on. People leave their shadows, burnt into the ground where they stood and thrown away from where it went
   off: whoever died near you, and along the pavements of every town it reached. The maps show it: the land burnt black
   out to where it's got to, with a glowing line round the edge.
-  A line at the end says how many it was. God Mode's **Undo the nuke** (or `/rebuild`) puts it all back in six seconds: the
+  A line at the end says how many it was. How far it reaches is **Nuke radius** in the Debug menu (or
+  `/debug nukemiles 5`), from a tenth of a mile to a hundred, for the next one you fire, God Mode or not. **Undo the nuke** (or `/rebuild`) brings Dewi back if he's been killed, bomb or no bomb, and puts it all back in six seconds: the
   land, the houses and trees, the street furniture, then the people and the traffic, with the wrecks and fires cleared. Otherwise it stays like that in your
   saved game, until you start a new one.
 - **Ammunition.** Guns carry a magazine and spare rounds, shown as "Pistol 9/36".
@@ -558,7 +568,7 @@ The pause menu's Video Settings have five presets: ultra low, low, medium, high 
 ## Sound
 
 You hear the place: the wind, louder in a storm and on the tops, the rain, and the sea as you near the shore; birds by
-day, owls by night, gulls on the coast and sheep in the fields (on the web, where they're drawn). Your footsteps change
+day, owls by night, gulls on the coast and sheep in the fields. Your footsteps change
 with the ground. Cars rev and change gear, tyres hiss, skid and crunch on the rough, and traffic, trains, buses and
 aircraft get louder as they come near and drop in pitch as they pass. Guns, blows, crashes and explosions come from where
 they happen, late if they're far away, and everything's muffled from indoors. H sounds your horn.
@@ -584,6 +594,41 @@ New Game offers two ways to play:
 The game saves itself every couple of seconds, so closing it puts you back where you were. Save Game keeps a copy that
 the autosave won't touch, and Load Game goes back to one. A save covers every region. The browser keeps saves in its own
 storage, the desktop app in your app folder, and the Switch on the SD card, all in the same format.
+
+## Playing with others
+
+A game that came from someone's [server](../server/README.md), or has a `server.txt` from them beside it, puts you in the
+same world as everyone else on that server, whatever each is playing on: Windows, a Mac, Linux, a Switch or a
+browser. There's nothing to press: you see them where they are, dressed as they are, walking, swimming, driving, riding
+and flying, with their name over their head and on the maps. The chat says who comes and goes. **T** talks to everyone;
+`/msg NAME` and something to say tells only them; `/who` says who's on, `/name NAME` changes what you're called, and
+`/tp NAME` goes to someone. **Tab**, held, lists everyone: how far off, how many they've killed and how often they've died. (On a
+controller: hold LB, then D-pad up, to chat; LB and D-pad down, held, for the list. On the Switch, LB is L.)
+
+When a shot, a blast or your flamethrower lands on someone, four short strokes show round the crosshair, with a tick:
+white if it hurt them, red if it killed them, gold if nothing can (they have God Mode's infinite health).
+
+It doesn't stop for anyone's menu: with yours up, or the large map open, you're still there. What you were driving rolls on
+with nobody at the controls, you still fall, and you can still be hurt; the game shows behind the menu, which goes away if
+you're killed. (On your own, with no server, the menu stops everything.)
+
+It's one world. Your health, sanity, money, weapons, packets, wanted level and garage are your own; the rest is the same
+for everyone:
+
+- **The time and the weather**: whoever's there first brings theirs, and anyone who changes it changes it for all.
+- **People, traffic and the police**: the same ones, in the same places, for players near each other. Whoever's done
+  something to one, it's done for everyone. The police after one player are seen, and can be shot, by the others.
+- **Each other**: you can shoot, blow up and run over other players, and take their vehicles, parked or from under them.
+- **Damage**: a nuclear bomb, the buildings an earthquake brings down and the cracks it opens, fires, broken windows,
+  lampposts, bins and trees, and wrecks. Whoever comes later finds it as it was left. God Mode's `/rebuild` puts back
+  what a bomb did, for everyone.
+- **What's lying about**: a packet, weapon or note that's picked up is gone, a till that's been robbed is empty, and a
+  bike, boat, aircraft or parked police car that's taken is gone from there and is wherever it was left.
+
+Joining a world others are in, you leave your own saved game's bombs and time of day behind and take theirs. The server
+forgets what's happened ten minutes after the last player's gone. What's still each game's own: planes flying in and out
+of the airports, people inside shops, and trains and buses to within a few seconds. Someone on a train or a bus, or in
+the free camera, isn't seen until they're off it. A player in God Mode with infinite health can't be hurt.
 
 ## Loading
 

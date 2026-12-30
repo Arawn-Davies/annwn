@@ -27,6 +27,8 @@ test("in Welsh, exact text and text with names or numbers in it are translated",
   expect(t("Arrested")).toBe("Wedi'ch arestio");
   expect(t("2009 SUV · damage 12%")).toBe("SUV 2009 · difrod 12%");
   expect(t("Your twin-jet airliner · 220 kn · 898 ft · throttle 100%")).toBe("Eich awyren jet ddwy injan · 220 not · 898 tr · sbardun 100%");
+  expect(t("Your twin-jet airliner")).toBe("Eich awyren jet ddwy injan"); // (ERYRI: the rest's on the instruments)
+  expect(t("Your lost dog")).toBe("Your lost dog");
 });
 
 test("text with no Welsh yet is shown in English rather than lost", () => {
@@ -67,5 +69,12 @@ test("every menu label, page title, map key entry and controller button has Wels
 test("the motorbike's line under the place name, in Welsh", () => {
   useLang("cy");
   expect(t("2019 motorbike · damage 4%")).toBe("beic modur 2019 · difrod 4%");
+  useLang("en");
+});
+
+test("who's playing and who's killed whom, in Welsh; what they say as they said it", () => {
+  useLang("cy");
+  expect(["Gwen joined", "Gwen left", "You killed Mam Gwen · Pistol", "Dai killed you · Blown up", "Killed by Dai", "Dai: Gwen left"].map(t))
+    .toEqual(["Mae Gwen wedi ymuno", "Mae Gwen wedi gadael", "Lladdoch chi Mam Gwen · Pistol", "Lladdodd Dai chi · Wedi'ch chwythu i fyny", "Lladdwyd gan Dai", "Dai: Gwen left"]);
   useLang("en");
 });

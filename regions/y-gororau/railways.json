@@ -1,0 +1,126 @@
+{
+ "links": [],
+ "lines": [
+  {
+   "name": "Marches line",
+   "stock": "express",
+   "speed": 36,
+   "runOn": 2500,
+   "stations": [
+    {
+     "name": "Craven Arms",
+     "x": 85066,
+     "z": 48227
+    },
+    {
+     "name": "Church Stretton",
+     "x": 87479,
+     "z": 37685
+    },
+    {
+     "name": "Shrewsbury",
+     "x": 91395,
+     "z": 18327
+    },
+    {
+     "name": "Yorton",
+     "x": 92359,
+     "z": 7489
+    },
+    {
+     "name": "Wem",
+     "x": 93643,
+     "z": 2256
+    },
+    {
+     "name": "Whitchurch",
+     "x": 96889,
+     "z": -10171
+    }
+   ],
+   "every": 120
+  },
+  {
+   "name": "Chester line",
+   "stock": "unit",
+   "speed": 33,
+   "runOn": [
+    40,
+    2500
+   ],
+   "stations": [
+    {
+     "name": "Shrewsbury",
+     "x": 91395,
+     "z": 18327
+    },
+    {
+     "name": "Gobowen",
+     "x": 72240,
+     "z": -2125
+    },
+    {
+     "name": "Chirk",
+     "x": 70338,
+     "z": -6593
+    },
+    {
+     "name": "Ruabon",
+     "x": 71962,
+     "z": -12585
+    },
+    {
+     "name": "Wrexham General",
+     "x": 74857,
+     "z": -19603
+    },
+    {
+     "name": "Chester",
+     "x": 83324,
+     "z": -35680
+    }
+   ],
+   "every": 120,
+   "turns": [
+    true,
+    false
+   ]
+  },
+  {
+   "name": "Cambrian Line",
+   "stock": "unit",
+   "speed": 33,
+   "every": 120,
+   "turns": [
+    false,
+    true
+   ],
+   "runOn": [
+    2500,
+    40
+   ],
+   "stations": [
+    {
+     "name": "Caersws",
+     "x": 44754,
+     "z": 39340
+    },
+    {
+     "name": "Newtown",
+     "x": 53013,
+     "z": 39952
+    },
+    {
+     "name": "Welshpool",
+     "x": 64913,
+     "z": 23959
+    },
+    {
+     "name": "Shrewsbury",
+     "x": 91462,
+     "z": 18407
+    }
+   ]
+  }
+ ]
+}

@@ -622,8 +622,21 @@ function gripped(all: G[], grip: Omit<Grip, "round">, reach: number, left = fals
 
 const METAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.55 });
 const MATTE = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 });
-type Made = { metal?: G; matte?: G; fore?: number; grip: Grip; other?: Grip; butt: number };
+type Made = { metal?: G; matte?: G; fore?: number; grip: Grip; other?: Grip; butt: number; muzzle?: [number, number, number] };
 const made = new Map<string, Made>();
+/** The middle of its front end, where a shot leaves it (its barrel's along -z). */
+function frontOf(all: G[]): [number, number, number] {
+  const box = new THREE.Box3(), at = new THREE.Vector3(), front = new THREE.Vector3();
+  for (const g of all) box.union(new THREE.Box3().setFromBufferAttribute(g.getAttribute("position") as THREE.BufferAttribute));
+  const least = box.min.z;
+  box.makeEmpty();
+  for (const g of all) {
+    const p = g.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) if (at.fromBufferAttribute(p, i).z < least + 0.012) box.expandByPoint(at);
+  }
+  box.getCenter(front);
+  return [front.x, front.y, least];
+}
 /** Each made once, the first time it's wanted. */
 function make(id: string): Made | undefined {
   if (id === "fists") return undefined;
@@ -639,7 +652,7 @@ function make(id: string): Made | undefined {
       : b.post ? gripped(all, { at: [0, 0.0, -b.fore], along: [0, 1, 0], palm: [0.8, 0, 0.6] }, 0.04, true)
       // (from under it: the fingers up its far side and a little forward, the thumb up the near one)
       : gripped(all, { at: [0, 0.045, -b.fore], along: [0, 0, -1], palm: [-0.55, 0.83, 0], slant: -0.5, seat: 0.86 }, 0.07, true);
-    made.set(id, (kept = { metal: one(b.metal), matte: one(b.matte), fore: b.fore, grip, other, butt: all.reduce((far, g) => { const p = g.getAttribute("position").array; for (let i = 2; i < p.length; i += 3) far = Math.max(far, p[i]); return far; }, 0) }));
+    made.set(id, (kept = { metal: one(b.metal), matte: one(b.matte), muzzle: swung ? undefined : frontOf(all), fore: b.fore, grip, other, butt: all.reduce((far, g) => { const p = g.getAttribute("position").array; for (let i = 2; i < p.length; i += 3) far = Math.max(far, p[i]); return far; }, 0) }));
   }
   return kept;
 }
@@ -654,6 +667,7 @@ export function buildWeaponMesh(id: string): THREE.Group | undefined {
   g.userData.grip = parts.grip;
   g.userData.other = parts.other;
   g.userData.butt = parts.butt;
+  g.userData.muzzle = parts.muzzle;
   for (const [shape, material] of [[parts.metal, METAL], [parts.matte, MATTE]] as const) {
     if (!shape) continue;
     const mesh = new THREE.Mesh(shape, material);
@@ -667,4 +681,11 @@ export function buildWeaponMesh(id: string): THREE.Group | undefined {
 export function weaponGeometry(id: string): G | undefined {
   const parts = make(id);
   return parts && mergeGeometries([parts.metal, parts.matte].filter((g): g is G => !!g));
+}
+
+/** Where the barrel ends, in the world, of the gun that's in `whose` hand (or of the gun itself); undefined if there's none. */
+export function muzzleOf(whose: THREE.Object3D): THREE.Vector3 | undefined {
+  let gun: THREE.Object3D | undefined;
+  whose.traverseVisible((o) => { if (o.userData.muzzle) gun ??= o; });
+  return gun?.localToWorld(new THREE.Vector3(...(gun.userData.muzzle as [number, number, number])));
 }

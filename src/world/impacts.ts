@@ -13,6 +13,7 @@ const nearby = (...a: Parameters<typeof cells>) => cells(...a).filter((b) => !is
 export function windowDamage(buffer = damagedPanes, shatter?: (x: number, y: number, z: number) => void) {
   buffer.fill(0);
   let next = 0;
+  const news: number[][] = [];
   function mark(w: Opening, broken: boolean, hit: Point) {
     const y = (w.y0 + w.y1) / 2;
     let i = 0;
@@ -27,10 +28,9 @@ export function windowDamage(buffer = damagedPanes, shatter?: (x: number, y: num
       next = (next + 1) % MAX_PANES;
     }
     const along = (hit.x - w.x) * w.ux + (hit.z - w.z) * w.uz;
-    buffer.set(
-      [w.x, y, w.z, ((broken ? -1 : 1) * w.w) / 2, w.ux, w.uz, (w.y1 - w.y0) / 2, Math.max(-w.w * 0.4, Math.min(w.w * 0.4, along))],
-      i,
-    );
+    const pane = [w.x, y, w.z, ((broken ? -1 : 1) * w.w) / 2, w.ux, w.uz, (w.y1 - w.y0) / 2, Math.max(-w.w * 0.4, Math.min(w.w * 0.4, along))];
+    buffer.set(pane, i);
+    news.push(pane);
     if (broken) shatter?.(w.x + w.nx * 0.18, y, w.z + w.nz * 0.18);
     return true;
   }
@@ -81,5 +81,16 @@ export function windowDamage(buffer = damagedPanes, shatter?: (x: number, y: num
     panes.sort((a, b) => a.d - b.d);
     for (const { w, d } of panes.slice(0, MAX_PANES)) mark(w, magnitude === undefined ? d < 6 : quakeForce(magnitude, d) >= 12, origin);
   }
-  return Object.assign(impact, { blast });
+  return Object.assign(impact, {
+    blast,
+    /** The panes broken here since it was last asked, as the shader has them; and one broken in another player's game. */
+    news: () => news.splice(0),
+    put(pane: readonly number[]) {
+      let i = 0;
+      for (; i < buffer.length && buffer[i + 3]; i += 8) if (Math.abs(buffer[i] - pane[0]) < 0.05 && Math.abs(buffer[i + 1] - pane[1]) < 0.05 && Math.abs(buffer[i + 2] - pane[2]) < 0.05) break;
+      if (i < buffer.length && buffer[i + 3] < 0) return; // (out already)
+      if (i === buffer.length || !buffer[i + 3]) (i = next * 8), (next = (next + 1) % MAX_PANES);
+      buffer.set(pane, i);
+    },
+  });
 }

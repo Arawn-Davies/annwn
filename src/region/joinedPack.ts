@@ -7,11 +7,14 @@ import type { Region } from "./api";
 
 /** A region joined on: how far its own metres are moved, by whole sectors. `backdrop`: whether its distant ground is
  * drawn too (not where the first's already covers it; it is, if not given). */
-export type JoinedOn = { region: string; x: number; z: number; backdrop?: boolean };
+export type JoinedOn = { region: string; x: number; z: number; backdrop?: boolean; /** It stands in the sea by itself: the others' land isn't carried on to it. */ island?: boolean };
 type At = { x: number; z: number };
 
 const moved = <T extends At>(list: T[] | undefined, at: At): T[] => (list ?? []).map((v) => ({ ...v, x: v.x + at.x, z: v.z + at.z }));
 const movedPoints = (p: number[], at: At) => p.map((v, i) => v + (i % 2 ? at.z : at.x));
+
+/** A region's landmarks, and the outlines each stands in place of, where they stand on the map it's joined on to. */
+export const movedLandmarks = (list: Region["landmarks"], at: At) => moved(list, at).map((l) => (l.site ? { ...l, site: l.site.map((p) => movedPoints(p, at)) } : l));
 
 /** `list` with `more` after it; left out altogether when there's neither. */
 function both<T>(list: T[] | undefined, more: T[]): T[] | undefined {
@@ -26,10 +29,12 @@ export function joinedPack(base: Region, joins: JoinedOn[], packs: Record<string
   for (const at of here) {
     const r = packs[at.region];
     const add: Partial<Region> = {
-      landmarks: both(out.landmarks, moved(r.landmarks, at)),
+      landmarks: both(out.landmarks, movedLandmarks(r.landmarks, at)),
       gardens: both(out.gardens, moved(r.gardens, at)),
       spots: both(out.spots, moved(r.spots, at)),
       railCuttings: both(out.railCuttings, moved(r.railCuttings, at)),
+      underpasses: both(out.underpasses, (r.underpasses ?? []).map((u) => ({ ...u, from: [u.from[0] + at.x, u.from[1] + at.z, u.from[2]] as typeof u.from, to: [u.to[0] + at.x, u.to[1] + at.z, u.to[2]] as typeof u.to, ways: u.ways.map((w) => ({ ...w, points: movedPoints(w.points, at) })) }))),
+      notStructures: both(out.notStructures, (r.notStructures ?? []).map((p) => ({ x0: p.x0 + at.x, z0: p.z0 + at.z, x1: p.x1 + at.x, z1: p.z1 + at.z }))),
       infill: both(out.infill, (r.infill ?? []).map((b) => ({ ...b, points: movedPoints(b.points, at), region: r.id }))),
       // (one stretch of surveyed line: two put end to end would be a line across the country between them)
       railProfile: out.railProfile ?? r.railProfile?.map(([x, z, h]): [number, number, number] => [x + at.x, z + at.z, h]),
