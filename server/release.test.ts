@@ -153,6 +153,22 @@ test.skipIf(!hasCurl)("the build a game was started again for goes straight in, 
   expect(await came("94000")).toBe("no");
 });
 
+test.skipIf(!hasCurl)("a connection's kept from one question to the next, and closed when it's hung up", async () => {
+  const seen: string[] = [];
+  const lines = http.createServer((req, res) => (seen.push(req.url!), res.end("yes")));
+  let made = 0, open = 0;
+  lines.on("connection", (s) => (made++, open++, s.on("close", () => open--)));
+  await new Promise<void>((ok) => lines.listen(0, "127.0.0.1", ok));
+  const at = `http://127.0.0.1:${(lines.address() as AddressInfo).port}/`;
+  const run = execFile(program(), ["hangup", at]);
+  await expect.poll(() => seen).toEqual(["/one", "/two", "/three"]);
+  expect(made).toBe(2);  // (one and two on the first; three on one of its own, after)
+  await expect.poll(() => open).toBe(0);  // (hung up again, and the program's still going)
+  expect(run.exitCode).toBe(null);
+  run.stdin!.end();
+  lines.close();
+});
+
 test.skipIf(!hasCurl)("a game that's running starts again for a newer build that says to, once", async () => {
   const shelf = `${mkdtempSync(join(dir, "shelf-"))}/`;
   const run = async (running: string) => (await promisify(execFile)(program(), ["again", shelf, "switch", ".nro", modulus, root, friend, running])).stdout.trim();

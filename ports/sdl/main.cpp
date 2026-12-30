@@ -189,6 +189,7 @@ struct Online {
     nifmInitialize(NifmServiceType_User);
   }
   ~Online() {
+    net::hangUp();
     nifmExit();
     sslExit();
     socketExit();

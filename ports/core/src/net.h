@@ -21,5 +21,8 @@ Reply post(const std::string& url, const std::string& key, const std::string& bo
 /** Give up on whatever's being asked now, and answer nothing more, till it's called off (libcurl's: on Windows one that's
  * being asked goes on till it's answered). For a program that's closing. */
 void stop(bool on);
+/** Close the connection this thread keeps from one question to the next (libcurl's). The main thread's must be before a
+ * console's network is let go: left for the end of the program, it was closed on a network that had gone, and crashed. */
+void hangUp();
 
 }  // namespace net

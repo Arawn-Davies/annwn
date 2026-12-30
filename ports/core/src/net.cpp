@@ -103,6 +103,8 @@ net::Reply net::post(const std::string& url, const std::string& key, const std::
   return ask(L"POST", url, std::string(KEY_HEADER) + key + "\r\nContent-Type: application/json\r\n", body);
 }
 
+void net::hangUp() {}
+
 #elif defined(ARDUDWY_CURL)
 #include <curl/curl.h>
 
@@ -121,10 +123,13 @@ std::string why(CURLcode e) {
 /** A thread's own connection, kept open from one question to the next. */
 struct Line {
   CURL* c = nullptr;
-  ~Line() {
+  ~Line() { close(); }
+  void close() {
     if (c) curl_easy_cleanup(c);
+    c = nullptr;
   }
 };
+thread_local Line line;
 
 size_t take(char* p, size_t one, size_t n, void* to) {
   static_cast<std::string*>(to)->append(p, one * n);
@@ -141,7 +146,6 @@ size_t header(char* p, size_t one, size_t n, void* to) {
 net::Reply ask(const std::string& url, const std::string& key, const std::string* body) {
   static std::once_flag once;
   std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
-  thread_local Line line;
   net::Reply r;
   if (!line.c) line.c = curl_easy_init();
   if (!line.c) return r.error = "libcurl won't start", r;
@@ -182,7 +186,10 @@ net::Reply net::get(const std::string& url, const std::string& key) { return ask
 
 net::Reply net::post(const std::string& url, const std::string& key, const std::string& body) { return ask(url, key, &body); }
 
+void net::hangUp() { line.close(); }
+
 #else
+void net::hangUp() {}
 static net::Reply none() {
   net::Reply r;
   r.error = "this build can't go online";

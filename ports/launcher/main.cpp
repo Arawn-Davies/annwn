@@ -70,6 +70,7 @@ struct System {
     padInitializeDefault(&pad);
   }
   ~System() {
+    net::hangUp();
     nifmExit();
     sslExit();
     socketExit();
