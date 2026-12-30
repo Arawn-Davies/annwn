@@ -3,7 +3,7 @@
  * kills (npc/severed.ts). gore.ts lays and flings the blood; how much there is of any of it is the player's setting.
  */
 import type { Actor } from "../npc/behaviour";
-import type { Ragdoll } from "../npc/ragdoll";
+import { LIMBS, type Ragdoll } from "../npc/ragdoll";
 import { ARMS, GONE, HEAD, LEGS, TORSO, blowApart, sever } from "../npc/severed";
 import type { createGore } from "./gore";
 import type { Weapon } from "./weapons";
@@ -57,6 +57,22 @@ export function createWounds(o: { ground: (x: number, z: number) => number; gore
     /** Another player, hit at `at` by something going `way`. */
     other(at: V3, way: V3, harm: number): void {
       gore.hit(at, way, Math.min(120, harm));
+    },
+    /** Someone another player's game has the running of (shared/sharedStreet.ts), stood there: `harm` done them, and
+     * what's `gone` off them now (a bit for each limb). */
+    theirs(a: Actor, stood: Stood, harm: number, gone: number): void {
+      const rag = a.down?.rag, middle = on(stood.x, stood.z, rag?.settled ? 0.3 : 1.2);
+      const push = rag && Math.hypot(rag.vx, rag.vz) > 0.5 ? { x: rag.vx, y: 1.5, z: rag.vz } : { x: rand() - 0.5, y: 0.6, z: rand() - 0.5 };
+      if (harm > 0) gore.hit(middle, push, Math.min(120, harm));
+      if (!rag) return;
+      if (harm > 0) bleeds(a, Math.min(1.9, 0.9 + harm * 0.006));
+      if (!gone || !gore.limbs()) return;
+      if (gone & (1 << TORSO)) {
+        if (rag.off?.[TORSO] === GONE) return;
+        blowApart(rag, push);
+        gore.burst(middle, push, 6);
+        bleeding.set(rag, { size: 0, still: 0, pooled: true });
+      } else for (let limb = 0; limb < LIMBS; limb++) if (gone & (1 << limb)) off(rag, limb, push);
     },
     /** You, hurt at (x, y, z). */
     you(at: V3, harm: number): void {

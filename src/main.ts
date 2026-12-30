@@ -67,7 +67,8 @@ import { bulletHoles } from "./combat/bulletHoles";
 import { createOnline, nameKept } from "./shared/online";
 import { groundFacing } from "./combat/rays";
 import { carBox } from "./combat/vehicleBoxes";
-import { MAX_POLICE, createCombat } from "./combat/session";
+import { placed as placeOf } from "./combat/deeds";
+import { ROOM_FOR_POLICE, createCombat } from "./combat/session";
 import { CRIME } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
 import { SEATED_DROP, SWIM_LIFT, buildHumanFigure, createCrowd } from "./npc/human";
@@ -792,7 +793,7 @@ async function start(): Promise<void> {
     NAMED.set(pedestrians.length, c);
     pedestrians.push(makeCharacter(c, spawnPedestrians(walkGraph, 1, 4242 + k)[0] as Actor | undefined, walkGraph));
   });
-  const figures = createCrowd(pedestrians.length + MAX_POLICE, eryri(), group => scene.add(group));
+  const figures = createCrowd(pedestrians.length + ROOM_FOR_POLICE, eryri(), group => scene.add(group));
   for (const [i, c] of NAMED) figures.dress(i, false, false, i, !!c.hairy);
   // Money, and the dealers among the crowd.
   let god = games.rules;
@@ -807,7 +808,7 @@ async function start(): Promise<void> {
   let dropSeed = 1;
   // (from the crowd: not the named characters; the crowd as spawned, fewer than PEDESTRIANS with few paths, or none)
   const dealers = chooseDealers(pedestrians.length - CHARACTERS.length, 31);
-  const bustle = streetCrowd(walkNetwork,pedestrians,i=>NAMED.has(i)||dealers.has(i));
+  const bustle = streetCrowd(walkNetwork,pedestrians,i=>NAMED.has(i)||dealers.has(i),i=>online.street.sent(i));
   for (const i of dealers) figures.dress(i, false, true);
   // Dealers work street corners: each stands at their own, facing into the junction.
   const corners = new Map<number, { x: number; z: number; heading: number }>();
@@ -910,7 +911,10 @@ async function start(): Promise<void> {
       controls.onFoot.pack.worn = false;
     },
     roads: () => ({ graph: trafficSystem.driveGraph, nearest: trafficSystem.nearest }),
-    shotDown: (at) => explode(at.x, at.y, at.z, performance.now() / 1000),
+    shotDown: (at) => {
+      explode(at.x, at.y, at.z, performance.now() / 1000);
+      others.did({ is: "burst", round: "shell", at: placeOf(at) });
+    },
     wrecked: (u, from) => {
       explode(u.x, u.y + 1, u.z, performance.now() / 1000);
       wrecks?.wreckUnit(u, from);
@@ -1807,6 +1811,7 @@ async function start(): Promise<void> {
     explode: (at) => {
       explode(at.x, at.y, at.z, performance.now() / 1000);
       combat.blast(at, 7, 130, combatClock);
+      others.did({ is: "burst", round: "shell", at: placeOf(at), radius: 7, harm: 130 });
     },
     burn: (at, seconds) => {
       const fire = { ...at, until: performance.now() / 1000 + seconds };
@@ -2411,6 +2416,8 @@ async function start(): Promise<void> {
     sky: () => ({ clock, weather, fast: god.on && god.timeScale !== 1 }), deed: (d, by) => online.deed(d, by), called: () => called.get() });
   // what you're called, to them; and what you and they do to each other and each other's vehicles (shared/online.ts)
   const called = nameKept(() => localStorage);
+  // (the people and the traffic, for everyone on the server to have the same: sharedStreet.ts)
+  const sameStreet = { actors: pedestrians, town: pedestrians.length - NAMED.size, named: NAMED.size, graph: walkGraph, nearest: walkNetwork.nearest, corners, under: levels, hurt: blood.wounds.theirs, traffic: trafficSystem };
   const online = createOnline({
     others,
     game: () => {
@@ -2426,8 +2433,10 @@ async function start(): Promise<void> {
           controls.parkCarAt(CAR_POUND.x, CAR_POUND.z, CAR_POUND.heading);
           overlay.say(t(`${by} took your vehicle`));
         },
+        street: sameStreet,
       };
     },
+    scene,
     sound: (name, at) => hearing.play(name, at),
     tell: (line) => consoleUi.print(t(line), COLOUR),
   });
@@ -2580,7 +2589,7 @@ async function start(): Promise<void> {
   };
   const withOthers = (dt: number, aiming: boolean) => {
     if (!post.on()) return;
-    const word = others.next(dt, menu.model.atTitle() ? undefined : { ...asSeen(aiming), dead: wastedScreen.active() || undefined, cars: online.cars() }, appearance), until = performance.now() + 4;
+    const word = others.next(dt, menu.model.atTitle() ? undefined : { ...asSeen(aiming), dead: wastedScreen.active() || undefined }, appearance, () => online.telling()), until = performance.now() + 4;
     if (word) post.send(word);
     others.work(() => performance.now() >= until);
     for (const [line, colour] of others.step(dt, camera.position.x, camera.position.z)) consoleUi.print(t(line), colour);
@@ -4240,6 +4249,7 @@ async function start(): Promise<void> {
         if (Math.hypot(at.x - me.x, at.z - me.z) < TRAFFIC_NEAR) inTheWay.push(at);
       }
       if (controls.mode() === "walk") inTheWay.push(me);
+      inTheWay.push(...online.rivals());
       const car = controls.car();
       if (car) inTheWay.push({ x: car.x, z: car.z });
       inTheWay.push(...combat.pursuers.list(), ...road.loose.list().filter((l) => !l.place));

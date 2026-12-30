@@ -3,11 +3,13 @@ import type { Actor } from "./behaviour";
 import { devastated } from "../world/devastation";
 
 /** Bring idle walkers from distant streets into busy neighbourhoods. Keep the
- * population and figure budgets fixed, and never relocate an active encounter. */
+ * population and figure budgets fixed, and never relocate an active encounter.
+ * With other players' people about too (shared/sharedStreet.ts), too many go one by one: `sent` sends one away. */
 export function streetCrowd(
   network: { graph: WalkGraph; townNodes(x: number, z: number): number[] },
   people: Actor[],
   reserved: (i: number) => boolean,
+  sent?: (i: number) => boolean,
 ) {
   const pose = {} as PedestrianPose;
   let delay = 0,
@@ -21,19 +23,27 @@ export function streetCrowd(
     const graph = network.graph;
     const target = Math.min(40, 6 + Math.floor(nodes.length * 0.35));
     let nearby = 0;
+    const shared = people.some((p) => p.theirs);
+    const spare: number[] = [];
     const distant: Actor[] = [];
     const occupied = new Set<number>();
     for (let i = 0; i < people.length; i++) {
       const p = people[i];
+      if (p.theirs) {
+        if (p.free && !p.police && (p.free.x - x) ** 2 + (p.free.z - z) ** 2 < 115 ** 2) nearby++;
+        continue;
+      }
       if (p.from >= graph.count || p.to >= graph.count || p.down || p.free || p.police || p.home || p.mood || reserved(i)) continue;
       pedestrianPoseInto(p, graph, pose);
       const d = (pose.x - x) ** 2 + (pose.z - z) ** 2;
       if (d < 115 ** 2) {
         occupied.add(p.from);
         occupied.add(p.to);
-        if (++nearby >= target) return;
+        if (++nearby >= target && !shared) return;
+        if (d > 75 ** 2) spare.push(i);
       } else if (d > 550 ** 2 && distant.length < 5) distant.push(p);
     }
+    if (shared && nearby > target + 6) spare.some((i) => sent?.(i));
     for (let i = 0; i < nodes.length && distant.length && nearby < target; i++) {
       const from = nodes[(cursor + i) % nodes.length];
       if (occupied.has(from)) continue;

@@ -111,6 +111,11 @@ export type Vehicle = {
   parked: number;
   /** The height it was drawn at last (for the floor at its own height: a bridge's deck over a lane). */
   y?: number;
+  /** Its number, the same in every game on the server, and how many times it's changed hands; and where it is and whose
+   * game's driving it, if that's another player's (shared/sharedStreet.ts). */
+  id?: number;
+  times?: number;
+  theirs?: { by: string; x: number; z: number; heading: number };
   /** Shoved off its lane (rammed by an indestructible car): metres east and south of where it should be. */
   off?: { x: number; z: number };
 };
@@ -131,6 +136,7 @@ const length = (g: DriveGraph, a: number, b: number) => Math.hypot(g.x(b) - g.x(
 
 /** Where a car is, on the left of its road, and which way it faces (0 north, positive turns left). */
 export function vehiclePose(v: Vehicle, g: DriveGraph): { x: number; z: number; heading: number } {
+  if (v.theirs) return { x: v.theirs.x, z: v.theirs.z, heading: v.theirs.heading };
   const len = length(g, v.from, v.to) || 1;
   const dx = (g.x(v.to) - g.x(v.from)) / len;
   const dz = (g.z(v.to) - g.z(v.from)) / len;
@@ -147,6 +153,7 @@ export function vehiclePose(v: Vehicle, g: DriveGraph): { x: number; z: number; 
 export function stepTraffic(vs: Vehicle[], g: DriveGraph, dt: number, rand: () => number, obstacles: { x: number; z: number }[]): void {
   const poses = vs.map((v) => vehiclePose(v, g));
   vs.forEach((v, i) => {
+    if (v.theirs) return;
     if (v.parked > 0) {
       v.parked -= dt;
       v.speed = 0;

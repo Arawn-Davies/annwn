@@ -83,7 +83,7 @@ export function createMounted(o: {
   /** Aircraft on the ground or passing over, and your own car if you're not in it. */
   parked: () => readonly Target[];
   combat: {
-    blast: (at: V3, radius: number, harm: number, now: number, cause?: string) => void;
+    blast: (at: V3, radius: number, harm: number, now: number, cause?: string, by?: string) => void;
     hostiles: () => readonly V3[];
     standing: () => readonly V3[];
   };
@@ -229,8 +229,8 @@ export function createMounted(o: {
     harmed(at, r.burst.radius, r.burst.harm, now);
   };
   /** What it does to whoever and whatever's about. `cause`: it's another player's (no crime of yours). */
-  const harmed = (at: V3, radius: number, harm: number, now: number, cause?: string) => {
-    o.combat.blast({ x: at.x, y: at.y, z: at.z }, radius, harm, now, cause);
+  const harmed = (at: V3, radius: number, harm: number, now: number, cause?: string, by?: string) => {
+    o.combat.blast({ x: at.x, y: at.y, z: at.z }, radius, harm, now, cause, by);
     const cars = [...o.cars()];
     for (let i = cars.length - 1; i >= 0; i--) if (Math.hypot(cars[i].x - at.x, cars[i].y + 1 - at.y, cars[i].z - at.z) < radius * 0.75) o.wreckCar(i, at);
     for (const p of o.parked()) if (Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < p.r + radius * 0.3) p.wreck(at);
@@ -480,7 +480,7 @@ export function createMounted(o: {
       if (r) r.until = now;
       const at = { x: d.at[0], y: d.at[1], z: d.at[2] };
       show(at, d.round);
-      if (d.radius && d.harm) harmed(at, d.radius, d.harm, now, cause);
+      if (d.radius && d.harm) harmed(at, d.radius, d.harm, now, cause, by);
     },
     /** This frame: what you're in laid on where you look, and fired; and everything in the air. `now`: game seconds.
      * `homing`: the camera you aim along, with a homing launcher in your hands. */

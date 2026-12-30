@@ -17,6 +17,10 @@ export type Actor = Pedestrian & {
   post?: {x:number;z:number};
   /** Time (s) when they can next punch or shoot. */
   readyAt?: number;
+  /** An officer's number, the same in every game on the server; and who has the running of this one, if that's another
+   * player's game (shared/sharedStreet.ts). `taken`: they're to be yours, for you've had to do with them. */
+  id?: number;
+  theirs?: { by: string; taken?: boolean };
 };
 
 /** The person being chased, punched and shot at. */
@@ -175,6 +179,7 @@ export function stepBehaviour(
   way?: Way,
 ): void {
   for (const p of actors) {
+    if (p.theirs) continue;
     if (p.down) {
       if (p.health <= 0 && p.down.elapsed >= KNOCKED_OUT && !devastated(p.down.x, p.down.z)) recover(p, graph, player);
       continue;
@@ -255,12 +260,13 @@ function stepPolice(
   emit({ kind: "shot", x: f.x, z: f.z, toX: player.x, toZ: player.z, hit, who: p });
 }
 
-function calmDown(p: Actor, graph: WalkGraph): void {
+/** They walk on, from where they are. `nearest`: a quicker way to the nearest point of the paths. */
+export function calmDown(p: Actor, graph: WalkGraph, nearest = (x: number, z: number) => nearestNode(graph, x, z)): void {
   const f = p.free;
   delete p.mood;
   delete p.moodLeft;
   if (!f) return;
-  const n = nearestNode(graph, f.x, f.z);
+  const n = nearest(f.x, f.z);
   if (n !== undefined) {
     p.from = n;
     p.to = graph.neighbours(n)[0];
@@ -270,21 +276,26 @@ function calmDown(p: Actor, graph: WalkGraph): void {
   delete p.free;
 }
 
-function recover(p: Actor, graph: WalkGraph, player: Player): void {
+/** Put on the paths somewhere well away from (x, z). */
+export function sendFar(p: Actor, graph: WalkGraph, away: { x: number; z: number }): void {
   let r: number;
   for (let tries = 0; tries < 50; tries++) {
     [r, p.seed] = draw(p.seed);
     const n = Math.floor(r * graph.count);
     if (graph.neighbours(n).length === 0) continue;
-    if (Math.hypot(graph.x(n) - player.x, graph.z(n) - player.z) < RESPAWN_AWAY && tries < 49) continue;
+    if (Math.hypot(graph.x(n) - away.x, graph.z(n) - away.z) < RESPAWN_AWAY && tries < 49) continue;
     p.from = n;
     p.to = graph.neighbours(n)[0];
     p.t = 0;
     break;
   }
+  delete p.shown;
+}
+
+function recover(p: Actor, graph: WalkGraph, player: Player): void {
+  sendFar(p, graph, player);
   p.health = 100;
   delete p.down;
-  delete p.shown;
   delete p.mood;
   // an officer is never on the paths: he gets up where he's put, standing (without a place, stepPolice fails)
   if (p.police) p.free = { x: graph.x(p.from), z: graph.z(p.from), heading: 0 };

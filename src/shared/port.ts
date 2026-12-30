@@ -103,7 +103,8 @@ import { type HitBox, groundFacing } from "../combat/rays";
 import { carBox } from "../combat/vehicleBoxes";
 import { type RoadDamage, type Yours, createRoadDamage } from "../player/roadDamage";
 import { armyPosts, createParked, policePosts } from "../player/parkedForces";
-import { MAX_POLICE, createCombat } from "../combat/session";
+import { placed } from "../combat/deeds";
+import { ROOM_FOR_POLICE, createCombat } from "../combat/session";
 import { MAX_LEVEL as MAX_WANTED } from "../combat/wanted";
 import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
@@ -976,10 +977,13 @@ const others = createTogether({ add: (o) => movers.add(o), remove: (o) => movers
 const called = nameKept(() => store());
 const online = createOnline({
   others,
-  game: () => combat && mounted && wrecks && you && { wrecks, combat, mounted, now: clockNow, ...you.online() },
+  game: () => combat && mounted && wrecks && you && { wrecks, combat, mounted, now: clockNow, ...you.online(), street: sameStreet },
+  scene: { add: (o) => movers.add(o), remove: (o) => movers.remove(o) },
   sound: (name, at) => hearing.play(name, at),
   tell: (line) => void toChat.push([line, COLOUR]),
 });
+/** The people and the traffic, for everyone on the server to have the same (sharedStreet.ts). */
+let sameStreet: Online["street"];
 let asSeen: Seen | undefined;
 const toChat: [string, string][] = [];
 let showGardens: ReturnType<typeof gardens> | undefined;
@@ -3407,7 +3411,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // you're where your car is while you drive it (so getting out is a step from there, not from where you got in)
       if (mode === "drive") lastWalkerAt = { x: car.x, z: car.z };
-      asSeen = { ...seen(at, !orbiting || !!you?.attack), dead: !!downed || undefined, cars: online.cars() };
+      asSeen = { ...seen(at, !orbiting || !!you?.attack), dead: !!downed || undefined };
       const until = Date.now() + 4;
       others.work(() => Date.now() >= until);
       toChat.push(...others.step(dt, cam.x, cam.z));
@@ -3732,7 +3736,7 @@ export function chatOffers(line: string): string {
 let toldOthers = false;
 /** What to send the others' server now, or "" (the host takes it there: ports/core/src/together.h). */
 export const toOthers = (dt: number): string => {
-  const word = others.next(dt, gameMenuModel?.atTitle() ? undefined : asSeen, appearance);
+  const word = others.next(dt, gameMenuModel?.atTitle() ? undefined : asSeen, appearance, () => online.telling());
   if (!toldOthers) (toldOthers = true), gameMenuModel?.refresh(); // (the title says there's a server)
   return word;
 };
@@ -4147,7 +4151,10 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         me.takeJetpack();
       },
       roads: () => ({ graph: traffic.driveGraph, nearest: traffic.nearest }),
-      shotDown: (at) => explode(at.x, at.y, at.z, clockNow),
+      shotDown: (at) => {
+        explode(at.x, at.y, at.z, clockNow);
+        others.did({ is: "burst", round: "shell", at: placed(at) });
+      },
       wrecked: (u, from) => {
         explode(u.x, u.y + 1, u.z, clockNow);
         wrecks?.wreckUnit(u, from);
@@ -4172,6 +4179,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       explode: (at) => {
         explode(at.x, at.y, at.z, clockNow);
         fight.blast(at, 7, 130, clockNow);
+        others.did({ is: "burst", round: "shell", at: placed(at), radius: 7, harm: 130 });
       },
       burn: (at, seconds) => {
         const fire = { ...at, until: clockNow + seconds };
@@ -4284,6 +4292,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
     };
   }
   town = { traffic, roadIndex: buildRoadIndex(roads, 256) };
+  sameStreet = { actors: people.peds, town: people.peds.length - people.named.size, named: people.named.size, graph: people.graph, nearest: people.network.nearest, walked: people.walked, corners: people.corners, under: levels, hurt: blood.wounds.theirs, traffic };
   finish(furniture(town.roadIndex));
   finish(roadsideDetail.setRoads(roads, town.roadIndex));
   officers = () => people.peds.flatMap((p) => {
@@ -4404,7 +4413,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         camera: { x: camX, z: camZ },
         minutes,
         scale: devastated(x, z) ? 0 : god.on ? god.traffic : 1,
-        inTheWay: [...people.positions(), { x, z }, ...(combat?.pursuers.list() ?? []), ...(wrecks?.loose.list().filter((l) => !l.place) ?? [])],
+        inTheWay: [...people.positions(), { x, z }, ...online.rivals(), ...(combat?.pursuers.list() ?? []), ...(wrecks?.loose.list().filter((l) => !l.place) ?? [])],
         dt,
         now: clockSeconds,
         lampsOn,
@@ -4610,7 +4619,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
   const police = new Set<number>(); // actors the combat has put in uniform
   // (from the crowd: not the named characters; the crowd as spawned, fewer than PEDESTRIANS with few paths, or none)
   const dealers = chooseDealers(peds.length - CHARACTERS.length, 31);
-  const bustle = streetCrowd(network,peds,i=>named.has(i)||dealers.has(i));
+  const bustle = streetCrowd(network,peds,i=>named.has(i)||dealers.has(i),i=>online.street.sent(i));
   const cornerList = dealerCorners(graph, dealers.size, 77);
   const corners = new Map<number, { x: number; z: number; heading: number }>();
   [...dealers].forEach((i, k) => {
@@ -4649,13 +4658,15 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
     /** For the combat: room for everyone and the police, and putting one in uniform (drawn so when near). */
     network,
     crowdHook: {
-      capacity: peds.length + MAX_POLICE,
+      capacity: peds.length + ROOM_FOR_POLICE,
       dress(i: number, uniform: boolean) {
         if (uniform) police.add(i);
         else police.delete(i);
         since = Infinity; // dressed again at the next step
       },
     },
+    /** Those near you, who are walked. */
+    walked: () => near as Actor[],
     /** Where the people near you are (for the traffic to stop for). */
     positions: () =>
       near.map((p) => {
@@ -4682,7 +4693,7 @@ function createPeople(roads: Road[], floorAt: FloorAt) {
           const uniform = police.has(i);
           const service = (peds[i] as Actor).service;
           if (nearIdx[slot] !== i || slotPolice[slot] !== uniform || slotService[slot] !== service)
-            crowd.dress(slot, uniform, dealers.has(i), i, !!named.get(i)?.hairy, service);
+            crowd.dress(slot, uniform, dealers.has(i), (peds[i] as Actor).id ?? i, !!named.get(i)?.hairy, service);
           slotService[slot] = service;
           slotPolice[slot] = uniform;
         });

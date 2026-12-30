@@ -5,9 +5,9 @@ const says = (id: string, more: object = {}) => JSON.stringify({ id, t: 1, s: { 
 
 test("a game's told of the others, and of their looks only when it asks", () => {
   const t = together(() => 0);
-  expect(JSON.parse(t.hear("Dai", says("a", { look: { hat: "Cap" } }))!)).toEqual({ you: "Dai", me: "Dai/a", last: 0, others: [], said: [] });
+  expect(JSON.parse(t.hear("Dai", says("a", { look: { hat: "Cap" } }))!)).toEqual({ you: "Dai", me: "Dai/a", came: 1, last: 0, others: [], said: [] });
   const heard = JSON.parse(t.hear("Gwen", says("b"))!);
-  expect(heard).toEqual({ you: "Gwen", me: "Gwen/b", lookless: true, last: 0, others: [{ id: "Dai/a", name: "Dai", t: 1, s: { at: [1, 2, 3] }, v: 1 }], said: [] });
+  expect(heard).toEqual({ you: "Gwen", me: "Gwen/b", came: 2, lookless: true, last: 0, others: [{ id: "Dai/a", name: "Dai", came: 1, t: 1, s: { at: [1, 2, 3] }, v: 1 }], said: [] });
   expect(JSON.parse(t.hear("Gwen", says("b", { want: ["Dai/a"] }))!).others[0].look).toEqual({ hat: "Cap" });
   expect(t.here()).toEqual(["Dai", "Gwen"]);
 });

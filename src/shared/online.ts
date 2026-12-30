@@ -11,14 +11,18 @@ import type { Deed } from "../combat/deeds";
 import { placed, pointed } from "../combat/deeds";
 import type { Target } from "../combat/mounted";
 import type { HitBox } from "../combat/rays";
+import type { Unit } from "../combat/pursuit";
+import { type Aloft, theirAircraft } from "../combat/response";
 import type { Rival } from "../combat/session";
+import type { Actor } from "../npc/behaviour";
 import type { Car } from "../player/car";
-import type { CarKind } from "../player/carKinds";
+import { CAR_KINDS, type CarKind } from "../player/carKinds";
 import { type Loose, fromSide, outOf } from "../player/loose";
 import { plainVehicle } from "../player/plainVehicle";
 import { type RoadDamage, STRETCH } from "../player/roadDamage";
 import { OWN_BODIES } from "../player/vehicleMesh";
 import { type CarSeen, CARS, carNow, wornNow } from "./sharedCars";
+import { type StreetGame, createStreet } from "./sharedStreet";
 import type { Together } from "./together";
 
 type V3 = { x: number; y: number; z: number };
@@ -26,6 +30,7 @@ const TOLD = 600; // metres from someone else that your vehicles are told of
 const RUN_DOWN = 2.5, PER_SPEED = 3; // m/s that hurts, and how much for each (session.ts CAR_DAMAGE)
 const CREDIT = 8; // seconds after a blow that it's what killed you
 const PLANE = 260; // the harm an aircraft takes
+const UNITS = 1_000_000, UP = 10; // their numbers, among your vehicles, of what's after you by road; and, below nought, in the air
 const PANE = 0.6; // the share of a bullet that comes through your window
 const MARKS = 250; // the most dents and holes told of at once: they're long
 export const NAME_KEY = "ardudwy-name";
@@ -54,7 +59,19 @@ export function nameKept(store: () => Pick<Storage, "getItem" | "setItem"> | und
 
 export type Yours = {
   wrecks: RoadDamage;
-  combat: { hurt(amount: number, now: number, cause?: string): void; theirs(d: Deed & { is: "bullet" }, now: number): void };
+  combat: {
+    hurt(amount: number, now: number, cause?: string): void;
+    theirs(d: Deed & { is: "bullet" }, now: number): void;
+    join(a: Actor): boolean;
+    leave(a: Actor): void;
+    /** What's after you, by road and in the air. */
+    pursuers: { list(): readonly Unit[] };
+    lost(u: Unit): void;
+    aircraft(): readonly Aloft[];
+    shotAloft(n: number, harm: number, now: number): void;
+  };
+  /** The people and the traffic, once there are any. */
+  street?: Omit<StreetGame, "you" | "join" | "leave" | "aircraft">;
   mounted: { theirs(d: Deed & { is: "round" | "turn" | "burst" }, by: string, now: number, cause?: string): void };
   /** The combat's clock. */
   now: number;
@@ -68,8 +85,21 @@ export type Yours = {
   carTaken(by: string): void;
 };
 
-export function createOnline(o: { others: Together; game: () => Yours | undefined; sound: (name: SoundName, at: V3) => void; tell: (line: string) => void }) {
+export function createOnline(o: { others: Together; game: () => Yours | undefined; sound: (name: SoundName, at: V3) => void; tell: (line: string) => void;
+  /** Where what's in the air after the others is drawn. */ scene?: { add: (o: THREE.Object3D) => unknown; remove: (o: THREE.Object3D) => unknown } }) {
   const { others } = o;
+  let playing: { of: NonNullable<Yours["street"]>; is: StreetGame } | undefined;
+  const street = createStreet({ others, game: () => {
+    const g = o.game(), s = g?.street;
+    if (!g || !s) return undefined;
+    // (asked many times a frame: made once)
+    if (playing?.of.actors !== s.actors) playing = { of: s, is: { ...s, you: g.you, join: g.combat.join, leave: g.combat.leave, aircraft: g.combat.aircraft } };
+    playing.is.you = g.you;
+    return playing.is;
+  } });
+  const sky = o.scene && theirAircraft(o.scene), unitNumbers = new WeakMap<Unit, number>();
+  let units = UNITS;
+  const unitNumber = (u: Unit) => unitNumbers.get(u) ?? (unitNumbers.set(u, ++units), units);
   let clock = 0, planeHurt = 0, planeWas: Aircraft | undefined, blow: { by: string; how: string; at: number } | undefined;
   const numbers = new WeakMap<Loose, number>(), changed = new Map<number, { marks: number; at: number }>();
   let next = 0;
@@ -119,6 +149,11 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
         out.push({ id: 0, kind, paint, ...carNow({ ...car, roll: 0, camber: -car.roll, vx: -s * car.speed + c * car.slip, vz: -c * car.speed - s * car.slip, spin: car.spin ?? 0 }),
           ...(driven ? { driven } : {}), ...(car.damage >= 100 ? { is: g.car.burnt ? "burnt" as const : "alight" as const } : {}), ...told(0, g.wrecks.own.marks()) });
       }
+      for (const u of g.combat.pursuers.list()) {
+        if (out.length >= CARS || !near(u)) continue;
+        const { x, z } = u.drawn.mesh.rotation;
+        out.push({ id: unitNumber(u), kind: u.kind, paint: CAR_KINDS[u.kind].paint ?? 0xf1f3f4, ...carNow({ ...u, pitch: x, roll: 0, camber: z, vx: -Math.sin(u.heading) * u.speed, vz: -Math.cos(u.heading) * u.speed, spin: 0, damage: 0 }), ...(u.leaving ? {} : { lights: true }), marks: 0 });
+      }
       for (const l of g.wrecks.loose.list()) {
         if (l.theirs || l.place || out.length >= CARS || !near(l)) continue;
         out.push({ id: numberOf(l), kind: l.kind, paint: l.colour, ...carNow(l), ...(l.burnt ? { is: "burnt" as const } : l.goesUp !== undefined ? { is: "alight" as const } : {}), ...(l.scale[2] > 1.05 ? { long: true } : {}), ...told(numberOf(l), l.look.marks()) });
@@ -129,6 +164,8 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
     /** Everyone's vehicles where they are now, and whether one's run you down. */
     step(dt: number) {
       clock += dt;
+      street.step(dt);
+      sky?.show(street.aircraft(), dt);
       const g = o.game();
       if (!g) return;
       const { loose } = g.wrecks, seen = new Set<string>();
@@ -149,6 +186,7 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
             stood.set(key, l);
           }
           loose.follow(l, { x: c.at[0], y: c.at[1], z: c.at[2], heading: c.turn[0], pitch: c.turn[1], roll: c.turn[2], camber: c.lean, vx: c.go[0], vz: c.go[1], spin: c.go[2], damage: c.damage }, c.is);
+          if (c.id > UNITS) l.drawn.flash(c.lights ? clock + c.id * 0.13 : undefined);
           if (c.worn) known.set(key, { marks: c.marks, worn: c.worn });
           const on = known.get(key), has = given.get(l) ?? 0;
           if (has !== c.marks && (!c.marks || on?.marks === c.marks)) {
@@ -190,11 +228,18 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
       if (d.is === "hit") return struck(by, d.how, d.harm, g);
       if (d.is === "took") {
         if (d.car === 0) return g.car && g.carTaken(name(by));
+        const u = d.car > UNITS && g.combat.pursuers.list().find((x) => unitNumbers.get(x) === d.car);
+        if (u) return g.combat.lost(u);
         const l = g.wrecks.loose.list().find((x) => numbers.get(x) === d.car);
         return l && g.wrecks.loose.gone(l);
       }
       const at = { x: d.at[0], y: d.at[1], z: d.at[2] }, way = { x: d.way[0], y: d.way[1], z: d.way[2] };
+      if (d.car <= -UP) return g.combat.shotAloft(-UP - d.car, d.harm, g.now);
       if (d.car < 0) return planeHit(by, d.how, d.harm, g);
+      if (d.car > UNITS) {
+        const u = g.combat.pursuers.list().find((x) => unitNumbers.get(x) === d.car);
+        return u && g.wrecks.shotUnit(u, at, way, d.harm);
+      }
       if (d.car === 0) {
         const met = g.wrecks.shotYours(at, way, d.harm);
         if (g.car?.driven) blow = { by, how: d.how, at: clock }, met === "glass" && struck(by, d.how, d.harm * PANE, g);
@@ -219,12 +264,23 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
       const on = now.ride, open = now.how !== "away" && !now.dead && (now.how !== "in" || on!.what === "bike" || on!.kind === "helibike");
       return open ? [{ x: now.at[0], y: now.at[1], z: now.at[2], hit: (harm: number, how: string) => others.did({ is: "hit", who: key, harm: Math.round(Math.min(500, harm) * 10) / 10, how }) }] : [];
     }),
-    /** Their aircraft, as a bullet meets them; and as a rocket does. */
-    boxes: (how: () => string): HitBox[] => others.here().flatMap(({ key, now, ride }) => {
+    /** The people and traffic near you, the same for everyone (sharedStreet.ts); and all that's told of them and your
+     * vehicles, for what's sent. */
+    street,
+    telling() {
+      const s = street.tell();
+      return { cars: this.cars(), ...(s ? { street: s } : {}) };
+    },
+
+    /** Their aircraft, and what's after them, as a bullet meets them; and as a rocket does. */
+    boxes: (how: () => string): HitBox[] => [...street.aircraft().flatMap((a): HitBox[] => {
+      const mesh = sky?.model(a.key, a.n), { length, span } = AIRCRAFT[a.kind];
+      return mesh ? [{ x: a.x, y: a.y - 1, z: a.z, heading: a.heading, length, width: Math.min(span, 4), height: 3.6, mesh, shot: (_at, _dir, harm) => void others.did({ is: "dent", who: a.key, car: -UP - a.n, at: [0, 0, 0], way: [0, 0, 1], harm, how: how() }) }] : [];
+    }), ...others.here().flatMap(({ key, now, ride }): HitBox[] => {
       if (now.ride?.what !== "plane" || now.ride.kind === "helibike" || now.how !== "in" || !ride) return [];
       const { length, span } = AIRCRAFT[now.ride.kind as AircraftKind], [x, y, z] = now.ride.at, heading = new THREE.Euler().setFromQuaternion(ride.mesh.quaternion, "YXZ").y;
       return [{ x, y: y - 1.6, z, heading, length, width: span * 0.45, height: 3.6, mesh: ride.mesh, shot: (_at, _dir, harm) => void others.did({ is: "dent", who: key, car: -1, at: [0, 0, 0], way: [0, 0, 1], harm, how: how() }) }];
-    }),
+    })],
     targets: (): Target[] => others.here().flatMap(({ now }) => {
       if (now.ride?.what !== "plane" || now.how !== "in") return [];
       const [x, y, z] = now.ride.at;

@@ -247,7 +247,7 @@ export function createRoadDamage(o: {
   const pileUp = () => {
     for (const l of [...loose.list()]) {
       const speed = Math.hypot(l.vx, l.vz), t = o.traffic();
-      if (t && speed > 2) {
+      if (t && speed > 2 && !l.theirs) { // (another player's: their game knocks the traffic about)
         const poses = t.poses();
         for (let i = poses.length - 1; i >= 0; i--) {
           const p = poses[i], v = t.vehicles[i];
@@ -262,7 +262,10 @@ export function createRoadDamage(o: {
         const it = { ...movingUnit(u), mass: 5e4 }, m = meeting(l, it);
         if (!m) continue;
         const closing = loose.bang(l, it, m);
-        if (closing > HARD) loose.strike(l, m.x, m.z, -m.nx, -m.nz, closing);
+        if (l.theirs?.driven && shareOf(closing, MASS[u.kind], l.mass) > OUT_OF_IT) {
+          const out = outOfChase(u);
+          loose.strike(out, m.x, m.z, m.nx, m.nz, shareOf(closing, out.mass, l.mass));
+        } else if (closing > HARD) loose.strike(l, m.x, m.z, -m.nx, -m.nz, closing);
       }
     }
   };
@@ -358,6 +361,11 @@ export function createRoadDamage(o: {
         ...coachBoxes(coaches),
         ...loose.boxes(),
       ];
+    },
+    /** One of those after you shot by another player: `at` and `dir` in its own frame. */
+    shotUnit(u: Unit, at: V3, dir: V3, harm: number) {
+      const s: Stood = { x: u.x, y: u.y, z: u.z, heading: u.heading, pitch: u.drawn.mesh.rotation.x, roll: 0 }, from = outOf(s, at), to = outOf(s, { x: at.x + dir.x, y: at.y + dir.y, z: at.z + dir.z });
+      shotAt(u, from, { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z }, harm);
     },
     /** What a rocket or a shell of yours meets. */
     targets: (): Target[] => loose.list().filter((l) => !l.burnt).map((l) => ({ x: l.x, y: l.y + 1, z: l.z, r: l.length / 2, wreck: (from) => loose.blow(l, 5, from) })),

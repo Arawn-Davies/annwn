@@ -18,6 +18,8 @@ export type CarSeen = {
   is?: "alight" | "burnt";
   /** With them in it (and so drawn with them). */
   driven?: boolean;
+  /** After someone, its lights going. */
+  lights?: boolean;
   /** One from the traffic: a little longer than its kind. */
   long?: boolean;
   /** How many marks are on it, and (now and then, and when there's a new one) what they are. */
@@ -51,7 +53,7 @@ export function carsFrom(raw: unknown): CarSeen[] {
     if (!nums(c.at, 3, FAR) || !nums(c.turn, 3, 1000) || !nums(c.go, 3, 300) || !nums([c.lean, c.damage, c.paint, c.marks], 4, 0xffffff)) return [];
     return [{
       id: c.id, kind: c.kind as CarKind, paint: Math.max(0, Math.floor(c.paint)), at: [...c.at] as Vec, turn: [...c.turn] as Vec, go: [...c.go] as Vec, lean: c.lean, damage: Math.max(0, Math.min(100, c.damage)), marks: c.marks,
-      ...(c.is === "alight" || c.is === "burnt" ? { is: c.is } : {}), ...(c.driven === true ? { driven: true } : {}), ...(c.long === true ? { long: true } : {}),
+      ...(c.is === "alight" || c.is === "burnt" ? { is: c.is } : {}), ...(c.driven === true ? { driven: true } : {}), ...(c.long === true ? { long: true } : {}), ...(c.lights === true ? { lights: true } : {}),
       ...(Array.isArray(c.worn) ? { worn: (c.worn as unknown[]).slice(0, WORN).flatMap(markFrom) } : {}),
     }];
   });

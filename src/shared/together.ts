@@ -38,6 +38,7 @@ import type { JoinedOn } from "../region/joinedPack";
 import { contactShade } from "../render/contactShade";
 import type { MapMarker } from "../ui/minimap";
 import { type CarSeen, carsFrom, mixCars } from "./sharedCars";
+import { type StreetHeard, type StreetSeen, streetFrom } from "./sharedStreet";
 import { type Clock, type Weather, type WeatherKind, WEATHERS } from "../world/sky";
 import type { Job } from "./slices";
 
@@ -81,6 +82,8 @@ export type Seen = {
   dead?: boolean;
   /** The vehicles their game has the running of: their own, and what's been knocked out of the traffic (online.ts). */
   cars?: CarSeen[];
+  /** The people and the traffic near you both that their game has the running of (sharedStreet.ts). */
+  street?: StreetSeen;
 };
 
 const BIKES = ["bike", "motorbike", "bmx"];
@@ -115,6 +118,8 @@ export function seenFrom(raw: unknown): Seen | undefined {
   if (s.dead === true) out.dead = true;
   const cars = carsFrom(s.cars);
   if (cars.length) out.cars = cars;
+  const street = streetFrom(s.street);
+  if (street) out.street = street;
   return out;
 }
 
@@ -160,7 +165,7 @@ const GONE = 12; // seconds without a word, and they've gone
 const DRAWN = 1500; // metres
 export const COLOUR = "#ffb3f0"; // (what they say, and their names)
 
-type Answer = { me?: string; day?: { time?: unknown; sky?: unknown; n?: unknown; first?: unknown }; you?: string; /** It doesn't know what you look like. */ lookless?: boolean; last?: number; said?: [number, string, string][]; others?: { id: string; name: string; t: number; s: unknown; v: number; look?: unknown }[] };
+type Answer = { me?: string; came?: unknown; day?: { time?: unknown; sky?: unknown; n?: unknown; first?: unknown }; you?: string; /** It doesn't know what you look like. */ lookless?: boolean; last?: number; said?: [number, string, string][]; others?: { id: string; name: string; came?: unknown; t: number; s: unknown; v: number; look?: unknown }[] };
 type Line = [text: string, colour: string];
 
 type Other = {
@@ -177,6 +182,9 @@ type Other = {
   behind?: number;
   /** How they are now, on our map. */
   now?: Seen;
+  /** Which to come to the server they were; and the people and traffic of theirs. */
+  came: number;
+  street?: StreetHeard;
   /** Which of their looks they're in, and which they should be. */
   v: number;
   wants: number;
@@ -357,7 +365,7 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
   const others = new Map<string, Other>();
   // (this game, this time: the same person on two computers is two of them)
   const id = Math.floor(Math.random() * 2 ** 48).toString(36);
-  let clock = 0, next = 0, asked = -1, you = "", key = "", after = -1, saying: string[] = [], sending: string[] = [];
+  let clock = 0, next = 0, asked = -1, you = "", key = "", came = Infinity, after = -1, saying: string[] = [], sending: string[] = [];
   let look = "", v = 0, greeted = false, joined = false;
   // what you've done lately, sent till everyone's had time to hear of it
   const done: Done[] = [];
@@ -395,9 +403,10 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
   return {
     /**
      * Time going on by `dt` seconds, with you as you are now (undefined: not in the game yet), in your clothes: what to
-     * send the server, or "" (nothing yet, or it hasn't answered the last).
+     * send the server, or "" (nothing yet, or it hasn't answered the last). `more`: the rest of what's to be said of you,
+     * worked out only when it's sent.
      */
-    next(dt: number, me: Seen | undefined, wearing: Appearance): string {
+    next(dt: number, me: Seen | undefined, wearing: Appearance, more?: () => Partial<Seen>): string {
       clock += dt;
       joined = true;
       // (at the title, a saved game's opened with its own time: that isn't changing it)
@@ -430,7 +439,7 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
       // (looks are long, and hardly change: sent when they do, or when it's a new server; asked for when they're not known)
       const want = [...others].filter(([, o]) => o.wants && o.v !== o.wants).map(([k]) => k);
       const name = called?.();
-      return JSON.stringify({ id, t: round(clock, 1000), ...(name ? { name } : {}), s: done.length ? { ...me, did: done } : me, v, after, ...(day ? { day } : {}), ...(fresh || !you ? { look: wearing } : {}), ...(want.length ? { want } : {}), ...(sending.length ? { say: sending } : {}) });
+      return JSON.stringify({ id, t: round(clock, 1000), ...(name ? { name } : {}), s: { ...me, ...more?.(), ...(done.length ? { did: done } : {}) }, v, after, ...(day ? { day } : {}), ...(fresh || !you ? { look: wearing } : {}), ...(want.length ? { want } : {}), ...(sending.length ? { say: sending } : {}) });
     },
     /** What the server answered (`status` 0: nothing): lines for the chat. */
     heard(status: number, text: string): Line[] {
@@ -454,6 +463,7 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
       const was = you;
       you = typeof a.you === "string" ? a.you : "You";
       if (typeof a.me === "string") key = a.me;
+      came = Number(a.came) || Infinity;
       // (said already, if it's what you asked for: /name)
       if (was && was !== you && you !== called?.()) lines.push([`You're ${you} now`, COLOUR]);
       greeted = true;
@@ -466,12 +476,13 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
         if (!s || typeof o.id !== "string" || typeof o.t !== "number") continue;
         let k = others.get(o.id);
         if (!k) {
-          others.set(o.id, (k = { name: String(o.name).slice(0, 32), heard: clock, was: [], off: clock - o.t, late: 0.3, v: 0, wants: 0, done: 0, doing: [] }));
+          others.set(o.id, (k = { name: String(o.name).slice(0, 32), heard: clock, was: [], off: clock - o.t, late: 0.3, came: Infinity, v: 0, wants: 0, done: 0, doing: [] }));
           if (!first) lines.push([`${k.name} joined`, COLOUR]);
         } else if (o.name !== k.name && typeof o.name === "string") {
           lines.push([`${k.name} is ${o.name.slice(0, 32)} now`, COLOUR]);
           k.name = o.name.slice(0, 32);
         }
+        k.came = Number(o.came) || Infinity;
         const latest = k.was[k.was.length - 1];
         if (!latest || o.t > latest.t) {
           if (latest) k.late += (Math.min(3, Math.max(0.25, (o.t - latest.t) * 1.5 + 0.1)) - k.late) * 0.2;
@@ -511,7 +522,8 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
         while (o.was.length > 2 && o.was[1].t <= t) o.was.shift();
         const [a, b = a] = o.was, apart = b.t - a.t;
         const s = apart > 0 ? between(a.s, b.s, Math.min(1, Math.max(0, (t - a.t) / apart)), apart) : a.s;
-        const to = placeOf(s.map);
+        const to = placeOf(s.map), k = apart > 0 ? Math.min(1, Math.max(0, (t - a.t) / apart)) : 1;
+        o.street = to && b.s.street && a.s.map === b.s.map ? { a: a.s.street, b: b.s.street, k, x: to.x, z: to.z } : undefined;
         o.now = to && { ...s, at: [s.at[0] + to.x, s.at[1], s.at[2] + to.z], ride: s.ride && { ...s.ride, at: [s.ride.at[0] + to.x, s.ride.at[1], s.ride.at[2] + to.z] },
           cars: s.cars?.map((c) => ({ ...c, at: [c.at[0] + to.x, c.at[1], c.at[2] + to.z] as Vec })) };
         // (as they're seen doing it)
@@ -530,13 +542,14 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
       for (const o of others.values()) while (o.body?.work()) if (enough()) return;
     },
     /** Which of the server's players you are, and what you're called; undefined till it's said. */
-    me: (): { key: string; name: string } | undefined => (key && you ? { key, name: you } : undefined),
+    me: (): { key: string; name: string; came: number } | undefined => (key && you ? { key, name: you, came } : undefined),
     nameOf: (k: string): string => (k === key ? you : others.get(k)?.name) ?? "Someone",
     /** The others as they are now on this map, and what each is in as it's drawn. */
-    here: (): { key: string; name: string; now: Seen; ride?: ReturnType<Body["ride"]> }[] => [...others].flatMap(([k, o]) => (o.now ? [{ key: k, name: o.name, now: o.now, ride: o.body?.ride() }] : [])),
+    here: (): { key: string; name: string; came: number; now: Seen; ride?: ReturnType<Body["ride"]>; street?: StreetHeard }[] => [...others].flatMap(([k, o]) => (o.now ? [{ key: k, name: o.name, came: o.came, now: o.now, ride: o.body?.ride(), street: o.street }] : [])),
     /** You've done something the others see. */
     did(d: Deed) {
       done.push({ ...d, n: ++deeds, t: round(clock, 1000) });
+      if (done.length > MOST * 2) done.shift(); // (nobody to tell)
     },
     say(line: string) {
       const text = line.trim().slice(0, 256);
