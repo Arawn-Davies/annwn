@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { type Building, isCanopy, roofOf } from "./buildings";
 import { Dressed, dressedMaterial } from "./dress";
 import type { Fire } from "./explosions";
-import { fallen, heapTop, isRuined, ruin, stepRuins } from "./ruins";
+import { fallen, heapTop, isRuined, raise, ruin, stepRuins } from "./ruins";
 
 type P = { x: number; z: number };
 type At = P & { y: number };
@@ -67,6 +67,7 @@ type Section = At & { half: number; nx: number; nz: number; lift: [number, numbe
 type Piece = At & { vx: number; vy: number; vz: number; size: [number, number, number]; yaw: number; tip: number; spin: number; still: boolean; colour: THREE.Color; deadly: boolean };
 
 const FORGET = 700; // metres off, the cracks are closed again
+const OPENING = 6; // seconds after which another player's is long since done
 const SEGMENT = 5; // cross-sections to a piece of crack
 const rgb = (hex: number): [number, number, number] => new THREE.Color(hex).toArray() as [number, number, number];
 const SOIL = rgb(0x6a543c), DEEP = rgb(0x120c08), TAR = rgb(0x55534f);
@@ -94,6 +95,9 @@ export function crackPiece(run: Section[], about: At = { x: 0, y: 0, z: 0 }): TH
   return d.geometry();
 }
 
+/** Where a crack starts, its way, its length and how wide; `seed` draws the same one every time. */
+export type CrackAt = { x: number; z: number; heading: number; length: number; wide: number; seed: number };
+
 export function createUpheaval(o: UpheavalHost) {
   const rand = o.rand ?? Math.random;
   const between = (a: number, b: number) => a + (b - a) * rand();
@@ -102,6 +106,9 @@ export function createUpheaval(o: UpheavalHost) {
   const cracks: THREE.Mesh[] = [];
   const splits: Section[][] = [];
   let version = 0;
+  // what's happened here, for the other players' games: the buildings down, and the cracks (each with its own seed, that
+  // draws the same one again)
+  const downNews: Building[] = [], crackNews: CrackAt[] = [];
   // the rubble: what's in the air, and where it's lain
   const limit = o.lightweight ? 220 : 420;
   let rubble: THREE.InstancedMesh | undefined;
@@ -133,14 +140,16 @@ export function createUpheaval(o: UpheavalHost) {
   }
   const brick = (b: Building, k: number) => new THREE.Color([0x8f8778, 0x7b7468, 0x9a5c42, 0x50545a][(b.id + k) % 4]).multiplyScalar(between(0.75, 1.1));
 
-  function collapse(b: Building) {
+  /** `theirs`: in another player's game; what burns and blows up there is told of by itself. */
+  function collapse(b: Building, theirs = false) {
     if (isRuined(b)) return;
+    if (!theirs) downNews.push(b);
     const { rect } = roofOf(b), foot = b.floor ?? b.base, high = b.top - foot;
     const [x, , z] = rect.at((rect.a0 + rect.a1) / 2, (rect.b0 + rect.b1) / 2, 0), la = (rect.a1 - rect.a0) / 2, lb = (rect.b1 - rect.b0) / 2;
     const back = ruin(b);
     if (back) o.lower(back, undefined);
     o.lower(b, heapTop(b));
-    down++;
+    if (!theirs) down++;
     make();
     const spot = (a: number, c: number, y: number): At => ({ x: x + rect.u[0] * a * la - rect.u[2] * c * lb, y, z: z + rect.u[2] * a * la + rect.u[0] * c * lb });
     const n = Math.min(o.lightweight ? 22 : 40, Math.round(12 + la * lb * 0.5));
@@ -157,6 +166,7 @@ export function createUpheaval(o: UpheavalHost) {
     dead += o.harm({ x, y: foot + 1, z }, Math.hypot(la, lb) + 4, 260, "A building came down on you");
     const near = Math.hypot(x - o.player().x, z - o.player().z);
     shake = Math.max(shake, 0.5 * Math.max(0, 1 - near / 70));
+    if (theirs) return;
     if (rand() < 0.65) events.push({ t: time + between(1, 3), run: () => { for (let k = 0; k < 3; k++) o.burn(spot(between(-0.7, 0.7), between(-0.7, 0.7), foot + 1), between(50, 110), between(1.2, 2.2)); } });
     if (rand() < 0.35) events.push({ t: time + between(1.2, 5), run: () => blast(spot(between(-0.6, 0.6), between(-0.6, 0.6), foot + 1)) });
   }
@@ -176,9 +186,12 @@ export function createUpheaval(o: UpheavalHost) {
   }
 
   /** A crack from `from`, its way and its length: laid out now, and opened a piece at a time from `t`. */
-  function crack(from: P, heading: number, length: number, wide: number, t: number, hot: boolean, near: Building[]) {
+  function crack({ x: fromX, z: fromZ, heading, length, wide, seed }: CrackAt, t: number, hot: boolean, near: Building[], theirs?: { ago: number }) {
+    let drawn = seed;
+    const between = (a: number, b: number) => a + ((b - a) * ((drawn = (drawn * 48271) % 2147483647) - 1)) / 2147483646;
+    if (!theirs) crackNews.push({ x: fromX, z: fromZ, heading, length, wide, seed });
     const n = Math.max(SEGMENT, Math.round(length / 1.7)), line: Section[] = [];
-    let { x, z } = from, way = heading;
+    let x = fromX, z = fromZ, way = heading;
     for (let i = 0; i <= n; i++) {
       if (o.wet(x, z)) break;
       const taper = Math.min(1, (4 * Math.min(i, n - i)) / n + 0.06);
@@ -205,6 +218,11 @@ export function createUpheaval(o: UpheavalHost) {
       mesh.geometry.dispose();
       cracks.splice(cracks.indexOf(mesh), 1);
     };
+    if (theirs && theirs.ago > OPENING) {
+      // (long since)
+      if (line.length > 1) make(), open(line), splits.push(line), version++;
+      return line;
+    }
     for (let i = 0; i + 1 < line.length; i += SEGMENT - 1) {
       const part = line.slice(i, i + SEGMENT), mid = part[Math.floor(part.length / 2)];
       if (part.length < 2) break;
@@ -229,6 +247,7 @@ export function createUpheaval(o: UpheavalHost) {
         if (i % 2 === 0) cloud({ x: mid.x, y: mid.y + 0.4, z: mid.z }, 1.6 + wide, 3);
         // whoever's on it goes in
         dead += o.harm({ x: mid.x, y: mid.y, z: mid.z }, 1.6 + mid.half * 2, 150, "The ground opened under you");
+        if (theirs) return;
         for (const [k, c] of o.cars().entries())
           if (Math.hypot(c.x - mid.x, c.z - mid.z) < 2.5 + mid.half) {
             o.wreckCar(k);
@@ -252,7 +271,7 @@ export function createUpheaval(o: UpheavalHost) {
       // the first across the way in front of you, the rest anywhere about
       const a = rand() * Math.PI * 2, r = k ? between(18, 95) : between(9, 15), heading = k ? rand() * Math.PI * 2 : a + Math.PI / 2 + between(-0.3, 0.3), length = between(26, 40) + will.wide * 26;
       const start = { x: me.x + Math.sin(a) * r - Math.sin(heading) * (k ? 0 : length / 2), z: me.z + Math.cos(a) * r - Math.cos(heading) * (k ? 0 : length / 2) };
-      lines.push(crack(start, heading, length, will.wide, late(k, will.cracks, 0.08, 0.7), magnitude >= 7.5 && k % 2 === 0, all));
+      lines.push(crack({ ...start, heading, length, wide: will.wide, seed: 1 + Math.floor(rand() * 2147483645) }, late(k, will.cracks, 0.08, 0.7), magnitude >= 7.5 && k % 2 === 0, all));
     }
     // the buildings: ones you'd see go, each of a size to go down in one
     const able = all.filter((b) => {
@@ -311,6 +330,20 @@ export function createUpheaval(o: UpheavalHost) {
       }
       events.push({ t: time + seconds + 0.5, run: () => o.say(`${dead} ${dead === 1 ? "casualty" : "casualties"} · ${down} ${down === 1 ? "building" : "buildings"} down`) });
     },
+    /** What's come down and what's opened here since it was last asked. */
+    news: () => ({ down: downNews.splice(0), cracks: crackNews.splice(0) }),
+    /** A building that's come down in another player's game, and a crack that's opened there, `ago` seconds since. */
+    fell(b: Building, ago: number) {
+      if (ago < OPENING) return collapse(b, true);
+      if (isRuined(b)) return;
+      const back = ruin(b);
+      if (back) o.lower(back, undefined);
+      o.lower(b, heapTop(b));
+      stepRuins(60);
+    },
+    /** One that's been stood up again there. */
+    raised: (b: Building) => void (raise(b) && o.lower(b, undefined)),
+    opened: (c: CrackAt, ago: number) => void crack(c, time, false, [], { ago }),
     /** Step on `dt` seconds: how hard the ground's kicking just now, on top of the quake's own shaking. */
     step(dt: number): number {
       time += dt;

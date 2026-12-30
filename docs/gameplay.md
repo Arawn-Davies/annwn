@@ -594,10 +594,26 @@ storage, the desktop app in your app folder, and the Switch on the SD card, all 
 A game that came from someone's [server](../server/README.md), or has a `server.txt` from them beside it, puts you in the
 same world as everyone else on that server, whatever each is playing on: Windows, a Mac, Linux or a browser (not the
 Switch). There's nothing to press: you see them where they are, dressed as they are, walking, swimming, driving, riding
-and flying, with their name over their head and on the maps. **T** talks to everyone; `/tp NAME` goes to someone.
+and flying, with their name over their head and on the maps. The chat says who comes and goes. **T** talks to everyone;
+`/who` says who's on, `/name NAME` changes what you're called, and `/tp NAME` goes to someone.
 
-It's the people who are shared. Each game still has its own traffic, passers-by, police, weather, time and damage, and
-players can't hurt each other. Someone on a train or a bus, or in the free camera, isn't seen until they're off it.
+It's one world. Your health, sanity, money, weapons, packets, wanted level and garage are your own; the rest is the same
+for everyone:
+
+- **The time and the weather**: whoever's there first brings theirs, and anyone who changes it changes it for all.
+- **People, traffic and the police**: the same ones, in the same places, for players near each other. Whoever's done
+  something to one, it's done for everyone. The police after one player are seen, and can be shot, by the others.
+- **Each other**: you can shoot, blow up and run over other players, and take their vehicles, parked or from under them.
+- **Damage**: a nuclear bomb, the buildings an earthquake brings down and the cracks it opens, fires, broken windows,
+  lampposts, bins and trees, and wrecks. Whoever comes later finds it as it was left. God Mode's `/rebuild` puts back
+  what a bomb did, for everyone.
+- **What's lying about**: a packet, weapon or note that's picked up is gone, a till that's been robbed is empty, and a
+  bike, boat, aircraft or parked police car that's taken is gone from there and is wherever it was left.
+
+Joining a world others are in, you leave your own saved game's bombs and time of day behind and take theirs. The server
+forgets what's happened ten minutes after the last player's gone. What's still each game's own: planes flying in and out
+of the airports, people inside shops, and trains and buses to within a few seconds. Someone on a train or a bus, or in
+the free camera, isn't seen until they're off it. A player in God Mode with infinite health can't be hurt.
 
 ## Loading
 

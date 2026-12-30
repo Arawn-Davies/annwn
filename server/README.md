@@ -4,7 +4,9 @@ One small program that lets a friend play the whole map from one file, and puts 
 
 - **The maps** (73 GB) stay here. A game asks for the pieces it needs as it goes and keeps them on its own disk (6 GB at
   most, or less if the disk's nearly full).
-- **Playing with others**: everyone on the server sees the others, on Windows, the Mac, Linux and the web alike.
+- **Playing with others**: everyone on the server is in one world, on Windows, the Mac, Linux and the web alike. What's
+  happened to it is only kept in memory: it's gone ten minutes after the last player leaves. (Restarted while they're
+  playing, the server's told it all again by their games.)
 - **The web game**, if it's given one.
 
 It needs Docker (or Node 24 or later on its own: `node annwn.ts`), read-only access to the maps, and an address with

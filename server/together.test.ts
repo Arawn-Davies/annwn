@@ -70,3 +70,45 @@ test("whoever's gone quiet is gone, and what isn't a game's isn't answered", () 
   expect(JSON.parse(t.hear("Gwen", says("b"))!).others).toEqual([]);
   for (const bad of ["", "null", "[]", "{}", says("../x"), says("a", { t: "1" }), says("a", { s: 5 })]) expect(t.hear("Dai", bad)).toBeUndefined();
 });
+
+test("what's become of the world is kept for whoever comes later, the last thing said of each; and a game's told only what's new to it", () => {
+  let now = 0;
+  const t = together(() => now), hear = (id: string, world: object) => JSON.parse(t.hear(id, says(id, { world }))!).world;
+  const first = hear("a", { id: "", n: 0 });
+  expect(first).toMatchObject({ bare: true, c: [] });
+  now = 1000;
+  // (said to a world it's not heard of yet: not taken)
+  expect(hear("a", { id: "", n: 0, tell: [["m|fire:1", [1, 2], 0]] }).c).toEqual([]);
+  const tell = [["m|fire:1", [1, 2], 0.5], ["m|bike:2", [3, 4]], ["m|bike:2", [5, 6]], ["bad\n", 1], ["m|big:3", "x".repeat(500)], [4, 5], "no"];
+  expect(hear("a", { id: first.id, n: 0, tell }).c.map((c: unknown[]) => c.slice(0, 2))).toEqual([["m|fire:1", [1, 2]], ["m|bike:2", [5, 6]]]);
+  now = 3000;
+  const late = hear("b", { id: "", n: 0 });
+  expect(late).toMatchObject({ id: first.id, n: 3, c: [["m|fire:1", [1, 2], 2.5], ["m|bike:2", [5, 6], 2]] });
+  expect(late.bare).toBeUndefined();
+  expect(hear("b", { id: late.id, n: late.n })).toBeUndefined();
+  // (what a game knew of before the server was started again: only what nobody's said since)
+  expect(hear("b", { id: late.id, n: late.n, tell: [["m|bike:2", null]], old: [["m|fire:1", [9, 9], 60], ["m|tree:5", [7, 7], 60]] }).c).toEqual([["m|bike:2", null, 0], ["m|tree:5", [7, 7], 60]]);
+  // with nobody there for a good while, it's as it was at first
+  now += 300_000;
+  expect(hear("c", { id: "", n: 0 }).id).toBe(first.id);
+  now += 700_000;
+  expect(hear("c", { id: first.id, n: 4 })).toMatchObject({ bare: true, c: [] });
+  expect(hear("c", { id: first.id, n: 4 }).id).not.toBe(first.id);
+});
+
+test("a long-played world's told a bit at a time, and doesn't grow for ever", () => {
+  const t = together(() => 0), hear = (world: object) => JSON.parse(t.hear("a", says("a", { world }))!).world, { id } = hear({ id: "", n: 0 });
+  for (let k = 0; k < 7000; k += 50) hear({ id, n: k, tell: Array.from({ length: 50 }, (_, i) => [`m|tree:${k + i}`, [k + i, 0, 1]]) });
+  const got = new Set<string>();
+  let n = 0, most = 0, times = 0;
+  for (let w = hear({ id, n }); w; w = hear({ id, n })) {
+    most = Math.max(most, JSON.stringify(w).length), times++;
+    for (const [key] of w.c) got.add(key);
+    expect(w.n).toBeGreaterThan(n);
+    n = w.n;
+  }
+  expect(got.size).toBe(6000);
+  expect(got.has("m|tree:6999")).toBe(true);
+  expect(most).toBeLessThan(60_000);
+  expect(times).toBeGreaterThan(3);
+});

@@ -34,7 +34,7 @@ export function createBoats(add: (o: THREE.Object3D) => void) {
   const put = (kind: BoatKind, x: number, z: number, heading: number, mooring: number) => {
     const mesh = buildBoat(kind);
     add(mesh);
-    return { mooring, boat: newBoat(kind, x, z, heading) as Boat, mesh, late: devastated(x, z) && mooring < 0 };
+    return { mooring, boat: newBoat(kind, x, z, heading) as Boat, mesh, late: devastated(x, z) && mooring < 0, taken: false };
   };
   /** Sunk: a bomb's been over it (one you've had brought since then is sound). */
   const sunk = (b: { boat: Boat; late: boolean }) => !b.late && devastated(b.boat.x, b.boat.z);
@@ -62,12 +62,14 @@ export function createBoats(add: (o: THREE.Object3D) => void) {
       if (list[mooring]) return mooring;
       return kind ? list.push(put(kind, x, z, heading, -1)) - 1 : -1;
     },
+    /** One another player's left at (x, z). */
+    left: (kind: BoatKind, x: number, z: number, heading: number) => list[list.push(put(kind, x, z, heading, -1)) - 1],
     /** The boat within reach of (x, z), or -1. */
     near(x: number, z: number): number {
       let best = -1, bestD = Infinity;
       for (const [i, entry] of list.entries()) {
         const { boat } = entry;
-        if (sunk(entry)) continue;
+        if (sunk(entry) || entry.taken) continue;
         const d = Math.hypot(boat.x - x, boat.z - z);
         if (d < BOATS[boat.kind].length / 2 + BOARD_REACH && d < bestD) {
           best = i;
@@ -83,7 +85,7 @@ export function createBoats(add: (o: THREE.Object3D) => void) {
       stroke += dt * 2.5 * Math.abs(input.throttle);
       for (const [i, entry] of list.entries()) {
         const { boat, mesh } = entry;
-        mesh.visible = i === boarded || !sunk(entry);
+        mesh.visible = i === boarded || (!sunk(entry) && !entry.taken); // (taken: another player's off in it)
         if (!mesh.visible) continue;
         const r = stepBoat(boat, i === boarded ? input : { throttle: 0, steer: 0 }, dt, surface, wind, t);
         if (i === boarded) out = r;

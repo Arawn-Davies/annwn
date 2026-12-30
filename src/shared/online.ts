@@ -23,7 +23,7 @@ import { type RoadDamage, STRETCH } from "../player/roadDamage";
 import { OWN_BODIES } from "../player/vehicleMesh";
 import { type CarSeen, CARS, carNow, wornNow } from "./sharedCars";
 import { type StreetGame, createStreet } from "./sharedStreet";
-import type { Together } from "./together";
+import type { Seen, Together } from "./together";
 
 type V3 = { x: number; y: number; z: number };
 const TOLD = 600; // metres from someone else that your vehicles are told of
@@ -32,6 +32,7 @@ const CREDIT = 8; // seconds after a blow that it's what killed you
 const PLANE = 260; // the harm an aircraft takes
 const UNITS = 1_000_000, UP = 10; // their numbers, among your vehicles, of what's after you by road; and, below nought, in the air
 const PANE = 0.6; // the share of a bullet that comes through your window
+const KEEPS = 200; // metres: within which a vehicle's kept by whoever's nearest it (loose.ts FAR)
 const MARKS = 250; // the most dents and holes told of at once: they're long
 export const NAME_KEY = "ardudwy-name";
 const LONGEST = 20; // letters in a name
@@ -115,6 +116,16 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
     const l = stood.get(key), loose = o.game()?.wrecks.loose;
     stood.delete(key);
     if (l && loose?.list().includes(l)) loose.gone(l);
+  };
+  /** One that whoever had it isn't telling of any more, though it's still there: they've left, or gone out of sight of it. It's
+   * kept by whoever's by it (and has been here longest), as if it had been theirs all along: that's you, or it goes. */
+  const inherited = (key: string, l: Loose): boolean => {
+    const by = l.theirs!.by, them = others.here().find((x) => x.key === by), at = o.game()?.you, me = others.me();
+    // (someone who's gone took the car they came in with them, if it still goes)
+    if (left.has(key) || l.theirs!.worn || l.theirs!.id > UNITS || !at || !me || (l.theirs!.id === 0 && !l.burnt)) return false;
+    const off = (p: { x: number; z: number }) => Math.hypot(p.x - l.x, p.z - l.z), place = (p: Seen) => ({ x: p.at[0], z: p.at[2] });
+    if (off(at) > KEEPS || (them && off(place(them.now)) < KEEPS)) return false;
+    return !others.here().some((x) => x.key !== by && x.came < me.came && off(place(x.now)) < KEEPS);
   };
   /** Struck by `by`: what's said of you if it's the end of you. */
   const struck = (by: string, how: string, harm: number, g: Yours) => {
@@ -202,7 +213,12 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
             struck(them.key, "Run over", speed * PER_SPEED, g);
           }
         }
-      for (const key of [...stood.keys()]) if (!seen.has(key)) drop(key), known.delete(key);
+      for (const [key, l] of [...stood])
+        if (!seen.has(key)) {
+          if (loose.list().includes(l) && inherited(key, l)) stood.delete(key), Object.assign(l, { theirs: undefined, vx: 0, vz: 0, spin: 0 });
+          else drop(key);
+          known.delete(key);
+        }
     },
 
     /** What another player's done. */

@@ -41,6 +41,7 @@ export function createRobberies(o: {
 }) {
   const rand = o.rand ?? Math.random;
   let robbed: Robbed = {};
+  const news: [id: string, minutes: number][] = [];
   let job: { id: number; staff: Staff[]; total: number; paid: number; gone: number; takes: number } | undefined;
   let told: number | undefined; // the till you've been told is empty, this visit
   const stop = () => {
@@ -48,6 +49,9 @@ export function createRobberies(o: {
     job = undefined;
   };
   return {
+    /** The tills emptied here since it was last asked; and one emptied by another player. */
+    news: () => news.splice(0),
+    emptied: (id: string, minutes: number) => void (robbed[id] = minutes),
     /** Each frame. `place`: where you are, if it's inside somewhere; `minutes`: the game's clock, days and all. */
     step(dt: number, minutes: number, place: { id: number; use: Use; people: Staff[]; door?: [number, number] } | undefined, me: { x: number; y: number; z: number; heading: number }, threat: Threat) {
       if (!place || (job && job.id !== place.id)) {
@@ -88,6 +92,7 @@ export function createRobberies(o: {
         return;
       }
       robbed[place.id] = minutes;
+      news.push([String(place.id), minutes]);
       job = { id: place.id, staff, total: Math.round((till.least + rand() * (till.most - till.least)) / 10) * 10, paid: 0, gone: 0, takes: till.takes };
       for (const s of staff) s.figure.cheer(true); // (hands up)
       o.say(`"Don't shoot! Take it!" · The alarm's going off`);

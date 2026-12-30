@@ -163,6 +163,17 @@ export function createAirport(field: Airfield | undefined, airGround: (x: number
     wheelOut,
     groundWreck,
     leaveWreck,
+    /** One of the fleet gone (another player's taken it); and one another player's left at (x, y, z). */
+    gone(f: Parked) {
+      const i = fleet.indexOf(f);
+      if (i >= 0) drop(f.mesh), fleet.splice(i, 1);
+    },
+    left(kind: AircraftKind, x: number, y: number, z: number, heading: number): Parked {
+      const mesh = buildPlaneMesh(kind), entry: Parked = { craft: newAircraft(x, y, z, airGround, heading, kind), mesh };
+      add(mesh);
+      fleet.push(entry);
+      return entry;
+    },
     /**
      * The fleet: clear wrecks a minute old, keep enough standing ready (a dozen at most, the oldest left far
      * from `me` going first), and put each on its wheels or, wrecked, on its belly. `flying` is the one

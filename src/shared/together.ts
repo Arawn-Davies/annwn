@@ -4,8 +4,9 @@
  * times each is drawn a moment behind, on the way from where they were to where they are. The same in the web game and
  * the ports, which only carry the text there and back.
  *
- * What's shared is the players: where they are, what they look like, hold, ride, fly, fire and say; and the time of day
- * and the weather. Each game still has its own traffic, people, police and damage.
+ * Here it's the players: where they are, what they look like, hold, ride, fly, fire and say; and the time of day and the
+ * weather. What they do to each other, and their vehicles, are online.ts's; the people, the traffic and the police
+ * sharedStreet.ts's; and what's become of the world, for whoever comes later too, sharedWorld.ts's.
  */
 import * as THREE from "three";
 import { rideHoverbike } from "../air/hoverbikeMesh";
@@ -38,6 +39,7 @@ import type { JoinedOn } from "../region/joinedPack";
 import { contactShade } from "../render/contactShade";
 import type { MapMarker } from "../ui/minimap";
 import { type CarSeen, carsFrom, mixCars } from "./sharedCars";
+import type { SharedWorld } from "./sharedWorld";
 import { type StreetHeard, type StreetSeen, streetFrom } from "./sharedStreet";
 import { type Clock, type Weather, type WeatherKind, WEATHERS } from "../world/sky";
 import type { Job } from "./slices";
@@ -165,7 +167,7 @@ const GONE = 12; // seconds without a word, and they've gone
 const DRAWN = 1500; // metres
 export const COLOUR = "#ffb3f0"; // (what they say, and their names)
 
-type Answer = { me?: string; came?: unknown; day?: { time?: unknown; sky?: unknown; n?: unknown; first?: unknown }; you?: string; /** It doesn't know what you look like. */ lookless?: boolean; last?: number; said?: [number, string, string][]; others?: { id: string; name: string; came?: unknown; t: number; s: unknown; v: number; look?: unknown }[] };
+type Answer = { me?: string; world?: unknown; came?: unknown; day?: { time?: unknown; sky?: unknown; n?: unknown; first?: unknown }; you?: string; /** It doesn't know what you look like. */ lookless?: boolean; last?: number; said?: [number, string, string][]; others?: { id: string; name: string; came?: unknown; t: number; s: unknown; v: number; look?: unknown }[] };
 type Line = [text: string, colour: string];
 
 type Other = {
@@ -342,6 +344,8 @@ export type World = {
   sky?: () => { clock: Clock; weather: Weather; fast: boolean } | undefined;
   /** What you've said you're to be called, if not what the server knows you as. */
   called?: () => string | undefined;
+  /** What's become of the world you're all in (sharedWorld.ts): it goes with the rest. */
+  world?: Pick<SharedWorld, "out" | "heard" | "unheard" | "left">;
   /** Something another player (`by`: which) has done, to be seen and heard: now, and where it is on this map. */
   deed?: (d: Deed, by: string) => void;
 };
@@ -361,7 +365,7 @@ function moved<D extends Deed>(d: D, to: { x: number; z: number }): D {
 }
 
 /** The others on your server. */
-export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, called }: World) {
+export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, called, world }: World) {
   const others = new Map<string, Other>();
   // (this game, this time: the same person on two computers is two of them)
   const id = Math.floor(Math.random() * 2 ** 48).toString(36);
@@ -418,6 +422,7 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
         greeted = false;
         you = "";
         asked = clock;
+        world?.left();
         return JSON.stringify({ id, bye: true });
       }
       if (!me || clock < next || (asked >= 0 && clock - asked < 20)) return "";
@@ -438,8 +443,8 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
       const day = s && { time: round(total(s.clock), 1000), sky: [s.weather.kind, s.weather.next, round(s.weather.blend, 1000), round(s.weather.left, 10)], n: Math.max(0, told), ...(leading ? { lead: true } : {}) };
       // (looks are long, and hardly change: sent when they do, or when it's a new server; asked for when they're not known)
       const want = [...others].filter(([, o]) => o.wants && o.v !== o.wants).map(([k]) => k);
-      const name = called?.();
-      return JSON.stringify({ id, t: round(clock, 1000), ...(name ? { name } : {}), s: { ...me, ...more?.(), ...(done.length ? { did: done } : {}) }, v, after, ...(day ? { day } : {}), ...(fresh || !you ? { look: wearing } : {}), ...(want.length ? { want } : {}), ...(sending.length ? { say: sending } : {}) });
+      const name = called?.(), all = world?.out();
+      return JSON.stringify({ id, t: round(clock, 1000), ...(all ? { world: all } : {}), ...(name ? { name } : {}), s: { ...me, ...more?.(), ...(done.length ? { did: done } : {}) }, v, after, ...(day ? { day } : {}), ...(fresh || !you ? { look: wearing } : {}), ...(want.length ? { want } : {}), ...(sending.length ? { say: sending } : {}) });
     },
     /** What the server answered (`status` 0: nothing): lines for the chat. */
     heard(status: number, text: string): Line[] {
@@ -455,6 +460,7 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
         sending = [];
         next = clock + 3;
         you = "";
+        world?.unheard();
         led ||= leading;
         return [];
       }
@@ -469,6 +475,7 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
       greeted = true;
       if (a.lookless === true) look = "";
       hearDay(a.day);
+      world?.heard(a.world);
       // (whoever the server's no word of has gone)
       for (const [k, o] of others) if (!a.others.some((x) => x.id === k)) o.heard = -Infinity;
       for (const o of a.others) {
@@ -543,6 +550,9 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
     },
     /** Which of the server's players you are, and what you're called; undefined till it's said. */
     me: (): { key: string; name: string; came: number } | undefined => (key && you ? { key, name: you, came } : undefined),
+    /** Whether you've been there longest: what comes by itself (a disaster) comes in that one's game, for all of them. */
+    eldest: (): boolean => [...others.values()].every((o) => o.came > came),
+    anyone: (): boolean => others.size > 0,
     nameOf: (k: string): string => (k === key ? you : others.get(k)?.name) ?? "Someone",
     /** The others as they are now on this map, and what each is in as it's drawn. */
     here: (): { key: string; name: string; came: number; now: Seen; ride?: ReturnType<Body["ride"]>; street?: StreetHeard }[] => [...others].flatMap(([k, o]) => (o.now ? [{ key: k, name: o.name, came: o.came, now: o.now, ride: o.body?.ride(), street: o.street }] : [])),

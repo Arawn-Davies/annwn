@@ -44,6 +44,7 @@ export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: numbe
   let held: ObstacleIndex | undefined;
   const meshes = new Map<string, THREE.InstancedMesh>();
   const fallen = new Map<string, Fall>();
+  const news: [id: string, x: number, z: number, direction: number, slide: number, shattered: number][] = [];
   let props: Placed[] = [],
     lamps: Placed[] = [],
     active: Placed[] = [];
@@ -87,7 +88,9 @@ export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: numbe
     const pottery = p.id === "plant_pots" || p.id === "gnome";
     const shattered = pottery || (p.id === "bench" && speed >= 8);
     if (shattered) effects.burst(pottery ? "clay" : "wood", p.x, ground(p.x, p.z) + 0.45, p.z);
-    fallen.set(id(p), { start: time, direction, shattered, slide: pole ? (by ? Math.min(6, speed * 0.16) : 0) : Math.min(3, speed * 0.14), takes: pole ? Math.min(1, Math.max(0.2, 6 / speed)) : 0.65 }); // (a post hit hard is down before you're past it)
+    const fell: Fall = { start: time, direction, shattered, slide: pole ? (by ? Math.min(6, speed * 0.16) : 0) : Math.min(3, speed * 0.14), takes: pole ? Math.min(1, Math.max(0.2, 6 / speed)) : 0.65 }; // (a post hit hard is down before you're past it)
+    fallen.set(id(p), fell);
+    news.push([id(p), p.x, p.z, direction, fell.slide, shattered ? 1 : 0]);
     const base = bases.get(p);
     if (held && base) removeFromIndex(held, [base]);
     bases.delete(p);
@@ -123,6 +126,17 @@ export function streetDamage(add: (o: THREE.Object3D) => void, ground: (x: numbe
     },
     setLamps(list: Point[]) {
       lamps = list.map((p) => ({ x: p.x, z: p.z, id: "lamp", building: 0, yaw: 0 }));
+      cx = Infinity;
+    },
+    /** What's been knocked down here since it was last asked; and one knocked down in another player's game (`ago`: seconds). */
+    news: () => news.splice(0),
+    fell(name: string, x: number, z: number, direction: number, slide: number, shattered: boolean, ago: number) {
+      if (fallen.has(name)) return;
+      const live = ago < 3, pole = name.startsWith("lamp");
+      fallen.set(name, { start: live ? time : time - 10, direction, slide, shattered, takes: pole ? 0.6 : 0.4 });
+      if (live && shattered) effects.burst(name.startsWith("bench") ? "wood" : "clay", x, ground(x, z) + 0.45, z);
+      if (live) until = time + 1.1;
+      if (pole) revision++;
       cx = Infinity;
     },
     brokenLamp(p: Point) {

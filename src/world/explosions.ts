@@ -28,7 +28,7 @@ export function billow(radius: number, segments: number) {
 }
 
 /** Something burning: until when, and how big it is (1: a car). */
-export type Fire = { x: number; y: number; z: number; until: number; size?: number };
+export type Fire = { x: number; y: number; z: number; until: number; size?: number; /** A burning car's: it goes where the car does. */ car?: boolean };
 
 /** Seconds a fireball lasts. */
 export const BLAST_LIFE = 1.6;

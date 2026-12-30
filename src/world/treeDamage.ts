@@ -18,6 +18,8 @@ function trunk(f: number[]) {
 
 export function treeDamage(ground: Ground, sound: Sound) {
   const falls: (Point & { yaw: number; age: number; footprint: number[] })[] = [];
+  const news: [x: number, z: number, yaw: number][] = [];
+  let held: ObstacleIndex | undefined;
   const seen = new Set<number[]>();
   const hits: Tree[] = [];
   let time = 0, nextSound = 0;
@@ -48,6 +50,7 @@ export function treeDamage(ground: Ground, sound: Sound) {
       if (falls.length === 32) ignored.delete(falls.shift()!.footprint);
       ignored.add(tree.footprint);
       falls.push({ x,z,yaw,age:0,footprint:tree.footprint });
+      news.push([x,z,yaw]);
     }
   }
   return {
@@ -67,8 +70,18 @@ export function treeDamage(ground: Ground, sound: Sound) {
         data[n++] = 1.48 * Math.min(1, (f.age/0.9)**2);
       }
     },
+    /** Those brought down here since it was last asked; and one brought down in another player's game (`ago`: seconds). */
+    news: () => news.splice(0),
+    fell(x: number, z: number, yaw: number, ago: number) {
+      if (falls.some(f => Math.abs(f.x-x) < 0.1 && Math.abs(f.z-z) < 0.1)) return;
+      if (falls.length === 32) held?.felled?.delete(falls.shift()!.footprint);
+      falls.push({ x,z,yaw,age:ago < 3 ? 0 : 5,footprint:[] });
+      if (ago < 3) sound({ x,z,y:ground(x,z)+1 }, true);
+      this.refresh(held);
+    },
     refresh(index?: ObstacleIndex) {
       if (!index) return;
+      held = index;
       for (const f of falls) {
         sweep(index,f,f,0.04);
         for (const hit of hits) {

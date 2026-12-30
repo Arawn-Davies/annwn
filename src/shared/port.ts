@@ -98,7 +98,10 @@ import { windowDamage } from "../world/impacts";
 import { bodyShadows } from "../combat/bodyShadows";
 import { createBloodshed } from "../combat/bloodshed";
 import { bulletHoles } from "../combat/bulletHoles";
+import { lastingDamage } from "./lastingDamage";
+import { leftAbout } from "./leftAbout";
 import { type Yours as Online, createOnline, nameKept } from "./online";
+import { type Kind, createSharedWorld } from "./sharedWorld";
 import { type HitBox, groundFacing } from "../combat/rays";
 import { carBox } from "../combat/vehicleBoxes";
 import { type RoadDamage, type Yours, createRoadDamage } from "../player/roadDamage";
@@ -526,6 +529,14 @@ let you:
       heard: () => Pick<HearState, "camera" | "look" | "you" | "mode" | "grounded" | "swimming" | "canopy" | "jetpack" | "carried" | "car" | "carKind" | "cycling" | "drive" | "plane" | "boat" | "boatThrottle" | "ground" | "road" | "water">;
     }
   | undefined;
+/** What's become of the world everyone on your server's in (sharedWorld.ts): what there is that can be broken, taken or left
+ * about, once the town's made; and the bikes that have gone from where they're kept. */
+let worldKinds: Record<string, Kind> | undefined;
+let bikeGone: (key: string) => boolean = () => false;
+const sharedWorld = createSharedWorld({
+  placeOf: (map) => placeOnMap(map, region().id, joins, PACKS),
+  game: () => (worldKinds && asSeen && !gameMenuModel?.atTitle() ? { map: region().id, you: { x: asSeen.at[0], z: asSeen.at[2] }, kinds: worldKinds } : undefined),
+});
 /** The bicycles parked about the place (the web game's 90, in its colours), once the town's made. */
 let bikes: { x: number; z: number; heading: number; mesh: THREE.Group; motor?: boolean; bmx?: boolean; key?: string; home?: { x: number; z: number }; slide?: LeftBike["slide"] }[] = [];
 /** The bicycles and motorbikes parked on the roads held (each road's own, by its id, as the web game's): those of
@@ -537,6 +548,7 @@ function* placeBikes(roads: Road[], ground: (x: number, z: number) => number): J
     for (const b of bikesByRoad(some, MOTORBIKES / 525, MOTORBIKE_SEED)) want.set(`m:${b.key}`, { b, motor: true });
     for (const b of bikesByRoad(some, BMXES / 525, BMX_SEED)) want.set(`b:${b.key}`, { b, motor: false, bmx: true });
   });
+  for (const key of want.keys()) if (bikeGone(key)) want.delete(key); // (another player's been off on it)
   for (let i = bikes.length - 1; i >= 0; i--) {
     const k = bikes[i];
     const parked = k.key && k.home && k.mesh.visible && k.x === k.home.x && k.z === k.home.z;
@@ -700,8 +712,10 @@ let skyWeather: ReturnType<typeof newWeather> | undefined;
 /** The natural disasters (world/disasters.ts, the web game's), and how far a surge has the sea up. */
 const disasters = createDisasterRun({
   say: (text) => you?.say(t(text)),
-  quakeStarts: (magnitude, seconds) => {
+  quakeStarts: (magnitude, seconds, { theirs, quiet }) => {
     const me = you?.controls.player();
+    // (what another player's breaks is broken in their game, and told of)
+    if (theirs) return void (me && townPeople && !quiet && alarm(townPeople.peds, townPeople.graph, me.x, me.z, 120, () => 1));
     if (me && streetProps) {
       streetProps.quake(me.x, me.z, magnitude);
       hitPane.blast({ ...me, y: streetProps.ground(me.x, me.z) }, buildings, streetProps.ground, magnitude);
@@ -971,7 +985,7 @@ const movers = new THREE.Group();
 let othersFloor: (x: number, z: number, y?: number) => number = () => NaN;
 const others = createTogether({ add: (o) => movers.add(o), remove: (o) => movers.remove(o), placeOf: (map) => placeOnMap(map, region().id, joins, PACKS), floor: (x, z, y) => othersFloor(x, z, y), lift: underfoot,
   sky: () => skyClock && skyWeather && { clock: skyClock, weather: skyWeather, fast: god.on && god.timeScale !== 1 },
-  deed: (d, by) => online.deed(d, by), called: () => called.get(),
+  deed: (d, by) => online.deed(d, by), called: () => called.get(), world: sharedWorld,
 });
 /** What you're called, to them; and what you and they do to each other and each other's vehicles (online.ts). */
 const called = nameKept(() => store());
@@ -3416,6 +3430,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       others.work(() => Date.now() >= until);
       toChat.push(...others.step(dt, cam.x, cam.z));
       online.step(dt);
+      sharedWorld.step(dt);
       return {
         x: at.x,
         y: at.y,
@@ -3617,7 +3632,7 @@ export function createSky(minutes = 9 * 60, day = today()) {
       // natural disasters: a one-in-a-hundred chance each game hour, as the web game's
       if (layer !== weatherLayer(appearance,weather.kind)) dressPlayer(appearance);
       const driving = you && you.controls.mode() === "drive" ? you.controls.car() : undefined;
-      const now = disasters.step((clock.day ?? 0) * 1440 + clock.minutes, dt, Date.now(), { weather, car: driving, habit });
+      const now = disasters.step((clock.day ?? 0) * 1440 + clock.minutes, dt, Date.now(), { weather, car: driving, habit, rolls: others.eldest(), you: you?.controls.player() });
       floodRise = now.floodRise;
       flashing = !!now.lightning;
       const light = lightingAt(clock.minutes, weather);
@@ -4182,7 +4197,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
         others.did({ is: "burst", round: "shell", at: placed(at), radius: 7, harm: 130 });
       },
       burn: (at, seconds) => {
-        const fire = { ...at, until: clockNow + seconds };
+        const fire = { ...at, until: clockNow + seconds, car: true };
         airport?.fires.push(fire);
         return fire;
       },
@@ -4276,6 +4291,32 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       sound: (name, at) => hearing.play(name, at),
       did: others.did,
     });
+    const left = leftAbout<(typeof bikes)[number]>({
+      bikes: () => bikes,
+      bikeColour: (b) => (b.mesh.userData.colour as number | undefined) ?? bikeColourFor(b),
+      putBike: (kind, bx, bz, heading, colour) => {
+        const mesh = kind === "motorbike" ? buildMotorbikeMesh(colour) : kind === "bmx" ? buildBmxMesh(colour) : buildBikeMesh(colour);
+        mesh.position.set(bx, ground(bx, bz), bz);
+        mesh.rotation.set(0, heading, kind === "motorbike" ? STAND_LEAN : 0.25);
+        movers.add(mesh);
+        const b: (typeof bikes)[number] = { x: bx, z: bz, heading, mesh, ...(kind === "motorbike" ? { motor: true } : kind === "bmx" ? { bmx: true } : {}) };
+        bikes.push(b);
+        return b;
+      },
+      dropBike: (b) => {
+        movers.remove(b.mesh);
+        if (bikes.includes(b)) bikes.splice(bikes.indexOf(b), 1);
+      },
+      boats: theBoats, boating: () => boating, airport: () => airport, flying: me.flying, forces: () => parkedForces, loot: () => loot, robberies, others: others.anyone,
+    });
+    bikeGone = left.bikeGone;
+    worldKinds = {
+      ...lastingDamage({
+        street: scenery, windows: () => hitPane, upheaval, nuke, disasters, buildings: () => buildings, fires: () => airport?.fires ?? [], now: () => clockNow,
+        minutes: () => (skyClock?.day ?? 0) * 1440 + (skyClock?.minutes ?? 0), you: () => me.controls.player(),
+      }),
+      ...left.kinds,
+    };
     street = {
       people: people.peds,
       graph: people.graph,

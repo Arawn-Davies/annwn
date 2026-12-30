@@ -217,10 +217,17 @@ test("what's been knocked out of the traffic, and burns, is there for both", () 
   expect(theirs).toBeDefined();
   expect(theirs.burnt).toBe(true);
   expect(Math.hypot(theirs.x - mine.x, theirs.z - mine.z)).toBeLessThan(0.3);
-  // (it goes when they do)
+  // it's still there when they've gone, Gwen's to keep now; the car Dai came in went with them
   dai.on = false;
   run(1);
-  expect(gwen.wrecks.loose.list()).toHaveLength(0);
+  expect(gwen.wrecks.loose.list()).toEqual([theirs]);
+  expect(theirs.theirs).toBeUndefined();
+  expect(theirs.burnt).toBe(true);
+  // and it's there for Dai when they come back, once
+  dai.wrecks.loose.clear();
+  dai.on = true;
+  run(8);
+  expect(dai.wrecks.loose.list().filter((l) => l.x < 100 && l.burnt)).toHaveLength(1);
 });
 
 test("coming, going, and being called something else are said in the chat", () => {

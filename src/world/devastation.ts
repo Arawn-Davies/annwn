@@ -30,9 +30,9 @@ let changes = 0;
 /** A number that's another whenever they've changed: one gone off, a front further out, some put back. */
 export const wasteVersion = (): number => changes;
 
-/** One goes off at (x, z): its front starts out. */
-export function devastate(x: number, z: number, r = NUKE_RADIUS): Devastation {
-  const d = { x, z, r, reach: 0 };
+/** One goes off at (x, z): its front starts out (from `reach`, if it went off a while ago: another player's). */
+export function devastate(x: number, z: number, r = NUKE_RADIUS, reach = 0): Devastation {
+  const d = { x, z, r, reach: Math.min(r, reach) };
   circles = [...circles.slice(-(MOST_DEVASTATION - 1)), d];
   changes++;
   return d;

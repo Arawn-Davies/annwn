@@ -43,6 +43,15 @@ export function rehouse(b: Building): boolean {
   if (r) r.b = b;
   return !!r;
 }
+/** One stood up again; false if it wasn't down. */
+export function raise(b: Building): boolean {
+  const i = ruins.findIndex((r) => r.b.id === b.id);
+  if (i < 0) return false;
+  ids.delete(b.id);
+  ruins.splice(i, 1);
+  stepRuins(0);
+  return true;
+}
 /** What's down. */
 export const fallen = (): Building[] => ruins.map((r) => r.b);
 

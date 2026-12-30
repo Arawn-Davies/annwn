@@ -1,6 +1,6 @@
 import type * as THREE from "three";
 import type { SoundName } from "../audio/catalogue";
-import { MILE, NUKE_RADIUS, devastate, devastated, devastation, healDevastation, stepDevastation } from "../world/devastation";
+import { type Devastation, FRONT_SPEED, MILE, NUKE_RADIUS, devastate, devastated, devastation, healDevastation, stepDevastation } from "../world/devastation";
 import { createExplosions } from "../world/explosions";
 
 /**
@@ -80,7 +80,7 @@ export function createNuke(o: {
   const clouds: { at: V3; age: number; next: number; turn: number; big: number }[] = [];
   const later: { at: number; name: SoundName; from: V3 }[] = [];
   let clock = 0, white = Infinity, shook = Infinity, look = 0, wide = 25, toll: Toll = { people: 0, vehicles: 0 };
-  let going = false, looked = false, healing = false;
+  let going = false, looked = false, healing = false, yours = false;
   const safe = new Set<object>(); // (those that have been over you, or were done before you came)
 
   /** One more puff of a cloud `c.age` seconds old: into its cap, rolling over, or up its stem. */
@@ -99,11 +99,14 @@ export function createNuke(o: {
   };
 
   return {
-    detonate(at: V3) {
+    /** `theirs`: another player's, `r` metres wide, that went off `ago` seconds since. */
+    detonate(at: V3, theirs?: { r: number; ago: number }): Devastation {
       const y = Math.max(at.y, o.ground(at.x, at.z));
-      const miles = o.miles?.() ?? 25;
-      wide = miles;
-      devastate(at.x, at.z, miles === 25 ? NUKE_RADIUS : miles * MILE);
+      const miles = theirs ? theirs.r / MILE : (o.miles?.() ?? 25);
+      wide = Math.round(miles * 10) / 10;
+      const d = devastate(at.x, at.z, theirs?.r ?? (miles === 25 ? NUKE_RADIUS : miles * MILE), (theirs?.ago ?? 0) * FRONT_SPEED);
+      if (!going) yours = false;
+      yours ||= !theirs;
       if (!going) toll = { people: 0, vehicles: 0 };
       going = true;
       white = 0;
@@ -115,6 +118,14 @@ export function createNuke(o: {
       const here = o.you(), from = { x: here.x, y: o.ground(here.x, here.z), z: here.z };
       // (low and long: the bang, and the thunder of it coming back off the hills; heard where you are)
       for (const [wait, name] of [[0, "boom"], [0.5, "thunder"], [2.2, "thunder"], [4.6, "boom"], [6, "thunder"], [10, "thunder"], [15, "thunder"]] as const) later.push({ at: clock + wait, name, from });
+      return d;
+    },
+    /** One of another player's, that went off a good while ago: what it left, with nothing more to happen. */
+    lay(x: number, z: number, r: number): Devastation {
+      const d = devastate(x, z, r, r);
+      safe.add(d);
+      looked = false;
+      return d;
     },
     /** Put back everything that's been laid waste (God Mode), over a few seconds: false if nothing has. */
     undo(): boolean {
@@ -163,7 +174,7 @@ export function createNuke(o: {
       if (going && !travelling) {
         going = false;
         o.say(`${wide} mile${wide === 1 ? "" : "s"} laid waste · ${toll.people} dead · ${toll.vehicles} vehicles destroyed`);
-        o.after?.(toll);
+        if (yours) o.after?.(toll);
       }
       for (let i = later.length - 1; i >= 0; i--) if (clock >= later[i].at) o.sound(later[i].name, later[i].from), later.splice(i, 1);
       for (let i = clouds.length - 1; i >= 0; i--) {
