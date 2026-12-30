@@ -13,6 +13,8 @@ c++ -std=c++17 -O1 -Wall -Wextra -o ports/build/tests/captured ports/core/test/c
 ports/build/tests/captured
 c++ -std=c++17 -O1 -Wall -Wextra -DARDUDWY_CONSOLE -o ports/build/tests/threads ports/core/test/threads_test.cpp ports/core/src/threads.cpp
 ports/build/tests/threads
+c++ -std=c++17 -O1 -Wall -Wextra -o ports/build/tests/fastheap ports/core/test/fastheap_test.cpp ports/core/src/fastheap.cpp -lpthread
+ports/build/tests/fastheap
 # (glm as a build here fetched it)
 glm=$(find ports/desktop/out -maxdepth 2 -name CMakeCache.txt -exec sed -n 's/^glm_SOURCE_DIR:STATIC=//p' {} + 2>/dev/null | head -1)
 if [ -n "$glm" ]; then

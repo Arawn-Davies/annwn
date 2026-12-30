@@ -110,6 +110,13 @@ endif()
 # (the logic bundle, the font, the logo, the sounds and the world) goes beside it: see the install rules.
 add_executable(ardudwy MACOSX_BUNDLE WIN32 sdl/main.cpp sdl/audio.cpp sdl/fullspeed.cpp)
 target_link_libraries(ardudwy PRIVATE core)
+if(NINTENDO_SWITCH)
+  # the console's own malloc has one lock for every thread, and takes it several times a block: ours in its place
+  target_sources(ardudwy PRIVATE switch/heap.cpp core/src/fastheap.cpp)
+  foreach(_f malloc free calloc realloc memalign malloc_usable_size)
+    target_link_options(ardudwy PRIVATE "LINKER:--wrap=_${_f}_r")
+  endforeach()
+endif()
 if(ARDUDWY_BUNDLED_SDL)
   if(TARGET SDL2::SDL2main)
     target_link_libraries(ardudwy PRIVATE SDL2::SDL2main)
