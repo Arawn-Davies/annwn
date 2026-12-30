@@ -12,10 +12,10 @@ const RECENT = 12;
  * reaches it. `places`: the names /tp knows; `said`: told
  * what's said, for whoever's playing with you.
  */
-export function createConsole(run: (line: string) => string[], places: () => readonly string[] = () => [], said: (line: string) => void = () => {}) {
+export function createConsole(run: (line: string) => string[], places: () => readonly string[] = () => [], players: () => readonly string[] = () => [], said: (line: string) => void = () => {}) {
   const root = document.createElement("div");
   root.style.cssText =
-    "position:fixed;left:10px;bottom:10px;width:min(62vw,860px);display:flex;flex-direction:column;z-index:40;pointer-events:none;" +
+    "position:fixed;left:10px;bottom:10px;width:min(62vw,860px);display:flex;flex-direction:column;z-index:39;pointer-events:none;" +
     "font:14px/1.45 ui-monospace,Menlo,Consolas,monospace;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.8);";
   const log = document.createElement("div");
   // (a long line goes on to the next: at its spaces, or in the middle of a word too long for the width)
@@ -36,7 +36,7 @@ export function createConsole(run: (line: string) => string[], places: () => rea
   document.body.appendChild(root);
 
   const history: string[] = [];
-  const completer = createCompleter(places);
+  const completer = createCompleter(places, players);
   let back = 0; // how far back through the history Up has gone
   let unsent = "";
   let open = false;

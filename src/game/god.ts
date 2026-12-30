@@ -1,12 +1,12 @@
 /**
  * God mode: a switchboard in the pause menu for bending the game's rules.
- * Nothing here applies until `on` is set. Kept in the browser between visits.
+ * Little here applies until `on` is set. Kept in the browser between visits.
  */
 
 export type GodWeather = "any" | "clear" | "cloudy" | "rain" | "fog" | "snow" | "thunderstorm";
 
 export type GodState = {
-  /** The master switch: none of the rest applies while it's off. */
+  /** The master switch: none of the rest applies while it's off, but these two and the bomb's reach. */
   on: boolean;
   superJump: boolean;
   moonGravity: boolean;
@@ -64,18 +64,20 @@ export const GOD_DEFAULTS: GodState = {
   weather: "any",
 };
 
+/** Everything that's so many times the usual goes from none of it to this many. */
+const TIMES = [0, 20] as const;
 export const LIMITS = {
-  timeScale: [0, 60],
-  walkPace: [0.25, 8],
-  flySpeed: [0.25, 20],
-  carPower: [0.25, 8],
-  traffic: [0, 3],
+  timeScale: TIMES,
+  walkPace: TIMES,
+  flySpeed: TIMES,
+  carPower: TIMES,
+  traffic: TIMES,
   wantedLock: [-1, 5],
   nukeMiles: [0.1, 100],
 } as const;
 
-/** The radii the menu offers. */
-export const NUKE_MILES = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 20, 25, 50, 100];
+/** A radius off the slider: whole miles, or the least there is. */
+export const wholeMiles = (v: number) => (v < 0.75 ? LIMITS.nukeMiles[0] : Math.round(v));
 
 export const WEATHERS: GodWeather[] = ["any", "clear", "cloudy", "rain", "fog", "snow", "thunderstorm"];
 

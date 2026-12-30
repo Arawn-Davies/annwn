@@ -25,6 +25,8 @@ import { type RoadDamage, STRETCH } from "../player/roadDamage";
 import { OWN_BODIES } from "../player/vehicleMesh";
 import { type CarSeen, CARS, carNow, wornNow } from "./sharedCars";
 import { type StreetGame, createStreet } from "./sharedStreet";
+import type { Listed } from "../ui/playerList";
+import type { Landed } from "../ui/hitMark";
 import type { Seen, Together } from "./together";
 
 type V3 = { x: number; y: number; z: number };
@@ -91,6 +93,7 @@ export type Yours = {
 
 export function createOnline(o: { others: Together; game: () => Yours | undefined; sound: (name: SoundName, at: V3) => void; tell: (line: string) => void;
   /** The fire on one of them who's alight (combat/ablaze.ts). */ blaze?: Blaze;
+  /** Something of yours has landed on one of them (ui/hitMark.ts). */ landed?: (how: Landed) => void;
   /** Where what's in the air after the others is drawn. */ scene?: { add: (o: THREE.Object3D) => unknown; remove: (o: THREE.Object3D) => unknown } }) {
   const { others } = o;
   let playing: { of: NonNullable<Yours["street"]>; is: StreetGame } | undefined;
@@ -117,6 +120,8 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
   const numberOf = (l: Loose) => numbers.get(l) ?? (numbers.set(l, ++next), next);
   const keyOf = (l: Loose) => `${l.theirs!.by}/${l.theirs!.id}`;
   const name = (by: string) => others.nameOf(by);
+  let kills = 0, deaths = 0; // yours, since you came
+  const landed = (on: Seen | undefined) => on && !on.dead && o.landed?.(on.unhurt ? "none" : "hit");
 
   const drop = (key: string) => {
     const l = stood.get(key), loose = o.game()?.wrecks.loose;
@@ -235,6 +240,7 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
       const g = o.game(), me = others.me()?.key;
       if (d.is === "sound") return o.sound(d.name, { x: d.at[0], y: d.at[1], z: d.at[2] });
       if (d.is === "died") {
+        if (d.by === me && me !== undefined) kills++, o.landed?.("kill");
         const killer = d.by === undefined ? undefined : d.by === me ? "You" : name(d.by);
         return o.tell(killer ? `${killer} killed ${name(by)} · ${d.how}` : `${name(by)} died · ${d.how}`);
       }
@@ -277,7 +283,10 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
     },
 
     /** One of theirs shot here, or taken: for roadDamage.ts. `how`: what with. */
-    shotTheirs: (how: () => string) => (l: Loose, at: V3, way: V3, harm: number) => others.did({ is: "dent", who: l.theirs!.by, car: l.theirs!.id, at: placed(at), way: pointed(way), harm, how: how() }),
+    shotTheirs: (how: () => string) => (l: Loose, at: V3, way: V3, harm: number) => {
+      if (l.theirs!.driven) landed(others.here().find((x) => x.key === l.theirs!.by)?.now);
+      others.did({ is: "dent", who: l.theirs!.by, car: l.theirs!.id, at: placed(at), way: pointed(way), harm, how: how() });
+    },
     tookTheirs(l: Loose) {
       others.did({ is: "took", who: l.theirs!.by, car: l.theirs!.id });
       left.set(keyOf(l), clock + 3);
@@ -287,14 +296,14 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
     /** The others who can be hit: on foot, or out in the open on something. */
     rivals: (): Rival[] => others.here().flatMap(({ key, now }) => {
       const on = now.ride, open = now.how !== "away" && !now.dead && (now.how !== "in" || on!.what === "bike" || on!.kind === "helibike");
-      return open ? [{ x: now.at[0], y: now.at[1], z: now.at[2], hit: (harm: number, how: string) => others.did({ is: "hit", who: key, harm: Math.round(Math.min(500, harm) * 10) / 10, how }) }] : [];
+      return open ? [{ x: now.at[0], y: now.at[1], z: now.at[2], hit: (harm: number, how: string) => (landed(now), others.did({ is: "hit", who: key, harm: Math.round(Math.min(500, harm) * 10) / 10, how })) }] : [];
     }),
     /** The people and traffic near you, the same for everyone (sharedStreet.ts); and all that's told of them and your
      * vehicles, for what's sent. */
     street,
     telling() {
       const s = street.tell();
-      return { cars: this.cars(), ...(s ? { street: s } : {}) };
+      return { cars: this.cars(), score: this.score(), ...(s ? { street: s } : {}) };
     },
 
     /** Their aircraft, and what's after them, as a bullet meets them; and as a rocket does. */
@@ -304,7 +313,7 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
     }), ...others.here().flatMap(({ key, now, ride }): HitBox[] => {
       if (now.ride?.what !== "plane" || now.ride.kind === "helibike" || now.how !== "in" || !ride) return [];
       const { length, span } = AIRCRAFT[now.ride.kind as AircraftKind], [x, y, z] = now.ride.at, heading = new THREE.Euler().setFromQuaternion(ride.mesh.quaternion, "YXZ").y;
-      return [{ x, y: y - 1.6, z, heading, length, width: span * 0.45, height: 3.6, mesh: ride.mesh, shot: (_at, _dir, harm) => void others.did({ is: "dent", who: key, car: -1, at: [0, 0, 0], way: [0, 0, 1], harm, how: how() }) }];
+      return [{ x, y: y - 1.6, z, heading, length, width: span * 0.45, height: 3.6, mesh: ride.mesh, shot: (_at, _dir, harm) => (landed(now), void others.did({ is: "dent", who: key, car: -1, at: [0, 0, 0], way: [0, 0, 1], harm, how: how() })) }];
     })],
     targets: (): Target[] => others.here().flatMap(({ now }) => {
       if (now.ride?.what !== "plane" || now.how !== "in") return [];
@@ -313,11 +322,35 @@ export function createOnline(o: { others: Together; game: () => Yours | undefine
       return [{ x, y, z, r: Math.min(8, AIRCRAFT[now.ride.kind as AircraftKind].length * 0.45), theirs: true, wreck: () => {} }];
     }),
 
+    /** What you've done, on its way to them: anything of yours going off by one of them has landed on them. */
+    did(d: Deed) {
+      if (d.is === "burst" && d.radius && d.harm && d.round !== "flame") {
+        const by = others.here().map((x) => x.now).filter((n) => {
+          const [x, y, z] = n.ride?.at ?? n.at;
+          return n.how !== "away" && !n.dead && Math.hypot(x - d.at[0], y - d.at[1], z - d.at[2]) < d.radius! + (n.ride ? 1.5 : 0.5);
+        });
+        landed(by.find((n) => !n.unhurt) ?? by[0]);
+      }
+      others.did(d);
+    },
+    /** How many you've killed, and times you've died. */
+    score: (): [number, number] => [kills, deaths],
+    /** Everyone on the server, you first (ui/playerList.ts); nobody, if there's no server. */
+    players(): Listed[] {
+      const me = others.me(), you = o.game()?.you;
+      if (!me) return [];
+      return [{ name: me.name, you: true, kills, deaths }, ...others.everyone().map(({ name, now, last }): Listed => ({
+        name, kills: last?.score?.[0] ?? 0, deaths: last?.score?.[1] ?? 0, ...(last?.dead ? { dead: true } : {}), ...(last?.unhurt ? { unhurt: true } : {}),
+        ...(you && now ? { metres: Math.hypot((now.ride?.at ?? now.at)[0] - you.x, (now.ride?.at ?? now.at)[2] - you.z) } : {}),
+      }))];
+    },
+
     /** You've died: whoever last hit you did it, or `cause`. */
     died(cause: string) {
       const by = blow && clock - blow.at < CREDIT ? blow : undefined, me = others.me();
       blow = undefined;
       if (!me) return;
+      deaths++;
       others.did({ is: "died", how: by?.how ?? cause, ...(by ? { by: by.by } : {}) });
       if (others.here().length) o.tell(by ? `${name(by.by)} killed you · ${by.how}` : `You died · ${cause}`);
     },

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { PlayerTable } from "./playerList";
 
 /**
  * Playing with others in the web game (shared/together.ts): the word to and from their server, which is the one the page
@@ -39,5 +40,37 @@ export function createNames() {
         e.style.cssText = at.z > 1 ? "display:none" : `position:absolute;white-space:nowrap;transform:translate(-50%,-100%);left:${(at.x * 50 + 50).toFixed(2)}%;top:${(50 - at.y * 50).toFixed(2)}%`;
       });
     },
+  };
+}
+
+/** Everyone on the server, while the key's held (ui/playerList.ts); undefined: put away. */
+export function createPlayerList() {
+  const root = document.createElement("div");
+  root.id = "players";
+  root.style.cssText = "position:fixed;top:84px;left:50%;transform:translateX(-50%);display:none;min-width:460px;padding:14px 18px;border-radius:10px;background:rgba(10,14,18,.8);border:1px solid rgba(255,255,255,.1);" +
+    "pointer-events:none;z-index:7;font:500 15px/1.3 system-ui,-apple-system,sans-serif;color:#fff;";
+  document.body.appendChild(root);
+  let drawn = "";
+  return (table: PlayerTable | undefined) => {
+    root.style.display = table ? "" : "none";
+    const text = JSON.stringify(table ?? "");
+    if (!table || text === drawn) return;
+    drawn = text;
+    const cell = (tag: string, words: string, css: string) => {
+      const e = document.createElement(tag);
+      e.textContent = words;
+      e.style.cssText = css;
+      return e;
+    };
+    const grid = document.createElement("div");
+    grid.style.cssText = "display:grid;grid-template-columns:1fr repeat(3,auto);gap:7px 26px;margin-top:10px;";
+    const side = (i: number) => (i ? "text-align:right;font-variant-numeric:tabular-nums;" : "");
+    table.head.forEach((h, i) => grid.appendChild(cell("div", h, `${side(i)}color:#9fb0bd;font-size:12px;`)));
+    for (const r of table.rows)
+      r.cells.forEach((c, i) => {
+        const e = grid.appendChild(cell("div", c, `${side(i)}${r.you ? "color:#ffe25c;" : i ? "" : "color:#ffb3f0;"}`));
+        if (!i && r.note) e.appendChild(cell("span", r.note, "margin-left:9px;padding:1px 7px;border-radius:6px;font-size:11px;color:#fff;background:rgba(200,16,46,.6);"));
+      });
+    root.replaceChildren(cell("div", table.title, "font-weight:700;font-size:17px;"), ...(table.rows.length ? [grid] : []));
   };
 }

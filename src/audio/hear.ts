@@ -58,6 +58,8 @@ export type HearState = {
   cash: number;
   police: At[];
   fires: At[];
+  /** The flamethrowers going. */
+  flames?: At[];
   rain: number;
   storm: boolean;
   lightning: boolean;
@@ -159,7 +161,7 @@ export function createHearing(o: { max?: number; rand?: () => number } = {}) {
           ears: s.camera, yaw: Math.atan2(-s.look.x, -s.look.z), you: s.you, minutes: s.minutes, paused: s.paused,
           indoors: !!s.indoors, pub: !!s.indoors?.pub, carried: s.carried && !s.boat,
           foot: onFoot ? { speed: swept ? 0 : moved.over, falling: swept ? 0 : Math.max(0, moved.down), grounded: s.grounded, swimming: s.swimming, ground: underfoot(s), canopy: s.canopy, jetpack: s.jetpack } : undefined,
-          vehicle: ridden(s), others: others(s), police: s.police, wanted: s.wanted, health: s.health, down: s.down, cash: s.cash, fires: s.fires,
+          vehicle: ridden(s), others: others(s), police: s.police, wanted: s.wanted, health: s.health, down: s.down, cash: s.cash, fires: s.fires, flames: s.flames,
           rain: s.rain, wind: s.storm ? 1 : 0.35 + 0.25 * Math.sin((2 * Math.PI * (s.minutes - 540)) / 1440), lightning: s.lightning, sea: s.sea, ground: s.ground, sheep: s.sheep,
         },
         dt,

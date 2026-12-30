@@ -84,6 +84,9 @@ export type Seen = {
   dead?: boolean;
   /** On fire. */
   alight?: boolean;
+  /** Nothing hurts them (God Mode); and how many of the others they've killed, and times they've died. */
+  unhurt?: boolean;
+  score?: [kills: number, deaths: number];
   /** The vehicles their game has the running of: their own, and what's been knocked out of the traffic (online.ts). */
   cars?: CarSeen[];
   /** The people and the traffic near you both that their game has the running of (sharedStreet.ts). */
@@ -121,6 +124,8 @@ export function seenFrom(raw: unknown): Seen | undefined {
   if (out.how === "in" && !out.ride) return undefined;
   if (s.dead === true) out.dead = true;
   if (s.alight === true) out.alight = true;
+  if (s.unhurt === true) out.unhurt = true;
+  if (list(s.score, 2, 1e6) && s.score.every((n) => Number.isInteger(n) && n >= 0)) out.score = [s.score[0], s.score[1]];
   const cars = carsFrom(s.cars);
   if (cars.length) out.cars = cars;
   const street = streetFrom(s.street);
@@ -169,9 +174,12 @@ const OFTEN = 0.1, SELDOM = 0.5, ALONE = 1.5; // seconds between
 const GONE = 12; // seconds without a word, and they've gone
 const DRAWN = 1500; // metres
 export const COLOUR = "#ffb3f0"; // (what they say, and their names)
+const ALONE_COLOUR = "#ffd98a"; // (what's said to you and nobody else)
 
-type Answer = { me?: string; world?: unknown; came?: unknown; day?: { time?: unknown; sky?: unknown; n?: unknown; first?: unknown }; you?: string; /** It doesn't know what you look like. */ lookless?: boolean; last?: number; said?: [number, string, string][]; others?: { id: string; name: string; came?: unknown; t: number; s: unknown; v: number; look?: unknown }[] };
+type Answer = { me?: string; world?: unknown; came?: unknown; day?: { time?: unknown; sky?: unknown; n?: unknown; first?: unknown }; you?: string; /** It doesn't know what you look like. */ lookless?: boolean; last?: number; said?: ([number, string, string] | [number, string, string, true])[]; others?: { id: string; name: string; came?: unknown; t: number; s: unknown; v: number; look?: unknown }[] };
 type Line = [text: string, colour: string];
+/** Something said: to everyone, or to one of them. */
+type Said = string | { to: string; text: string };
 
 type Other = {
   name: string;
@@ -372,7 +380,7 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
   const others = new Map<string, Other>();
   // (this game, this time: the same person on two computers is two of them)
   const id = Math.floor(Math.random() * 2 ** 48).toString(36);
-  let clock = 0, next = 0, asked = -1, you = "", key = "", came = Infinity, after = -1, saying: string[] = [], sending: string[] = [];
+  let clock = 0, next = 0, asked = -1, you = "", key = "", came = Infinity, after = -1, saying: Said[] = [], sending: Said[] = [];
   let look = "", v = 0, greeted = false, joined = false;
   // what you've done lately, sent till everyone's had time to hear of it
   const done: Done[] = [];
@@ -513,7 +521,7 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
         }
       }
       if (first) lines.push([others.size ? `You're ${you}. Also here: ${[...others.values()].map((o) => o.name).join(", ")}` : `You're ${you}. Nobody else is here yet`, COLOUR]);
-      for (const s of Array.isArray(a.said) ? a.said : []) if (Array.isArray(s) && s[0] > after && s.length === 3) lines.push([`${String(s[1]).slice(0, 32)}: ${String(s[2]).slice(0, 256)}`, COLOUR]);
+      for (const s of Array.isArray(a.said) ? a.said : []) if (Array.isArray(s) && s[0] > after && s.length >= 3) lines.push([`${String(s[1]).slice(0, 32)}${s[3] === true ? " (only to you)" : ""}: ${String(s[2]).slice(0, 256)}`, s[3] === true ? ALONE_COLOUR : COLOUR]);
       if (typeof a.last === "number") after = a.last;
       return lines;
     },
@@ -561,6 +569,8 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
     nameOf: (k: string): string => (k === key ? you : others.get(k)?.name) ?? "Someone",
     /** The others as they are now on this map, and what each is in as it's drawn. */
     here: (): { key: string; name: string; came: number; now: Seen; ride?: ReturnType<Body["ride"]>; street?: StreetHeard }[] => [...others].flatMap(([k, o]) => (o.now ? [{ key: k, name: o.name, came: o.came, now: o.now, ride: o.body?.ride(), street: o.street }] : [])),
+    /** All of them, on this map or not, with the last that's been heard of each. */
+    everyone: (): { name: string; now?: Seen; last?: Seen }[] => [...others.values()].map((o) => ({ name: o.name, now: o.now, last: o.was[o.was.length - 1]?.s })),
     /** You've done something the others see. */
     did(d: Deed) {
       done.push({ ...d, n: ++deeds, t: round(clock, 1000) });
@@ -569,6 +579,11 @@ export function createTogether({ add, remove, placeOf, floor, lift, sky, deed, c
     say(line: string) {
       const text = line.trim().slice(0, 256);
       if (text) saying.push(text), (next = Math.min(next, clock));
+    },
+    /** To one of them, by name, and nobody else. */
+    tell(name: string, line: string) {
+      const text = line.trim().slice(0, 256), to = [...others].find(([, o]) => o.name === name)?.[0];
+      if (text && to) saying.push({ to, text }), (next = Math.min(next, clock));
     },
     /** How playing with others stands, for the title: `server`, whether there is one. */
     about: (server = joined) => (!server ? "Multiplayer (no server)" : !greeted ? "Multiplayer: go into a game to join" : others.size ? `Multiplayer: ${[...others.values()].map((o) => o.name).join(", ")}` : "Multiplayer: nobody else is on"),

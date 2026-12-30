@@ -71,6 +71,8 @@ export function createFlameJet(add: (o: THREE.InstancedMesh) => void) {
       for (const l of licks) if (l.id === id) l.reach = Math.min(l.reach, reach);
       for (const s of streams.values()) if (s.id === id) s.reach = Math.min(s.reach, reach);
     },
+    /** Where each stream there is now is coming from. */
+    nozzles: (): V3[] => [...streams.values()].map((s) => s.from),
     /** All of it as it is at `now`. `nozzle`: where your own is by now. */
     step(now: number, nozzle?: () => THREE.Vector3 | undefined) {
       for (const [by, s] of streams)

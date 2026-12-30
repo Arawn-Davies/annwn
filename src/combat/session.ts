@@ -807,8 +807,8 @@ export function createCombat(opts: {
       const w = arsenal.current;
       const rand = Math.random;
 
-      opts.sound?.(soundOf(w));
-      if (w.slot !== "melee") opts.did?.({ is: "sound", name: soundOf(w), at: placed({ x: me.x, y: me.y + 1.4, z: me.z }) });
+      if (!w.roars) opts.sound?.(soundOf(w));
+      if (w.slot !== "melee" && !w.roars) opts.did?.({ is: "sound", name: soundOf(w), at: placed({ x: me.x, y: me.y + 1.4, z: me.z }) });
       if (w.slot === "melee") {
         const yaw = controls.heading();
         const fx = -Math.sin(yaw);

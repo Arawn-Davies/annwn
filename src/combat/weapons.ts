@@ -46,6 +46,8 @@ export type Weapon = {
   homes?: boolean;
   /** Its own sound, if not its slot's. */
   sound?: SoundName;
+  /** One roar for as long as it's going (audio/scene.ts), not a sound each shot. */
+  roars?: boolean;
 };
 
 export const WEAPONS: Weapon[] = [
@@ -92,7 +94,7 @@ export const WEAPONS: Weapon[] = [
   { id: "rocket_launcher", name: "Rocket launcher", slot: "heavy", damage: 0, range: 600, cooldown: 1.2, spread: 0, loud: true, magazine: 1, reload: 3.0, round: "rocket", sound: "chute" },
   { id: "homing_launcher", name: "Homing launcher", slot: "heavy", damage: 0, range: 900, cooldown: 1.2, spread: 0, loud: true, magazine: 1, reload: 2.6, round: "missile", homes: true, sound: "chute" },
   { id: "minigun", name: "Minigun", slot: "heavy", damage: 22, range: 180, cooldown: 0.045, spread: 0.028, loud: true, magazine: 300, reload: 5.0, sound: "smg" },
-  { id: "flamethrower", name: "Flamethrower", slot: "heavy", damage: 0, range: 14, cooldown: 0.07, spread: 0, loud: false, magazine: 150, reload: 3.5, round: "flame", sound: "swing" },
+  { id: "flamethrower", name: "Flamethrower", slot: "heavy", damage: 0, range: 14, cooldown: 0.07, spread: 0, loud: false, magazine: 150, reload: 3.5, round: "flame", roars: true },
   { id: "mine", name: "Proximity mine", slot: "heavy", damage: 0, range: 8, cooldown: 0.9, spread: 0, loud: false, magazine: 4, reload: 1.0, round: "mine", sound: "swing" },
   { id: "heavy_sniper", name: "Heavy sniper rifle", slot: "rifle", damage: 330, range: 900, cooldown: 1.9, spread: 0.0005, loud: true, magazine: 5, reload: 3.4, zoom: 0.12 },
   { id: "marksman", name: "Marksman rifle", slot: "rifle", damage: 68, range: 380, cooldown: 0.28, spread: 0.0025, loud: true, magazine: 10, reload: 2.4, zoom: 0.24 },

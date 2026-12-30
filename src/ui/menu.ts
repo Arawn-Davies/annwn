@@ -18,6 +18,7 @@ const CSS = `
 .amenu .page { display:none; flex-direction:column; align-items:stretch; width:min(720px,94%); max-height:90%;
   background:rgba(14,18,22,.45); border:1px solid rgba(255,255,255,.08); border-radius:14px;
   box-shadow:0 24px 60px rgba(0,0,0,.55); padding:26px 28px 22px; box-sizing:border-box; }
+.amenu:not(.title) { padding-top:44px; } /* (under the bar across the top: ui/statusOverlay.ts) */
 .amenu.character { background:none; justify-content:flex-end; }
 .amenu.character .page { width:min(46%,455px); margin-right:3%; }
 .amenu.character .btn { font-size:clamp(11px,1.6vw,15px); }

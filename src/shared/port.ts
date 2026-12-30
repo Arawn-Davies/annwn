@@ -110,6 +110,9 @@ import { armyPosts, createParked, policePosts } from "../player/parkedForces";
 import { placed } from "../combat/deeds";
 import { ROOM_FOR_POLICE, createCombat } from "../combat/session";
 import { MAX_LEVEL as MAX_WANTED } from "../combat/wanted";
+import { createHitMark } from "../ui/hitMark";
+import { playerList } from "../ui/playerList";
+import { createStatus } from "../ui/status";
 import type { Actor } from "../npc/behaviour";
 import { STARTING_CASH } from "../items/cash";
 import { nearbyStreet, nearestOf, releasedAt, wakeHospitals } from "../game/wakeUp";
@@ -519,7 +522,8 @@ let you:
       snapshot: () => Pick<SaveState, "mode" | "camera" | "yaw" | "pitch" | "walker" | "car" | "boat" | "jetFuel" | "jetNitrous">;
       restore: (s: SaveState) => void;
       /** Into the free camera, from where the camera is. */
-      fly: () => void;
+      freeCamera: { on: () => boolean; set: (on: boolean) => void };
+      vehicleHarm: () => number | undefined;
       /** Turn to face `heading` (radians, 0 north, positive turning left). */
       face: (heading: number) => void;
       /** Off your feet: under a parachute, or falling. */
@@ -848,20 +852,28 @@ export function groundCut(): string {
 /** Indoors, the room's lamps and windows as the shader takes them (world/roomLight.ts), seen from there; outdoors, nothing. */
 export const roomLightAt = (x: number, y: number, z: number) => (indoors ? roomNumbers(indoors.light, { x, y, z }) : undefined);
 
+const status = createStatus();
+let listing = false; // (Tab held: everyone on the server)
 /** What the HUD shows: health, sanity, police, cash and what's in your hand; and the screen when you go down. */
-export function hud() {
+export function hud(dt = 0) {
   const flight = you?.flying();
   const v = combat?.view();
+  const { bars, held, ammo, cash } = status.step({
+    health: v?.health ?? 100, sanity: habit.sanity, vehicle: you?.vehicleHarm(), wanted: v?.wanted ?? 0, maxWanted: MAX_WANTED, violent: v?.violent ?? false,
+    cash: wallet.cash, weapon: v ? t(v.weapon) : t("Fists"),
+  }, dt);
   return JSON.stringify({
     hudScale: settings.hudScale,
+    debugInfo: settings.debugInfo,
+    bars: bars.map((b) => ({ ...b, label: t(b.label) })),
+    cash,
+    held,
+    ammo,
+    ...(listing ? { players: playerList(online.players(), t) } : {}),
     flight: flight ? instruments(flight) : undefined,
-    health: v?.health ?? 100,
-    sanity: Math.round(habit.sanity),
     wanted: v?.wanted ?? 0,
     violent: v?.violent ?? false,
     maxWanted: MAX_WANTED,
-    cash: wallet.cash,
-    weapon: v ? t(v.weapon) : t("Fists"),
     word: downed?.word ?? "",
     waypoint: waypoint ? `${t("Waypoint")} ` + distanceText(Math.hypot(waypoint.x - wayYou.x, waypoint.z - wayYou.z)) : "",
     cause: downed?.cause ?? "",
@@ -998,7 +1010,9 @@ const online = createOnline({
   sound: (name, at) => hearing.play(name, at),
   tell: (line) => void toChat.push([line, COLOUR]),
   blaze: onSomeone,
+  landed: (how) => hitMark.landed(how),
 });
+const hitMark = createHitMark((name) => hearing.ui(name));
 /** The people and the traffic, for everyone on the server to have the same (sharedStreet.ts). */
 let sameStreet: Online["street"];
 let asSeen: Seen | undefined;
@@ -1681,6 +1695,21 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   let mode: "walk" | "drive" | "pilot" | "fly" = "walk";
   const flyAt = new THREE.Vector3(); // the free camera, flying
   const flyVelocity = new THREE.Vector3(); // it eases up to speed and drifts to a stop
+  /** The free camera, from on foot; and on foot again, from exactly where the camera is (mid-air too: you fall). */
+  const freeCamera = (on: boolean) => {
+    if (on && mode === "walk") {
+      mode = "fly";
+      flyAt.set(lastCam.x, lastCam.y, lastCam.z);
+      flyVelocity.set(0, 0, 0);
+    } else if (!on && mode === "fly") {
+      mode = "walk";
+      walker.pos.x = flyAt.x;
+      walker.pos.z = flyAt.z;
+      walker.pos.y = Math.max(floorHere(flyAt.x, flyAt.z), flyAt.y);
+      walker.vy = 0;
+      walker.grounded = false;
+    }
+  };
   let ownPlane: Aircraft | undefined; // the one you're in, or last climbed into
   // the airfield's tug (R3, V, in an aircraft stopped on the ground): towing you out to the end of the runway
   let tow: Tow | undefined;
@@ -1763,9 +1792,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
   };
   /** The crosshairs to draw: your gun's (not through a rifle's scope, which has its own cross), or what you're in's. */
   const sights = (): Sight[] => {
-    if (mounted && you?.mount()) return mounted.sights();
+    if (mounted && you?.mount()) return [...mounted.sights(), ...hitMark.sights()];
     const own = combat?.view().sight;
-    return own && !downed && !riding && onBus === undefined && boating < 0 && !(scope > 0.5) ? [own, ...(mounted?.locked() ?? [])] : [];
+    return own && !downed && !riding && onBus === undefined && boating < 0 && !(scope > 0.5) ? [own, ...(mounted?.locked() ?? []), ...hitMark.sights()] : downed ? [] : hitMark.sights();
   };
   let planeRoll = 0; // the chase camera banks with the aircraft
   let planeUp: { x: number; y: number; z: number } | undefined; // its up, flying (flight.ts chaseUp)
@@ -2006,12 +2035,9 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       timetable = undefined;
       return true;
     },
-    fly: () => {
-      if (mode !== "walk") return; // as − does: from on foot
-      mode = "fly";
-      flyAt.set(lastCam.x, lastCam.y, lastCam.z);
-      flyVelocity.set(0, 0, 0);
-    },
+    freeCamera: { on: () => mode === "fly", set: freeCamera },
+    /** How what you're driving is holding out: 0 as new to 100 wrecked. */
+    vehicleHarm: () => (mode === "drive" && !cycling ? car.damage : undefined),
     restore: (sv: SaveState) => {
       leaveIndoors();
       onFoot.reset();
@@ -2728,6 +2754,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // the desktops' keyboard and mouse (src/input/keymap.ts): the keys held and pressed, as the controller's
       // input for what you're doing (W walks, accelerates or opens the throttle)
+      listing = !!pad.keysHeld?.includes("players");
+      if (pad.keysPressed?.includes("debugInfo")) showDebugInfo(!settings.debugInfo);
       if (pad.keysHeld || pad.keysPressed) pad = applyKeys(pad, new Set(pad.keysHeld ?? []), new Set(pad.keysPressed ?? []), mode, inTank());
       if (pad.console) consoleAsked = true; // (` or / on a keyboard: the console, as the menu's item)
       if (downed) pad = { ...pad, moveX: 0, moveY: 0, run: false, jump: false, throttle: 0, brake: 0, use: false }; // gone down: no moving
@@ -2871,20 +2899,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         if (!indoors || Math.hypot(f.x - walker.pos.x, f.z - walker.pos.z) > 4) endTalking();
       } else if (talking && street && talkOver(street, talking, mode, mode === "drive" ? car : walker.pos)) endTalking();
       // −: fly the camera freely; again, walk from exactly where the camera is (mid-air too: you fall)
-      if (pad.fly && (mode === "walk" || mode === "fly")) {
-        if (mode === "fly") {
-          mode = "walk";
-          walker.pos.x = flyAt.x;
-          walker.pos.z = flyAt.z;
-          walker.pos.y = Math.max(floorHere(flyAt.x, flyAt.z), flyAt.y);
-          walker.vy = 0;
-          walker.grounded = false;
-        } else {
-          mode = "fly";
-          flyAt.set(lastCam.x, lastCam.y, lastCam.z);
-          flyVelocity.set(0, 0, 0);
-        }
-      }
+      if (pad.fly) freeCamera(mode !== "fly");
       const off = mode === "drive" && !!car.bmx?.bailed;
       if (pad.use || off) use();
       if (off) say(t("Came off"));
@@ -2976,7 +2991,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         ads += ((want ? 1 : 0) - ads) * Math.min(1, dt * 10);
         combat?.setAiming(ads > 0.5);
         aimZoom = 1 - ads * (1 - (tank ? 0.3 : gun?.zoom ?? 0.6)); // (a telescopic sight closes in most)
-        scope = gun?.zoom && !tank ? ads : ads * 0.35;
+        scope = gun?.zoom && !tank ? ads : 0; // (only a telescopic sight has a ring round it)
       }
       // what you carry: RB chooses, X takes it (a gun in hand: X reloads, unless RB has just chosen), as the web game's pad
       const carried = SUBSTANCES.filter((sub) => habit.stash[sub.id] > 0);
@@ -3227,7 +3242,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
           onFoot.limp = !!downed && !combat?.isArrested();
           onFoot.vehicleRules(god);
           const stood = { x: walker.pos.x, y: walker.pos.y, z: walker.pos.z };
-          onFoot.step(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, overWater, climbs: atBridge, superJump: god.on && god.superJump, moonGravity: god.on && god.moonGravity, indoors: !!indoors, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere,
+          onFoot.step(walker, { forward, right, run: pad.run, jump: pad.jump, swimming, overWater, climbs: atBridge, superJump: god.superJump, moonGravity: god.moonGravity, indoors: !!indoors, pace: high.pace * (god.on ? god.walkPace : 1) * (swimming ? SWIM_PACE : wading() ? 0.45 : 1) }, yaw, dt, floorHere,
             (x, z, over) => (indoors ? keepInRoom(x, z, WALKER_RADIUS, indoors.building.points, indoors.plan.walls) : solidAt(x, z, WALKER_RADIUS, over ? "hop" : false)));
           underCeiling(unders, stood, walker); // (a jump in an underpass: your head stops at its ceiling)
           swimming = !indoors && inWater(walker.pos.y, swimHere(walker.pos.x, walker.pos.z)); // (come down into it this frame: you're in it)
@@ -3428,11 +3443,12 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
       }
       // you're where your car is while you drive it (so getting out is a step from there, not from where you got in)
       if (mode === "drive") lastWalkerAt = { x: car.x, z: car.z };
-      asSeen = { ...seen(at, !orbiting || !!you?.attack), dead: !!downed || undefined, alight: combat?.alight() || undefined };
+      asSeen = { ...seen(at, !orbiting || !!you?.attack), dead: !!downed || undefined, alight: combat?.alight() || undefined, unhurt: (god.on && god.infiniteHealth) || undefined };
       const until = Date.now() + 4;
       others.work(() => Date.now() >= until);
       toChat.push(...others.step(dt, cam.x, cam.z));
       online.step(dt);
+      hitMark.step(dt);
       sharedWorld.step(dt);
       return {
         x: at.x,
@@ -3717,6 +3733,7 @@ export function soundFrame(dt: number, paused: boolean, away: boolean): Float32A
     cash: wallet.cash,
     police: v?.wanted ? [...combat!.pursuers.list().filter((u) => !u.leaving), ...officers()] : [],
     fires: airport?.fires ?? [],
+    flames: mounted?.flames(),
     rain: skyWeather?.kind === "snow" ? 0 : light?.rain ?? 0, // (snow falls without a sound)
     storm: skyWeather?.kind === "thunderstorm",
     lightning: flashing,
@@ -3738,7 +3755,8 @@ const spots = (): { name: string; x: number; z: number }[] => !you ? [] : [
   ...(airport && airfieldData ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
   ...others.marks().map((m) => ({ name: m.label ?? "", x: m.x, z: m.z })),
 ];
-const completer = createCompleter(() => spots().map((p) => p.name));
+const playersNames = () => others.everyone().map((o) => o.name);
+const completer = createCompleter(() => spots().map((p) => p.name), playersNames);
 /** Tab in the chat (`back`: with Shift): the line with its last word finished, the next that fits each time. */
 export const chatTab = (line: string, back: boolean): string => completer.tab(line, back);
 /** Something else was typed. */
@@ -3767,6 +3785,19 @@ export function othersSaid(status: number, text: string) {
 /** Lines for the chat since last asked, as JSON: [text, colour (sRGB)] each; or "". */
 export const newLines = (): string => (toChat.length ? JSON.stringify(toChat.splice(0).map(([text, c]) => [t(text), parseInt(c.slice(1), 16)])) : "");
 export const sayToAll = (line: string): void => others.say(line);
+
+/** The box of figures in the corner, shown or not (F3), and kept. */
+function showDebugInfo(on: boolean) {
+  settings.debugInfo = on;
+  keep(SETTINGS_KEY, JSON.stringify(settings));
+}
+/** Where you were before you were last taken somewhere else (/back). */
+const back: { here: () => { x: number; z: number }; at?: { x: number; z: number } } = {
+  here: () => {
+    const c = you?.controls, at = c?.mode() === "drive" ? c.car()! : c?.player();
+    return { x: at?.x ?? 0, z: at?.z ?? 0 };
+  },
+};
 
 /** Run a console line (the web game's commands, game/runCommand.ts): what it says back, a line each. */
 export function command(line: string): string {
@@ -3808,8 +3839,10 @@ export function command(line: string): string {
     debug: { god: () => god, set: setGod, drunk, repairCar: me.repairCar },
     god: { on: () => god.on, set: (on) => (on && setGod("infiniteHealth")(true), setGod("on")(on)) }, // (as the web's: nothing hurts you)
     refuel: me.refuel,
-    players: { call: called.set, who: () => others.about() },
-    fly: () => me.fly(),
+    players: { call: called.set, who: () => others.about(), ...(others.live() ? { names: playersNames, tell: others.tell } : {}) },
+    fly: me.freeCamera,
+    info: { on: () => settings.debugInfo, set: showDebugInfo },
+    back,
     keys: consoleKeys ? { take: "U to choose it, G to take it", walk: "F to walk again" } : { take: "RB to choose it, X to take it", walk: "− to walk again" },
   })
     .map((l) => t(l))
@@ -3839,6 +3872,11 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
   model.addSection("Video Settings", (ui) => {
     const keepVideo = () => keep(NATIVE_VIDEO_KEY, JSON.stringify(video));
     ui.cycle<NativeEngine>("Rendering Engine", ["classic", "eryri"], (v) => (v === "eryri" ? "ERYRI (Default)" : "Classic"), () => video.engine, (v) => ((video = { ...video, engine: v }), keepVideo()));
+    ui.cycle<0 | 30 | 60>("Frame rate limit (ERYRI)", [30, 60, 0], (v) => (v ? `${v} a second` : "off"), () => video.fps ?? 30, (fps) => {
+      frameBudget.reset();
+      video = { ...video, fps };
+      keepVideo();
+    });
     ui.slider("Render distance", 0.5, 1.5, 0.05, () => video.distance ?? 1, (distance) => {
       video = { ...video, distance };
       keepVideo();
@@ -3857,8 +3895,8 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
       keepVideo();
     });
     ui.cycle<1 | 2 | 4>("Texture quality (ERYRI)", [1, 2, 4], (v) => ({ 1: "full", 2: "half", 4: "quarter" })[v], () => video.textures, (v) => ((video = { ...video, textures: v }), keepVideo()));
-  }, { under: "options", label: "Video Settings…" });
-  model.addSection("Debug", (ui) =>
+  });
+  model.addSection("Debug Options", (ui) =>
     buildGodMode(ui, {
       god: () => god,
       set: setGod,
@@ -4153,8 +4191,9 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       respawnAt: () => wakePoint!(),
       message: (text) => me.say(t(text)),
       sound: (name, at) => hearing.play(name, at),
-      did: others.did,
+      did: online.did,
       wasted: (cause, comeRound, busted) => {
+        back.at = back.here();
         // down: out of the car, the train, the room, the talk, straight away (as the web game's)
         if (you) {
           const here = you.controls.mode() === "drive" ? you.controls.car()! : you.controls.player(); // (where you went down)
@@ -4300,7 +4339,7 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       water: (px, pz) => surfaceOver(floorAt, px, pz),
       burn: (at, seconds) => void airport?.fires.push({ ...at, until: clockNow + seconds }),
       sound: (name, at) => hearing.play(name, at),
-      did: others.did,
+      did: online.did,
     });
     const left = leftAbout<(typeof bikes)[number]>({
       bikes: () => bikes,

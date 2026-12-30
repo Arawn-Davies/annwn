@@ -14,14 +14,14 @@ static int failed = 0;
   } while (0)
 
 /** Frames shown on a made-up screen of `hz` (nought: one that never makes the game wait), each taking `work` seconds. */
-static std::vector<double> gaps(double hz, const std::function<double(int)>& work, int frames = 3000) {
+static std::vector<double> gaps(double hz, const std::function<double(int)>& work, int fps = 30, int frames = 3000) {
   Pace pace;
   std::vector<double> out;
   double t = 0, last = 0;
   for (int i = 0; i < frames; i++) {
     t = std::max(t + work(i), pace.until(hz > 0 ? 1 / hz : 0));
     if (hz > 0) t = (std::floor(t * hz + 1e-9) + 1) / hz;  // (shown as the screen next draws)
-    pace.shown(t);
+    pace.shown(t, fps);
     if (i > 2) out.push_back(t - last);
     last = t;
   }
@@ -46,6 +46,8 @@ int main() {
   }
   const auto free = gaps(0, quick);
   CHECK("held at 30 where the screen doesn't make it wait", std::fabs(1 / mean(free) - 30) < 0.1);
+  for (const double hz : {60.0, 120.0, 240.0}) CHECK("held at 60 when that's the limit", std::fabs(1 / mean(gaps(hz, quick, 60)) - 60) < 0.5);
+  CHECK("no limit: as fast as it goes", std::fabs(mean(gaps(0, quick, 0)) - 0.005) < 1e-6);
   const auto slow = gaps(0, [](int) { return 0.05; });
   CHECK("too slow for 30: never held back further", std::fabs(mean(slow) - 0.05) < 1e-6);
   const auto stall = gaps(60, [](int i) { return i == 100 ? 0.5 : 0.005; });
@@ -54,17 +56,18 @@ int main() {
   const float at30 = 1.f / 30;
   // the world read in as you go: paced by the clock, whatever the frames a second, and more of it with time to spare
   {
-    const auto a60 = loading(1.f / 60, 0.012f, false, true, false), a30 = loading(at30, 0.030f, false, true, false);
+    const auto a60 = loading(1.f / 60, 0.012f, 0, true, false), a30 = loading(at30, 0.030f, 0, true, false);
     CHECK("the same a second at 30 as at 60", std::fabs(a30.ms * 30 - a60.ms * 60) < 0.01 && a30.pieces * 30 == a60.pieces * 60);
-    const auto spare = loading(at30, 0.010f, true, true, false);
+    const auto spare = loading(at30, 0.010f, 30, true, false);
     CHECK("held at 30 with 20 ms idle: much more, flying too", spare.ms >= 6 && spare.pieces >= 16);
     CHECK("but not all of what's idle", 10 + spare.ms < 28);
-    const auto tight = loading(at30, 0.027f, true, true, false);
+    const auto tight = loading(at30, 0.027f, 30, true, false);
     CHECK("nothing to spare: no more than by the clock", tight.ms == a30.ms && tight.pieces == a30.pieces);
-    const auto missed = loading(0.05f, 0.010f, true, true, false);
+    const auto missed = loading(0.05f, 0.010f, 30, true, false);
     CHECK("frames being missed: no more than by the clock", missed.ms <= 1.5 * 3 + 0.01);
-    CHECK("what's round you missing: more, in the air as on the ground", loading(1.f / 60, 0.012f, false, true, true).ms > a60.ms && loading(1.f / 60, 0.012f, false, false, true).ms >= 8);
-    CHECK("a long stall doesn't ask for a longer one", loading(0.5f, 0.5f, true, false, true).ms <= 24);
+    CHECK("what's round you missing: more, in the air as on the ground", loading(1.f / 60, 0.012f, 0, true, true).ms > a60.ms && loading(1.f / 60, 0.012f, 0, false, true).ms >= 8);
+    CHECK("held at 60 with time to spare: more, but less than at 30", loading(1.f / 60, 0.004f, 60, true, false).ms > a60.ms && loading(1.f / 60, 0.004f, 60, true, false).ms < spare.ms);
+    CHECK("a long stall doesn't ask for a longer one", loading(0.5f, 0.5f, 30, false, true).ms <= 24);
   }
 
   // detail: thinned when frames are missed, put back only with time to spare

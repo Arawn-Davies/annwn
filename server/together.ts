@@ -21,7 +21,7 @@ const MINUTE = 2000; // milliseconds: one of the game's (src/world/sky.ts)
 
 export function together(now: () => number = Date.now) {
   const players = new Map<string, Player>();
-  const said: { by: string; line: [number, string, string] }[] = [];
+  const said: { by: string; /** To one of them, and nobody else. */ to?: string; line: [number, string, string] | [number, string, string, true] }[] = [];
   let last = 0, come = 0;
   // the time of day in the game's minutes, and the weather: whoever's here by themselves has their own, and then it's
   // everyone's. The time goes on by itself, the weather as it does in the game of whoever's been here longest, till
@@ -91,8 +91,10 @@ export function together(now: () => number = Date.now) {
       players.set(key, { name, called, came: had?.came ?? ++come, heard: at, t: a.t, s: a.s, v: Number(a.v) || 0, look });
       if (Array.isArray(a.say))
         for (const line of a.say.slice(0, LINES)) {
-          if (typeof line !== "string" || !line.trim()) continue;
-          said.push({ by: key, line: [++last, called, line.trim().replace(/\p{Cc}/gu, " ").slice(0, 256)] });
+          const alone = line && typeof line === "object" ? (line as { to?: unknown; text?: unknown }) : undefined, text = alone ? alone.text : line;
+          if (typeof text !== "string" || !text.trim() || (alone && (typeof alone.to !== "string" || !players.has(alone.to)))) continue;
+          const words = text.trim().replace(/\p{Cc}/gu, " ").slice(0, 256);
+          said.push(alone ? { by: key, to: alone.to as string, line: [++last, called, words, true] } : { by: key, line: [++last, called, words] });
           if (said.length > KEPT) said.shift();
         }
       const after = typeof a.after === "number" ? a.after : -1, want = Array.isArray(a.want) ? a.want : [];
@@ -101,7 +103,7 @@ export function together(now: () => number = Date.now) {
       // A number higher than any is another server's, from before this one started)
       const since = after > last ? 0 : after;
       const news = newsOf(w.id, w.n, at);
-      return JSON.stringify({ you: called, me: key, came: players.get(key)!.came, ...(look ? {} : { lookless: true }), last, others, ...(day ? { day: { time: day.time + (at - day.at) / MINUTE, sky: day.sky, n: day.n, ...(first ? { first } : {}) } } : {}), ...(after >= 0 ? { said: said.filter(({ by, line }) => line[0] > since && by !== key).map(({ line }) => line) } : {}), ...(news && a.world ? { world: { ...news, ...(news.bare && players.size > 1 ? { bare: false } : {}) } } : {}) });
+      return JSON.stringify({ you: called, me: key, came: players.get(key)!.came, ...(look ? {} : { lookless: true }), last, others, ...(day ? { day: { time: day.time + (at - day.at) / MINUTE, sky: day.sky, n: day.n, ...(first ? { first } : {}) } } : {}), ...(after >= 0 ? { said: said.filter(({ by, to, line }) => line[0] > since && by !== key && (to === undefined || to === key)).map(({ line }) => line) } : {}), ...(news && a.world ? { world: { ...news, ...(news.bare && players.size > 1 ? { bare: false } : {}) } } : {}) });
     },
     here: () => [...players.values()].filter((p) => now() - p.heard <= GONE).map((p) => p.called),
   };

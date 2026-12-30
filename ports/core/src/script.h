@@ -54,11 +54,27 @@ struct HudView {
   float scale = 1, pitch = 0, roll = 0;
   std::string speed, altitude, heading, climb, flightGear, flightMode, flightStatus;
   bool flightAlert = false;
-  float health = 100, sanity = 100;
+  /** The bars across the top (src/ui/status.ts): how full, and how full it's shown to have just been, 0 to 1. */
+  struct Bar {
+    std::string label, text;
+    float share = 1, trail = 1;
+    unsigned colour = 0;
+    bool alarm = false;  // little left: it flashes
+  };
+  std::vector<Bar> bars;
+  bool debugInfo = true;  // the box of figures in the corner
+  /** Everyone on the server, while its key's held (src/ui/playerList.ts); `title` empty: it isn't. */
+  struct Player {
+    std::vector<std::string> cells;
+    std::string note;
+    bool you = false;
+  };
+  std::string title;
+  std::vector<std::string> head;
+  std::vector<Player> players;
   int wanted = 0, maxWanted = 5;
   bool violent = false;  // the stars red, not blue
-  double cash = 0;  // pounds and pence (as an int, a £4.20 pint left £95 showing for £95.80)
-  std::string weapon, word, cause;
+  std::string cash, held, ammo, word, cause;
   std::string waypoint;  // "Waypoint 1.2 km" (empty: none set), under the place name
 };
 
@@ -225,7 +241,7 @@ class Script {
     bool everything = false;  // nothing cut back for the frame rate, or in the air
     float wide = 1, blocks = 1;  // times the usual range: trees and roads; the buildings' plain blocks
   };
-  void nativeVideo(bool& eryri, int& textures, float& distance, FarReach& reach);
+  void nativeVideo(bool& eryri, int& textures, float& distance, int& fps, FarReach& reach);
   /** ERYRI couldn't start (`reason`): the menu's back on Classic, kept, and the player told. */
   void nativeEryriFailed(const std::string& reason);
   /** Arriving from another region: what was carried taken up, you on approach; false if it wasn't for here. */
@@ -320,7 +336,7 @@ class Script {
   };
   ThrongFrame throngFrame();
 
-  HudView hud();
+  HudView hud(float dt);
   /** The maps' markers (the web game's, ui/mapMarkers.ts). */
   struct Mark {
     float x, z, size;

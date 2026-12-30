@@ -112,3 +112,11 @@ test("a long-played world's told a bit at a time, and doesn't grow for ever", ()
   expect(most).toBeLessThan(60_000);
   expect(times).toBeGreaterThan(3);
 });
+
+test("what's said to one of them is told to nobody else", () => {
+  const t = together(() => 0);
+  for (const [who, id] of [["Dai", "a"], ["Gwen", "b"], ["Mair", "c"]]) t.hear(who, says(id));
+  t.hear("Dai", says("a", { say: [{ to: "Gwen/b", text: " just\nyou " }, "all of you", { to: 5, text: "x" }, { to: "Nobody/z", text: "x" }] }));
+  expect(JSON.parse(t.hear("Gwen", says("b"))!).said).toEqual([[1, "Dai", "just you", true], [2, "Dai", "all of you"]]);
+  expect(JSON.parse(t.hear("Mair", says("c"))!).said).toEqual([[2, "Dai", "all of you"]]);
+});

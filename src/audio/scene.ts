@@ -74,6 +74,8 @@ export type SoundWorld = {
   down: boolean;
   cash: number;
   fires: At[];
+  /** The flamethrowers going, by where they are. */
+  flames?: At[];
   /** 0 to 1. */
   rain: number;
   wind: number;
@@ -276,6 +278,7 @@ export function createSoundScene(o: { max?: number; rand?: () => number } = {}) 
       else hum(`${c.kind}${c.id}`, MOTION[c.kind], c, 0.8, 0.9, { moves: true });
     }
     w.fires.slice(0, 4).forEach((at, k) => hum(`fire${k}`, "fire", at, 1));
+    w.flames?.slice(0, 4).forEach((at, k) => hum(`flames${k}`, "flames", at, 1));
     if (w.wanted >= 2 && !w.down) {
       // two-tones coming: from where the nearest of them is, a street or two behind while there are only two stars
       siren = Math.min(1, siren + dt / 3);

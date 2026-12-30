@@ -23,7 +23,7 @@ function two(kinds: { dai?: CarKind; gwen?: CarKind } = {}) {
   let time = 0;
   const server = together(() => time * 1000);
   const game = (name: string, x: number, z: number, kind: CarKind) => {
-    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), carMesh = buildCarMesh(), said: string[] = [], told: string[] = [], heard: string[] = [], bangs: number[] = [];
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), carMesh = buildCarMesh(), said: string[] = [], told: string[] = [], heard: string[] = [], marks: string[] = [], bangs: number[] = [];
     camera.rotation.order = "YXZ";
     setCarKind(carMesh, kind);
     const me = { x, y: 0, z, mode: "walk" as "walk" | "drive", kind, car: newCar(200 + x, z, 0), down: "" };
@@ -32,7 +32,7 @@ function two(kinds: { dai?: CarKind; gwen?: CarKind } = {}) {
     const kept = nameKept(() => undefined);
     const them = createTogether({ add: (o) => scene.add(o), remove: (o) => scene.remove(o), placeOf: () => ({ x: 0, z: 0 }), floor: () => 0, deed: (d, by) => online.deed(d, by), called: () => kept.get() });
     const online: ReturnType<typeof createOnline> = createOnline({
-      others: them, sound: (n) => void heard.push(n), tell: (l) => void told.push(l), blaze: (_at, left) => ((g.fires = left), { x: 0, y: 0, z: 0, until: left }),
+      others: them, landed: (how) => void marks.push(how), sound: (n) => void heard.push(n), tell: (l) => void told.push(l), blaze: (_at, left) => ((g.fires = left), { x: 0, y: 0, z: 0, until: left }),
       game: () => ({
         wrecks, combat, mounted, now: time, you: { x: me.x, y: 0, z: me.z, open: me.mode === "walk" && !me.down },
         car: { car: me.car, kind: me.kind, paint: 0xb4202a, driven: me.mode === "drive" },
@@ -46,7 +46,7 @@ function two(kinds: { dai?: CarKind; gwen?: CarKind } = {}) {
     const combat = createCombat({
       scene, camera, actors, graph, crowd: { capacity: 20, dress() {} }, groundHeight: () => 0, obstacles: () => undefined,
       controls: { mode: () => me.mode, player: () => me, heading: () => 0, car: () => (me.mode === "drive" ? me.car : undefined), respawn() {} },
-      respawnAt: () => ({ x, z, name: "Harlech" }), message: (t) => void said.push(t), did: them.did, water: () => (g.wet ? 1 : undefined), rivals: online.rivals, vehicles: () => [...wrecks.boxes([], []), ...online.boxes(inHand)],
+      respawnAt: () => ({ x, z, name: "Harlech" }), message: (t) => void said.push(t), did: online.did, water: () => (g.wet ? 1 : undefined), rivals: online.rivals, vehicles: () => [...wrecks.boxes([], []), ...online.boxes(inHand)],
       wasted: (cause) => ((me.down = cause), online.died(cause)),
     });
     const wrecks = createRoadDamage({
@@ -55,8 +55,8 @@ function two(kinds: { dai?: CarKind; gwen?: CarKind } = {}) {
       units: () => undefined, shotTheirs: online.shotTheirs(inHand), tookTheirs: online.tookTheirs,
     });
     const mounted = createMounted({ add: (o) => scene.add(o), ground: () => 0, solids: () => undefined, cars: () => [], wreckCar: () => {}, parked: () => [...wrecks.targets(), ...online.targets()], combat, explode: () => void bangs.push(time), sound: () => {}, did: them.did });
-    const g = { wet: false, fires: 0 };
-    return { name, g, me, scene, camera, them, online, combat, wrecks, mounted, vehicles, poses, said, told, heard, bangs, call: kept.set, coming: [] as { at: number; text: string }[], on: true };
+    const g = { wet: false, fires: 0, unhurt: false };
+    return { name, g, me, scene, camera, them, online, combat, wrecks, mounted, vehicles, poses, said, told, heard, marks, bangs, call: kept.set, coming: [] as { at: number; text: string }[], on: true };
   };
   const dai = game("Dai", 0, 0, kinds.dai ?? "hatchback"), gwen = game("Gwen", 0, -10, kinds.gwen ?? "suv"), both = [dai, gwen];
   const run = (seconds: number, each: (t: number) => void = () => {}) => {
@@ -74,7 +74,7 @@ function two(kinds: { dai?: CarKind; gwen?: CarKind } = {}) {
         const mesh = new THREE.Object3D();
         mesh.position.set(me.car.x, 0, me.car.z);
         mesh.rotation.y = me.car.heading;
-        const seen = { map: "a", ...(driving ? { how: "in" as const, ...footOf(me.car, 0, 0), ride: rideOf("car", me.kind, mesh, { paint: 0xb4202a }) } : { how: "walk" as const, ...footOf({ x: me.x, y: 0, z: me.z }, 0, 0) }), cars: g.online.cars(), dead: !!me.down || undefined };
+        const seen = { map: "a", ...(driving ? { how: "in" as const, ...footOf(me.car, 0, 0), ride: rideOf("car", me.kind, mesh, { paint: 0xb4202a }) } : { how: "walk" as const, ...footOf({ x: me.x, y: 0, z: me.z }, 0, 0) }), cars: g.online.cars(), score: g.online.score(), unhurt: g.g.unhurt || undefined, dead: !!me.down || undefined };
         const text = g.them.next(1 / 60, g.on ? { ...seen, alight: g.combat.alight() || undefined } : undefined, defaultLook("Female"));
         if (text) g.coming.push({ at: time + 0.05, text: server.hear(g.name, text) ?? "" });
         while (g.coming[0]?.at <= time) g.told.push(...g.them.heard(200, g.coming.shift()!.text).map(([l]) => l));
@@ -291,4 +291,41 @@ test("nothing another game says of its cars is taken on trust", () => {
   expect(carsFrom([{ ...ok, worn: [{ off: "roof" }, { flat: 1.5 }, { off: "door:left" }, { press: { at: { x: 1, y: 1, z: 1 }, into: { x: 0, y: 0, z: 99 }, depth: 1, reach: 1 } }] }])[0].worn).toEqual([{ off: "door:left" }]);
   expect(carsFrom("x")).toEqual([]);
   expect(carsFrom(Array.from({ length: 99 }, () => ok))).toHaveLength(24);
+});
+
+test("whoever shoots sees that it's landed, and that it's killed them; and who's killed whom is counted for everyone", () => {
+  const { dai, gwen, run, aim } = two();
+  run(1.5);
+  aim(dai, 0, 1.2, -10);
+  dai.combat.give("rifle");
+  dai.combat.equip("rifle");
+  expect(dai.marks).toEqual([]);
+  let shots = 0;
+  run(6, (t) => void (!gwen.me.down && t > shots && ((shots = t + 1), dai.combat.attack(t))));
+  expect(gwen.me.down).toBe("Killed by Dai");
+  expect(dai.marks[0]).toBe("hit");
+  expect(dai.marks.filter((m) => m === "kill")).toHaveLength(1);
+  expect(gwen.marks).toEqual([]);
+  run(2);
+  const row = (g: typeof dai, name: string) => g.online.players().find((p) => p.name === name)!;
+  for (const g of [dai, gwen]) {
+    expect([row(g, "Dai").kills, row(g, "Dai").deaths]).toEqual([1, 0]);
+    expect([row(g, "Gwen").kills, row(g, "Gwen").deaths]).toEqual([0, 1]);
+  }
+  expect(row(dai, "Dai").you).toBe(true);
+  expect(row(dai, "Gwen").metres).toBeCloseTo(10, 0);
+});
+
+test("a rocket going off by them is a hit too, and one that can't hurt them is marked as that", () => {
+  const { dai, gwen, run } = two();
+  run(3);
+  dai.online.did({ is: "burst", round: "rocket", at: [0, 0, 30], radius: 8, harm: 100 });
+  expect(dai.marks).toEqual([]);
+  dai.online.did({ is: "burst", round: "rocket", at: [0, 0, -14], radius: 8, harm: 1 });
+  expect(dai.marks).toEqual(["hit"]);
+  gwen.g.unhurt = true;
+  run(1.5);
+  dai.online.did({ is: "burst", round: "rocket", at: [0, 0, -14], radius: 8, harm: 1 });
+  expect(dai.marks).toEqual(["hit", "none"]);
+  expect(dai.online.players().find((p) => p.name === "Gwen")!.unhurt).toBe(true);
 });

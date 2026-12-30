@@ -13,13 +13,13 @@
 
 namespace {
 
-constexpr int ATLAS = 1024;
+constexpr int ATLAS = 1536;  // (1024 was too small for them all: the arrows were left out, and drawn as nothing)
 constexpr int SOLID = 4;  // texels of the solid block, bottom right
 constexpr int DISC = 28;  // px across, about the size it's drawn
 constexpr int DISC_X = ATLAS - SOLID - DISC - 4, DISC_Y = ATLAS - DISC - 2;
 
 // the characters baked: printable ASCII, Latin-1, Latin Extended-A
-const int RANGES[][2] = {{32, 95}, {160, 96}, {0x100, 128}, {0x2010, 0x30}, {0x2190, 0x10}, {0x2212, 1}};  // (and arrows, and the minus sign)  // ... and dashes, quotes, the ellipsis
+const int RANGES[][2] = {{32, 95}, {160, 96}, {0x100, 128}, {0x2010, 0x30}, {0x2190, 0x10}, {0x2212, 1}, {0x221E, 1}, {0x2605, 1}};  // (and arrows, the minus sign, no end and a star)  // ... and dashes, quotes, the ellipsis
 
 const char* VS = R"(layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUv;

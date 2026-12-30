@@ -637,7 +637,7 @@ int Script::setSectors(const std::string& json, float radius) {
   return n;
 }
 
-void Script::nativeVideo(bool& eryri, int& textures, float& distance, FarReach& reach) {
+void Script::nativeVideo(bool& eryri, int& textures, float& distance, int& fps, FarReach& reach) {
   JSContext* ctx = impl_->ctx;
   JSValue r = callMethod(ctx, impl_->game, "nativeVideo", 0, nullptr);
   const char* s = JS_ToCString(ctx, r);
@@ -647,6 +647,7 @@ void Script::nativeVideo(bool& eryri, int& textures, float& distance, FarReach& 
   eryri = j.is_object() && j.value("engine", std::string()) == "eryri";
   distance = j.is_object() ? j.value("distance", 1.f) : 1.f;
   textures = j.is_object() ? j.value("textures", 1) : 1;
+  fps = j.is_object() ? std::clamp(j.value("fps", 0), 0, 240) : 0;
   reach = {};
   if (j.is_object()) reach = {j.value("clouds", true), j.value("everything", false), std::clamp(j.value("wide", 1.f), 1.f, 8.f), std::clamp(j.value("blocks", 1.f), 1.f, 8.f)};
 }
@@ -1202,8 +1203,9 @@ void Script::teleport(float x, float z) {
   JS_FreeValue(impl_->ctx, callMethod(impl_->ctx, impl_->game, "teleport", 2, args));
 }
 
-HudView Script::hud() {
-  JSValue r = callMethod(impl_->ctx, impl_->game, "hud", 0, nullptr);
+HudView Script::hud(float dt) {
+  JSValue args[] = {JS_NewFloat64(impl_->ctx, dt)};
+  JSValue r = callMethod(impl_->ctx, impl_->game, "hud", 1, args);
   const char* s = JS_ToCString(impl_->ctx, r);
   const nlohmann::json j = nlohmann::json::parse(s ? s : "{}");
   JS_FreeCString(impl_->ctx, s);
@@ -1223,13 +1225,21 @@ HudView Script::hud() {
     h.flightStatus = f.value("status","");
     h.flightAlert = f.value("alert",false);
   }
-  h.health = j.value("health", 100.0f);
-  h.sanity = j.value("sanity", 100.0f);
+  if (j.contains("bars"))
+    for (const auto& b : j["bars"]) h.bars.push_back({b.value("label", ""), b.value("text", ""), b.value("share", 1.f), b.value("trail", 1.f), b.value("colour", 0u), b.value("alarm", false)});
+  h.debugInfo = j.value("debugInfo", true);
+  if (j.contains("players")) {
+    const auto& p = j["players"];
+    h.title = p.value("title", "");
+    h.head = p.value("head", std::vector<std::string>{});
+    for (const auto& row : p["rows"]) h.players.push_back({row.value("cells", std::vector<std::string>{}), row.value("note", ""), row.value("you", false)});
+  }
   h.wanted = j.value("wanted", 0);
   h.maxWanted = j.value("maxWanted", 5);
   h.violent = j.value("violent", false);
-  h.cash = j.value("cash", 0.0);
-  h.weapon = j.value("weapon", "");
+  h.cash = j.value("cash", "");
+  h.held = j.value("held", "");
+  h.ammo = j.value("ammo", "");
   h.word = j.value("word", "");
   h.cause = j.value("cause", "");
   h.waypoint = j.value("waypoint", "");

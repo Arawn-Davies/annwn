@@ -1,8 +1,9 @@
 import type { SpawnKind } from "./runCommand";
 import { WEAPONS } from "../combat/weapons";
 import { SUBSTANCES, type SubstanceId, substance } from "../items/substances";
+import { t } from "../ui/lang";
 import type { UI } from "../ui/menuModel";
-import { type GodState, type GodWeather, LIMITS, NUKE_MILES, WEATHERS } from "./god";
+import { type GodState, type GodWeather, LIMITS, WEATHERS, wholeMiles } from "./god";
 
 export const REBUILT = "Everything's being put back as it was.";
 
@@ -78,7 +79,7 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
     d.say("Sober");
   });
   if (repair) ui.action("Repair the car", repair);
-  ui.cycle("Nuke radius", NUKE_MILES, (v) => (v === 1 ? "1 mile" : `${v} miles`), () => god().nukeMiles, d.set("nukeMiles"));
+  ui.slider("Nuke radius", LIMITS.nukeMiles[0], LIMITS.nukeMiles[1], 1, () => god().nukeMiles, (v) => d.set("nukeMiles")(wholeMiles(v)), (v) => (v === 1 ? "1 mile" : `${v} miles`));
   const rebuild = d.rebuild;
   if (rebuild) ui.action("Undo the nuke: put everything back", () => (d.say(rebuild() ? REBUILT : "There's nothing to put back."), d.close()));
   if (disaster) ui.action("Start a natural disaster", () => (disaster(), d.close()));
@@ -92,12 +93,15 @@ export function buildGodMode(ui: UI, d: GodDeps): void {
   ui.toggle("Vehicles are indestructible", () => god().noCarDamage, d.set("noCarDamage"));
   ui.toggle("Unlimited fuel", () => god().infiniteFuel, d.set("infiniteFuel"));
   ui.toggle("Infinite nitrous", () => god().infiniteNitrous, d.set("infiniteNitrous"));
-  ui.cycle("Wanted level", [-1, 0, 1, 2, 3, 4, 5], (v) => (v < 0 ? "as the game decides" : `held at ${v} ★`), () => god().wantedLock, d.set("wantedLock"));
-  ui.slider("Time speed (x)", LIMITS.timeScale[0], LIMITS.timeScale[1], 0.5, () => god().timeScale, d.set("timeScale"));
-  ui.slider("Walking speed (x)", LIMITS.walkPace[0], LIMITS.walkPace[1], 0.25, () => god().walkPace, d.set("walkPace"));
-  ui.slider("Fly speed (x)", LIMITS.flySpeed[0], LIMITS.flySpeed[1], 0.25, () => god().flySpeed, d.set("flySpeed"));
-  ui.slider("Vehicle power (x)", LIMITS.carPower[0], LIMITS.carPower[1], 0.25, () => god().carPower, d.set("carPower"));
-  ui.slider("Traffic (x)", LIMITS.traffic[0], LIMITS.traffic[1], 0.1, () => god().traffic, d.set("traffic"));
+  ui.slider("Wanted level", LIMITS.wantedLock[0], LIMITS.wantedLock[1], 1, () => god().wantedLock, (v) => d.set("wantedLock")(Math.round(v)), (v) => t(v < 0 ? "as the game decides" : `held at ${v} ★`), 1);
+  // (all of them the same way: none to twenty times the usual, a quarter at a time)
+  const times = (label: string, k: "timeScale" | "walkPace" | "flySpeed" | "carPower" | "traffic") =>
+    ui.slider(label, LIMITS[k][0], LIMITS[k][1], 0.25, () => god()[k], d.set(k), (v) => `${Number(v.toFixed(2))}x`, 1);
+  times("Time speed", "timeScale");
+  times("Walking speed", "walkPace");
+  times("Fly speed", "flySpeed");
+  times("Vehicle power", "carPower");
+  times("Traffic", "traffic");
   ui.cycle<GodWeather>("Weather", WEATHERS, (v) => (v === "any" ? "changes as it will" : `held: ${v}`), () => god().weather, d.set("weather"));
   ui.slider("Time of day (hours)", 0, 23.99, 0.25, () => d.clock.minutes / 60, (h) => (d.clock.minutes = h * 60));
   ui.slider("Health", 1, 100, 1, () => d.combat.view().health, (h) => d.combat.setHealth(h));

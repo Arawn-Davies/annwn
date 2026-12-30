@@ -5,6 +5,7 @@ import { goStraightIn, takeStraightIn, titleMenu } from "./titleMenu";
 function made(saved: boolean, exit?: () => void) {
   const m = createMenuModel();
   m.makePage("options", "Options");
+  m.addSection("Video Settings", () => {});
   let saves = 0, closed = 0;
   m.onClose(() => closed++);
   titleMenu(m, { saved: () => saved, load: () => {}, status: () => "", save: () => (saves++, true), exit, others: () => "Multiplayer (no server)" });
@@ -15,10 +16,10 @@ const names = (m: ReturnType<typeof createMenuModel>) => m.current()!.items.map(
 test("the title: Continue and Load Game only with a game saved, Exit only where there's one", () => {
   const a = made(true, () => {});
   a.m.openTitle();
-  expect(names(a.m)).toEqual(["Continue", "New Game…", "Load Game…", "Options…", "Controls…", "Multiplayer (no server)", "About & Credits…", "Exit"]);
+  expect(names(a.m)).toEqual(["Continue", "New Game…", "Load Game…", "Options…", "Video Settings…", "Controls…", "Multiplayer (no server)", "About & Credits…", "Exit"]);
   const b = made(false);
   b.m.openTitle();
-  expect(names(b.m)).toEqual(["New Game…", "Options…", "Controls…", "Multiplayer (no server)", "About & Credits…"]);
+  expect(names(b.m)).toEqual(["New Game…", "Options…", "Video Settings…", "Controls…", "Multiplayer (no server)", "About & Credits…"]);
 });
 
 test("Multiplayer is greyed out: passed over, and nothing happens if it's pressed", () => {

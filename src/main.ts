@@ -56,7 +56,9 @@ import { type Tree, cheersAt, choose, treeFor } from "./npc/dialogue";
 import { SUBSTANCES, SUBSTANCE_IDS, type SubstanceId, blackOut, effects, newHabit, step as stepHabit, substance, take } from "./items/substances";
 import { createOverlay, showFatal } from "./debug/overlay";
 import { createConsole } from "./ui/console";
-import { createNames, createPost } from "./ui/othersOverlay";
+import { createNames, createPlayerList, createPost } from "./ui/othersOverlay";
+import { createHitMark } from "./ui/hitMark";
+import { playerList } from "./ui/playerList";
 import { COLOUR, type Seen, createTogether, footOf, placeOnMap, poseOf, rideOf } from "./shared/together";
 import { bustedWord, createWastedScreen, wastedWord } from "./ui/wasted";
 import { lang, t, tLines } from "./ui/lang";
@@ -73,7 +75,7 @@ import { groundFacing } from "./combat/rays";
 import { carBox } from "./combat/vehicleBoxes";
 import { placed as placeOf } from "./combat/deeds";
 import { ROOM_FOR_POLICE, createCombat } from "./combat/session";
-import { CRIME } from "./combat/wanted";
+import { CRIME, MAX_LEVEL as MAX_WANTED } from "./combat/wanted";
 import type { Actor } from "./npc/behaviour";
 import { SEATED_DROP, SWIM_LIFT, buildHumanFigure, createCrowd } from "./npc/human";
 import { createRoomPeople } from "./npc/roomPeople";
@@ -135,7 +137,7 @@ import { createTouchPad, wantsTouch } from "./input/touch";
 import { type HearState, createHearing } from "./audio/hear";
 import { createSoundPlayer } from "./ui/sound";
 import { createWheel } from "./ui/wheel";
-import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, readPad, uiTriggers } from "./input/gamepad";
+import { BUTTONS, FIRE, buttonEdges, padX, parseSettings, SETTINGS_KEY, type Settings, readPad, uiTriggers } from "./input/gamepad";
 import { createMenu } from "./ui/menu";
 import { eryri, eryriFailed } from "./render/eryri";
 import { RoomCorners } from "./render/roomCorners";
@@ -901,9 +903,10 @@ async function start(): Promise<void> {
     controls: { ...controls, respawn: (x: number, z: number) => (leaveEverything(), controls.respawn(x, z)) },
     respawnAt: () => hospitalWake() ?? nearbyStreet(),
     message: (text) => overlay.say(text),
-    did: (d) => others.did(d),
+    did: (d) => online.did(d),
     wasted: (cause, comeRound, busted) => {
       if (!busted) online.died(cause);
+      back.at = back.here();
       leaveEverything();
       // out of the car where you went down, as the Switch's (the screen's slow motion isn't for driving on)
       if (controls.mode() === "drive") {
@@ -1806,7 +1809,7 @@ async function start(): Promise<void> {
   const inTank = () => controls.mode() === "drive" && !!controls.car()?.tracked;
   let wasTank = false;
   let planeAim: THREE.Vector3 | undefined; // where you're looking, flying
-  const sightOverlay = createSightOverlay();
+  const sightOverlay = createSightOverlay(), hitMark = createHitMark((name) => hearing.ui(name));
   const carsNow = () => trafficPoses.map((p, i) => ({ x: p.x, y: traffic[i]?.y ?? airGround(p.x, p.z), z: p.z }));
   const clearAt = (x: number, z: number, r: number) => (obstacles ? moveBody(undefined, { x, z }, r, obstacles, spans, floorAt(x, z)) : { x, z });
   const road = (wrecks = createRoadDamage({
@@ -1895,7 +1898,7 @@ async function start(): Promise<void> {
     water: surfaceOver,
     burn: (at, seconds) => void airport.fires.push({ ...at, until: performance.now() / 1000 + seconds }),
     sound: (name, at) => hearing.play(name, at),
-    did: (d) => others.did(d),
+    did: (d) => online.did(d),
   });
   // a nuclear bomb (combat/nuke.ts, shared), and what it leaves (world/devastation.ts)
   setWasteGround(airGround);
@@ -2379,6 +2382,7 @@ async function start(): Promise<void> {
   const flightHud = flightDisplay();
   const scaleHud = () => {
     document.documentElement.style.setProperty("--hud-scale", String(settings.hudScale));
+    overlay.showStats(settings.debugInfo);
   };
   scaleHud();
   controls.setLook(settings.sensitivity, settings.invertY);
@@ -2392,24 +2396,32 @@ async function start(): Promise<void> {
   // Edge on Xbox: hand the controller to the game rather than steering a mouse pointer with it
   const nav = navigator as Navigator & { gamepadInputEmulation?: string };
   if ("gamepadInputEmulation" in nav) nav.gamepadInputEmulation = "gamepad";
+  const applySettings = (next: Settings) => {
+    settings = next;
+    scaleHud();
+    controls.setLook(settings.sensitivity, settings.invertY);
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch {
+      /* settings just won't be kept */
+    }
+  };
+  const asChosen = { ...settings }; // (as the menu has them)
   const menu = createMenu({
-    settings: { ...settings },
+    settings: asChosen,
     controllerName: () => connectedPad()?.id,
     about:
       `${region().about ?? `An open world: ${region().names.en}.`}\n` +
       "The ground is real (Welsh Government 1 m LiDAR, OS Terrain 50); roads, buildings, the railway and place names come from OpenStreetMap; everything else is made up.\n\n" +
       manifest.attribution.join("\n"),
-    onChange: (next) => {
-      settings = next;
-      scaleHud();
-      controls.setLook(settings.sensitivity, settings.invertY);
-      try {
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-      } catch {
-        /* settings just won't be kept */
-      }
-    },
+    onChange: applySettings,
   });
+  /** The box of figures in the corner, shown or not (F3). */
+  const debugInfo = (on: boolean) => {
+    asChosen.debugInfo = on;
+    applySettings({ ...asChosen });
+    menu.model.refresh();
+  };
   menu.model.onSound((name) => hearing.ui(name));
   garageMenu(menu.model,garage,habit,()=>{
     const c=controls.car(), p=controls.player();
@@ -2462,6 +2474,7 @@ async function start(): Promise<void> {
     sound: (name, at) => hearing.play(name, at),
     tell: (line) => consoleUi.print(t(line), COLOUR),
     blaze: onSomeone,
+    landed: hitMark.landed,
   });
   const post = createPost((status, text) => others.heard(status, text).forEach(([line, colour]) => consoleUi.print(t(line), colour)), () => menu.model.refresh());
   titleMenu(menu.model, { saved: () => !!games.current(), load: gamesPage.load, status: gamesPage.status, save: saveNow, others: () => others.about(post.on()) });
@@ -2586,7 +2599,7 @@ async function start(): Promise<void> {
     ...(world.airfield ? [{ name: region().airfield?.name ?? "Airfield", x: airport.apron.x, z: airport.apron.z }] : []),
     ...others.marks().map((m) => ({ name: m.label ?? "", x: m.x, z: m.z })),
   ];
-  const names = createNames();
+  const names = createNames(), listUi = createPlayerList();
   /** How you are, for them. */
   const asSeen = (aiming: boolean): Seen => {
     const on = region().id, mode = controls.mode(), yaw = controls.heading(), pitch = camera.rotation.x, me = mode === "fly" ? camera.position : controls.player();
@@ -2612,7 +2625,7 @@ async function start(): Promise<void> {
   };
   const withOthers = (dt: number, aiming: boolean) => {
     if (!post.on()) return;
-    const word = others.next(dt, menu.model.atTitle() ? undefined : { ...asSeen(aiming), dead: wastedScreen.active() || undefined, alight: combat.alight() || undefined }, appearance, () => online.telling()), until = performance.now() + 4;
+    const word = others.next(dt, menu.model.atTitle() ? undefined : { ...asSeen(aiming), dead: wastedScreen.active() || undefined, alight: combat.alight() || undefined, unhurt: (god.on && god.infiniteHealth) || undefined }, appearance, () => online.telling()), until = performance.now() + 4;
     if (word) post.send(word);
     others.work(() => performance.now() >= until);
     for (const [line, colour] of others.step(dt, camera.position.x, camera.position.z)) consoleUi.print(t(line), colour);
@@ -2620,6 +2633,12 @@ async function start(): Promise<void> {
     sharedWorld.step(dt);
     for (const g of others.groups()) if (g.visible) (g.userData.drape as (() => boolean) | undefined)?.();
     names.draw(menu.isOpen() || minimap.bigOpen() ? [] : others.names(), camera);
+    hitMark.step(dt);
+  };
+  const playersNames = () => others.everyone().map((o) => o.name);
+  // where you were before you were last taken somewhere else (/back)
+  const back: { here: () => { x: number; z: number }; at?: { x: number; z: number } } = {
+    here: () => { const at = controls.mode() === "drive" ? controls.car()! : controls.player(); return { x: at.x, z: at.z }; },
   };
   const consoleUi = createConsole((line) =>
     runCommand(line, {
@@ -2661,22 +2680,34 @@ async function start(): Promise<void> {
           saveGod();
         },
       },
-      fly: () => {
-        if (controls.mode() === "fly") return;
-        window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyF" }));
-        window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyF" }));
+      fly: {
+        on: () => controls.mode() === "fly",
+        set: () => {
+          window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyF" }));
+          window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyF" }));
+        },
       },
+      info: { on: () => settings.debugInfo, set: debugInfo },
+      back,
       refuel: () => refuel(boating >= 0 ? boats.list[boating].boat : controls.mode()==="drive" ? controls.car() : controls.mode()==="pilot" ? ownPlane : controls.mode() === "walk" && controls.onFoot.pack.worn ? controls.onFoot.pack : undefined,wallet,god),
       clear: () => consoleUi.clear(),
-      players: { call: called.set, who: () => others.about(post.on()) },
+      players: { call: called.set, who: () => others.about(post.on()), ...(post.on() ? { names: playersNames, tell: others.tell } : {}) },
     }),
     () => spots().map((p) => p.name),
+    playersNames,
     (line) => post.on() && others.say(line),
   );
   window.addEventListener(
     "keydown",
     (e) => {
-      if (consoleUi.isOpen() || menu.isOpen() || e.repeat) return;
+      if (e.code === "F3") {
+        e.preventDefault();
+        if (!e.repeat && !menu.isOpen()) debugInfo(!settings.debugInfo);
+      }
+      if (consoleUi.isOpen() || menu.isOpen()) return;
+      // everyone on the server, for as long as Tab's held
+      if (e.code === "Tab") return e.preventDefault(), void (listing = true);
+      if (e.repeat) return;
       if (e.code === "KeyT" || e.code === "Backquote" || e.code === "Slash") {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -2688,6 +2719,9 @@ async function start(): Promise<void> {
     },
     { capture: true },
   );
+  let listing = false;
+  window.addEventListener("keyup", (e) => void (e.code === "Tab" && (listing = false)));
+  window.addEventListener("blur", () => void (listing = false));
   let pointerWasLocked = false;
   document.addEventListener("pointerlockchange", () => {
     const locked = document.pointerLockElement === canvas;
@@ -2914,7 +2948,7 @@ async function start(): Promise<void> {
     ui.cycle<"off" | "standard" | "dense">("Ground cover (ERYRI, after a reload)", ["off", "standard", "dense"], (v) => v, () => gfx.eryriGrass, set("eryriGrass"));
     ui.cycle<0 | 310 | 500>("Detailed trees (ERYRI, after a reload)", [0, 310, 500], (v) => (v ? `within ${v} m` : "off"), () => gfx.eryriTrees, set("eryriTrees"));
     ui.cycle<0 | 30 | 60>("Frame rate limit", [0, 60, 30], (v) => (v ? `${v} a second` : "off"), () => gfx.frameCap, set("frameCap"));
-  }, { under: "options", label: "Video Settings…" });
+  });
   /** A vehicle beside you, there and then (God Mode, and the console's spawn). */
   const spawn = (kind: SpawnKind): string => {
     if (kind === "jetpack") return wearJetpack();
@@ -2974,7 +3008,7 @@ async function start(): Promise<void> {
     return true;
   }
   const buildGodMode = () =>
-    menu.addSection("Debug", (ui) =>
+    menu.addSection("Debug Options", (ui) =>
       buildGodModePage(ui, {
         god: () => god,
         set,
@@ -3652,7 +3686,7 @@ async function start(): Promise<void> {
       sheep: nearSheep,
       wanted, health: v.health, down: wastedScreen.active(), cash: wallet.cash,
       police: wanted ? [...combat.pursuers.list()].filter((u) => !u.leaving).map((u) => ({ x: u.x, y: u.y, z: u.z })).concat(pedestrians.filter((p) => (p as Actor).police && !p.down).map((p) => ({ ...pedestrianPose(p, walkGraph), y: me.y }))) : [],
-      fires, rain: weather.kind === "snow" ? 0 : light.rain /* (snow falls without a sound) */, storm: weather.kind === "thunderstorm", lightning: performance.now() < lightningUntil,
+      fires, flames: mounted.flames(), rain: weather.kind === "snow" ? 0 : light.rain /* (snow falls without a sound) */, storm: weather.kind === "thunderstorm", lightning: performance.now() < lightningUntil,
     };
   };
   // behind the title: the camera flown round where you'll start, on a fine evening (ui/titleFlight.ts), and only the
@@ -3883,7 +3917,7 @@ async function start(): Promise<void> {
     // wading through floodwater is slow going
     const wading = controls.mode() === "walk" && floodRise > 0.2 && (groundAt?.(controls.player().x, controls.player().z) ?? 99) < SEA_LEVEL + floodRise - 0.3;
     controls.setFlyPace(god.on ? god.flySpeed : 1);
-    controls.setPace(high.pace * (god.on ? god.walkPace : 1) * (wading && !controls.swimming() ? 0.45 : 1), god.on && god.superJump, god.on && god.moonGravity); // (swimming has its own pace, as the ports')
+    controls.setPace(high.pace * (god.on ? god.walkPace : 1) * (wading && !controls.swimming() ? 0.45 : 1), god.superJump, god.moonGravity); // (swimming has its own pace, as the ports')
     combat.setRapidFire(god.on && god.rapidFire);
     combat.setInfiniteAmmo(god.on && god.infiniteAmmo); combat.setInvincible(god.on && god.infiniteHealth);
     if (god.on) {
@@ -4621,7 +4655,7 @@ async function start(): Promise<void> {
       mounted.step(dt, combatClock, mount, homes ? camera : undefined);
       combat.setMount(mounted.named(mount?.tank ? "tank" : mount?.plane?.kind));
       const own = combat.view().sight;
-      sightOverlay.draw(minimap.bigOpen() || wheel.isOpen() || wastedScreen.active() ? [] : mount ? mounted.sights() : own && boating < 0 && !riding && onBus === undefined ? [own, ...mounted.locked()] : [], camera);
+      sightOverlay.draw(menu.isOpen() || minimap.bigOpen() || wheel.isOpen() || wastedScreen.active() ? [] : mount ? [...mounted.sights(), ...hitMark.sights()] : own && boating < 0 && !riding && onBus === undefined ? [own, ...mounted.locked(), ...hitMark.sights()] : [], camera);
     }
     combat.update(dt, combatClock);
     kick = Math.max(upheaval.step(dt), nuke.step(dt));
@@ -4678,6 +4712,7 @@ async function start(): Promise<void> {
       PEDESTRIAN_RANGE,
       dt,
     );
+    listUi(listing && !menu.isOpen() && !consoleUi.isOpen() ? playerList(post.on() ? online.players() : [], t) : undefined);
     withOthers(real, mouseAiming || padAiming || adsAmount>0.01 || combatClock<firingUntil);
     renderer.info.reset();
     const carY=carMesh.position.y, footY=figure.position.y;
@@ -4742,11 +4777,11 @@ async function start(): Promise<void> {
     carMesh.position.y=carY;
     figure.position.y=footY;
     if (inYou) figure.visible = true;
+    overlay.setStatus({ ...combat.view(), maxWanted: MAX_WANTED, sanity: habit.sanity, cash: wallet.cash, vehicle: controls.mode() === "drive" && !cycling ? controls.car()?.damage : undefined }, real);
     frames++;
     if (now - windowStart >= 500) {
       const ms = (now - windowStart) / frames;
       const { e, n } = map.bng(camera.position.x, camera.position.z);
-      overlay.setCombat({ ...combat.view(), sanity: habit.sanity, cash: wallet.cash });
       overlay.setStats(1000 / ms, ms, e, n, camera.position.y, controls.mode(), renderer.info.render.triangles, controls.mph(), peopleNear, controls.mode() === "drive" ? controls.car() : controls.player(), {
         calls: renderer.info.render.calls, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length ?? 0, photoMB: photoMemory() / 2 ** 20,
       });

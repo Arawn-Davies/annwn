@@ -471,6 +471,8 @@ export function createMounted(o: {
   };
 
   return {
+    /** Where each flamethrower going now is, yours and the others' (what's heard of them: audio/scene.ts). */
+    flames: jet.nozzles,
     /** Something thrown, or launched from the shoulder: from the hand to what's in the middle of the view (`eye`, `along`);
      * what falls is thrown a little upwards. */
     send(is: HandRound, hand: V3, eyeAt: V3, along: V3, now: number) {

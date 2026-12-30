@@ -11,6 +11,7 @@ import { COMMANDS, parseCommand } from "./commands";
 /** One of SPAWNS (spawnKinds.ts). */
 export type SpawnKind = string;
 export type DisasterKind = "surge" | "earthquake" | "gale";
+type Switch = { on: () => boolean; set: (on: boolean) => void };
 type Spot = { name: string; x: number; z: number };
 
 /**
@@ -44,9 +45,13 @@ export type CommandDeps = {
   god: { on: () => boolean; set: (on: boolean) => void };
   /** Into the free camera. */
   refuel?: () => string;
-  fly?: () => void;
+  fly?: Switch;
+  /** The box of figures in the corner. */
+  info?: Switch;
+  /** Where you are; and where you were before you were last taken somewhere else, kept here for /back. */
+  back?: { here: () => { x: number; z: number }; at?: { x: number; z: number } };
   /** Whoever's playing with you: what you're called, to them (false: that's no name), and who's on. */
-  players?: { call: (name: string) => boolean; who: () => string };
+  players?: { call: (name: string) => boolean; who: () => string; names?: () => string[]; tell?: (to: string, text: string) => void };
   /** Empty the console's lines. */
   clear?: () => void;
   /** The keys named in what's said back (the web game's; a port names its buttons). */
@@ -61,11 +66,18 @@ export function runCommand(line: string, d: CommandDeps): string[] {
   const [a0, a1] = c.args;
   const n = (v: string | undefined) => (v === undefined ? NaN : Number(v));
   const keys = d.keys ?? { take: "U to choose it, G to take it", walk: "F to walk again" };
+  /** On or off as it's said, or else the other way; undefined: something else was said. */
+  const flick = (now: boolean) => (a0 === undefined ? !now : a0 === "on" ? true : a0 === "off" ? false : undefined);
+  const go = (x: number, z: number) => {
+    const from = d.back?.here();
+    d.teleport(x, z);
+    if (d.back) d.back.at = from;
+  };
   switch (c.name) {
     case "debug":
     case "superjump":
     case "moongravity":
-      return d.debug ? debugCommand(c.name === "debug" ? c.args : [c.name, ...c.args], d.debug) : ["! Debug unavailable."];
+      return d.debug ? debugCommand(c.name === "debug" ? c.args : [c.name, ...c.args], d.debug, /^\s*\/?debug\b/i.test(line) ? "/debug " : "/") : ["! Debug unavailable."];
     case "repair":
       return !d.debug || d.debug.repairCar() === false ? ["! No car."] : ["Repaired"];
     case "rebuild":
@@ -91,6 +103,23 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       return !d.players?.call(c.args.join(" ")) ? ["! /name <what you're to be called>"] : [`You're ${c.args.join(" ").trim().slice(0, 20)} from now on`];
     case "who":
       return [d.players?.who() ?? "Multiplayer (no server)"];
+    case "msg": {
+      const names = d.players?.names?.() ?? [], said = c.args.join(" ");
+      if (!d.players?.tell) return ["! Multiplayer (no server)"];
+      // (the longest name that fits: "Gwen 2" isn't Gwen, being told "2")
+      const to = names.filter((n) => `${said.toLowerCase()} `.startsWith(`${n.toLowerCase()} `)).sort((a, b) => b.length - a.length)[0];
+      const text = to === undefined ? "" : said.slice(to.length).trim();
+      if (c.args.length < 2 || (to !== undefined && !text)) return ["! /msg <player> <what to say>"];
+      if (to === undefined) return ["! Nobody called that is here. Type /who."];
+      d.players.tell(to, text);
+      return [`To ${to}: ${text}`];
+    }
+    case "back": {
+      const to = d.back?.at;
+      if (!to) return ["! Nowhere to go back to yet."];
+      go(to.x, to.z);
+      return ["Back where you were."];
+    }
     case "tp": {
       const want = c.args.join(" ").toLowerCase();
       const destination = destinations.find(p => p.names.some(name => name.toLowerCase() === want));
@@ -99,7 +128,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
         return [d.travelTo?.(destination.id,label) ? `Travelling to ${label}.` : `! ${label} is unavailable.`];
       }
       if (Number.isFinite(n(a0)) && Number.isFinite(n(a1))) {
-        d.teleport(n(a0), n(a1));
+        go(n(a0), n(a1));
         return [`At ${a0}, ${a1}.`];
       }
       if (!want) return ["! /tp <place> | /tp <x> <z>"];
@@ -109,7 +138,7 @@ export function runCommand(line: string, d: CommandDeps): string[] {
         spots.find((p) => p.name.toLowerCase().startsWith(want)) ??
         spots.find((p) => p.name.toLowerCase().includes(want));
       if (!hit) return [`! Nowhere called "${c.args.join(" ")}".`];
-      d.teleport(hit.x, hit.z);
+      go(hit.x, hit.z);
       return [`Arrived at ${hit.name}`];
     }
     case "spawn":
@@ -195,12 +224,17 @@ export function runCommand(line: string, d: CommandDeps): string[] {
       return [kind === "earthquake" ? "Earthquake M" + (magnitude ?? 6) : kind === "surge" ? "A storm surge." : "A gale."];
     }
     case "god":
-      if (a0 !== "on" && a0 !== "off") return [`! /god on|off (it's ${d.god.on() ? "on" : "off"})`];
-      d.god.set(a0 === "on");
-      return [`God Mode ${a0}.`];
-    case "fly":
-      d.fly?.();
-      return [`The free camera. ${keys.walk}.`];
+    case "debuginfo":
+    case "fly": {
+      const it = { god: d.god, debuginfo: d.info, fly: d.fly }[c.name as "god" | "debuginfo" | "fly"];
+      if (!it) return ["! Not here."];
+      const on = flick(it.on());
+      if (on === undefined) return [`! /${c.name} on|off (it's ${it.on() ? "on" : "off"})`];
+      if (on !== it.on()) it.set(on);
+      if (c.name === "fly" && it.on() !== on) return ["! Only from on foot."];
+      if (c.name === "fly") return [on ? `The free camera. ${keys.walk}.` : "Walking again."];
+      return [`${c.name === "god" ? "God Mode" : "Debug info"} ${on ? "on" : "off"}.`];
+    }
   }
   return [];
 }

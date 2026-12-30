@@ -2,7 +2,7 @@ import { t } from "./lang";
 import type { MenuModel } from "./menuModel";
 
 /**
- * The title page the game starts on: Continue, New Game, Load Game, Options, Controls, who's on
+ * The title page the game starts on: Continue, New Game, Load Game, Options, Video Settings, Controls, who's on
  * the server (shared/together.ts), About and Exit. The host holds the game and shows the scenery behind while `model.atTitle()`.
  */
 export const GAME_NAME = "Annwn";
@@ -43,6 +43,7 @@ export function titleMenu(model: MenuModel, o: {
     ui.action("New Game…", () => model.show("new"));
     if (o.saved()) ui.action("Load Game…", o.load);
     ui.action("Options…", () => model.show("options"));
+    ui.action("Video Settings…", () => model.show("page:Video Settings"));
     ui.action("Controls…", () => model.show("controls"));
     ui.action("Multiplayer", () => {});
     Object.assign(page.items[page.items.length - 1], { disabled: true, text: () => t(o.others()) });

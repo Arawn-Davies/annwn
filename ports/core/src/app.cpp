@@ -146,7 +146,7 @@ App::App(const AppConfig& cfg) {
       int textures = 1;
       float distance = 1;
       Script::FarReach reach;
-      script_->nativeVideo(eryri, textures, distance, reach);
+      script_->nativeVideo(eryri, textures, distance, fpsLimit_, reach);
       mapfiles::soon(Looks::files(cfg.worldDir, eryri));
       mapfiles::soon(Skins::files(cfg.worldDir, script_->text("SKIN_TABLE")));
     }
@@ -236,7 +236,7 @@ App::App(const AppConfig& cfg) {
     int textures = 1;
     float distance = 1;
     Script::FarReach reach;
-    script_->nativeVideo(eryri, textures, distance, reach);
+    script_->nativeVideo(eryri, textures, distance, fpsLimit_, reach);
     pack_->warm(startUnits(startX, startZ, distance));
   }
   if (sectored_) holdSectors(startX, startZ, true);  // (where the game carries on: its sectors before the first frame)
@@ -385,7 +385,7 @@ void App::applyVideo() {
   int textures = 1;
   float distance = 1.f;
   Script::FarReach reach;
-  script_->nativeVideo(want, textures, distance, reach);
+  script_->nativeVideo(want, textures, distance, fpsLimit_, reach);
   renderer_->useClouds(reach.clouds);
   const bool further = reach.wide != farReach_.wide || reach.blocks != farReach_.blocks;
   farReach_ = reach;
@@ -748,7 +748,7 @@ void App::upload(LoadedUnit& l) {
 
 void App::stream(float x, float z, float dt) {
   // what this frame may spend on it, after what the last one took without it
-  const Loading may = loading(dt, busy_ - float(sectorMs_ + uploadMs_) / 1000, eryriOn_, view_.flying, missingNear_ > 0);
+  const Loading may = loading(dt, busy_ - float(sectorMs_ + uploadMs_) / 1000, fpsLimit(), view_.flying, missingNear_ > 0);
   const auto tSectors = std::chrono::steady_clock::now();
   // a world in sectors: those round you held, looked at twice a second
   if (sectored_ && (sinceSectors_ += dt) >= 0.5f) {
@@ -1087,6 +1087,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     }
     for (auto& l : chatLog_) l.age += dt;
     caretBlink_ += dt;
+    hudDt_ = dt;
     saveAge_ += dt;
     if (saveAge_ > 2) {
       script_->saveGame();
@@ -1160,7 +1161,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   // Ignore menu edits and isolated stalls. Recover more slowly than we
   // back off, keeping near detail and the normal cache eviction radius.
   if (!menu_.open && dt > 0 && dt < 0.1f) {
-    detailPressure_ = eryriOn_ ? thinned(detailPressure_, dt, busy_, 1.f / ERYRI_FPS) : thinned(detailPressure_, dt, 0, frameBudget_);
+    detailPressure_ = fpsLimit() ? thinned(detailPressure_, dt, busy_, 1.f / float(fpsLimit())) : thinned(detailPressure_, dt, 0, frameBudget_);
   }
   if (farReach_.everything) detailPressure_ = 0;  // (everything in view, whatever the frame rate)
   const float altitude = view_.flying && !farReach_.everything ? glm::smoothstep(25.f, 180.f, clearance) : 0.f;
@@ -1514,7 +1515,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   if (perfAge_ >= 0.5f && perf_.n > 0) {
     const double n = perf_.n;
     char line[320];
-    std::snprintf(line, sizeof line, "%.0f fps  %.1f ms  %.2fM triangles  %ld draws\nscript %.1f  town %.1f  other %.1f  world %.1f  movers %.1f  hud %.1f ms",
+    std::snprintf(line, sizeof line, "%.0f fps  %.1f ms\n%.2fM triangles  %ld draws\nscript %.1f  town %.1f  other %.1f\nworld %.1f  movers %.1f  hud %.1f ms",
                   1000.0 / std::max(1e-3, perf_.frame / n), perf_.frame / n, perf_.triangles / n / 1e6, long(perf_.draws / n), perf_.step / n, perf_.town / n, perf_.other / n, perf_.world / n,
                   perf_.movers / n, perf_.hud / n);
     perfText_ = line;
@@ -1562,7 +1563,7 @@ void App::benchView(float x, float z, float yaw, const std::string& time, const 
 void App::hud(int width, int height) {
   screenH_ = height;
   screenW_ = width;
-  const HudView h = script_->hud();
+  const HudView h = script_->hud(hudDt_);
   // the corner map, top right; under it where you are, the date, the time and the weather, as the web game's
   if (uiScale_ != h.scale) {
     uiScale_ = h.scale;
@@ -1583,49 +1584,8 @@ void App::hud(int width, int height) {
     drawWay(view_.x, view_.z, 400, width - 8 * s - mapSize, 56 * s, mapSize, mapSize, true);
     drawMarks(view_.x, view_.z, 400, width - 8 * s - mapSize, 56 * s, mapSize, mapSize, true, false);
   }
-  // the bar across the top, as the web game's: Health and Sanity as bars, Police as rings, cash, and what's in your hand
-  {
-    const float fs = 15 * s, bh = 26 * s, bw = 70 * s, gap = 16 * s;
-    auto label = [&](const std::string& t) { return text_->width(t, fs); };
-    // whole pounds as they are, pence when there are any (as the web game's)
-    char cashText[32];
-    const long long pence = std::llround(h.cash * 100.0);
-    if (pence % 100 == 0) std::snprintf(cashText, sizeof cashText, "%lld", pence / 100);
-    else std::snprintf(cashText, sizeof cashText, "%.2f", pence / 100.0);
-    const std::string police = "Police", money = std::string("£") + cashText;
-    const float ringW = h.maxWanted * 12 * s;
-    const float total = label("Health") + 6 * s + bw + gap + label("Sanity") + 6 * s + bw + gap + label(police) + 6 * s + ringW + gap + label(money) + gap + label(h.weapon);
-    float bx = (width - total) / 2 - 8 * s;
-    const float by = 8 * s;
-    text_->rect(bx, by, total + 16 * s, bh, glm::vec3(0.12f, 0.13f, 0.14f), 0.8f);
-    bx += 8 * s;
-    const float ty = by + bh / 2 + fs * 0.35f;
-    auto bar = [&](const std::string& name, float v) {
-      text_->write(name, bx, ty, fs, glm::vec3(1));
-      bx += label(name) + 6 * s;
-      text_->rect(bx, by + 8 * s, bw, bh - 16 * s, glm::vec3(0.25f), 1);
-      text_->rect(bx, by + 8 * s, bw * std::clamp(v / 100.0f, 0.0f, 1.0f), bh - 16 * s, glm::vec3(1), 1);
-      bx += bw + gap;
-    };
-    bar("Health", h.health);
-    bar("Sanity", h.sanity);
-    text_->write(police, bx, ty, fs, glm::vec3(1));
-    bx += label(police) + 6 * s;
-    for (int k = 0; k < h.maxWanted; k++) {
-      const float cx = bx + k * 12 * s + 5 * s, cy = by + bh / 2;
-      const glm::vec3 c = k >= h.wanted ? glm::vec3(1) : h.violent ? glm::vec3(0.9f, 0.2f, 0.2f) : glm::vec3(0.25f, 0.55f, 1.0f);
-      text_->rect(cx - 4 * s, cy - 4 * s, 8 * s, 8 * s, c, k < h.wanted ? 1.0f : 0.0f);
-      // a ring: four thin sides
-      text_->rect(cx - 4 * s, cy - 4 * s, 8 * s, 1.2f * s, c);
-      text_->rect(cx - 4 * s, cy + 2.8f * s, 8 * s, 1.2f * s, c);
-      text_->rect(cx - 4 * s, cy - 4 * s, 1.2f * s, 8 * s, c);
-      text_->rect(cx + 2.8f * s, cy - 4 * s, 1.2f * s, 8 * s, c);
-    }
-    bx += ringW + gap;
-    text_->write(money, bx, ty, fs, glm::vec3(1));
-    bx += label(money) + gap;
-    text_->write(h.weapon, bx, ty, fs, glm::vec3(1));
-  }
+  drawStatus(h, width, s);
+  debugInfo_ = h.debugInfo;
   if (!h.speed.empty() && !bigOpen_ && !menu_.open) {
     const float k = std::min(s,width / 342.f), x = width*0.5f, y = height-78*k;
     text_->rect(x-165*k,y-51*k,330*k,102*k,glm::vec3(0.04f,0.07f,0.11f),0.86f);
@@ -1711,6 +1671,7 @@ void App::hud(int width, int height) {
     text_->rect(cx - 60 * s, cy - 18 * s, 120 * s, 36 * s, glm::vec3(0.04f), 0.85f);
     text_->write(view_.wheelCurrent, cx, cy + 5 * s, 13 * s, glm::vec3(1), 0.5f);
   }
+  if (!menu_.open && !bigOpen_) drawPlayers(h, width, s);
   drawChat(width, height, s);
   // a panel of text (the timetable), bottom centre, as the web game's dialogue box
   if (!view_.panel.empty()) {
@@ -1785,8 +1746,85 @@ void App::hud(int width, int height) {
     text_->rect(bx, by, bw * std::clamp(view_.nitroTank, 0.0f, 1.0f), bh, fill, 1);
   }
   // (flying, over the instruments, not on them)
-  if (!view_.hint.empty()) text_->write(view_.hint, width / 2.0f, height - (h.speed.empty() ? 30 * s : 129 * std::min(s, width / 342.f) + 16 * s), 20 * s, glm::vec3(1), 0.5f);
+  if (!view_.hint.empty() && !menu_.open) text_->write(view_.hint, width / 2.0f, height - (h.speed.empty() ? 30 * s : 129 * std::min(s, width / 342.f) + 16 * s), 20 * s, glm::vec3(1), 0.5f);
   text_->end();
+}
+
+/** The bar across the top, as the web game's (src/ui/statusOverlay.ts): what's on it is src/ui/status.ts's. */
+void App::drawStatus(const HudView& h, int width, float s) {
+  const float fs = 13.5f * s, small = 12 * s, bh = 30 * s, bw = 92 * s, gap = 16 * s, pad = 13 * s, high = 14 * s, near = 7 * s;
+  const glm::vec3 quiet(0.68f, 0.73f, 0.77f);
+  const std::string star = "\u2605";
+  const float starW = 15 * s;
+  float total = pad * 2 + starW * h.maxWanted + gap + text_->width(h.cash, fs) + gap + text_->width(h.held, fs);
+  for (const auto& b : h.bars) total += text_->width(b.label, small) + near + bw + gap;
+  if (!h.ammo.empty()) total += near + text_->width(h.ammo, fs);
+  float x = (width - total) / 2;
+  const float y = 8 * s, mid = y + bh / 2, line = mid + fs * 0.36f;
+  text_->rect(x, y, total, bh, glm::vec3(0.04f, 0.055f, 0.07f), 0.66f);
+  statusTop_ = {x, y + bh};
+  x += pad;
+  for (const auto& b : h.bars) {
+    text_->write(b.label, x, mid + small * 0.36f, small, quiet);
+    x += text_->width(b.label, small) + near;
+    const float top = mid - high / 2, beat = b.alarm ? 0.5f + 0.5f * std::sin(caretBlink_ * 9) : 0;
+    if (b.alarm) text_->rect(x - 2 * s, top - 2 * s, bw + 4 * s, high + 4 * s, glm::vec3(1, 0.35f, 0.31f), 0.85f * beat);
+    text_->rect(x, top, bw, high, glm::mix(glm::vec3(0.19f, 0.21f, 0.23f), glm::vec3(0.5f, 0.15f, 0.13f), beat), 1);
+    text_->rect(x, top, bw * std::clamp(b.trail, 0.f, 1.f), high, glm::vec3(0.8f), 1);
+    const float full = bw * std::clamp(b.share, 0.f, 1.f);
+    text_->rect(x, top, full, high, rgb(b.colour), 1);
+    text_->rect(x, top, full, high * 0.45f, glm::vec3(1), 0.16f);
+    text_->write(b.text, x + bw / 2, mid + 4 * s, 11 * s, glm::vec3(1), 0.5f);
+    x += bw + gap;
+  }
+  for (int k = 0; k < h.maxWanted; k++) {
+    const bool lit = k < h.wanted;
+    text_->write(star, x + (k + 0.5f) * starW, mid + 5.6f * s, 16 * s, !lit ? glm::vec3(1) : h.violent ? glm::vec3(1, 0.31f, 0.27f) : glm::vec3(0.35f, 0.64f, 1), 0.5f, lit ? 1.f : 0.22f);
+  }
+  x += starW * h.maxWanted + gap;
+  text_->write(h.cash, x, line, fs, glm::vec3(0.61f, 0.89f, 0.64f));
+  x += text_->width(h.cash, fs) + gap;
+  text_->write(h.held, x, line, fs, glm::vec3(1));
+  if (!h.ammo.empty()) text_->write(h.ammo, x + text_->width(h.held, fs) + near, line, fs, quiet);
+}
+
+/** Everyone on the server, while the key's held (src/ui/playerList.ts; the web game's is src/ui/othersOverlay.ts). */
+void App::drawPlayers(const HudView& h, int width, float s) {
+  if (h.title.empty()) return;
+  const float fs = 15 * s, small = 12 * s, row = 25 * s, pad = 18 * s, gap = 26 * s;
+  std::vector<float> w(h.head.size(), 0);
+  for (size_t i = 0; i < w.size(); i++) {
+    w[i] = text_->width(h.head[i], small);
+    for (const auto& p : h.players)
+      if (i < p.cells.size()) w[i] = std::max(w[i], text_->width(p.cells[i], fs) + (i || p.note.empty() ? 0 : text_->width(p.note, 11 * s) + 24 * s));
+  }
+  float inner = text_->width(h.title, 17 * s), cols = 0;
+  for (size_t i = 0; i < w.size(); i++) cols += w[i] + (i ? gap : 0);
+  inner = std::max({inner, cols, w.empty() ? 0.f : 420 * s});
+  if (!w.empty()) w[0] += inner - cols;
+  const float bw = inner + 2 * pad, bh = 2 * pad + 17 * s + (h.players.empty() ? 0 : 12 * s + row * float(h.players.size() + 1)), x0 = (width - bw) / 2;
+  float y = 84 * s;
+  text_->rect(x0, y, bw, bh, glm::vec3(0.04f, 0.055f, 0.07f), 0.82f);
+  y += pad + 14 * s;
+  text_->write(h.title, x0 + pad, y, 17 * s);
+  y += 12 * s;
+  auto put = [&](const std::vector<std::string>& cells, float size, glm::vec3 name, glm::vec3 rest) {
+    y += row;
+    float x = x0 + pad;
+    for (size_t i = 0; i < cells.size() && i < w.size(); i++) {
+      if (i) text_->write(cells[i], x + w[i], y, size, rest, 1);
+      else text_->write(cells[i], x, y, size, name);
+      x += w[i] + gap;
+    }
+  };
+  if (!h.head.empty()) put(h.head, small, glm::vec3(0.62f, 0.69f, 0.74f), glm::vec3(0.62f, 0.69f, 0.74f));
+  for (const auto& p : h.players) {
+    put(p.cells, fs, rgb(p.you ? 0xffe25c : 0xffb3f0), p.you ? rgb(0xffe25c) : glm::vec3(1));
+    if (p.note.empty() || p.cells.empty()) continue;
+    const float nx = x0 + pad + text_->width(p.cells[0], fs) + 9 * s;
+    text_->rect(nx, y - 12 * s, text_->width(p.note, 11 * s) + 14 * s, 16 * s, glm::vec3(0.784f, 0.063f, 0.18f), 0.7f);
+    text_->write(p.note, nx + 7 * s, y, 11 * s);
+  }
 }
 
 void App::drawMenu(int width, int height) {
@@ -1866,8 +1904,9 @@ void App::drawMenu(int width, int height) {
   const float titleH = (menu_.h1 ? 30 : 21) * s + 26 * s;
   // taller than the screen: the card fills it and the items scroll, keeping the highlighted one in view
   const float fullH = pad + titleH + y + (done ? bh + 14 * s : 0) + pad * 0.8f;
-  const float cardH = std::min(fullH, height - 20 * s);
-  const float y0 = std::max(10 * s, (height - cardH) / 2);
+  const float over = menu_.atTitle ? 10 * s : std::max(10 * s, statusTop_.y + 8 * s);  // (under the bar across the top)
+  const float cardH = std::min(fullH, height - over - 10 * s);
+  const float y0 = std::max(over, (height - cardH) / 2);
   const float view = cardH - (fullH - y);  // the room the items have
   if (scrollPage_ != menu_.title) {
     scrollPage_ = menu_.title;
@@ -2751,19 +2790,20 @@ void App::runConsole(const std::string& line) {
 void App::drawPerf(int width, int height) {
   // the stats box, top left, as the web game's: frames a second, frame time, triangles and draws, and the
   // CPU time of each part of the frame (the GPU's shows in the frame time beyond them)
-  if (perfText_.empty()) return;
+  if (perfText_.empty() || !debugInfo_) return;
   const float s = height / 720.0f * uiScale_, fs = 11 * s, line = 15 * s;
   text_->begin(width, height);
-  const size_t nl = perfText_.find('\n');
-  const std::string a = perfText_.substr(0, nl), b = nl == std::string::npos ? "" : perfText_.substr(nl + 1);
+  std::vector<std::string> lines = linesOf(perfText_);
   // and where you are, in the world's metres (x east, y up, z south), every frame
   char at[96];
   std::snprintf(at, sizeof at, "x %.1f  y %.1f  z %.1f", view_.x, view_.y, view_.z);
-  const std::string c = at;
-  const float w = std::max({text_->width(a, fs), text_->width(b, fs), text_->width(c, fs)}) + 16 * s;
-  text_->rect(8 * s, 8 * s, w, 3 * line + 10 * s, glm::vec3(0.07f, 0.08f, 0.09f), 0.75f);
-  text_->write(a, 16 * s, 8 * s + 5 * s + fs, fs, glm::vec3(1));
-  text_->write(b, 16 * s, 8 * s + 5 * s + fs + line, fs, glm::vec3(0.85f));
-  text_->write(c, 16 * s, 8 * s + 5 * s + fs + 2 * line, fs, glm::vec3(1));
+  lines.push_back(at);
+  float w = 0;
+  for (const auto& l : lines) w = std::max(w, text_->width(l, fs) + 16 * s);
+  // (under the bar across the top, where there's no room beside it)
+  const float x = 8 * s, y = x + w > statusTop_.x - 4 * s ? statusTop_.y + 6 * s : 8 * s;
+  text_->rect(x, y, w, float(lines.size()) * line + 9 * s, glm::vec3(0.04f, 0.055f, 0.07f), 0.66f);
+  for (size_t i = 0; i < lines.size(); i++)
+    text_->write(lines[i], x + 8 * s, y + 5 * s + fs + float(i) * line, fs, i == 0 || i + 1 == lines.size() ? glm::vec3(1) : glm::vec3(0.78f));
   text_->end();
 }

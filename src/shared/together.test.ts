@@ -96,6 +96,16 @@ test("on a server the world goes on whatever you're doing; at the title, or with
   expect(a.them.live()).toBe(false);
 });
 
+test("what's said to one of them comes marked as that", () => {
+  const { a, b, run } = two();
+  run(3, () => on(0));
+  a.them.tell("Gwen", "psst");
+  a.them.tell("Nobody", "hello?");
+  run(1, () => on(0));
+  expect(b.said[b.said.length - 1]).toBe("Dai (only to you): psst");
+  expect(a.said.join()).not.toContain("psst");
+});
+
 test("what's said while the server's away is said when it's back", () => {
   const { a, b, run } = two();
   run(3, () => on(0));

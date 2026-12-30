@@ -32,6 +32,7 @@ export const SOUNDS = {
   rush: loop(0.4),
   wash: loop(0.35, 3, 80),
   nitro: loop(0.45, 4, 160),
+  flames: loop(0.6, 5, 160),
   train: loop(0.6, 8, 450),
   // the weather and the place
   wind: loop(0.4),
@@ -86,6 +87,8 @@ export const SOUNDS = {
   back: shot(1, 0.28),
   cash: shot(1, 0.3),
   star: shot(1, 0.35),
+  hit: shot(1, 0.3),
+  kill: shot(1, 0.4),
   wasted: shot(1, 0.6),
   timber: shot(3, 0.86, 6, 155),
 } satisfies Record<string, Sound>;

@@ -6,6 +6,9 @@ wired or over Bluetooth: anything the browser sees in the standard layout (Xbox,
 Switch Pro), paired with the computer first. The help in the corner switches to the controller's
 buttons when one is in use.
 
+**F3** hides the box of figures in the corner (frames a second, where you are) and shows it again; it's kept, and it's in Options too.
+**Tab**, held, lists everyone on the server you're on: how far off they are, who they've killed and how often they've died.
+
 On desktop, press **F11** to toggle fullscreen on the current display. On Mac you can also use **Control–Command–F**. In a browser use its fullscreen command.
 
 ## On foot
@@ -152,14 +155,15 @@ was, even in mid-air (and you fall from there).
 
 ## The title page
 
-The game starts here, over a moving view of the country: Continue (if there's a saved game), New Game, Load Game, Options,
+The game starts here, over a moving view of the country: Continue (if there's a saved game), New Game, Load Game, Options, Video Settings,
 Controls, a line saying who else is on (or that this copy has no server: [playing with others](gameplay.md#playing-with-others)), About & Credits, and Exit in the desktop game. Quit to Title in the
 pause menu saves and comes back to it.
 
 ## The pause menu
 
-Esc (Menu on a controller) pauses and opens it (on a [server](gameplay.md#playing-with-others) the game goes on behind it): Back to Game, New Game, Save Game, Load Game, Character, Garage & boot,
-Options (controller settings, sound, language, blood and gore, and Video Settings), God Mode, Controls, and About & Credits. Esc (B) goes back a page; the D-pad moves
+Esc (Menu on a controller) pauses and opens it (on a [server](gameplay.md#playing-with-others) the game goes on behind it): Back to Game, Options (controller settings,
+sound, language, blood and gore, the debug info box and the size of what's on the screen), Video Settings, Debug Options (God Mode and the rest), Save Game (and Load Game and New Game), Character, Garage & boot,
+Controls, and About & Credits. Esc (B) goes back a page, to the button you went in by; the D-pad moves
 between buttons, left and right change a slider or step a choice (Weather, Wanted level...), A
 presses.
 
@@ -171,12 +175,15 @@ you type. Enter says the line, or runs it if it starts with a slash, and closes 
 the screen for ten seconds. Esc closes it without.
 
 What a command could be finished with is listed as you type. Tab puts in the first, and pressed again goes on to the next
-(Shift+Tab goes back): commands, vehicles, weapons, substances, weather, times of day, debug settings and place names. Up
+(Shift+Tab goes back): commands, vehicles, weapons, substances, weather, times of day, debug settings, place names and players' names. Up
 and Down recall lines.
 
 | Command | What it does |
 |---|---|
 | `/help` | the list of commands |
+| `/back` | to where you were before the last `/tp`, or where you died; again, and you're back where that was |
+| `/who`, `/name <name>` | on a [server](gameplay.md#playing-with-others): who's on; and what you're called |
+| `/msg <player> <what to say>` | say something to one player, that nobody else sees |
 | `/tp harlech` or `/tp leics` | go to Harlech or Leicester on foot, opening the other map if you're in a browser |
 | `/tp <place>` or `/tp <x> <z>` | go to a town, village or station by name, or to world x, z |
 | `/spawn <vehicle>` | any vehicle, in front of you: `tank`, `police`, `swat` (the armed police's van), `jeep`, `apc` (the army's), `helibike`, `ambulance`, `fireengine`, `bus`, `coach`, `tug`; `car` (the one in your garage), `hatchback`, `suv`, `touring`, `gt`; `bike`, `bmx`, `motorbike`; `plane` (light aircraft), `jet` (twin-jet), `widebody` (tri-jet), `fighter`, `vtol` or `jumpjet` (the jump jet), `helicopter`; `jetpack` (on your back). "police car" and "fire engine" work too, and Tab finishes the name |
@@ -193,9 +200,17 @@ and Down recall lines.
 | `/disaster surge\|earthquake\|gale` | start a natural disaster |
 | `/rebuild` | undo a nuclear bomb: everything it laid waste put back |
 | `/earthquake [1-10]` | an earthquake of that magnitude (6 if you don't say) |
-| `/god on\|off` | God Mode (its settings are in the pause menu) |
-| `/fly` | the free camera |
+| `/god` | God Mode (its settings are in the pause menu, under Debug Options) |
+| `/fly` | the free camera, and out of it |
+| `/superjump`, `/moongravity` | jump higher, fall slower, God Mode or not |
+| `/debuginfo` | the box of figures in the corner (F3 too) |
+| `/debug`, `/debug <setting> [value]` | every debug setting and what it's at; or one of them |
+| `/walkpace <0-20>`, `/flyspeed`, `/carpower`, `/timescale`, `/traffic` | so many times the usual, while God Mode's on: none of it (0) to 20. More than usual traffic is up to 60 cars at once |
+| `/rapidfire`, `/infiniteammo`, `/infinitehealth`, `/nocardamage` … | every other debug setting goes by its own name too |
 | `/clear` | clear the chat |
+
+A command that switches something, by its name alone, switches it the other way; `on` or `off` after it says which
+(`/superjump`, `/superjump off`). A setting with a range, by its name alone, says what it's at and how far it goes.
 
 ## Starting somewhere else
 

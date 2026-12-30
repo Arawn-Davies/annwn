@@ -66,3 +66,21 @@ it("ERYRI is held at 30 frames a second: adaptive resolution never blurs it chas
   expect(resolutionTarget({ engine: "classic", textures: 1, target: 60 })).toBe(60);
   expect(resolutionTarget({ engine: "eryri", textures: 1 })).toBe(0);
 });
+
+it("ERYRI's frames are held at 30 unless it's told 60 or no limit; Classic's never are", () => {
+  expect(hostVideo(parseNativeVideo(null)).fps).toBe(30);
+  expect(hostVideo(parseNativeVideo('{"fps":60}')).fps).toBe(60);
+  expect(hostVideo(parseNativeVideo('{"fps":0}')).fps).toBe(0);
+  expect(hostVideo(parseNativeVideo('{"engine":"classic","fps":60}')).fps).toBe(0);
+  expect(parseNativeVideo('{"fps":45}')).toEqual(DEFAULT_NATIVE_VIDEO);
+  expect(nativeVideoFailed(parseNativeVideo('{"fps":60}'), "fallback").video.fps).toBe(60);
+});
+
+it("adaptive resolution aims no higher than ERYRI's limit", () => {
+  expect(resolutionTarget(parseNativeVideo('{"target":60}'))).toBe(30);
+  expect(resolutionTarget(parseNativeVideo('{"target":60,"fps":60}'))).toBe(60);
+  expect(resolutionTarget(parseNativeVideo('{"target":60,"fps":0}'))).toBe(60);
+  expect(resolutionTarget(parseNativeVideo('{"target":30,"fps":60}'))).toBe(30);
+  expect(resolutionTarget(parseNativeVideo('{"engine":"classic","target":60}'))).toBe(60);
+  expect(resolutionTarget(parseNativeVideo('{"fps":60}'))).toBe(0);
+});

@@ -121,6 +121,8 @@ export const CONTROLS: ControlsPage[] = [
     ["Type a command", "Teipio gorchymyn", "/", ""],
     ["Finish a word in the chat", "Gorffen gair yn y sgwrs", "Tab", ""],
     ["Scroll back through the chat", "Sgrolio'n ôl drwy'r sgwrs", "Page Up / Page Down", ""],
+    ["Who's on the server (hold)", "Pwy sydd ar y gweinydd (dal)", "Tab", ""],
+    ["Debug info on or off", "Gwybodaeth ddadfygio ymlaen neu i ffwrdd", "F3", ""],
     ["Fullscreen (desktop game)", "Sgrin lawn (gêm bwrdd gwaith)", "F11", ""],
     ["Save a picture", "Cadw llun", "F10", ""],
   ] },

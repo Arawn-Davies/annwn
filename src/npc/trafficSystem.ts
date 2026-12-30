@@ -9,6 +9,7 @@ import { carBodyGeometry, carGlassGeometry } from "../player/carMesh";
 
 /** Cars about at once, at the busiest. */
 export const MAX_TRAFFIC = 36;
+const MORE_TRAFFIC = 60; // (and with more of it asked for than there usually is)
 const ROOM = 80; // and with other players' (shared/sharedStreet.ts)
 export { TRAFFIC_RADIUS } from "./traffic";
 /** Metres from a car in the traffic within which you can take it. */
@@ -226,7 +227,7 @@ export function createTraffic(roads: Road[], groundHeight: (x: number, z: number
     }) {
       const random = o.random ?? Math.random;
       const { me } = o;
-      const want = Math.min(vehicles.length + 3, Math.round(MAX_TRAFFIC * densityAt(o.minutes) * o.scale), MAX_TRAFFIC);
+      const want = Math.min(vehicles.length + 3, Math.round(MAX_TRAFFIC * densityAt(o.minutes) * o.scale), o.scale > 1 ? MORE_TRAFFIC : MAX_TRAFFIC);
       for (let i = vehicles.length - 1; i >= 0; i--) {
         if (vehicles[i].theirs) continue;
         const p = vehiclePose(vehicles[i], driveGraph);

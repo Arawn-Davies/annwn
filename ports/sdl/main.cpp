@@ -218,7 +218,7 @@ SDL_Scancode scancodeOf(const std::string& code) {
   static const std::vector<std::pair<const char*, SDL_Scancode>> named = {
       {"Space", SDL_SCANCODE_SPACE}, {"Escape", SDL_SCANCODE_ESCAPE}, {"ShiftLeft", SDL_SCANCODE_LSHIFT}, {"ShiftRight", SDL_SCANCODE_RSHIFT},
       {"ArrowUp", SDL_SCANCODE_UP}, {"ArrowDown", SDL_SCANCODE_DOWN}, {"ArrowLeft", SDL_SCANCODE_LEFT}, {"ArrowRight", SDL_SCANCODE_RIGHT},
-      {"Equal", SDL_SCANCODE_EQUALS}, {"Minus", SDL_SCANCODE_MINUS}, {"Backquote", SDL_SCANCODE_GRAVE}, {"Slash", SDL_SCANCODE_SLASH}, {"Enter", SDL_SCANCODE_RETURN}, {"Tab", SDL_SCANCODE_TAB}};
+      {"Equal", SDL_SCANCODE_EQUALS}, {"Minus", SDL_SCANCODE_MINUS}, {"Backquote", SDL_SCANCODE_GRAVE}, {"Slash", SDL_SCANCODE_SLASH}, {"Enter", SDL_SCANCODE_RETURN}, {"Tab", SDL_SCANCODE_TAB}, {"F3", SDL_SCANCODE_F3}};
   for (const auto& [name, sc] : named)
     if (code == name) return sc;
   return SDL_SCANCODE_UNKNOWN;
@@ -1157,12 +1157,12 @@ int main(int argc, char** argv) {
         std::printf("saved %s (%dx%d) at %.0f, %.0f: %s\n", shot.c_str(), w, h, app.view().x, app.view().z, app.view().place.c_str());
         running = false;
       }
-      if (app.eryri() && shot.empty()) {
+      if (app.fpsLimit() && shot.empty()) {
         glFlush();  // (the graphics card gets on with it meanwhile)
         for (double left; (left = pace.until(refresh) - seconds()) > 0;) SDL_Delay(left > 0.002 ? Uint32(left * 1000 - 1) : 0);
       }
       SDL_GL_SwapWindow(win);
-      pace.shown(seconds());
+      pace.shown(seconds(), app.fpsLimit());
     }
     if (pad) SDL_GameControllerClose(pad);
     cfg.playVoices(nullptr, 0);  // (off to another region: quiet while it loads)

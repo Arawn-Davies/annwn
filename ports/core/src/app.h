@@ -67,8 +67,8 @@ class App {
   ~App();
   void frame(const PadInput& pad, float dt, int width, int height);
   /** The display's refresh rate (Hz): a frame each refresh is on time, however slow the display. */
-  /** Whether ERYRI's drawing it: held at ERYRI_FPS (pace.h). */
-  bool eryri() const { return eryriOn_; }
+  /** How many frames a second it's held to (pace.h; the player's setting, and only ERYRI's): nought, no limit. */
+  int fpsLimit() const { return eryriOn_ ? fpsLimit_ : 0; }
   void setRefresh(int hz) { frameBudget_ = 1.f / float(std::clamp(hz, 30, 60)); }
   /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
   void submitLine(const std::string& line);
@@ -207,6 +207,8 @@ class App {
   glm::vec2 bigCentre() const;
   void drawBoards(int width, int height);
   void drawPerf(int width, int height);
+  void drawStatus(const HudView& h, int width, float s);
+  void drawPlayers(const HudView& h, int width, float s);
 
   std::unique_ptr<Pack> pack_;
   Underfoot underfoot_;  // the roads and pavements being drawn, to stand on
@@ -345,6 +347,10 @@ class App {
   };
   std::vector<ChatLine> chatLog_;
   float chatWidth_ = 0, caretBlink_ = 0;
+  int fpsLimit_ = 30;
+  bool debugInfo_ = true;         // (the box of figures: the player's setting)
+  glm::vec2 statusTop_{1e9f, 0};  // the bar across the top: its left edge and its foot
+  float hudDt_ = 0;
   std::vector<std::string> chatOffers_;  // (Script::chatOffers, a line each)
   void say(const std::string& text, const glm::vec3& colour);
   void drawChat(int width, int height, float s);

@@ -598,7 +598,11 @@ A game that came from someone's [server](../server/README.md), or has a `server.
 same world as everyone else on that server, whatever each is playing on: Windows, a Mac, Linux or a browser (not the
 Switch). There's nothing to press: you see them where they are, dressed as they are, walking, swimming, driving, riding
 and flying, with their name over their head and on the maps. The chat says who comes and goes. **T** talks to everyone;
-`/who` says who's on, `/name NAME` changes what you're called, and `/tp NAME` goes to someone.
+`/msg NAME` and something to say tells only them; `/who` says who's on, `/name NAME` changes what you're called, and
+`/tp NAME` goes to someone. **Tab**, held, lists everyone: how far off, how many they've killed and how often they've died.
+
+When a shot, a blast or your flamethrower lands on someone, four short strokes show round the crosshair, with a tick:
+white if it hurt them, red if it killed them, gold if nothing can (they have God Mode's infinite health).
 
 It doesn't stop for anyone's menu: with yours up, or the large map open, you're still there. What you were driving rolls on
 with nobody at the controls, you still fall, and you can still be hurt; the game shows behind the menu, which goes away if

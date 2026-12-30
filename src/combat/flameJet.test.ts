@@ -23,7 +23,7 @@ function held(seconds: number, o: { wall?: number; run?: number } = {}) {
     m.decompose(at, turn, size);
     return { x: at.x, y: at.y, far: -at.z, wide: size.x, long: size.z, age: mesh!.instanceColor!.getX(k) };
   }).sort((a, b) => a.far - b.far);
-  return { drawn, wait };
+  return { drawn, wait, jet };
 }
 
 test("held down it's one unbroken stream, from the nozzle to as far as it reaches", () => {
@@ -67,4 +67,13 @@ test("let go, the last of it flies on and burns out", () => {
 test("swept or carried along it's drawn from wherever the nozzle was", () => {
   const all = held(1, { run: 6 }).drawn();
   for (const p of all.filter((q) => q.far < 8)) expect(Math.abs(p.x - 6 * (1 - p.far / 20)), `at ${p.far}`).toBeLessThan(0.75);
+});
+
+test("it's told where each stream's coming from, for the roar of it, and that it's stopped", () => {
+  const h = held(1, { run: 3 });
+  const [at] = h.jet.nozzles();
+  expect(at.x).toBeGreaterThan(2.5);
+  expect(at.y).toBeCloseTo(1.4, 5);
+  h.wait(0.3, false);
+  expect(h.jet.nozzles()).toEqual([]);
 });
