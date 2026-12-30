@@ -376,6 +376,8 @@ class App {
   } perf_;
   std::string perfText_;
   GpuTime gpu_;
+  std::unordered_set<int> lightened_;  // (a console's: the parts of people sent to its card with fewer triangles)
+  std::vector<std::pair<int, int>> inView_;  // (the parts to draw of the ground that's being drawn)
   glm::ivec2 drawnAt_{0};  // the size the world was drawn at
   int uploads_ = 0;        // units uploaded this frame
   std::chrono::steady_clock::time_point jumped_{};  // when much of the world round you was last found missing (a jump)

@@ -1,4 +1,6 @@
 #include "app.h"
+#include "blocks.h"
+#include "lighter.h"
 #include "cover.h"
 
 #include "waste.h"
@@ -667,6 +669,16 @@ float App::floorAt(float x, float z) const {
   return std::isnan(far) ? seaLevel_ : far;
 }
 
+/** What a mesh of the map counts as in the log of the graphics chip's time, by its name. */
+static Draws drawsOf(const std::string& name) {
+  static constexpr std::pair<const char*, Draws> KINDS[] = {
+      {"tile", Draws::Ground}, {"backdrop", Draws::Ground}, {"roads:", Draws::Roads}, {"buildings:far:", Draws::FarBuildings},
+      {"buildings", Draws::Buildings}, {"structure", Draws::Buildings}, {"vegetation:trees", Draws::Trees}, {"vegetation:", Draws::Plants}};
+  for (const auto& [start, kind] : KINDS)
+    if (name.rfind(start, 0) == 0) return kind;
+  return Draws::Rest;
+}
+
 /** What becomes of a mesh of the world's where a bomb's been (src/world/devastation.ts wasteKind, the same). */
 static int wasteKind(const std::string& name) {
   const auto is = [&](const char* start) { return name.rfind(start, 0) == 0; };
@@ -1080,7 +1092,7 @@ void App::hear(Turn& t) {
     if (t.wantsMarks) marks_ = std::move(t.marks), way_ = std::move(t.way);
     if (t.wantsShops) shopMarks_ = std::move(t.shopMarks);
     const auto tu = Clock::now();
-    for (size_t k = 0; k < t.town.size() && k < town_.size(); k++) town_[k].update(townShapes_[k], t.town[k].matrices, t.town[k].colours);
+    for (size_t k = 0; k < t.town.size() && k < town_.size(); k++) town_[k].place(townShapes_[k], t.town[k].matrices, t.town[k].colours);
     const double sending = ms(tu, Clock::now());
     townMs_ += t.townMs + sending;
     townUploadMs_ += sending;
@@ -1112,6 +1124,7 @@ void App::takeMovers(Turn& t) {
   moversAdded_ = int(t.added.size());
   // shapes no longer in the scene: freed on the GPU
   for (int id : t.gone) {
+    lightened_.erase(id);
     if (auto it = movers_.find(id); it != movers_.end()) {
       it->second.free();
       movers_.erase(it);
@@ -1128,6 +1141,18 @@ void App::takeMovers(Turn& t) {
   for (auto& a : t.added) {
     Geometry shape = fromArrays(a.shape.arrays, a.shape.hex, a.shape.glow);
     dress(shape, a.name, a.shape.hex);  // (a branch's track, a joined region's platforms)
+#ifdef ARDUDWY_CONSOLE
+    // you, and whoever else is made as finely: as fine as the people about (a second time, it's a part that changes its form
+    // as they move, a skirt: that's sent as it comes)
+    if (const Fineness fine = shape.i.size() > 9000 && !lightened_.erase(a.id) && !moverShapes_[a.id].ready() ? finenessOf(a.name) : Fineness()) {
+      if (!goodBones(a.bone, a.share, shape.v.size())) a.bone.clear(), a.share.clear();
+      const auto t = Clock::now();
+      const size_t was = shape.i.size() / 3;
+      lighten(shape, a.bone, a.share, fine);
+      lightened_.insert(a.id);
+      std::printf("lighter: %s, %zu triangles to %zu, %.0f ms\n", a.name.c_str(), was, shape.i.size() / 3, std::chrono::duration<double, std::milli>(Clock::now() - t).count());
+    }
+#endif
     // (one that's changed its form, a skirt in a stride: into the buffers it has, which its copies draw from)
     if (moverShapes_[a.id].refill(shape)) continue;
     moverShapes_[a.id].upload(shape);
@@ -1502,8 +1527,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   const bool inClouds = !preview && !inRoom && renderer_->marchClouds(f, rw, rh);
   const bool filtered = !preview && (title || view_.filtered() || scale < 1 || inRoom || inClouds);
   renderer_->setRoom(std::move(room));
-  gpu_.part(0);
   drawnAt_ = {rw, rh};
+  gpu_.now(Draws::Rest, 0);
   if (filtered) post_.begin(rw, rh);
   renderer_->begin(f, preview ? width : rw, preview ? height : rh);
   {
@@ -1548,8 +1573,13 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         const float dx = std::max({pm.lo.x - eye.x, 0.0f, eye.x - pm.hi.x}), dz = std::max({pm.lo.z - eye.z, 0.0f, eye.z - pm.hi.z});
         const float dy = std::max({pm.lo.y - eye.y, 0.0f, eye.y - pm.hi.y});
         if (fogAmount(f, std::sqrt(dx * dx + dy * dy + dz * dz), eye.y, pm.hi.y) > 0.997f) continue;
+#ifdef ARDUDWY_CONSOLE
+        // (a whole railway's narrower than one point of the screen by then: 98,000 triangles of rails nobody can see)
+        if (dx * dx + dz * dz > 3000.f * 3000.f && (pm.name.rfind("railway", 0) == 0 || pm.name.rfind("platforms", 0) == 0)) continue;
+#endif
       }
       renderer_->cutGround(pm.name.rfind("tile", 0) == 0);
+      gpu_.now(drawsOf(pm.name), renderer_->triangles);
       renderer_->setFallen(!f.fallen.empty() && pm.name.rfind("buildings", 0) == 0);
       const int waste = f.waste.empty() ? 0 : wasteKind(pm.name);
       renderer_->setWaste(waste);
@@ -1597,6 +1627,17 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
           }
         }
         if (dr.mesh.page >= 0) groundPages().queue(dr.mesh, lod);
+        else if (const size_t level = size_t(lod); level < dr.mesh.blocks.size() && !dr.mesh.blocks[level].empty() && glm::mat3(pm.matrix) == glm::mat3(1)) {
+          // the ground in blocks: of a big piece, only what's in view and not lost in the haze (a bomb digs under it)
+          const glm::vec3 at(pm.matrix[3]), dug(0, f.waste.empty() ? 0 : 150, 0);
+          pickBlocks(dr.mesh.blocks[level], [&](const Block& b) {
+            const glm::vec3 lo = b.lo + at - dug, hi = b.hi + at;
+            if (!renderer_->visible(lo, hi, 30000)) return false;
+            const glm::vec3 off = glm::max(glm::max(lo - eye, eye - hi), glm::vec3(0));
+            return fogAmount(f, glm::length(off), eye.y, hi.y) <= 0.997f;
+          }, inView_);
+          if (!inView_.empty()) renderer_->draw(dr.mesh, pm.matrix, big, lod, lookOf(pm), &inView_);
+        }
         else renderer_->draw(dr.mesh, pm.matrix, big, lod, lookOf(pm));
       }
     }
@@ -1606,16 +1647,23 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   renderer_->seeInside(false);
   renderer_->cutGround(true);
   renderer_->setWaste(3);
+  gpu_.now(Draws::Ground, renderer_->triangles);
   renderer_->drawGround();
+  gpu_.now(Draws::Town, renderer_->triangles);
   renderer_->setWaste(0);
   renderer_->setShake(glm::vec3(0));
   renderer_->cutGround(false);  // (nothing after the world's units is ground)
-  for (const Instanced& t : town_)
-    if (t.count) renderer_->draw(t);
+  const auto seen = [this](const glm::vec3& lo, const glm::vec3& hi) { return renderer_->visible(lo, hi, 1e9f); };
+  for (size_t k = 0; k < town_.size(); k++) {
+    if (town_[k].placed.empty()) continue;
+    town_[k].sendSeen(townShapes_[k], seen);
+    if (town_[k].count) renderer_->draw(town_[k]);
+  }
+  gpu_.now(Draws::Sky, renderer_->triangles);
   renderer_->drawSky();
   } else renderer_->cutGround(false);
   const auto f4 = Clock::now();
-  gpu_.part(1);
+  gpu_.now(Draws::Movers, renderer_->triangles);
   // you and your car, as the web game builds them
   {
     renderer_->setPoses(poses_.send());
@@ -1623,7 +1671,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     moversDrawn_ = moversSent_ = 0;
     moversDrawn_ += throng_.draw(*renderer_, told_.people);
     // the solid ones first, then the see-through (flames, smoke) over them
-    for (int pass = 0; pass < 2; pass++)
+    for (int pass = 0; pass < 2; pass++) {
+      if (pass) gpu_.now(Draws::Glow, renderer_->triangles);
       for (auto& d : told_.draws) {
         if ((d.alpha < 1) != (pass == 1)) continue;
         auto shape = moverShapes_.find(d.id);
@@ -1637,12 +1686,14 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
         // (behind you, or to the side: neither sent nor drawn)
         if (!renderer_->visible(inst.lo, inst.hi, 1e9f)) continue;
         moversDrawn_++;
-        moversSent_ += inst.send(shape->second);
+        moversSent_ += inst.sendSeen(shape->second, [this](const glm::vec3& lo, const glm::vec3& hi) { return renderer_->visible(lo, hi, 1e9f); });
+        if (!inst.count) continue;
         renderer_->draw(inst, glm::mat4(1), d.alpha, d.unlit, shape->second.worldLook);
       }
+    }
   }
   const auto f5 = Clock::now();
-  gpu_.part(2);
+  gpu_.now(Draws::Over, renderer_->triangles);
   perf_.draws += renderer_->draws;
   perf_.triangles += renderer_->triangles;
   if (inClouds) renderer_->cloudsOver(post_.depth());
@@ -1658,7 +1709,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   if (!preview && bigOpen_) drawBigMap(width, height);
   if (title && menu_.logo && !preview) drawTitle(width, height);
   else if (menu_.open) drawMenu(width, height);
-  gpu_.part(GpuTime::PARTS);
+  gpu_.over(renderer_->triangles);
   const auto f6 = Clock::now();
   busy_ = float(ms(f0, f6) / 1000);
   perf_.busy += ms(f0, f6);
@@ -1702,11 +1753,10 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       std::snprintf(line, sizeof line, "\napart: waited %.1f of %.1f ms", perf_.waited / n, perf_.busy / n);
       perfText_ += line;
     }
-    if (double g[GpuTime::PARTS]; gpu_.taken(g)) {
-      std::snprintf(line, sizeof line, "\ngraphics chip: world %.1f  movers %.1f  hud %.1f ms at %dx%d", g[0], g[1], g[2], drawnAt_.x, drawnAt_.y);
-      perfText_ += line;
-    }
     static int logged = 0;
+    // (a line of its own, in the log only)
+    if (logged % 10 == 9)
+      if (const std::string chip = gpu_.said(); !chip.empty()) std::printf("%s, at %dx%d\n", chip.c_str(), drawnAt_.x, drawnAt_.y);
     if (++logged % 10 == 0) std::printf("perf: %s%s%s%s\n", perfText_.c_str(), inRoom ? "  indoors" : "", bigOpen_ ? "  map" : "", missing_ ? ("  still to come " + std::to_string(missing_) + " (" + std::to_string(missingNear_) + " near)").c_str() : "");  // every five seconds, to the card's log
 #ifdef ARDUDWY_CONSOLE
     if (logged % 60 == 30) std::printf("memory: %s\n", memoryReport().c_str());  // (what there's least of on one)

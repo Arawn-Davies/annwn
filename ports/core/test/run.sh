@@ -26,6 +26,10 @@ if [ -n "$glm" ]; then
   ports/build/tests/underfoot
   c++ -std=c++17 -O1 -Wall -Wextra -isystem "$glm" -o ports/build/tests/distant ports/core/test/distant_test.cpp ports/core/src/distant.cpp
   ports/build/tests/distant
+  c++ -std=c++17 -O1 -Wall -Wextra -isystem "$glm" -o ports/build/tests/lighter ports/core/test/lighter_test.cpp ports/core/src/lighter.cpp
+  ports/build/tests/lighter
+  c++ -std=c++17 -O1 -Wall -Wextra -isystem "$glm" -o ports/build/tests/blocks ports/core/test/blocks_test.cpp ports/core/src/blocks.cpp
+  ports/build/tests/blocks
   c++ -std=c++17 -O1 -Wall -Wextra -isystem "$glm" -o ports/build/tests/waste ports/core/test/waste_test.cpp
   ports/build/tests/waste
   c++ -std=c++17 -O1 -Wall -Wextra -isystem "$glm" -o ports/build/tests/underpass ports/core/test/underpass_test.cpp ports/core/src/underpass.cpp

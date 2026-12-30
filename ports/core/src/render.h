@@ -4,6 +4,7 @@
 #include "clouds.h"
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -35,13 +36,21 @@ inline const CardPoint& onCard(const Vertex& v) { return v; }
 /** Where a point's parts are in the buffer that's bound, for the vertex array that is. */
 void layPoints();
 
+/** A part of a big piece of ground: a range of its triangles that lie together, and the box round them (blocks.h). */
+struct Block {
+  int first = 0, count = 0;
+  glm::vec3 lo{0}, hi{0};
+};
+
 /** Triangles on the CPU, before upload. */
 struct Geometry {
   std::vector<Vertex> v;
   std::vector<uint32_t> i;
   /** Coarser versions of it (a terrain grid's): each a range of `i` (offset, count), finest first. */
   std::vector<std::pair<int, int>> lods;
+  int full = 0;        // how much of `i` is its full detail, when it has coarser versions (0: all of it)
   float gridStep = 0;  // a terrain grid's spacing (m), when it has coarser versions
+  std::vector<std::vector<Block>> blocks;  // each version's (the full detail, then the coarser ones); none: drawn whole
   void add(const Geometry& o);
   bool empty() const { return i.empty(); }
 };
@@ -57,6 +66,7 @@ struct Mesh {
   size_t bytes = 0;  // its buffers' size (counted in gpuBytes)
   std::vector<std::pair<int, int>> lods;  // coarser versions: offsets and counts in the index buffer
   float gridStep = 0;                     // their grid's spacing at full detail (m)
+  std::vector<std::vector<Block>> blocks;  // each version in parts, to draw those in view of
   glm::vec3 lo{0}, hi{0};
   int worldLook = -1;
   glm::vec3 surface{1, 0, 0};
@@ -143,7 +153,12 @@ struct Instanced {
    * one of them was most of a frame on an Intel PC. */
   void place(const Mesh& shape, std::vector<float>& matrices, std::vector<float>& colours);
   bool send(const Mesh& shape);
+  /** Only those of its copies `seen` says can be (the box round each), when there's enough to them to be worth it: a
+   * street's parked cars are in one list, most of them behind you. */
+  bool sendSeen(const Mesh& shape, const std::function<bool(const glm::vec3& lo, const glm::vec3& hi)>& seen);
   std::vector<float> placed, tinted;
+  std::vector<glm::vec4> about;  // each copy's middle, and how far about it goes
+  std::vector<int> sent;         // which of them the card has, when it isn't all
   bool unsent = false;
   void free();
 
@@ -182,8 +197,8 @@ class Renderer {
   long triangles = 0;
   /** Draw `m` moved by `model`. `offset` pushes it back in depth (for the backdrop under the tiles). */
   /** `lod` above 0: a coarser version of it, if it has one (1 the first). */
-  /** `look`: what it's made of (Looks' index; -1 plain). */
-  void draw(const Mesh& m, const glm::mat4& model = glm::mat4(1), bool offset = false, int lod = 0, int look = -1);
+  /** `look`: what it's made of (Looks' index; -1 plain). `only`: these ranges of it, not the whole (blocks.h). */
+  void draw(const Mesh& m, const glm::mat4& model = glm::mat4(1), bool offset = false, int lod = 0, int look = -1, const std::vector<std::pair<int, int>>* only = nullptr);
   /** Indoors: the room's box (cx, cz, ux, uz, hu, hv, floor) the ground isn't drawn in; outdoors, none. */
   void setCut(bool indoors, const float box[7]);
   /** The room you're in, as its light goes to the shader (src/world/roomLight.ts roomNumbers), or nothing: before `begin`. */

@@ -1,4 +1,5 @@
 #include "pack.h"
+#include "blocks.h"
 
 #include "captured.h"
 #include "dress.h"
@@ -564,6 +565,7 @@ LoadedUnit Pack::loadMade(int unit, const MadeGround& ground) const {
   out.geometry.push_back(fromArrays(a, 0xffffff, 0));
   addGridLods(out.geometry.back());
   out.distant.push_back(layDistant(out.geometry.back(), glm::vec3(ground.x0, 0, ground.z0), ground.heights, land_, SHORE));
+  cutBlocks(out.geometry.back());
   out.far.emplace_back();
   out.instances.emplace_back();
   out.tints.emplace_back();
@@ -634,6 +636,7 @@ LoadedUnit Pack::load(int unit) {
     if (distant) {
       out.distant.push_back(layDistant(out.geometry.back(), glm::vec3(m.matrix[3]), before, land_, SHORE));
     }
+    cutBlocks(out.geometry.back());
     std::vector<float> inst, tint;
     if (m.instance.present()) {
       const std::vector<uint8_t> b = inflate(m.instance, units_[size_t(unit)].source);

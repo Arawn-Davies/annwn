@@ -1,4 +1,5 @@
 #include "render.h"
+#include "blocks.h"
 
 #include <algorithm>
 #include <cmath>
@@ -109,9 +110,11 @@ void Mesh::upload(const Geometry& g) {
   gpuBytes += (long long)bytes;
   lods = g.lods;
   gridStep = g.gridStep;
+  blocks = g.blocks;
+  boxBlocks(g, blocks);
   layPoints();
   glBindVertexArray(0);
-  count = g.lods.empty() ? int(g.i.size()) : g.lods[0].first;  // the full detail (the coarser versions follow it)
+  count = g.lods.empty() ? int(g.i.size()) : g.full ? g.full : g.lods[0].first;  // the full detail (the coarser versions follow it)
 }
 
 void Mesh::bend(const std::vector<uint8_t>& bone, const std::vector<float>& share) {
@@ -211,7 +214,7 @@ bool GroundPages::add(Mesh& m, const Geometry& g, const glm::vec3& shift, int lo
   m.lo = lo, m.hi = hi;
   m.lods = g.lods;
   m.gridStep = g.gridStep;
-  m.count = g.lods.empty() ? int(g.i.size()) : g.lods[0].first;
+  m.count = g.lods.empty() ? int(g.i.size()) : g.full ? g.full : g.lods[0].first;
   return true;
 }
 
@@ -1396,7 +1399,7 @@ void Renderer::setWaste(int kind) {
   }
 }
 
-void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod, int lk) {
+void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod, int lk, const std::vector<std::pair<int, int>>* only) {
   if (!m.ready()) return;
   bind(*plainP_);
   if (lk != plainLook_) {
@@ -1420,10 +1423,13 @@ void Renderer::draw(const Mesh& m, const glm::mat4& model, bool offset, int lod,
   glUniform3fv(plainP_->origin, 1, glm::value_ptr(m.lo));
   glBindVertexArray(m.vao);
   const bool coarse = lod > 0 && lod <= int(m.lods.size());
-  const int n = coarse ? m.lods[size_t(lod - 1)].second : m.count;
-  glDrawElements(GL_TRIANGLES, n, m.small ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, reinterpret_cast<void*>(uintptr_t(coarse ? m.lods[size_t(lod - 1)].first : 0) * (m.small ? 2 : 4)));
-  draws++;
-  triangles += n / 3;
+  const std::pair<int, int> whole = coarse ? m.lods[size_t(lod - 1)] : std::pair<int, int>(0, m.count);
+  const std::pair<int, int>* part = only ? only->data() : &whole;
+  for (size_t k = 0, all = only ? only->size() : 1; k < all; k++, part++) {
+    glDrawElements(GL_TRIANGLES, part->second, m.small ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, reinterpret_cast<void*>(uintptr_t(part->first) * (m.small ? 2 : 4)));
+    draws++;
+    triangles += part->second / 3;
+  }
   if (offset) glDisable(GL_POLYGON_OFFSET_FILL);
   if (both) glEnable(GL_CULL_FACE);
 }
@@ -1508,13 +1514,38 @@ void Instanced::place(const Mesh& s, std::vector<float>& matrices, std::vector<f
   const float half = glm::length(s.hi - s.lo) * 0.5f;
   lo = glm::vec3(1e9f);
   hi = glm::vec3(-1e9f);
+  about.clear();
   for (int k = 0; k < count; k++) {
     const glm::mat4 m = glm::make_mat4(&placed[size_t(k) * 16]);
     const glm::vec3 at(m * glm::vec4(middle, 1));
     const float r = half * std::max({glm::length(glm::vec3(m[0])), glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2]))}) * 1.25f + 1.5f;
     lo = glm::min(lo, at - r);
     hi = glm::max(hi, at + r);
+    about.emplace_back(at, r);
   }
+}
+
+bool Instanced::sendSeen(const Mesh& s, const std::function<bool(const glm::vec3&, const glm::vec3&)>& seen) {
+  const size_t n = placed.size() / 16;
+  if (n < 2 || n * size_t(s.count / 3) < 2000) return send(s);
+  std::vector<int> now;
+  for (size_t k = 0; k < n; k++)
+    if (const glm::vec3 at(about[k]); seen(at - about[k].w, at + about[k].w)) now.push_back(int(k));
+  count = int(now.size());
+  if (!unsent && now == sent) return false;
+  unsent = false;
+  sent.swap(now);
+  if (sent.empty()) return false;
+  std::vector<float> where, tint;
+  const bool own = tinted.size() == n * 3;
+  for (int k : sent) {
+    where.insert(where.end(), &placed[size_t(k) * 16], &placed[size_t(k) * 16] + 16);
+    if (own) tint.insert(tint.end(), &tinted[size_t(k) * 3], &tinted[size_t(k) * 3] + 3);
+  }
+  const glm::vec3 a = lo, b = hi;
+  update(s, where, own ? tint : std::vector<float>(sent.size() * 3, 1.0f));
+  lo = a, hi = b;
+  return true;
 }
 
 bool Instanced::send(const Mesh& s) {
