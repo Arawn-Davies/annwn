@@ -4,11 +4,16 @@
 
 #include <SDL.h>
 
-#include <atomic>
 #include <memory>
 #include <string>
 
 #include "mixer.h"
+#ifdef __SWITCH__
+#include <atomic>
+#include <mutex>
+
+#include "threads.h"
+#endif
 
 class Audio {
  public:
@@ -19,16 +24,14 @@ class Audio {
   Audio& operator=(const Audio&) = delete;
   /** What should be sounding from now (the rules' soundFrame, `count` voices). */
   void want(const float* voices, size_t count);
-  /** Silent from now on: false if the sound's thread wouldn't end (a Switch's: see audio.cpp). */
-  bool close();
-
  private:
   static void callback(void* self, Uint8* stream, int len);
-  SDL_AudioDeviceID device_ = 0;
+  SDL_AudioDeviceID device_ = 0;  // (not on a Switch: audio.cpp)
 #ifdef __SWITCH__
-  std::atomic<uint32_t> asked_{0};  // times it's asked for more, and what that was when it was last looked at, and when
-  uint32_t seen_ = 0;
-  Uint32 seenAt_ = 0;
+  void play();
+  std::mutex lock_;  // the mixer's
+  std::atomic<bool> over_{false};
+  Worker out_;
 #endif
   std::unique_ptr<Mixer> mixer_;  // (the audio thread's, once it's going: SDL_LockAudioDevice)
 };

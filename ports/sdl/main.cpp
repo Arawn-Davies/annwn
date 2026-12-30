@@ -264,6 +264,19 @@ float axis(SDL_GameController* pad, SDL_GameControllerAxis a) {
   return v;  // (the dead zone is the shared settings', applied by the logic bundle)
 }
 
+#ifdef __SWITCH__
+/** The last of what's been printed, kept in memory as well as on the card: a debugger can read it while the game's played
+ * (it goes round: logAt is how much there's been in all). */
+char logKept[1 << 16];
+size_t logAt = 0;
+static ssize_t (*toCard)(struct _reent*, void*, const char*, size_t) = nullptr;
+static ssize_t keepLog(struct _reent* r, void* card, const char* s, size_t n) {
+  for (size_t k = 0; k < n; k++) logKept[(logAt + k) % sizeof logKept] = s[k];
+  logAt += n;
+  return toCard(r, card, s, n);
+}
+#endif
+
 #ifdef ARDUDWY_CONSOLE
 /** While the game's played: asks the server, a few times a minute, for a newer build that says to start again for it
  * (server/release.ts … restart). Only for a build the launcher started: it's the launcher that fetches the new one. */
@@ -429,6 +442,7 @@ int main(int argc, char** argv) {
   std::freopen("sdmc:/switch/ardudwy/ardudwy.log", "a", stderr);
   setvbuf(stdout, nullptr, _IOLBF, 0);
   setvbuf(stderr, nullptr, _IONBF, 0);
+  toCard = stdout->_write, stdout->_write = keepLog;
   {
     u64 total = 0, used = 0;
     svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
@@ -1350,14 +1364,14 @@ int main(int argc, char** argv) {
   }
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(win);
-  const bool silent = !audio || audio->close();
-  if (silent) SDL_Quit();  // (which would wait for the sound too)
+  audio.reset();
+  SDL_Quit();
 #ifdef ARDUDWY_CONSOLE
   // nothing of it still going once it's over: whatever's being asked is given up
   net::stop(true);
   newBuild.reset();
   mapfiles::leave();
-  const bool clear = silent && Worker::allOver(20);
+  const bool clear = Worker::allOver(20);
   std::printf("over: %s%s\n", clear ? "nothing left going" : "something's still going", startAgain ? ", and to the launcher" : "");
 #endif
 #ifdef __SWITCH__

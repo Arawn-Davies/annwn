@@ -1,8 +1,6 @@
 #include "audio.h"
 #include "mapfiles.h"
 #ifdef __SWITCH__
-#include "threads.h"
-
 #include <switch.h>
 #endif
 
@@ -10,7 +8,6 @@
 #include <cstdio>
 #include <fstream>
 #include <sstream>
-#include <utility>
 #include <vector>
 
 #include "json.hpp"
@@ -18,16 +15,6 @@
 namespace {
 
 std::string readAll(const std::string& path) { return mapfiles::read(path); }
-
-#ifdef __SWITCH__
-// The console's sound service says when it's ready for more, and SDL's thread waits for that for ever. It can stop saying so
-// (it had, 4 seconds in, when a debugger had stopped the game for a moment): then there's no more sound, and closing it waits
-// for ever too. Stopped and started, it says so again.
-void startAgain() {
-  const Result off = audrenStopAudioRenderer(), on = audrenStartAudioRenderer();
-  std::printf("sound: it had stopped, started again (%x, %x)\n", off, on);
-}
-#endif
 
 }  // namespace
 
@@ -47,6 +34,11 @@ Audio::Audio(const std::string& dir) {
     at += n * 2;
     takes.push_back(std::move(s));
   }
+#ifdef __SWITCH__
+  std::printf("sound: %zu takes, out at 48000 Hz\n", takes.size());
+  mixer_ = std::make_unique<Mixer>(std::move(takes), j.value("rate", 32000), 48000);
+  out_ = Worker(Work::Sound, [this] { play(); }, 64 * 1024);
+#else
   SDL_AudioSpec want{}, have{};
   want.freq = 48000;
   want.format = AUDIO_F32SYS;
@@ -62,42 +54,71 @@ Audio::Audio(const std::string& dir) {
   std::printf("sound: %zu takes, out at %d Hz\n", takes.size(), have.freq);
   mixer_ = std::make_unique<Mixer>(std::move(takes), j.value("rate", 32000), have.freq);
   SDL_PauseAudioDevice(device_, 0);
+#endif
 }
 
-Audio::~Audio() { close(); }
-
-bool Audio::close() {
-  if (!device_) return true;
-  const SDL_AudioDeviceID device = std::exchange(device_, 0);
 #ifdef __SWITCH__
-  auto over = std::make_shared<std::atomic<bool>>(false);
-  Worker(Work::Fetch, [over, device] { SDL_CloseAudioDevice(device), *over = true; }).detach();
-  for (int k = 1; k <= 400 && !*over; k++) {
-    SDL_Delay(10);
-    if (k % 100 == 0) startAgain();
+// Straight to the console, not through SDL: SDL there hands over a hundredth of a second and then waits to see it playing.
+// With the processor busy (it is for a minute and more, starting up) that's played and done before it looks, and it waits
+// for ever: no more sound, and no closing the game. Here whatever's been played is filled again, however late.
+void Audio::play() {
+  constexpr size_t FRAMES = 1024, BUFFERS = 3;  // (a page of memory each, as it has to be; 64 ms in all)
+  alignas(0x1000) static int16_t pages[BUFFERS][FRAMES * 2];
+  if (R_FAILED(audoutInitialize())) return void(std::printf("sound: the console won't have it\n"));
+  AudioOutBuffer buffers[BUFFERS]{};
+  float mixed[FRAMES * 2];
+  auto fill = [&](AudioOutBuffer* b) {
+    {
+      std::lock_guard<std::mutex> g(lock_);
+      mixer_->mix(mixed, FRAMES);
+    }
+    int16_t* to = static_cast<int16_t*>(b->buffer);
+    for (size_t k = 0; k < FRAMES * 2; k++) to[k] = int16_t(std::clamp(mixed[k], -1.0f, 1.0f) * 32767);
+    audoutAppendAudioOutBuffer(b);
+  };
+  audoutStartAudioOut();
+  for (size_t k = 0; k < BUFFERS; k++) {
+    buffers[k].buffer = pages[k];
+    buffers[k].buffer_size = buffers[k].data_size = sizeof pages[k];
+    fill(&buffers[k]);
   }
-  if (!*over) mixer_.release();  // (still its thread's)
-  return *over;
+  while (!over_) {
+    AudioOutBuffer* done = nullptr;
+    u32 n = 0;
+    if (R_FAILED(audoutWaitPlayFinish(&done, &n, 100000000))) continue;  // (a tenth of a second, and then it's asked again)
+    while (n && done) {
+      fill(done);
+      done = nullptr;
+      if (R_FAILED(audoutGetReleasedAudioOutBuffer(&done, &n))) break;
+    }
+  }
+  audoutStopAudioOut();
+  audoutExit();
+}
+
+Audio::~Audio() {
+  over_ = true;
+  out_.join();
+}
+
+void Audio::want(const float* voices, size_t count) {
+  if (!mixer_) return;
+  std::lock_guard<std::mutex> g(lock_);
+  mixer_->want(voices, count);
+}
 #else
-  SDL_CloseAudioDevice(device);
-  return true;
-#endif
+Audio::~Audio() {
+  if (device_) SDL_CloseAudioDevice(device_);
 }
 
 void Audio::want(const float* voices, size_t count) {
   if (!device_) return;
-#ifdef __SWITCH__
-  if (const uint32_t asked = asked_; asked != seen_ || !seenAt_) seen_ = asked, seenAt_ = SDL_GetTicks();
-  else if (SDL_GetTicks() - seenAt_ > 2000) startAgain(), seenAt_ = SDL_GetTicks();
-#endif
   SDL_LockAudioDevice(device_);
   mixer_->want(voices, count);
   SDL_UnlockAudioDevice(device_);
 }
 
 void Audio::callback(void* self, Uint8* stream, int len) {
-#ifdef __SWITCH__
-  static_cast<Audio*>(self)->asked_++;
-#endif
   static_cast<Audio*>(self)->mixer_->mix(reinterpret_cast<float*>(stream), size_t(len) / (2 * sizeof(float)));
 }
+#endif

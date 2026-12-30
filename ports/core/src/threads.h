@@ -13,8 +13,9 @@
 #include <atomic>
 #endif
 
-/** What a thread's for, the most pressing first (the picture's on the first core, the sound with it; Rules: apart.h). */
-enum class Work { Rules, Talk, Fetch, Read, Sew };
+/** What a thread's for, the most pressing first (the picture's on the first core, as pressing as Rules: apart.h. Sound's
+ * hardly any work, and heard at once if it's late). */
+enum class Work { Sound = -1, Rules, Talk, Fetch, Read, Sew };
 
 #if defined(__SWITCH__) || defined(ARDUDWY_CONSOLE)
 class Worker {
