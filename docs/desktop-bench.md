@@ -3,7 +3,9 @@
 **These tables are from 2026-12-14** and haven't been measured again. Since then the native game has gained the web
 game's surfaces, scanned buildings, rooms, the joined county maps and the new player's body, so today's numbers will
 differ. As a rough guide, on 2026-12-25 it held 60 fps with vsync at 1280 × 720 in Harlech and in Welshpool, drawing 2.0
-to 2.3 million triangles (Apple M1 Pro, ANGLE). Run `Annwn --bench` for a proper answer.
+to 2.3 million triangles (Apple M1 Pro, ANGLE). Run `Annwn --bench` for a proper answer. (ERYRI, which it starts on now,
+is held to 30 frames a second unless Video Settings says otherwise. The Switch's speed is in [its own
+guide](../ports/switch/README.md).)
 
 Phase 1 of the desktop ports (`docs/superpowers/specs/2026-12-14-native-desktop-ports-design.md`): how
 fast the native game of the time ran on a Mac, through desktop OpenGL and through ANGLE on Metal, beside the web
@@ -93,4 +95,5 @@ Core 3 100U and its built-in graphics, desktop OpenGL 3.3, at 1280 × 720:
   each officer could see you had searched everything round the line of sight, not along it.
 - **Stops of 2.5 to 3.9 seconds** as people came near are gone: their clothes are made on a thread of their own
   (`src/npc/tailor.ts`, `ports/core/src/tailor.cpp`).
+- **Stops when a fast car is about to hit another** are gone too (2026-12-30).
 - **Left:** single frames of 60 to 225 ms in the first few seconds.

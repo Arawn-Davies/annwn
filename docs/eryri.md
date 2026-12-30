@@ -1,7 +1,8 @@
 # ERYRI renderer
 
-Native builds default to ERYRI and keep any saved renderer choice. On the web, choose ERYRI in **Video Settings → Rendering Engine →
-ERYRI (Experimental)**. The page saves and reloads, and the game is saved on leaving. Web builds default to **Classic**. Nothing of ERYRI's is loaded or built on Classic.
+The desktop game defaults to ERYRI (the Switch's to Classic) and keeps any saved renderer choice. On the web, choose
+ERYRI in **Video Settings → Rendering Engine → ERYRI (Experimental)**. The page saves and reloads, and the game is saved
+on leaving. Web builds default to **Classic**. Nothing of ERYRI's is loaded or built on Classic.
 
 The setting is saved with the other video settings (`localStorage["ardudwy-graphics"]`, `engine: "classic" | "eryri"`).
 It isn't part of a preset, as the frame rate limit isn't.
@@ -22,7 +23,7 @@ The fork changed 71 files (+1396/−225). Only its rendering was ported, and Ard
 | Clouds with depth, to fly up through ("3D clouds" in Video Settings) | native only (the web game keeps its painted clouds, by choice) | `ports/core/src/clouds.h`, `clouds.cpp`, `cloudnoise.cpp` |
 | PCF shadows with a radius, smaller normal bias; sky fill balance | yes | `src/render/atmosphere.ts` |
 | Wet roads in rain | yes | `world.setRoadWetness` |
-| Shaped people: lathe limbs and jacket, face, hair, shoes, hands, crowd details | yes, for the crowd. The player now has a body of their own in both renderers (`src/npc/body.ts`) | `src/npc/human.ts`, `src/npc/wardrobe.ts` |
+| Shaped people: lathe limbs and jacket, face, hair, shoes, hands, crowd details | yes, but seldom seen now: you and everyone out of doors have a proper body in both renderers (`src/npc/body.ts`, `throng.ts`), and these stand in till someone's is made | `src/npc/human.ts`, `src/npc/wardrobe.ts` |
 | Tide (`tideHeight`) | no | It raises the flood level, which is world state shared by both renderers |
 | Combat arm animations, police patrol, vehicle audio, cheats, missions, new weapons, flight and controls changes | no | Gameplay |
 | Opening camera, start position, start time, title, README, package name | no | Branding and gameplay |
@@ -66,8 +67,9 @@ On the next start the player is told that ERYRI couldn't start. The reason is wr
 
 ## Natively
 
-Phases 1 and 2 are ported, the switch and the scanned surfaces, and from phase 4 the leafy trees, bushes and
-hedges. Clouds are its own, with depth (`ports/core/src/clouds.h`). Shadow maps and wet roads (phase 3), ERYRI's people (phase 4) and the GPU ground cover (phase 5) aren't.
+The switch, the scanned surfaces, the leafy trees, bushes and hedges, the grass, the shops' goods and the flight
+instruments are all there. The clouds are its own, with depth (`ports/core/src/clouds.h`). The web's shadow maps and wet
+roads aren't ported.
 
 - **The bake** writes `looks-eryri.json` and the six scan sets (colour, normal, packed AO/roughness) into
   `textures/` beside the world, plus `rock_face_03` for the cliffs. `ARDUDWY_BAKE_LOOKS_ONLY=1` adds them to a world
@@ -86,12 +88,15 @@ hedges. Clouds are its own, with depth (`ports/core/src/clouds.h`). Shadow maps 
 | Rendering Engine | Classic (Default), ERYRI (Experimental) | not part of a preset |
 | Texture quality (ERYRI) | full, half, quarter | quarter, quarter, half, full, full |
 | Ground cover (ERYRI) | off, standard, dense | off, off, standard, standard, dense |
-| Grass (ERYRI), desktop games | full, light, off | not part of a preset |
+| Grass (ERYRI), native games | full, light, off | not part of a preset |
+| 3D clouds, native games | on, off | not part of a preset |
+| Frame rate limit (ERYRI), native games | 30, 60, off (30 to begin with; Classic has none) | not part of a preset |
 | Detailed trees (ERYRI) | off, within 310 m, within 500 m | off, off, 310, 310, 500 |
 
-The rest of the Video Settings apply to both renderers: resolution, distance, shadows (size), anti-aliasing,
+The rest of the web game's Video Settings apply to both renderers: resolution, distance, shadows (size), anti-aliasing,
 night glow, sky lighting, rooms, surfaces (ERYRI always uses its scans), tree detail, direct rendering and the frame
-rate limit. The ERYRI settings take effect after a reload.
+rate limit. The ERYRI settings take effect after a reload there; natively everything changes as you play. The native
+games also have render distance, "Draw everything in view" and adaptive resolution.
 
 ### Debug figures
 
@@ -135,8 +140,7 @@ ERYRI's commit didn't have these, so they aren't here either:
 - improved ferns;
 - cinematic exposure or tone mapping (both renderers use ACES at 0.9);
 - atmospheric perspective beyond the existing fog;
-- better weather, rain, sunsets, ocean reflections, wet surfaces other than paved roads, or night lighting;
-- better faces and clothing for the crowd beyond the shaped figure and its details.
+- better weather, rain, sunsets, ocean reflections, wet surfaces other than paved roads, or night lighting.
 
 ## Known limitations
 

@@ -1,6 +1,6 @@
 # Annwn: handoff
 
-Brought up to date 2026-12-28. State of the project for whoever picks it up next, human or agent. `README.md` and the
+Brought up to date 2026-12-30. State of the project for whoever picks it up next, human or agent. `README.md` and the
 rest of `docs/` cover how to build and play; this covers where things stand, what was decided and why, and what to do
 next.
 
@@ -8,8 +8,9 @@ next.
 
 An open-world sandbox game set in real places, built from open geodata. It began as Harlech and the Ardudwy coast, in
 the browser. It's now all of North Wales, the Marches and Leicestershire, and Avalon, a made-up island, in the browser,
-as native macOS and Windows apps, and as a homebrew port for the Switch. It is an original game in the third-person driving-sandbox genre: nothing is taken from
-any existing game, and the title must not be patterned on one.
+as native macOS and Windows apps, and as a homebrew port for the Switch, and whoever's on the same server plays in one
+world, across all of them. It is an original game in the third-person driving-sandbox genre: nothing is taken from any
+existing game, and the title must not be patterned on one.
 
 The measure of success is that someone who knows Harlech recognises it.
 
@@ -21,21 +22,30 @@ The measure of success is that someone who knows Harlech recognises it.
 | **Y Gororau** | Built: 63,844 tiles, from Newtown and Welshpool to Shrewsbury, Chester and the Wirral. No content of its own yet |
 | **Leicestershire** | Built: 51,920 tiles, 658,000 buildings. The Clock Tower and the city's own mix of house styles, an underpass you can go down into (natively without a bake), a coast of its own. The cathedral, the two stadiums and the market are models drawn as the game runs, with no new bake |
 | **Avalon** | A made-up island with towns, mountains, lakes and a railway round it, south of Leicestershire across a channel. Its files are made by code. It's meant to be the whole of an offline game with a small download; the online game has every region |
-| **One map** | In the browser and the native game: Leicestershire joined on east of Shrewsbury by the A5, Avalon south of it, and sea with a ragged coast wherever no region has ground. The Switch has the same map, from a server. Gogledd Cymru's and Avalon's trains run on one line each; Leicestershire's and Y Gororau's on several |
+| **One map** | On everything it runs on: Leicestershire joined on east of Shrewsbury by the A5, Avalon south of it, and sea with a ragged coast wherever no region has ground. Gogledd Cymru's and Avalon's trains run on one line each; Leicestershire's on four and Y Gororau's on three |
+| **Playing together** | Built (`server/`, `src/shared/together.ts`): one world for everyone on a server, with the same people, traffic, police, time, weather and damage, and players can hurt each other and take each other's vehicles. Played between a Windows PC and a Mac |
+| **Maps from a server** | Built (`ports/core/src/mapfiles.h`): the native games fetch the map as it's needed and keep it. A friend gets one small file; a launcher fetches each new signed build |
 | **Buildings and streets** | Scanned brick, stone, render and roofs by place; set-in windows with rooms; kerbs, pavements and markings; interiors by what a building is |
 | **The player** | One continuous MakeHuman body, five builds, both sexes, all clothes cut from it, a face with ready-made choices and sliders. Everyone out of doors has the same body, police and army too |
-| **macOS app** | The best version: the joined map, about 60 fps at 1280 × 720 in Harlech and Welshpool on an M1 Pro |
-| **Switch** | Builds in CI. The joined map streamed from a server, other players, and the web game's photographs, all written and checked in a Mac copy held to a console's limits. None of it tried on a console |
-| **Windows** | Builds in Docker (`ports/desktop/windows/build.sh`), and CI starts it on Windows. Plays the joined map on a laptop with Intel graphics. Nothing packaged |
+| **macOS app** | The best version: the joined map, about 60 fps at 1280 × 720 in Harlech and Welshpool on an M1 Pro (Classic; ERYRI's held to 30 unless it's told otherwise) |
+| **Switch** | Plays on a console: the joined map from a server, other players, and the web game's photographs. Slow: about 24 fps in one spot, 100 seconds to start. The graphics chip is the limit. The latest cut, to well under half the triangles, hasn't been on a console yet (`ports/switch/README.md`) |
+| **Windows** | Builds in Docker (`ports/desktop/windows/build.sh`), and CI starts it on Windows. Plays the joined map on a laptop with Intel graphics, from a share or a server. One file to give to a friend (`ports/desktop/small.sh`) |
 | **Linux** | Builds in Docker (`ports/desktop/build.sh`). Nothing packaged |
 | **Xbox** | The browser version runs in Edge; a native build is only a plan (`ports/xbox/README.md`) |
 | **PC VR (Oculus Quest 2)** | Only a note of what it needs (`ports/openxr/README.md`) |
+| **A story** | Only written (`STORY_MODE.md`, the owner's own). None of it's built, and it isn't to be until they ask |
 
-Volumetric clouds are in the native games only (ERYRI, with a setting to turn them off); the browser keeps its own clouds.
+The web and native games are meant to have the same maps, vehicles, animals and stops. Two differences are known:
 
-`main` is protected by a ruleset: changes go through pull requests, and CI runs on each (the web game's types, tests
-and build; the pipeline's tests; the Switch `.nro`; the macOS app; the Windows game, built and started). Changes to docs alone don't run it. There are about
-2,470 web tests and 360 pipeline and bake tests.
+- Volumetric clouds are in the native games only (ERYRI, with a setting to turn them off). The browser keeps its own
+  clouds, by the owner's choice.
+- About 5,900 long blocks in Leicestershire are split into their houses in the browser and still whole natively. Changing
+  that natively takes a bake.
+
+`main` is protected by a ruleset: changes go through pull requests, and CI runs on each (the web game's types, tests and
+build; the pipeline's tests; the Switch `.nro`; the macOS app; the Windows game, built and started). Changes to docs
+alone don't run it. There are about 2,750 web tests and 370 pipeline and bake tests, and the native code has its own
+(`sh ports/core/test/run.sh`).
 
 ## How it is put together
 
@@ -51,7 +61,9 @@ src/                        the game. src/main.ts is the browser's; src/shared/p
   player/ air/ boats/       walking, falling, cars; aircraft; boats
   camera/ input/ ui/ game/  the camera; keys and pads; menus and maps; God Mode, the console, saved games
 scripts/                    body/ (makes the player's body), headless/ (checks in a real browser), region helpers
-ports/                      the bake, the C++ core, and a folder per platform (ports/README.md)
+  audio/ shared/            the sounds; what every version shares: port.ts, and playing together
+ports/                      the bake, the C++ core, a folder per platform, and the launcher (ports/README.md)
+server/                     the maps and the other players, for whoever's given a key; signing new builds (server/README.md)
 ```
 
 **The engine names no place.** Nothing in `src/` may mention a town: that belongs in `regions/<id>/`, and a test
@@ -135,10 +147,16 @@ and named residents.
   and holding each weapon.
 - Bailing out of boats, trains and buses hasn't been tried.
 
+**Playing together**
+- Trains and buses can be a few seconds apart between players. Planes, and the people inside shops, are each game's own.
+- The server forgets the world ten minutes after the last player leaves.
+- A hidden browser tab still stops, so its player stands still for the others.
+
 **The Switch**
-- Nothing since the counties went in has been measured on a console: frame rate, how long it takes to start, and the cost
-  of the rules and of bending the new body on its CPU. Its memory's been measured only in a Mac copy held to its limits
-  (2.3 GB in the middle of Leicester, of about 3.2).
+- Speed and loading, as above: 98 seconds, of which you and the sky are 21, the town 15, the railways 13 and the map 9.
+- Not confirmed on a console: that it's heard, that coming round after dying no longer stops it, flying, and going inside.
+- Going into a building stops the game for about 0.15 s in the Mac copy held to a console's limits.
+- Memory's been measured only in that copy (2.3 GB in the middle of Leicester, of about 3.2).
 
 **Older, small**
 - The car collides as one 1.2 m circle; its nose and tail can sink into walls.
@@ -150,21 +168,24 @@ and named residents.
 
 ## What to do next
 
-1. **Railways:** finish the lines added with no bake: Leicester's three, the Great Central's steam trains and
+The Switch is what's being worked on. The rest waits for the owner's word.
+
+1. **The Switch's speed:** run the latest build on a console and read its `graphics chip:` lines, then cut what's biggest.
+   The ground is likeliest (about 290,000 triangles still, in the view it's measured at), then how long it takes to start.
+2. **Railways:** finish the lines added with no bake: Leicester's three, the Great Central's steam trains and
    Shrewsbury's three (`regions/*/railways.json` says what runs; `node scripts/rail-lines.mjs <region> <world folder>`
    finds the way through the tracks and writes `lines.json`). What's left is under known problems. A steam engine has no
    sound of its own.
-2. **Rebuild time:** a Gogledd Cymru build with nothing changed takes an hour, 39 minutes of it levelling every tile
+3. **Rebuild time:** a Gogledd Cymru build with nothing changed takes an hour, 39 minutes of it levelling every tile
    across its roads again (`ports/INCREMENTAL.md`).
-3. **Bake Gogledd Cymru again** with today's code, and lay more roads over the joins, which can't be done without a
+4. **Bake Gogledd Cymru again** with today's code, and lay more roads over the joins, which can't be done without a
    build. Both take hours: only with the owner's yes to the time.
-4. **Rules by place.**
-5. **More sound** (`docs/superpowers/specs/2026-12-24-audio-design.md`): the effects are in, all made in code. Still to
+5. **Rules by place.**
+6. **More sound** (`docs/superpowers/specs/2026-12-24-audio-design.md`): the effects are in, all made in code. Still to
    come: recordings where those sound like toys. No music or car radio: the owner doesn't want them. Ask before voices.
-6. **The rest of Leicester:** the National Space Centre, the universities, the Golden Mile. The county cricket ground and
+7. **The rest of Leicester:** the National Space Centre, the universities, the Golden Mile. The county cricket ground and
    Saffron Lane's stadium are still plain blocks.
-7. **The town's frame rate** natively, with a crowd about.
-8. **The Switch on a console:** measure, then fix what that shows.
+8. **The town's frame rate** on the desktops, with a crowd about.
 
 The regions still to come are in the [roadmap](superpowers/specs/2026-12-15-regions-toolkit-roadmap.md).
 
@@ -174,13 +195,18 @@ The regions still to come are in the [roadmap](superpowers/specs/2026-12-15-regi
 - **Never merge a pull request, and don't suggest merging.** One branch and one pull request at a time, free of
   conflicts with `main`.
 - **No AI attribution** in commits, PR bodies or anywhere else. Commits use the existing global git identity.
+- **`[skip ci]` ends the message of a commit that only changes docs,** but never the newest commit of a push that has code in
+  it: nothing in that push would be checked. (Docs alone don't run CI on `main`, or in a pull request that's only docs. In
+  one with code in it too they do, without this.)
 - **Nothing installed on the host.** Docker for the pipeline; `npm ci` inside the project only.
 - **No secrets, personal details, addresses of machines or paths on them in the repo.**
 - **County-sized builds, bakes and deploys only when asked.**
 - **Scope:** build what was asked. Report neighbouring problems; do not fix them unasked.
 - **Test first.** Every behaviour change has a failing test before the code. Follow the existing test files for style.
 - **Don't run Prettier** over the code; keep the style that's there.
-- **The Switch port goes online** as the others do (since 2026-12-30; before that it was to stay offline).
+- **The Switch port goes online** as the others do (since 2026-12-30; before that it was to stay offline). It's to be made
+  fast enough at the console's ordinary speed, not overclocked.
+- **Builds are signed** with a key that's never in the repo or on a server (`server/README.md`).
 
 ## Practical notes
 

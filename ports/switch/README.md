@@ -4,8 +4,16 @@ A native build for a Switch running homebrew (the Homebrew Menu). It's the same 
 version, its rules run in QuickJS. See `ports/README.md`.
 
 **State, 2026-12-30:** it plays the whole joined map on a console, streamed from a [server](../../server/README.md), with
-everyone else who's on it and the web game's photographs and surface detail. **It's slow**: 18 to 21 frames a second stood in
-Harlech, 13 to 15 on the move, and about four minutes to start. The rules are most of a frame, not the drawing.
+everyone else who's on it and the web game's photographs and surface detail. All at the console's ordinary speed: nothing
+here needs it overclocked, and nothing's to.
+
+**It's slow:** about 24 frames a second in one spot on foot, drawn at 896 × 504, and about 100 seconds to start. That
+was 9 to 11 frames and nearly three minutes on the first run. The graphics chip is what limits it now, at 41 ms of a 41
+ms frame, and triangles cost it more than pixels do. The newest build sends it 0.63 million of them in the same view,
+not 1.5 million (counted in a Mac copy held to a console's limits), and hasn't been run on a console yet.
+
+**Not checked on a console:** whether you hear anything since the sound was given its own way out, coming round after dying
+(it used to stop for half a minute), flying, and going into buildings.
 
 Nintendo can ban a modded console that goes online from its own services. The game talks only to the server you give it,
 but the console's own software may not.
@@ -79,6 +87,9 @@ the desktop's code. With `-DARDUDWY_CONSOLE=ON` a Mac or Linux build keeps to th
   ground, the roads, the woods) is changed only between the two.
 - Its memory's shared out by the game itself (`ports/core/src/fastheap.h`): the console's own has one lock for every thread.
 - The nearest 40 people are walked and drawn, not 80: posing them is most of what the town costs a processor.
+- You're drawn with as many triangles as one of the crowd, not 150,000 (`ports/core/src/lighter.h`), and railways and
+  platforms only to 3 km.
+- Its sound goes straight to the console (`ports/sdl/audio.cpp`), not through SDL, which stuck for good once it was late.
 
 ## Controls
 
@@ -124,7 +135,11 @@ are the web game's (see `docs/controls.md`).
 
 **The log.** Everything the game prints goes to `sdmc:/switch/ardudwy/ardudwy.log`. Its first line gives the memory the game got and how it was launched. Applet mode (from the album) gives far too little memory, so launch it as a title: from a forwarder, or by holding R over a game.
 
-**Frame times.** The stats box top left shows frames a second, triangles, draw calls, and the CPU time of each part of the frame: the script's step, the town, the rest of the script, the world's draw calls, the movers and the HUD (the GPU's share is the frame time beyond them). The same line is written to the log every five seconds, and the log also breaks the town's step into people, traffic, combat, trains, the airfield, the rest and the instance upload. Every thirty seconds or so it says what the memory's gone on, too (a line that starts `memory:`).
+**Frame times.** The stats box top left shows frames a second, triangles, draw calls, and the CPU time of each part of the frame: the script's step, the town, the rest of the script, the world's draw calls, the movers and the HUD. The same line is written to the log every five seconds, and the log also breaks the town's step into people, traffic, combat, trains, the airfield, the rest and the instance upload. Every thirty seconds or so it says what the memory's gone on, too (a line that starts `memory:`).
+
+**What the graphics chip takes** is on the lines that start `graphics chip:`: milliseconds and thousands of triangles a frame for the ground, the roads, the buildings and so on, and the size it's drawn at (`ports/core/src/gputime.h`). When the chip's the slow one, the wait for it is counted in the processor's figures under the HUD.
+
+**Slow frames** are on lines that start `hitch:`, and the time each part of starting took on ones that start `start:`. The log of the time before is kept as `ardudwy-before.log`.
 
 **A live debugger.** Atmosphère has a GDB stub built in, and `debug.sh` runs devkitPro's GDB against it in Docker, so nothing is installed on your computer.
 

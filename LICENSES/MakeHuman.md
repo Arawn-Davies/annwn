@@ -3,7 +3,7 @@
 Three files are derived from [MakeHuman community assets](https://github.com/makehumancommunity/makehuman/tree/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data). The [asset licence](MakeHuman-CC0.md) is CC0 1.0 Universal.
 
 - `src/npc/portraits.json`: the head, neck and hand geometry and their baked vertex colours.
-- `src/npc/body.json`: the player's body from the jaw to the ankles, for both sexes and five builds, and how far each point moves with each joint. Written by `scripts/body/make_body.py`. The finger joints, and how far each point of a hand moves with them, are from the same base mesh's joint markers, added by `scripts/body/make_hands.py`.
+- `src/npc/body.json`: the player's body, and everyone else's, from the jaw to the ankles, for both sexes and five builds, and how far each point moves with each joint. Written by `scripts/body/make_body.py`. The finger joints, and how far each point of a hand moves with them, are from the same base mesh's joint markers, added by `scripts/body/make_hands.py`.
 - `src/npc/faces.json`: the ten ready-made faces for each sex and what the face sliders do, as how far each point of the head goes. Written by `scripts/body/make_faces.py` from the mixtures in `scripts/body/faces.json`.
 
 What they're made from:

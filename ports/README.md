@@ -1,12 +1,14 @@
 # Native ports
 
-The browser game in `src/` is the main version. The native ports run it where a browser can't, or
-better than one does: on the desktops (macOS and Windows; Linux builds in Docker), on a Switch (homebrew), and on an Xbox in Developer Mode later. They share as much as they can, so a fix
-lands everywhere and the versions can't drift apart. They play the whole game: the same people, traffic, trains, buses,
-cars, bikes, boats, aircraft, fighting, pubs, menus, God Mode, console, saves, weather, fog, disasters and sound.
+The browser game in `src/` is the main version. The native ports run it where a browser can't, or better than one does:
+on the desktops (macOS and Windows; Linux builds in Docker), on a Switch (homebrew), and on an Xbox in Developer Mode
+later. They share as much as they can, so a fix lands everywhere and the versions can't drift apart. They play the whole
+game: the same people, traffic, trains, buses, cars, bikes, boats, aircraft, fighting, pubs, menus, God Mode, console,
+saves, weather, fog, disasters and sound.
 
-**The desktop game goes further than the browser's in one way: it plays the maps as one.** Gogledd Cymru, Y Gororau and
-Leicestershire are drawn, walked, flown and mapped together (see [One map](#one-map)).
+Like the browser's, they play the maps as one: Gogledd Cymru, Y Gororau, Leicestershire and Avalon are drawn, walked, flown
+and mapped together (see [One map](#one-map)). They can have the maps beside them, or be sent them by a
+[server](../server/README.md) as they go.
 
 ## What's shared, and how
 
@@ -27,8 +29,10 @@ Wherever the port needed something that lived inline in `main.ts`, it moved into
 both versions use (the traffic, the trains, the airport, the menus, God Mode, the console, the bus
 service, the disasters, the explosions, the map markers, saving, the fog, the sound). The rules are
 tested once, by the web game's tests (`npm test`). Adding a rule to a port means exporting it through
-`src/shared/port.ts`, not rewriting it in C++. C++ only does what JavaScript can't do there: the GPU,
-the files, the controller and mixing the sound.
+`src/shared/port.ts`, not rewriting it in C++. C++ does what JavaScript can't do there (the GPU,
+the files, the controller, mixing the sound) and a few sums that are too slow in QuickJS, which has no JIT: walking and
+posing the people near you (`people.*`, `throng.*`), going over everything that moves (`moverwalk.*`), and cutting clothes
+(`tailor.*`). Those are held to the TypeScript's answers by tests.
 
 OpenGL ES 3.0 runs on all of them: the Switch (Mesa), Linux and macOS desktops, and the Xbox and
 Windows through ANGLE (ES on Direct3D).
@@ -44,14 +48,20 @@ ports/
   core/src/          app.* (the game loop, the HUD), pack.* (the baked world, streamed on a thread),
                      render.* (the shader, LODs), geometry.*, body.* (the player's skin, bent by its joints),
                      looks.* (what surfaces are made of), script.* (the QuickJS host), map.*,
-                     postfx.* (what you've taken does to the view), splash.*, text.*
+                     postfx.* (what you've taken does to the view), splash.*, text.*,
+                     mapfiles.* and net.* (the map from a server), together.* (the others who're on it),
+                     clouds.* and plants.* (ERYRI's clouds, trees and bushes), blocks.* (only the ground in view),
+                     apart.* (the rules on a core of their own), lighter.*, fastheap.*, gputime.h (for a console)
   core/js/           the bundle's Vite config, the bake, the capture, the sound renderer
+  core/test/         the C++'s own tests: sh ports/core/test/run.sh
   core/third_party/  nlohmann/json, the glad GLES 3.0 loader (generated)
   sdl/               main.cpp (the shell: window, controller, the Switch's keyboard), audio.* (the mixer)
   desktop/           the desktops: native.sh builds on the machine (macOS, Windows, Linux), package.sh adds
                      the world and zips it; build.sh is the Linux build and screenshots, in Docker;
                      windows/build.sh is the Windows build, in Docker too
   switch/            the .nro, with devkitPro's toolchain in Docker; the debugger and the sampler
+  launcher/          the small program that fetches the latest build, checks it's signed and starts it, for the Switch,
+                     Windows and the Mac (server/README.md)
   xbox/              the plan for a UWP build in Developer Mode
   openxr/            what PC VR on an Oculus Quest 2 would need: a note, nothing started
 ```
@@ -63,7 +73,8 @@ with its folder and how far it's moved, in metres (always whole sectors of 4096)
 
 ```json
 [{"region": "y-gororau", "dir": "../world-y-gororau/", "x": 0, "z": 0, "backdrop": false},
- {"region": "leicestershire", "dir": "../world-leicestershire/", "x": 131072, "z": 8192}]
+ {"region": "leicestershire", "dir": "../world-leicestershire/", "x": 131072, "z": 8192},
+ {"region": "avalon", "dir": "../world-avalon/", "x": 131072, "z": 45056, "island": true}]
 ```
 
 - Each world is baked on its own (`ports/bake.sh --region <id>`), and they're streamed together by where you are.
@@ -80,9 +91,11 @@ with its folder and how far it's moved, in metres (always whole sectors of 4096)
 
 ## Things that move and bend
 
-The rules send the C++ side each moving shape once, and then only where its parts are. The player's body and clothes are
-one skinned shape: each point comes with up to four joints and how much it follows each, and every frame only the 20
-joints' matrices are sent. `core/src/body.cpp` bends it on the CPU and refills its mesh.
+The rules send the C++ side each moving shape once, and then only where its parts are. Everybody near you is worked out
+in C++ from who they are and how far along their stride they've got: each look's shapes are on the graphics card once,
+and a person's a place, a pose and four colours (`core/src/throng.h`). The player's body and clothes are one skinned
+shape: each point comes with up to four joints and how much it follows each, and every frame only the 20 joints'
+matrices are sent. `core/src/body.cpp` bends it on the CPU and refills its mesh.
 
 ## Building
 
@@ -155,7 +168,8 @@ ports/desktop/package.sh SHARE_DIR    # captures the scenery afresh, bakes, and 
   one program, and `ports/desktop/small.sh` makes a small Mac app for any Mac; [the server](../server/README.md) puts a
   friend's key in each. The maps then come from there as they're needed (`core/src/mapfiles.h`). A game with its own maps
   joins the others with a `server.txt` beside it (address, then key); `--server FILE` plays the server's maps instead.
-- **CI** builds the macOS app on every push (the `desktop` job), without the world.
+- **CI** builds the macOS app, the Windows game and the Switch's `.nro` on every pull request, without the world, and starts
+  the Windows one on Windows. Changes to docs alone don't run it.
 
 ### The Switch and the Linux check (Docker)
 
@@ -187,8 +201,11 @@ of is in [its README](switch/README.md)):
   loader thread from the same vertices with the skirts kept, so tiles at different detail show no
   gaps.
 - **Trees:** past 300 m they're an eight-triangle stand-in built from the tree's own canopy.
+- **Ground:** the big pieces are cut into blocks, and only those in view and not lost in fog are sent
+  (`core/src/blocks.h`).
 - **Fog:** whatever it hides entirely isn't drawn.
-- **Moving things:** anything too far off to see is left out before it reaches the renderer.
+- **Moving things:** anything too far off to see is left out before it reaches the renderer, and so are the copies of a
+  thing (parked cars, bins, lamps) that aren't in view.
 - **People:** only the nearest 80 (40 on the Switch) are stepped, drawn and walked round.
 - **Whole-map jobs** (the traffic's roads, the walkers' paths, the lamps) are done a little a frame as squares of the
   map come and go, never all at once.

@@ -8,6 +8,7 @@ attribution. Downloads are cached in `data/cache/` (git-ignored) and checked aga
 | `gogledd-cymru` | Welsh Government 1 m LiDAR, with the Environment Agency's over the border by Chester | OS Terrain 50 | OpenStreetMap |
 | `y-gororau` | both: Wales's in Powys, the Environment Agency's in England | OS Terrain 50 | OpenStreetMap |
 | `leicestershire` | Environment Agency 1 m LiDAR | OS Terrain 50 | OpenStreetMap, with some OS OpenMap Local footprints |
+| `avalon` | made up | made up | made up |
 
 ## Wales 1 m LiDAR
 
@@ -94,9 +95,10 @@ from them: what was taken and how is in [LICENSES/OS-OpenMap-Local.md](../LICENS
 
 - Scanned and photographed surfaces: ambientCG and Poly Haven, CC0. Each is credited in
   [public/textures/README.md](../public/textures/README.md).
-- The player's body, head and hands: MakeHuman's HM08 mesh, CC0. See [LICENSES/MakeHuman.md](../LICENSES/MakeHuman.md).
+- Everyone's body, head and hands: MakeHuman's HM08 mesh, CC0. See [LICENSES/MakeHuman.md](../LICENSES/MakeHuman.md).
 - The skin of the hands (nails, folds, palm lines): Godot XR Tools' hands, CC0. See [LICENSES/godot-xr-hands.md](../LICENSES/godot-xr-hands.md).
 - Harlech castle's plan: published measurements and public-domain plans. See [castle-reference.md](castle-reference.md).
+- The packets and tins in the shops (`public/goods.jpg`): made up, drawn by `scripts/goods.ts`.
 
 - Avalon Island (`regions/avalon`): made up. Its ground, roads, houses, fields and railway are worked out by
   `pipeline/ardudwy_pipeline/island.py` (`python -m ardudwy_pipeline.island` writes its snapshots again after a change),

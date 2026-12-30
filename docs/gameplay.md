@@ -4,20 +4,25 @@ Everything the game does, by subject. The keys and buttons are in [controls.md](
 
 ## The world
 
-Three maps, all from real ground, roads and buildings:
+Three maps from real ground, roads and buildings, and one that's made up:
 
 - **Gogledd Cymru:** the six counties of North Wales. Harlech and the Ardudwy coast are where a new game starts and
   where most of the hand work is; round them are Eryri, Llŷn, Ynys Môn and Caergybi, the north coast by Conwy and
   Llandudno, Dyffryn Clwyd, Wrecsam and the Dee.
 - **Y Gororau (the Marches):** Powys round Newtown and Welshpool, Shropshire to Shrewsbury and Oswestry, Chester and
   the Wirral.
-- **Leicestershire:** Leicester, Loughborough, Hinckley, Melton Mowbray, Market Harborough and the country between.
+- **Leicestershire:** Leicester, Loughborough, Hinckley, Melton Mowbray, Market Harborough and the country between. The
+  Clock Tower, the cathedral, the market and the two stadiums are models of their own, and you can drive down into the
+  underpass at St Nicholas Circle.
+- **Avalon:** a made-up island about 15 km long and 10 across, south of Leicestershire over a channel. It has mountains,
+  lakes, farmland and beaches, five towns and ten villages, an airfield, and a railway to eight stations.
 
-**They are one map,** in the browser and the native game. Leicestershire stands just east of Shrewsbury, not at its true
+**They are one map,** on everything the game runs on. Leicestershire stands just east of Shrewsbury, not at its true
 distance, and the A5 runs across a short stretch of ordinary country between them. You can drive, walk or fly from
-Harlech to Leicester without a break (see [Going to Leicestershire](#going-to-leicestershire)). Trains run on the
-Cambrian coast line and on the main line of each county joined to it (Leicester's is one); the other railways have their
-tracks, stations and platforms, but no trains yet. You can walk, ride and drive under every bridge that has the room.
+Harlech to Leicester without a break (see [Going to Leicestershire](#going-to-leicestershire)).
+[Trains](#trains-and-coaches) run on the Cambrian Coast line, on the lines through Leicester and Shrewsbury, on the
+Great Central and on Avalon's; the other railways have their tracks, stations and platforms, but no trains. You can
+walk, ride and drive under every bridge that has the room.
 
 Harlech, its castle, the reservoir and the Ardudwy towns have content of their own: named pubs, Dewi, dialogue, the
 castle's real plan, Llanbedr's traffic. Elsewhere it's what the map gives: streets, buildings, people, traffic, and
@@ -66,11 +71,12 @@ from OpenStreetMap. The hills beyond come from OS Terrain 50.
   into the walls. On the plainest graphics setting they're flat colours.
 - **Streets.** Kerbs and pavements where it's built up, white lines on the bigger roads, and double yellow lines in the
   middle of towns.
-- **Going in.** Most buildings have a front door facing the nearest road: E goes in. Inside is a room the
-  shape of the building, fitted out for what it is: a counter and aisles in a shop, a bar in a pub, pews
-  in a chapel, a reception and couches in a surgery, tables in a school, a table and sofa in a house. Taller houses
-  have stairs to each floor. You can see into buildings through their windows; the glass is clear up close and darkens
-  with distance.
+- **Going in.** Most buildings have a front door facing the nearest road: E goes in. Inside is a room the shape of the
+  building, fitted out for what it is: a counter and aisles in a shop, a bar in a pub, pews in a chapel, a reception and
+  couches in a surgery, tables in a school, a table and sofa in a house. Taller houses have stairs to each floor. By day
+  a room is lit through its windows, and after dark by its own lamps. In ERYRI you walk round the shelves, counters and
+  tables of a shop, and there are goods on the shelves. You can see into buildings through their windows; the glass is
+  clear up close and darkens with distance.
 - **Real businesses.** Every bank, shop, garage, car dealer, café, takeaway and pub that OpenStreetMap has in a building
   you can go into is in that building, under its own name: about 21,000 of them. Each kind has its own insides, a sign
   over the door, and its own colour on the map and in the map's key.
@@ -82,8 +88,8 @@ from OpenStreetMap. The hills beyond come from OS Terrain 50.
 
 - **The clock.** Time passes at a minute every two seconds, so a day lasts 48 minutes. A new game
   starts on today's date.
-- **Weather.** It turns between clear, cloudy, rain and fog. Let go of God Mode's fixed weather and
-  it turns again within a few minutes.
+- **Weather.** It turns between clear, cloudy, rain and fog. Rain can become a thunderstorm, and from December to
+  February it's sometimes snow. Let go of God Mode's fixed weather and it turns again within a few minutes.
 - **Haze and fog.** Light dies away with distance as it does in real air: you can see about 30 km on
   a clear day, 16 km when it's cloudy, 7 km in rain and 800 m in fog. The air thins with height, so
   on a clear day the far hills go blue-grey, and a fog lies in the valleys and over the bay with the
@@ -111,9 +117,11 @@ Full), skin, face, eyes, hair, and what you wear from hat to shoes, in any colou
 
 - **Your body is one piece.** Neck, shoulders, elbows, hips and knees bend as one surface, and every garment is cut
   from the body that's wearing it, so clothes fit all five builds and move with you.
+- **Your face.** Ten ready-made faces for a man and ten for a woman, and a page of sliders for each part of it, 45 in all.
 - **Skirts and dresses** hang from the hips and follow your stride.
 - **Weather.** Outerwear left on Automatic puts a coat on when it rains.
-- People in the street still have the older, simpler figure.
+- **Everyone else out of doors** has the same body as you, and clothes cut the same way: people in the street, dealers, the
+  police, the army and the air force.
 
 ## Getting about
 
@@ -234,6 +242,10 @@ and you walk up the slope at either end to stand on them.
   where you get off by the kerb. J at a stop shows its times.
 - **Riding.** At a station, E (Y on a controller) boards a standing train from anywhere along either
   carriage (£20, or free if you're broke), and you get off at the next stop. Don't stand on the line.
+- **The other lines.** Through Leicester: the Midland Main Line, the stopping trains to Loughborough and the Birmingham
+  line, every two hours each way by the game's clock. Through Shrewsbury: the same on the Marches line, the line to
+  Chester and the Cambrian Line to Newtown and Caersws. Steam trains run on the Great Central, between Loughborough
+  Central and Leicester North. Avalon has a line of its own.
 - **Skipping the ride.** On a train or a bus, G (X on a controller) pays £100 to be at the next stop
   now. The train or bus goes on without you.
 
@@ -296,8 +308,8 @@ W A S D; let go and you come down. It never runs out, and wearing it, Space catc
 ### Going to Leicestershire
 
 - Drive or fly east. It's on the same map, past Shrewsbury on the A5.
-- Or go straight there: `tp leics` and `tp harlech` in the console, or a double-click on the big map. Somewhere far off,
-  its map loads first, which takes a few seconds.
+- Or go straight there: `/tp leics`, `/tp avalon` and `/tp harlech` in the console, or a double-click on the big map.
+  Somewhere far off, its map loads first, which takes a few seconds.
 - Your money, health, weapons and clothes are the same everywhere. A game saved in Leicestershire when it was a map of
   its own opens at the same spot on this one.
 - (Before 2026-12-25 the browser had separate maps, with a flight over the clouds between them. A Switch
@@ -542,21 +554,25 @@ quick actions come first, at the top: the spawns, every weapon, five of everythi
   weather and the time of day.
 - **What it can hand you.** Every weapon, five of every substance (or five of one you choose), full
   health, £1,000, a repaired car, and teleporting to any town, station or pub.
-- **Spawning.** A car, a bicycle, any of the five aircraft, or the jetpack.
+- **Spawning.** A car, a bicycle, a BMX, any of the aircraft, the helibike or the jetpack. `/spawn` in the console has the
+  rest.
 
 The chat (T, or `/` to start a command) does much of the same from the keyboard. See
-[controls.md](controls.md#the-command-console).
+[controls.md](controls.md#chat-and-commands).
 
 ## Graphics
 
-The pause menu's Video Settings have five presets: ultra low, low, medium, high and ultra.
+There are two renderers, Classic and **ERYRI**, under Video Settings. ERYRI has finer ground, trees and grass, and is slower
+([eryri.md](eryri.md)). The desktop game starts on ERYRI, held to 30 frames a second unless you say otherwise; the web game
+and the Switch start on Classic.
 
-- **ERYRI.** An experimental second renderer with finer ground, trees and grass, slower than the Classic one
-  ([eryri.md](eryri.md)).
+The web game's settings have five presets as well: ultra low, low, medium, high and ultra. The desktop game's are fewer:
+the renderer, its frame rate limit, grass, clouds and texture quality, how far things are drawn, and adaptive resolution.
+
 - **What things are made of.** In both renderers platforms have paving, edges and white lines, the track has
   sleepers, chairs and ballast, and walls, fences and hedges are stone, timber and leaf. In ERYRI trees and bushes
   have leaves and bark as well; Classic's keep their simple shapes.
-- **Every setting on its own.** Render resolution, render distance, shadows, anti-aliasing, the
+- **Every setting on its own** (the web game). Render resolution, render distance, shadows, anti-aliasing, the
   night glow, sky lighting, how many buildings show their rooms, surfaces (plain, made-up detail or
   photographed) and tree detail.
 - **Presets.** Change any setting and the preset becomes custom; all settings are kept.
@@ -588,8 +604,8 @@ for now.
 New Game offers two ways to play:
 
 - **Creative:** starts in Gogledd Cymru or Leicestershire with God Mode on: infinite health, money and ammunition,
-  fast, indestructible vehicles and endless nitrous.
-- **Survival:** starts in Leicestershire with God Mode off and £100.
+  fast, indestructible vehicles and endless nitrous. Avalon's on the list too, where you have it.
+- **Survival:** starts in Leicestershire with God Mode off and £100 (on Avalon, if that's the only one of the two you have).
 
 The game saves itself every couple of seconds, so closing it puts you back where you were. Save Game keeps a copy that
 the autosave won't touch, and Load Game goes back to one. A save covers every region. The browser keeps saves in its own

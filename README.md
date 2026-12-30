@@ -3,22 +3,23 @@
 # Annwn
 
 **An open-world sandbox game set in real places: all of North Wales, the Marches and Leicestershire. Play it in
-your browser, or as a native app on a Mac or a homebrew Switch.**
+your browser, as an app on Windows or a Mac, or on a homebrew Switch, by yourself or with friends on any of them.**
 
 About 16,700 square kilometres of 1 m LiDAR ground, with the roads, buildings, walls, railways, woods and water where
 OpenStreetMap has them: some 1.5 million buildings. It began as Harlech and the Ardudwy coast, and that's still the
 part made with most care: the castle to its real plan, the late-running Cambrian Coast line, Llanbedr airfield. From
-there it runs to Ynys Môn, Wrexham and Chester, down through Powys to Welshpool and Shrewsbury, and along the A5 to
-Leicester. Drive it, fly it, take the train or a boat, or just wander about.
+there it runs to Ynys Môn, Wrexham and Chester, down through Powys to Welshpool and Shrewsbury, along the A5 to
+Leicester, and over the water to Avalon, an island we made up. Drive it, fly it, take the train or a boat, or just
+wander about.
 
-![Harlech castle over the rooftops, with Tremadog Bay behind](docs/screenshots/hero.jpg)
+![Harlech castle, with the dunes and Tremadog Bay behind](docs/screenshots/hero.jpg)
 
 | | |
 |---|---|
-| ![A street in Harlech, with the player and their car](docs/screenshots/street.jpg) | ![The Clock Tower in the middle of Leicester](docs/screenshots/leicester.jpg) |
-| ![Driving below Harlech, beside the railway](docs/screenshots/driving.jpg) | ![A light aircraft over Llanbedr, the hills behind](docs/screenshots/flying.jpg) |
-| ![Airliners, a jump jet and a light aircraft on the apron at Llanbedr airfield](docs/screenshots/airfield.jpg) | ![The same street after dark, its windows and lamps lit](docs/screenshots/night.jpg) |
-| ![The map of Harlech, with its streets, pubs and paths named](docs/screenshots/map.jpg) | ![The game menu](docs/screenshots/menu.jpg) |
+| ![Stryd Fawr in Harlech, with the player and a passer-by](docs/screenshots/street.jpg) | ![The Clock Tower in the middle of Leicester](docs/screenshots/leicester.jpg) |
+| ![Driving along the A496 below Harlech](docs/screenshots/driving.jpg) | ![A light aircraft over Llanbedr, with its instruments and the hills ahead](docs/screenshots/flying.jpg) |
+| ![Airliners, a jump jet, an army helicopter and light aircraft on the apron at Llanbedr airfield](docs/screenshots/airfield.jpg) | ![The same street after dark, its windows and lamps lit](docs/screenshots/night.jpg) |
+| ![The map of Harlech, with its streets and pubs named and its shops marked](docs/screenshots/map.jpg) | ![The game menu](docs/screenshots/menu.jpg) |
 
 *Taken in the native Mac game with [ERYRI](docs/eryri.md) switched on.*
 
@@ -32,23 +33,28 @@ Leicester. Drive it, fly it, take the train or a boat, or just wander about.
   | Y Gororau (the Marches) | Powys round Newtown and Welshpool, Shropshire to Shrewsbury, Chester and the Wirral | 4,200 km² |
   | Leicestershire | Leicester and its county | 3,400 km² |
 
-  They're **one map**, in the browser and the native game alike, side by side and joined by the A5. Trains run on the
-  Cambrian coast line alone.
+  They're **one map** on everything it runs on, side by side and joined by the A5. South of Leicestershire, across a
+  channel, is **Avalon**: 15 km of made-up mountains, lakes, farmland and beaches, with five towns and an airfield.
+- **Trains on their real lines.** The Cambrian Coast line, late as ever; the lines through Leicester and Shrewsbury;
+  and steam on the Great Central.
 - **Buildings as they are there.** Brick, stone, render, slate and tile by place and age, from real scans; windows set
   into the walls with rooms behind them; kerbs, pavements and road markings. Go in: a surgery has a reception and
-  couches, a school has classrooms, a shop has aisles.
+  couches, a school has classrooms, a shop has aisles. The 21,000 shops, banks, garages and pubs that are mapped are each
+  in their own building.
 - **You.** One continuous body with a wardrobe to match: men and women, five builds, and every top, coat, skirt and
-  pair of trousers cut from the body that wears it.
+  pair of trousers cut from the body that wears it. Ten faces for each to start from, and 45 sliders to make one your own.
+- **Together.** Friends on the same [server](server/README.md) are in one world, whatever each is playing on: the same
+  people, police, weather and wreckage.
 - **Drive, ride, sail and fly.** Cars, bicycles, motorbikes, buses, trains you sit inside, boats, light aircraft,
   airliners, a fighter, a jump jet, a military helicopter, a helibike and a jetpack. Bail out of any of them at any speed.
-- **A living town.** 1,400 people on the streets, traffic that follows the rush hour, pubs with regulars, people
-  indoors to talk to, sheep in the fields.
-- **Trouble.** Weapons from a pistol to a frozen leek, a wanted level and the Heddlu, cars to take, and things to buy
-  that you probably shouldn't.
+- **A living town.** 1,400 people on the streets, each as detailed as you are, traffic that follows the rush hour, pubs
+  with regulars, people indoors to talk to, sheep in the fields.
+- **Trouble.** Weapons from a frozen leek to a nuclear launcher, a wanted level that ends with the army, cars and
+  police cars to take, shops to rob, and things to buy that you probably shouldn't.
 - **Sound.** Engines that rev and change gear, traffic, trains, the wind and the sea, birds, footsteps and gunshots, each
   from where it is.
 - **Weather, day and night.** Haze and fog that lie as real ones do (in the valleys and over the bay, the hilltops
-  standing clear), and the moon's real phase.
+  standing clear), rain, thunder, snow in winter, and the moon's real phase.
 - **Creative or Survival.** Start with everything or with £100; God Mode and a command console (`` ` ``) bend the rules.
 - **In English or Welsh.** Switch the interface to Cymraeg under Options.
 - **Keyboard and mouse, a controller, or a touch screen.** It also runs in Edge on an Xbox, and in Safari or Chrome on
@@ -60,12 +66,15 @@ Leicester. Drive it, fly it, take the train or a boat, or just wander about.
 |---|---|
 | Browser | the whole joined map |
 | macOS app | the whole joined map, and the fastest way to play |
-| Switch (homebrew) | the same game code and the same map, streamed from a server, with the others who're on it; not yet tried on a console as it is now ([details](ports/switch/README.md)) |
-| Windows | the native game, with the whole joined map; built in Docker and started on Windows by CI. Nothing is packaged to download yet ([build it](docs/building.md#the-native-game-on-windows)) |
+| Windows | the same native game ([build it](docs/building.md#the-native-game-on-windows)) |
+| Switch (homebrew) | the same map, streamed from a server. Slow so far: about 24 frames a second on foot, and 100 seconds to start ([details](ports/switch/README.md)) |
 | Linux | the native code builds in Docker; nothing is packaged |
 
-**For a friend:** with a [server of your own](server/README.md), they get one file for Windows or a small Mac app, the map
-comes as they go, and you're in each other's world.
+There's nothing here to download and play: the maps are too big to put up. Build them yourself, or be sent a copy by
+someone with a server.
+
+**For a friend:** with a [server of your own](server/README.md), they get one file for Windows, a small Mac app or one for
+the Switch, the map comes as they go, and you're in each other's world. A launcher for each fetches new versions by itself.
 
 ## Play it
 
@@ -99,7 +108,8 @@ for Windows, macOS and Linux are in [docs/building.md](docs/building.md).
 | Map | M | D-pad up |
 | Walk or fly the free camera | F | View |
 | Pause menu | Esc | Menu |
-| Chat and commands | T, `` ` `` or / | |
+| Chat and commands | T, `` ` `` or / | LB held, then D-pad up |
+| Who's on the server | Tab, held | LB and D-pad down, held |
 
 Every control, for each vehicle, is in [docs/controls.md](docs/controls.md) and in the pause menu.
 
@@ -109,11 +119,13 @@ Every control, for each vehicle, is in [docs/controls.md](docs/controls.md) and 
 - [Controls](docs/controls.md): every key and button, and the console's commands.
 - [Building and running](docs/building.md): setup on each platform and the data pipeline.
 - [Data sources](docs/data-sources.md): where every piece of the world comes from.
-- [Native ports](ports/README.md): the desktop app and the Switch, and how they share the web game's code.
-- [The server](server/README.md): the map for friends who don't have it, and playing together.
+- [Native ports](ports/README.md): the desktop game and the Switch, and how they share the web game's code.
+- [The server](server/README.md): the map for friends who don't have it, playing together, and the launcher.
+- [ERYRI](docs/eryri.md): the second renderer, which the desktop game starts on.
 - [Incremental builds](ports/INCREMENTAL.md): what gets rebuilt when something changes.
 - [Handoff](docs/handoff.md): where the project stands, how it's put together, and what's next.
 - [Roadmap](docs/superpowers/specs/2026-12-15-regions-toolkit-roadmap.md): the regions, done and to come.
+- [Both Ways](STORY_MODE.md): a story for the map, written but not built.
 
 ```sh
 npm test                                                  # the game's tests
@@ -132,7 +144,7 @@ The code is MIT licensed (see [LICENSE](LICENSE)). The data keeps its own licenc
   snapshots in `regions/*/osm/` and the roads, buildings, water and vegetation generated from them are
   ODbL data.
 - Photographed surfaces are CC0, from ambientCG and Poly Haven (see `public/textures/README.md`).
-- The player's body, head and hands are derived from MakeHuman's CC0 mesh (see `LICENSES/MakeHuman.md`), and the
+- Everyone's body, head and hands are derived from MakeHuman's CC0 mesh (see `LICENSES/MakeHuman.md`), and the
   hands' skin from Godot XR Tools' CC0 hands (see `LICENSES/godot-xr-hands.md`).
 
 Sources, licences and checksums for every dataset are in each region's `sources.toml`. A few of the

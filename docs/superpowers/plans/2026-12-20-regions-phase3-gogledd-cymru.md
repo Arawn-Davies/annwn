@@ -1,6 +1,6 @@
 # Phase 3: Gogledd Cymru, implementation plan
 
-> **Status, 2026-12-25:** The land is done: all six counties (#39, #40). Most towns' own life, landmarks and railways aren't.
+> **Status, 2026-12-30:** The land is done: all six counties (#39, #40). Most towns' own life, landmarks and railways aren't.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan
 > task-by-task.

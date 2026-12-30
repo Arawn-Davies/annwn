@@ -1,24 +1,25 @@
 # Roadmap: a region toolkit, Gogledd Cymru, then Leicestershire
 
-First written 2026-12-15 as a plan; brought up to date 2026-12-25. Each phase has its own design and plan. This document
+First written 2026-12-15 as a plan; brought up to date 2026-12-30. Each phase has its own design and plan. This document
 fixes the direction, the order and the open decisions.
 
-## Where it stands (2026-12-25)
+## Where it stands (2026-12-30)
 
 | Phase | State |
 |---|---|
 | 1. The toolkit | **Done.** The engine names no place (a test enforces it), and the starter kit makes a playable region from national data |
-| 2. A map the size of a county | **Done** on the web and the desktop: sectors, a far level, camera-relative drawing. **Not measured on a Switch** |
+| 2. A map the size of a county | **Done** on the web and the desktop: sectors, a far level, camera-relative drawing. It runs on a Switch, streamed from a server, at about 24 frames a second on foot in one spot: **not fast enough yet** |
 | 3. Gogledd Cymru | **The land is done:** all six counties, 139,025 tiles. **Not done:** most towns' own life, most landmarks, and most railways beyond the Cambrian Coast line |
-| 4. Leicestershire | **The land is done,** with the Clock Tower and the city's house styles. **Not done:** its other landmarks, its railways' services and its buses |
-| One map (added 2026-12-24) | **Done on the desktop:** Y Gororau (Powys, Shropshire, Chester) built, and Leicestershire joined on by the A5. **Not done:** the web, the Switch, and rules by place |
+| 4. Leicestershire | **The land is done,** with the Clock Tower and the city's house styles. Since then the cathedral, the market, the two stadiums, an underpass, and trains on its three main lines and the Great Central, all without another build. **Not done:** the National Space Centre, the universities, the Golden Mile, its smaller towns' landmarks |
+| One map (added 2026-12-24) | **Done everywhere:** Y Gororau (Powys, Shropshire, Chester) built, and Leicestershire joined on by the A5. People's talk and how houses are built go by where you are. **Not done:** the other roads over the join, and the screen's Welsh by place |
+| Avalon (added 2026-12-28) | **Done:** a made-up island south of Leicestershire, its files worked out by code. It's meant to be the whole of a small offline game |
 | 5. More places | Glasgow and the lower Clyde later (below) |
 
 What's next, in order, is in [the handoff](../../handoff.md#what-to-do-next).
 
-**Two things changed from the plan below.** Leicestershire was to be a separate map reached only by air. That's still how
-the browser does it, but the owner chose one whole map instead (`2026-12-24-one-map-design.md`), and the desktop game has
-it. And `world.toml` became each region's `region.toml`.
+**Two things changed from the plan below.** Leicestershire was to be a separate map reached only by air. The owner chose
+one whole map instead (`2026-12-24-one-map-design.md`), and every version has it now. And `world.toml` became each
+region's `region.toml`.
 
 ## Why
 
@@ -177,7 +178,7 @@ North Wales' land and life. This phase is the first end goal, before Leicestersh
 
 ### Phase 4: Leicester and Leicestershire, reached by air
 
-(On the desktop, since 2026-12-24, reached by road as well: see the top of this document.)
+(Since 2026-12-25 it's on the same map, reached by road: see the top of this document. What's below is the plan as it was.)
 
 A second region, `regions/leicestershire`, with no land joining it to Wales.
 
