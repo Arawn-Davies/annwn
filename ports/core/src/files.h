@@ -28,6 +28,25 @@ inline int removeFile(const std::string& utf8) { return std::remove(utf8.c_str()
 inline int renameFile(const std::string& from, const std::string& to) { return std::rename(from.c_str(), to.c_str()); }
 #endif
 
+/** All of a file, in one go: false, and nothing, if it can't be read. (By a stream it's 1 KB at a time on the Switch, each
+ * a question to its card: a 256 KB piece of the map was 256 of them.) */
+inline bool wholeFile(const std::string& utf8, std::string& out) {
+  out.clear();
+  std::FILE* f = openFile(utf8, "rb");
+  if (!f) return false;
+  std::setvbuf(f, nullptr, _IONBF, 0);
+  long size = -1;
+  if (std::fseek(f, 0, SEEK_END) == 0) size = std::ftell(f);
+  bool good = size >= 0 && std::fseek(f, 0, SEEK_SET) == 0;
+  if (good && size > 0) {
+    out.resize(size_t(size));
+    good = std::fread(&out[0], 1, out.size(), f) == out.size();
+  }
+  std::fclose(f);
+  if (!good) out.clear();
+  return good;
+}
+
 #ifdef __SWITCH__
 // (the card's paths start "sdmc:/", which std::filesystem takes for a folder's name)
 inline bool fileThere(const std::string& path) {

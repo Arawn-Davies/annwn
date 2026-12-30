@@ -186,11 +186,8 @@ struct Store {
   // --- (and these without it) ---
   /** A piece off the disk: none if it's not there, or not as it was written. */
   Bytes fromDisk(const std::string& key, const File& f, uint64_t k) {
-    std::ifstream in(filePath(pathOf(key)), std::ios::binary);
-    std::stringstream ss;
-    ss << in.rdbuf();
-    const std::string raw = ss.str();
-    if (raw.size() < 5) return nullptr;
+    std::string raw;
+    if (!wholeFile(pathOf(key), raw) || raw.size() < 5) return nullptr;
     uint32_t sum = 0;
     std::memcpy(&sum, &raw[raw.size() - 4], 4);
     if (uint32_t(crc32(0, reinterpret_cast<const Bytef*>(raw.data()), uInt(raw.size() - 4))) != sum) return nullptr;
@@ -547,10 +544,9 @@ bool mapfiles::there(const std::string& path) {
 std::string mapfiles::read(const std::string& path) {
   if (own(path)) return onefile::read(path.substr(5));
   if (!remote(path)) {
-    std::ifstream f(filePath(path), std::ios::binary);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
+    std::string all;
+    wholeFile(path, all);
+    return all;
   }
   const auto s = store();
   if (!s) return "";
