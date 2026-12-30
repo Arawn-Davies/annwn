@@ -1,7 +1,7 @@
 # Annwn's server (README.md): Node alone, nothing installed
 FROM node:26-slim
 WORKDIR /srv
-COPY annwn.ts onefile.ts together.ts zip.ts ./
+COPY annwn.ts onefile.ts release.ts together.ts zip.ts ./
 ENV ANNWN_MAPS=/maps ANNWN_DATA=/data ANNWN_GAME=/game ANNWN_WEB=/web PORT=8080
 USER node
 EXPOSE 8080

@@ -1,7 +1,11 @@
 #include "net.h"
 
+#include <atomic>
 #include <map>
 #include <mutex>
+
+static std::atomic<bool> stopped{false};
+void net::stop(bool on) { stopped = on; }
 
 #if defined(_WIN32) || defined(ARDUDWY_CURL)
 // Your key goes in a header, never in the address: addresses are kept in logs.
@@ -53,6 +57,7 @@ HINTERNET server(const std::wstring& host, INTERNET_PORT port) {
 
 net::Reply ask(const wchar_t* method, const std::string& url, const std::string& headers, const std::string& body) {
   net::Reply r;
+  if (stopped) return r.error = "it was given up", r;
   const std::wstring u = wide(url);
   URL_COMPONENTS c{};
   c.dwStructSize = sizeof c;
@@ -107,6 +112,7 @@ std::string why(CURLcode e) {
     case CURLE_COULDNT_RESOLVE_HOST: return "its name isn't known (are you online?)";
     case CURLE_COULDNT_CONNECT: return "nothing answers there";
     case CURLE_OPERATION_TIMEDOUT: return "it took too long to answer";
+    case CURLE_ABORTED_BY_CALLBACK: return "it was given up";
     case CURLE_PEER_FAILED_VERIFICATION: return "its certificate isn't trusted";
     default: return curl_easy_strerror(e);
   }
@@ -150,6 +156,8 @@ net::Reply ask(const std::string& url, const std::string& key, const std::string
   curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 10L);
   curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L);  // (cut off if nothing at all comes for half a minute)
   curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 30L);
+  curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);  // (it's asked, as it goes, whether to give up)
+  curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, +[](void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) { return stopped ? 1 : 0; });
   curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, take);
   curl_easy_setopt(c, CURLOPT_WRITEDATA, &r.body);
   curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, header);

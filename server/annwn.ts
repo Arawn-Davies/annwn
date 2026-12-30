@@ -13,6 +13,7 @@ import { pipeline } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { createGzip } from "node:zlib";
 import { copyFor, oneFile } from "./onefile.ts";
+import { BUILDS, line, readLatest, type System } from "./release.ts";
 import { SAYS_MOST, together } from "./together.ts";
 import { zipWith } from "./zip.ts";
 
@@ -116,7 +117,7 @@ if (key) {
 const COOKIE = /(?:^|;\s*)annwn=([\w-]+)/;
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".wasm": "application/wasm" };
 
-export function annwn({ maps, data, web, log = console.log }: { maps: string; data: string; web?: string; log?: (line: string) => void }): http.RequestListener {
+export function annwn({ maps, data, game, web, log = console.log }: { maps: string; data: string; game?: string; web?: string; log?: (line: string) => void }): http.RequestListener {
   const playing = together();
   // the list, read again when it's asked for and a minute old
   let list: Map<string, MapFile> = new Map(), listed = 0, listing: Promise<void> | null = null;
@@ -171,6 +172,25 @@ export function annwn({ maps, data, web, log = console.log }: { maps: string; da
       res.setHeader("content-type", type);
       res.setHeader("cache-control", "private, no-store, no-transform");
     };
+    if (path.startsWith("/game/")) {
+      // the latest build for each system (release.ts), and the build itself, a piece at a time, by what it is and not what
+      // it's called: a new one put up while the last is being fetched is never mixed with it
+      const latest = game ? readLatest(game) : {};
+      if (path === "/game/latest.json") {
+        send("application/json");
+        return void res.end(JSON.stringify(latest));
+      }
+      const [system, build] = Object.entries(latest).find(([, b]) => line(b.text, "sha256") === path.slice(6)) ?? [];
+      if (!build) return say(res, 404, "there's no such build");
+      const at = join(game!, BUILDS[system as System]), all = Number(line(build.text, "size")), q = new URLSearchParams(query);
+      const from = Number(q.get("from") ?? 0), size = Math.min(Number(q.get("size") ?? PIECE_MOST), PIECE_MOST, all - from);
+      if (![from, size].every(Number.isSafeInteger) || from < 0 || size < 1) return say(res, 416, "there's no such piece of it");
+      if ((await stat(at)).size !== all) return say(res, 404, "there's no such build");
+      if (!from) log(`${who} is getting the ${system} game, ${line(build.text, "version")}`);
+      send("application/octet-stream");
+      res.setHeader("content-length", size);
+      return pipeline(createReadStream(at, { start: from, end: from + size - 1 }), res, () => {});
+    }
     if (web && !path.startsWith("/map/")) {
       let file = "";
       try {

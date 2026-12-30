@@ -71,8 +71,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error("node server/onefile.ts FOLDER OUT.exe   (the folder ports/desktop/windows/build.sh makes)");
     process.exit(2);
   }
-  const files = Object.fromEntries(filesIn(dir).filter((n) => n !== "Annwn.exe").map((n) => [n, readFileSync(join(dir, n))]));
-  const game = oneFile(readFileSync(join(dir, "Annwn.exe")), files);
+  const program = readdirSync(dir).find((n) => n.endsWith(".exe"));  // (the game, or the launcher)
+  if (!program) throw new Error(`there's no program in ${dir}`);
+  const files = Object.fromEntries(filesIn(dir).filter((n) => n !== program).map((n) => [n, readFileSync(join(dir, n))]));
+  const game = oneFile(readFileSync(join(dir, program)), files);
   writeFileSync(out, game);
   console.log(`${out}: ${(game.length / 1e6).toFixed(1)} MB, ${Object.keys(files).length} files inside`);
 }

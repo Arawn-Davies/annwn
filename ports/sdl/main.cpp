@@ -5,7 +5,8 @@
 //   ardudwy [--world DIR/] [--logic FILE] [--lang en|cy] [--at X Z] [--time HH:MM] [--shot OUT.ppm [--frames N]] [--size WxH]
 //           [--press plus,down,a,...]   (buttons pressed one by one, for checking the menu in a shot)
 //           [--server FILE]   (play from a server: its address on the FILE's first line, your key on its second; else
-//           server.txt beside the program, or a friend's copy's own: core/src/onefile.h. On the Switch, the card's folder)
+//           server.txt beside the program or the launcher that started it (ports/launcher), or a friend's copy's own:
+//           core/src/onefile.h. On the Switch, the card's folder)
 //           [--title]   (start at the title even so: --at, --shot, --bench and --command go straight into the game)
 #include <SDL.h>
 
@@ -100,8 +101,19 @@ static const char* BENCH_VIEWS = "romfs:/views.json";
 #include <filesystem>
 // A desktop's data: beside the app (its folder; on macOS, the bundle's Resources), or,
 // a build in the repo, where the build leaves it. The first that's there.
+/** The folder the launcher that started this is in (ports/launcher), or "": the maps and server.txt may be there. */
+static std::string besideLauncher() {
+#ifdef _WIN32
+  const wchar_t* there = _wgetenv(L"ANNWN_BESIDE");
+  return there ? std::filesystem::path(there).u8string() : std::string();
+#else
+  const char* there = std::getenv("ANNWN_BESIDE");
+  return there ? there : "";
+#endif
+}
 static std::vector<std::string> dataPlaces(const std::string& name, const char* inRepo) {
   std::vector<std::string> out;
+  if (const std::string there = besideLauncher(); !there.empty() && name.rfind("world", 0) == 0) out.push_back(there + name);
   if (char* base = SDL_GetBasePath()) {
     const std::string b = base;
     SDL_free(base);
@@ -483,6 +495,8 @@ int main(int argc, char** argv) {
     if (serverFile.empty() && server.url.empty() && mapfiles::there(CARD + "server.txt")) serverFile = CARD + "server.txt", beside = mapfiles::there(cfg.worldDir + "pack.json");
 #else
     mapfiles::Server server{onefile::server(), onefile::key(), keepDir()};
+    if (const std::string there = besideLauncher(); !there.empty() && serverFile.empty() && server.url.empty() && mapfiles::there(there + "server.txt"))
+      serverFile = there + "server.txt", beside = mapfiles::there(cfg.worldDir + "pack.json");
     if (serverFile.empty() && server.url.empty())
       if (char* base = SDL_GetBasePath()) {
         // a friend's copy of the Mac app has them here: the one kind of file an app's signature leaves out, so its being

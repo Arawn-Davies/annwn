@@ -31,6 +31,7 @@ cmake -S ports -B "$build" $gen -DCMAKE_BUILD_TYPE=Release -DARDUDWY_DESKTOP_GL=
 cmake --build "$build" --config Release
 # (installed over what's there: the game's files are replaced in place)
 cmake --install "$build" --config Release --component game --prefix "$out" > /dev/null
+if [ "$(uname -s)" != Linux ]; then cmake --install "$build" --config Release --component launcher --prefix "$out-launcher" > /dev/null; fi
 # (built without ANGLE: none left in the app from an earlier build)
 if [ -z "$angle" ] && [ -d "$out/Annwn.app/Contents/Frameworks" ]; then
   rm -f "$out/Annwn.app/Contents/Frameworks/"*.dylib
@@ -43,5 +44,5 @@ if [ -n "$angle" ] && [ -d "$out/Annwn.app" ]; then
   echo "with ANGLE ($(cat ports/build/angle/version.txt 2>/dev/null))"
 fi
 # macOS: sign it ad hoc (Apple Silicon won't run an unsigned program at all)
-if [ -d "$out/Annwn.app" ]; then codesign --force --deep -s - "$out/Annwn.app"; fi
+if [ -d "$out/Annwn.app" ]; then codesign --force --deep -s - "$out/Annwn.app" "$out-launcher/Annwn Launcher.app"; fi
 echo "built: $out"

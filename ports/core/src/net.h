@@ -18,5 +18,8 @@ bool able();
 Reply get(const std::string& url, const std::string& key);
 /** Send `body` (JSON) to `url`, and what it answers. */
 Reply post(const std::string& url, const std::string& key, const std::string& body);
+/** Give up on whatever's being asked now, and answer nothing more, till it's called off (libcurl's: on Windows one that's
+ * being asked goes on till it's answered). For a program that's closing. */
+void stop(bool on);
 
 }  // namespace net

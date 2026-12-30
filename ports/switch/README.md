@@ -30,6 +30,12 @@ sd:/switch/ardudwy/ardudwy.nro    ports/switch/out/ardudwy.nro
 sd:/switch/ardudwy/server.txt     the server's address on one line, your key on the next
 ```
 
+Or put the **launcher** there once, and never copy a build again: `ports/switch/out/launcher.nro` as
+`sd:/switch/ardudwy/ardudwy.nro`, with `server.txt` beside it. Each time it's opened it fetches the latest build from the
+server if there's a new one, checks it's signed, and starts it ([how builds are put up](../../server/README.md)). The builds
+are in `sd:/switch/ardudwy/builds/`, the last two of them; hold L as it opens for the one before. What it had to say is in
+`launcher.log`.
+
 A copy made for you by the server (`Annwn-NAME.nro`) has both inside it already, and needs no `server.txt`. The console
 has to be on Wi-Fi.
 

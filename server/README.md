@@ -40,6 +40,27 @@ Then a reverse proxy with a certificate, sending a name of its own (not a folder
 A game asks for up to 12 pieces at once, 1 MB at most each. The first start is about 360 MB; after that it's what's new
 where you go.
 
+## The launcher
+
+A small program for each system, put on a machine once (`ports/launcher`). Every time it's opened it asks this server for
+the latest build of the game, fetches it if it's new, checks it, and starts it. With the server off it starts the one it has.
+It keeps the last two: holding Shift (L on a Switch) as it opens starts the one before.
+
+It only starts what's been signed, on the machine the game's built on, with a key that's never on the server:
+
+```sh
+node server/release.ts key              # once: makes ~/.annwn/signing-key.pem, and says its public half
+node server/release.ts game abc1234     # each new build: signs what's in game/, and puts it up as abc1234
+```
+
+The public half goes in `ports/launcher/publickey.h` before the launchers are built. Keep a copy of the key: without it no
+launcher that's been given out will take another build. `release.ts` leaves alone whatever hasn't changed, so nobody's sent
+the same build twice. The server needn't be restarted.
+
+`sh ports/desktop/small.sh` makes `Annwn Launcher-mac.zip` and `Annwn Launcher.exe`; `ports/switch/build.sh` makes
+`launcher.nro`. Each needs `server.txt` (the server's address, and on the next line a key) in the same folder. If that
+folder has the maps in it too, the game's played from those, and the server is for playing with others.
+
 ## Friends
 
 ```sh
