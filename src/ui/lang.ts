@@ -612,6 +612,7 @@ const PATTERNS: [RegExp, (...m: string[]) => string][] = [
   [/^(.+) ×(\d+) · U change · G take$/, (_, s, n) => `${s} ×${n} · U newid · G cymryd`],
   [/^Drink: ([\d.]+) units(.*)$/, (_, u, how) => `Diod: ${u} uned${how.includes("steaming") ? " (yn chwil)" : how.includes("merry") ? " (yn llon)" : ""}`],
   [/^Your (.+?) · (\d+) kn · (\d+) ft · throttle (\d+)%$/, (_, a, kn, ft, th) => `Eich ${AIRCRAFT[a] ?? a} · ${kn} not · ${ft} tr · sbardun ${th}%`],
+  [/^Your (.+)$/, (all, a) => (AIRCRAFT[a] ? `Eich ${AIRCRAFT[a]}` : all)],
   // a BMX's tricks (items/bmx.ts trickName): "Backflip", "360 double front flip"
   [/^(?:(\d+) )?(?:(double|triple|\d+x) )?(backflip|front flip)$/i, (_, s, n, f) => {
     const said = `${({ double: "dau ", triple: "tri " } as Record<string, string>)[n?.toLowerCase()] ?? (n ? `${n} ` : "")}${/^b/i.test(f) ? "fflip yn ôl" : "fflip ymlaen"}`;

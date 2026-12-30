@@ -161,6 +161,8 @@ import { fuelRules, fuelText, refuel } from "./game/fuel";
 import { streetCrowd } from "./npc/streetCrowd";
 import { woodlandWildlife } from "./world/wildlife";
 import { flightDisplay } from "./air/instruments";
+import { createFlightCanvas } from "./ui/flightCanvas";
+import { flightHud as flightMarks } from "./ui/flightHud";
 import { fallenTrees } from "./world/fallenTrees";
 import { roadside } from "./world/roadside";
 import { streetDamage, fragile } from "./world/breakables";
@@ -2378,7 +2380,7 @@ async function start(): Promise<void> {
       return parseSettings(null);
     }
   })();
-  const flightHud = flightDisplay();
+  const flightHud = flightDisplay(), flightCanvas = createFlightCanvas(); // (Classic's, and ERYRI's)
   const scaleHud = () => {
     document.documentElement.style.setProperty("--hud-scale", String(settings.hudScale));
     overlay.showStats(settings.debugInfo);
@@ -4020,7 +4022,7 @@ async function start(): Promise<void> {
       const tank = mode === "drive" ? controls.car()?.nitrous ?? 1 : mode === "pilot" && ownPlane ? ownPlane.nitrous ?? 1 : controls.mode() === "walk" && controls.onFoot.pack.worn ? controls.onFoot.pack.nitrous : -1;
       const dialled = controls.mode() === "drive" ? controls.car() : undefined;
       speedDial.show(dialled && speedo(dialled));
-      nitroBar.style.display = tank >= 0 && !dialled ? "block" : "none"; // (driving, it's round the dial)
+      nitroBar.style.display = tank >= 0 && !dialled && !(eryri() && mode === "pilot") ? "block" : "none"; // (driving, it's round the dial; flying with ERYRI on, beside the throttle)
       if (tank >= 0) {
         nitroFill.style.width = `${Math.round(Math.max(0, Math.min(1, tank)) * 100)}%`;
         nitroFill.style.background = burning ? "#ff8c1a" : "#5ab3ff";
@@ -4260,9 +4262,9 @@ async function start(): Promise<void> {
       nextCar = undefined;
     }
     const carLine = controls.mode() === "pilot"
-      ? `\nYour ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - airGround(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`
+      ? eryri() ? `\nYour ${AIRCRAFT[ownPlane.kind].name}` : `\nYour ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - airGround(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`
       : controls.mode() === "drive" && myCar ? `\n${carYear} ${cycling ? bikeName(cycling) : CAR_KINDS[carKind].name} · ${myCar.damage >= 100 ? "wrecked" : `damage ${Math.round(myCar.damage)}%`}` : "";
-    const gauge = controls.mode() === "pilot" ? nitrousText(ownPlane, t) + fuelText(ownPlane) : controls.mode() === "drive" && myCar ? nitrousText(myCar, t) + fuelText(myCar) : boating>=0 ? fuelText(boats.list[boating].boat) : controls.mode() === "walk" && controls.onFoot.pack.worn ? "Jetpack" + nitrousText(controls.onFoot.pack, t) + fuelText(controls.onFoot.pack) : "";
+    const gauge = controls.mode() === "pilot" ? (eryri() ? "" : nitrousText(ownPlane, t)) + fuelText(ownPlane) : controls.mode() === "drive" && myCar ? nitrousText(myCar, t) + fuelText(myCar) : boating>=0 ? fuelText(boats.list[boating].boat) : controls.mode() === "walk" && controls.onFoot.pack.worn ? "Jetpack" + nitrousText(controls.onFoot.pack, t) + fuelText(controls.onFoot.pack) : "";
     const wayLine = waypoint ? `\n${t("Waypoint")} ${distanceText(Math.hypot(waypoint.x - controls.player().x, waypoint.z - controls.player().z))}` : "";
     clockEl.textContent = `${district}${wayLine}${tLines(carLine)}${gauge}\n${t(dateText(clock.day))}\n${clockText(clock.minutes)} · ${t({ clear: "Clear", cloudy: "Cloudy", rain: "Rain", fog: "Fog", snow: "Snow", thunderstorm: "Thunderstorm" }[weather.blend >= 1 ? weather.kind : weather.next])}${light.night > 0.5 ? `\n${t(lunar.name)}` : ""}`;
 
@@ -4701,7 +4703,9 @@ async function start(): Promise<void> {
         controls.onFoot.pose(player, controls.heading(), dt);
       }
     }
-    flightHud(controls.mode() === "pilot" && !minimap.bigOpen() && !menu.isOpen() ? ownPlane : undefined, settings.hudScale);
+    const piloted = controls.mode() === "pilot" && !minimap.bigOpen() && !menu.isOpen() ? ownPlane : undefined;
+    flightHud(eryri() ? undefined : piloted, settings.hudScale);
+    flightCanvas.show(eryri() && piloted ? flightMarks(piloted, { ground: airGround(piloted.x, piloted.z), now: combatClock, waypoint }) : undefined, settings.hudScale);
     const peopleNear = figures.update(
       pedestrians,
       walkGraph,

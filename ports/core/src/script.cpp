@@ -422,6 +422,23 @@ View Script::step(const PadInput& pad, float dt) {
     JS_FreeValue(ctx, dial);
   }
   {
+    JSValue flight = JS_GetPropertyStr(ctx, r, "flight");
+    if (JS_IsObject(flight)) {
+      v.flightMarks = typedArray<float>(ctx, flight, "marks");
+      JSValue words = JS_GetPropertyStr(ctx, flight, "words");
+      const int n = int(num(ctx, words, "length"));
+      for (int i = 0; i < n; i++) {
+        JSValue w = JS_GetPropertyUint32(ctx, words, uint32_t(i));
+        const char* s = JS_ToCString(ctx, w);
+        v.flightWords.emplace_back(s ? s : "");
+        JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx, w);
+      }
+      JS_FreeValue(ctx, words);
+    }
+    JS_FreeValue(ctx, flight);
+  }
+  {
     const double tank = num(ctx, r, "nitroTank");
     v.nitroTank = std::isnan(tank) ? -1.0f : float(tank);
     v.nitroOn = num(ctx, r, "nitroOn") > 0.5;

@@ -128,6 +128,8 @@ struct View {
   std::vector<Name> names;   // the others playing, and where each name goes
   std::vector<float> sight;  // the crosshair's strokes (src/ui/sights.ts), nine numbers each
   std::vector<float> dialStrokes, dialLabels;  // driving, the speedometer (src/ui/speedo.ts): seven numbers a stroke, five a label
+  std::vector<float> flightMarks;        // flying with ERYRI on, the instruments (src/ui/flightHud.ts): eight numbers a mark
+  std::vector<std::string> flightWords;  // and the words among them
   bool headlights = false;
   float beamYaw = 0, beamPitch = 0;
   float nitroTank = -1;  // in a vehicle, its nitrous (0 to 1; -1 on foot)

@@ -27,6 +27,8 @@ test("in Welsh, exact text and text with names or numbers in it are translated",
   expect(t("Arrested")).toBe("Wedi'ch arestio");
   expect(t("2009 SUV · damage 12%")).toBe("SUV 2009 · difrod 12%");
   expect(t("Your twin-jet airliner · 220 kn · 898 ft · throttle 100%")).toBe("Eich awyren jet ddwy injan · 220 not · 898 tr · sbardun 100%");
+  expect(t("Your twin-jet airliner")).toBe("Eich awyren jet ddwy injan"); // (ERYRI: the rest's on the instruments)
+  expect(t("Your lost dog")).toBe("Your lost dog");
 });
 
 test("text with no Welsh yet is shown in English rather than lost", () => {

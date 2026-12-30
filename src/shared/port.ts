@@ -31,6 +31,7 @@ import { type Decks, bridgeAt, deckAt, deckFloor, decksFromJson, decksJob } from
 import { districtAt, parsePlaces, type Places } from "../world/districts";
 import { createWhereabouts } from "../world/whereabouts";
 import { type Dial, speedo } from "../ui/speedo";
+import { type FlightHud, flightHud } from "../ui/flightHud";
 import { LANG_KEY, lang, t, useLang, type Lang } from "../ui/lang";
 import { labelRoads } from "../ui/roadLabels";
 import { CROSSING, cloudsAt, crossingAt } from "../region/crossing";
@@ -374,6 +375,8 @@ export type View = {
   mph: number;
   /** Driving: the speedometer (ui/speedo.ts), for the port to draw. */
   dial?: Dial;
+  /** Flying, with ERYRI on: the instruments (ui/flightHud.ts), the same way. Classic has hud()'s `flight`. */
+  flight?: FlightHud;
   /** In a vehicle, its nitrous tank (0 to 1; -1 on foot), and whether it's burning: the bar over the speed. */
   nitroTank: number;
   nitroOn: boolean;
@@ -859,7 +862,7 @@ const status = createStatus();
 let listing = false; // (Tab held: everyone on the server)
 /** What the HUD shows: health, sanity, police, cash and what's in your hand; and the screen when you go down. */
 export function hud(dt = 0) {
-  const flight = you?.flying();
+  const flight = video.engine === "eryri" ? undefined : you?.flying(); // (ERYRI's own are in the frame)
   const v = combat?.view();
   const { bars, held, ammo, cash } = status.step({
     health: v?.health ?? 100, sanity: habit.sanity, vehicle: you?.vehicleHarm(), wanted: v?.wanted ?? 0, maxWanted: MAX_WANTED, violent: v?.violent ?? false,
@@ -3479,6 +3482,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
         mode,
         mph: mode === "drive" ? Math.hypot(car.speed, car.slip) * MPH : 0,
         dial: mode === "drive" ? speedo(car) : undefined,
+        flight: mode === "pilot" && ownPlane && video.engine === "eryri" ? flightHud(ownPlane, { ground: Math.max(floorAt(ownPlane.x, ownPlane.z), look.SEA_LEVEL), now: clockNow, waypoint }) : undefined,
         nitroTank: mode === "drive" ? (car.nitrous ?? 1) : mode === "pilot" && ownPlane ? (ownPlane.nitrous ?? 1) : mode === "walk" && onFoot.pack.worn ? onFoot.pack.nitrous : -1,
         nitroOn: mode === "drive" ? !!car.boosting : mode === "pilot" ? !!ownPlane?.boosting : mode === "walk" && onFoot.pack.worn && onFoot.pack.boosting,
         // what you've taken: the view sways, and its colours change (the web game's canvas filter)
@@ -3515,7 +3519,8 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
             }
           : talking ? { say: t(talking.tree[talking.node].say), choices: talking.tree[talking.node].choices.map((c) => t(c.text)), pick: talking.pick } : undefined,
         vehicle: mode === "pilot" && ownPlane
-          ? t(`Your ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - floorAt(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`) + nitrousText(ownPlane, t) + fuelText(ownPlane)
+          ? video.engine === "eryri" ? t(`Your ${AIRCRAFT[ownPlane.kind].name}`) + fuelText(ownPlane) // (the rest's on the instruments)
+          : t(`Your ${AIRCRAFT[ownPlane.kind].name} · ${Math.round(ownPlane.speed * 1.944)} kn · ${Math.round((ownPlane.y - floorAt(ownPlane.x, ownPlane.z)) * 3.281)} ft · throttle ${Math.round(ownPlane.throttle * 100)}%`) + nitrousText(ownPlane, t) + fuelText(ownPlane)
           : mode === "drive" ? `${carYear} ${t(cycling ? bikeName(cycling) : CAR_KINDS[kind].name)} · ${car.damage >= 100 ? t("wrecked") : `${t("damage")} ${Math.round(car.damage)}%`}${nitrousText(car, t)}${fuelText(car)}` : boating>=0 ? fuelText(theBoats().list[boating].boat) : mode === "walk" && onFoot.pack.worn ? "Jetpack" + nitrousText(onFoot.pack, t) + fuelText(onFoot.pack) : "",
         hint: keyedHint(hint, keyboardLast),
         panel: timetable ?? "",

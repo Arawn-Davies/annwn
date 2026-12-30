@@ -1622,6 +1622,21 @@ void App::hud(int width, int height) {
     text_->write(h.flightGear,x-104*k,y+30*k,12*k,glm::vec3(1),.5f);
     text_->write(h.flightStatus,x+104*k,y+30*k,12*k,h.flightAlert ? glm::vec3(1,.53f,.39f) : glm::vec3(.55f,.87f,.76f),.5f);
   }
+  const bool instruments = !view_.flightMarks.empty();
+  if (instruments && !bigOpen_ && !menu_.open) {
+    // ERYRI's instruments, as the web game draws them (src/ui/flightCanvas.ts), first to last
+    const float k = std::min(s, width / 296.f), x = width * 0.5f, y = height - 102 * k;
+    const auto& m = view_.flightMarks;
+    for (size_t i = 0; i + 7 < m.size(); i += 8) {
+      const float *a = &m[i], ax = x + a[1] * k, ay = y + a[2] * k;
+      const int n = int(a[6]);
+      const glm::vec3 colour = glm::vec3(n >> 16 & 255, n >> 8 & 255, n & 255) / 255.f;  // (as it's seen: not for the lights)
+      if (a[0] == 0) text_->line(ax, ay, x + a[3] * k, y + a[4] * k, a[5] * k, colour, a[7]);
+      else if (a[0] == 1) text_->rect(ax, ay, a[3] * k, a[4] * k, colour, a[7]);
+      else if (a[0] == 3) text_->disc(ax, ay, a[3] * k, colour, a[7]);
+      else if (size_t(a[4]) < view_.flightWords.size()) text_->write(view_.flightWords[size_t(a[4])], ax, ay + a[3] * 0.36f * k, a[3] * k, colour, a[5], a[7]);
+    }
+  }
   // the others' names, over their heads
   if (!bigOpen_ && !menu_.open)
     for (const auto& n : view_.names) {
@@ -1747,7 +1762,7 @@ void App::hud(int width, int height) {
       text_->write(l[i] == -1 ? "mph" : l[i] == -2 ? "R" : std::to_string(int(l[i])), mid.x + l[i + 1] * s, mid.y + (l[i + 2] + l[i + 3] * 0.36f) * s, l[i + 3] * s, rgb(l[i + 4]), 0.5f);
   } else if (view_.driving) text_->write(std::to_string(int(std::round(view_.mph))) + " mph", x, height - 30 * s, 28 * s, glm::vec3(1), 1);
   // in a vehicle, the nitrous bar over the speed: blue, glowing orange while it burns (as the web game's)
-  if (view_.nitroTank >= 0 && view_.dialStrokes.empty()) {
+  if (view_.nitroTank >= 0 && view_.dialStrokes.empty() && !instruments) {
     const float bw = 170 * s, bh = 9 * s, bx = x - bw, by = height - 66 * s;
     const glm::vec3 fill = view_.nitroOn ? glm::vec3(1.0f, 0.55f, 0.1f) : glm::vec3(0.35f, 0.7f, 1.0f);
     text_->write("NITROUS", x, by - 6 * s, 14 * s, view_.nitroOn ? fill : glm::vec3(0.85f), 1);
@@ -1755,7 +1770,7 @@ void App::hud(int width, int height) {
     text_->rect(bx, by, bw * std::clamp(view_.nitroTank, 0.0f, 1.0f), bh, fill, 1);
   }
   // (flying, over the instruments, not on them)
-  if (!view_.hint.empty() && !menu_.open) text_->write(view_.hint, width / 2.0f, height - (h.speed.empty() ? 30 * s : 129 * std::min(s, width / 342.f) + 16 * s), 20 * s, glm::vec3(1), 0.5f);
+  if (!view_.hint.empty() && !menu_.open) text_->write(view_.hint, width / 2.0f, height - (instruments ? 192 * std::min(s, width / 296.f) + 16 * s : h.speed.empty() ? 30 * s : 129 * std::min(s, width / 342.f) + 16 * s), 20 * s, glm::vec3(1), 0.5f);
   text_->end();
 }
 
