@@ -11,6 +11,8 @@ c++ -std=c++17 -O1 -Wall -Wextra -o ports/build/tests/cover ports/core/test/cove
 ports/build/tests/cover
 c++ -std=c++17 -O1 -Wall -Wextra -o ports/build/tests/captured ports/core/test/captured_test.cpp
 ports/build/tests/captured
+c++ -std=c++17 -O1 -Wall -Wextra -DARDUDWY_CONSOLE -o ports/build/tests/threads ports/core/test/threads_test.cpp ports/core/src/threads.cpp
+ports/build/tests/threads
 # (glm as a build here fetched it)
 glm=$(find ports/desktop/out -maxdepth 2 -name CMakeCache.txt -exec sed -n 's/^glm_SOURCE_DIR:STATIC=//p' {} + 2>/dev/null | head -1)
 if [ -n "$glm" ]; then

@@ -1,34 +1,77 @@
 #include "threads.h"
 
+#if defined(__SWITCH__) || defined(ARDUDWY_CONSOLE)
+#include <mutex>
 #include <stdexcept>
+#include <vector>
 
 #ifdef __SWITCH__
 #include <switch.h>  // (here, not in a header: it has names of its own for much of what the game has)
+#endif
 
 namespace {
 struct Job {
   Work what;
   std::function<void()> does;
+  std::shared_ptr<std::atomic<bool>> over;
 };
 
 void* begin(void* at) {
-  const std::unique_ptr<Job> job(static_cast<Job*>(at));
+  std::unique_ptr<Job> job(static_cast<Job*>(at));
+#ifdef __SWITCH__
   // (what draws is on the first core, at 0x2C; the pack's loader puts itself on the third: pack.cpp)
-  svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, 1u << 1);
+  // Its priority before its core: it starts with the lowest there is, and on the second core that's behind the tailor,
+  // who doesn't stop till everyone's dressed. The other way about, each picture waited there to say it was more pressing.
   svcSetThreadPriority(CUR_THREAD_HANDLE, u32(0x2C + int(job->what)));
+  svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, 1u << 1);
+#endif
   job->does();
+  const auto over = job->over;
+  job.reset();
+  *over = true;
   return nullptr;
 }
+
+/** Those left to finish by themselves. (Never destroyed: some are still going as the game ends.) */
+struct Left {
+  std::mutex lock;
+  std::vector<std::pair<pthread_t, std::shared_ptr<std::atomic<bool>>>> them;
+  static Left& all() {
+    static Left& one = *new Left;
+    return one;
+  }
+  void joinFinished() {
+    std::lock_guard<std::mutex> g(lock);
+    for (size_t k = them.size(); k-- > 0;)
+      if (*them[k].second) {
+        pthread_join(them[k].first, nullptr);
+        them.erase(them.begin() + long(k));
+      }
+  }
+};
 }  // namespace
 
-Worker::Worker(Work what, std::function<void()> does, size_t stack) {
-  auto job = std::make_unique<Job>(Job{what, std::move(does)});
+Worker::Worker(Work what, std::function<void()> does, size_t stack) : over_(std::make_shared<std::atomic<bool>>(false)) {
+  Left::all().joinFinished();
+  auto job = std::make_unique<Job>(Job{what, std::move(does), over_});
   pthread_attr_t how;
   pthread_attr_init(&how);
   pthread_attr_setstacksize(&how, stack);
   on_ = pthread_create(&id_, &how, begin, job.get()) == 0;
   pthread_attr_destroy(&how);
-  if (!on_) throw std::runtime_error("there isn't the memory for another thread");  // (as std::thread does)
+  if (!on_) throw std::runtime_error("the system won't start another thread");  // (as std::thread does)
   (void)job.release();
+}
+
+void Worker::detach() {
+  if (!on_) return;
+  std::lock_guard<std::mutex> g(Left::all().lock);
+  Left::all().them.emplace_back(id_, std::move(over_));
+  on_ = false;
+}
+
+size_t Worker::putBy() {
+  std::lock_guard<std::mutex> g(Left::all().lock);
+  return Left::all().them.size();
 }
 #endif

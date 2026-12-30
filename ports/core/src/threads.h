@@ -6,33 +6,38 @@
 #include <memory>
 #include <thread>
 
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(ARDUDWY_CONSOLE)
 #include <pthread.h>
+
+#include <atomic>
 #endif
 
 /** What a thread's for, the most pressing first (the picture and the rules are on the first core, the sound with them). */
 enum class Work { Talk, Fetch, Read, Sew };
 
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(ARDUDWY_CONSOLE)
 class Worker {
  public:
   Worker() = default;
   Worker(Work what, std::function<void()> does, size_t stack = 512 * 1024);
   Worker(Worker&& o) noexcept { *this = std::move(o); }
   Worker& operator=(Worker&& o) noexcept {
-    std::swap(id_, o.id_), std::swap(on_, o.on_);
+    std::swap(id_, o.id_), std::swap(over_, o.over_), std::swap(on_, o.on_);
     return *this;
   }
   bool joinable() const { return on_; }
   void join() {
     if (on_) pthread_join(id_, nullptr), on_ = false;
   }
-  void detach() {
-    if (on_) pthread_detach(id_), on_ = false;
-  }
+  /** Left to finish by itself. (The Switch's pthread_detach does nothing: a thread that's finished keeps its stack and its
+   * place among the few a game may have till it's joined. So it's put by, and joined, once it's over, as others start.) */
+  void detach();
+  /** How many have been left and not joined yet. */
+  static size_t putBy();
 
  private:
   pthread_t id_{};
+  std::shared_ptr<std::atomic<bool>> over_;
   bool on_ = false;
 };
 #else
