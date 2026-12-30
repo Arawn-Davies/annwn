@@ -4,6 +4,7 @@
  * nothing to reload, as the web game must.
  */
 export type NativeEngine = "classic" | "eryri";
+export type NativeGrass = "off" | "light" | "full";
 export type NativeVideo = {
   engine: NativeEngine;
   /** ERYRI's scans loaded at 1/textures their size: full, half or quarter (a quarter or a sixteenth the memory). */
@@ -14,6 +15,8 @@ export type NativeVideo = {
   target?: 0 | 30 | 60;
   /** False: ERYRI's sky painted flat, not clouds with depth (ports/core/src/clouds.h). */
   clouds?: boolean;
+  /** ERYRI's grass, blade by blade round you: all of it unless it's said, less of it, or none (world/meadow.ts). */
+  grass?: NativeGrass;
   /** ERYRI's frames held to so many a second: 30 unless it's said (nought: no limit). Classic's never are. */
   fps?: 0 | 30 | 60;
 };
@@ -35,6 +38,7 @@ export function parseNativeVideo(saved: string | null): NativeVideo {
     ...(typeof v.distance === "number" && Number.isFinite(v.distance) ? { distance: Math.max(0.5, Math.min(1.5, v.distance)) } : {}),
     ...(v.everything === true ? { everything: true } : {}),
     ...(v.clouds === false ? { clouds: false } : {}),
+    ...(v.grass === "off" || v.grass === "light" ? { grass: v.grass } : {}),
     ...(v.fps === 0 || v.fps === 30 || v.fps === 60 ? { fps: v.fps } : {}),
     ...(v.target === 30 || v.target === 60 ? { target: v.target } : {}),
     textures: v.textures === 2 || v.textures === 4 ? v.textures : 1,
@@ -47,6 +51,8 @@ export function parseNativeVideo(saved: string | null): NativeVideo {
  * windows, bushes) stay as "Render distance" has them: too small to see from further off.
  */
 export const FAR_REACH = { wide: 2.5, blocks: 4 };
+/** How much of the grass there is: Classic has none. */
+export const grassAmount = (v: NativeVideo): number => (v.engine === "eryri" ? { off: 0, light: 0.4, full: 1 }[v.grass ?? "full"] : 0);
 /** How many frames a second it's held to; nought: none. */
 export const frameLimit = (v: NativeVideo): 0 | 30 | 60 => (v.engine === "eryri" ? v.fps ?? 30 : 0);
 /** The settings as the host reads them (Script::nativeVideo). */

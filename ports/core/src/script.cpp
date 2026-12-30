@@ -555,7 +555,7 @@ static float detailKind(JSContext* ctx, JSValueConst m) {
   return ((v >= 1 && v <= 15) || (v >= 20 && v <= 30)) && v == std::floor(v) ? float(v) : 0.f;
 }
 
-void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed, std::vector<MoverSkin>* skins) {
+void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX, float camZ, std::vector<int>* removed, std::vector<MoverSkin>* skins, float* turf) {
   JSContext* ctx = impl_->ctx;
   JSValue args[2] = {JS_NewFloat64(ctx, camX), JS_NewFloat64(ctx, camZ)};
   JSValue r = callMethod(ctx, impl_->game, "moversFrame", 2, args);
@@ -585,6 +585,16 @@ void Script::moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>&
       JS_FreeValue(ctx, v);
     }
     JS_FreeValue(ctx, rm);
+  }
+  if (turf) {
+    JSValue t = JS_GetPropertyStr(ctx, r, "turf");  // (your feet in the grass, and how far off there's any)
+    for (uint32_t k = 0; k < 4 && JS_IsObject(t); k++) {
+      JSValue v = JS_GetPropertyUint32(ctx, t, k);
+      double n = 0;
+      if (!JS_ToFloat64(ctx, &n, v) && std::isfinite(n)) turf[k] = float(n);
+      JS_FreeValue(ctx, v);
+    }
+    JS_FreeValue(ctx, t);
   }
   JSValue d = JS_GetPropertyStr(ctx, r, "draws");
   for (int k = 0, n = int(num(ctx, d, "length")); k < n; k++) {

@@ -36,7 +36,7 @@ import { labelRoads } from "../ui/roadLabels";
 import { CROSSING, cloudsAt, crossingAt } from "../region/crossing";
 import { fuelRules, fuelText, refuel } from "../game/fuel";
 import { streetCrowd } from "../npc/streetCrowd";
-import { meadow } from "../world/meadow";
+import { TURF_GLSL, meadow } from "../world/meadow";
 import { woodlandWildlife } from "../world/wildlife";
 import { instruments } from "../air/instruments";
 import { roadside } from "../world/roadside";
@@ -62,7 +62,7 @@ import { controlsPages } from "../ui/controlsPages";
 import { goStraightIn, takeStraightIn, titleMenu } from "../ui/titleMenu";
 import { adaptiveScale } from "../ui/adaptiveScale";
 import { TITLE_TIME, type TitleView, titleFlight } from "../ui/titleFlight";
-import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeVideo, hostVideo, nativeVideoFailed, parseNativeVideo, resolutionTarget } from "../ui/nativeVideo";
+import { DEFAULT_NATIVE_VIDEO, NATIVE_VIDEO_KEY, type NativeEngine, type NativeGrass, type NativeVideo, grassAmount, hostVideo, nativeVideoFailed, parseNativeVideo, resolutionTarget } from "../ui/nativeVideo";
 import { alignSpans } from "../world/spanGrade";
 import { suspensionBridge } from "../world/suspensionBridge";
 import * as THREE from "three";
@@ -233,6 +233,7 @@ export { FALLEN_GLSL } from "../world/ruins";
 export { WASTE_GLSL } from "../world/devastation";
 export { WASTED_MAP_GLSL } from "../ui/wastedMap";
 export { FIRE_GLSL } from "../world/fire";
+export { TURF_GLSL };
 export const SURFACE_GLSL = "uniform sampler2D uLeaves;\n#define SKIN_LEAVES uLeaves\n" + MATTER_GLSL + SKIN_GLSL + GLASS_GLSL;
 export const SKIN_TABLE = JSON.stringify(skinTable());
 export const CLOSE_DETAIL_GLSL = patterns + CONTACT_GLSL + LAMPLIGHT_GLSL + ROOM_GLSL + GOODS_GLSL;
@@ -1037,11 +1038,15 @@ let moverNext = 0;
 let moverPrune = 0; // frames since the forgotten meshes were last cleared out
 /** For something still, built where it stands on the map with its own place left at the map's middle: how far off it
  * is, is from its shape's middle (measured from its place, it was left out anywhere but near the map's middle). */
+const NOWHERE = new THREE.Matrix4();
 function placedWhereItStands(o: THREE.Object3D) {
   const at = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
   o.userData.cullAt = { x: at.x, z: at.z };
 }
 let cullX = NaN, cullZ = NaN; // the camera, this frame (for leaving out what's too far off)
+const TURF_PACE = 11; // metres a second
+let turfReach = 1; // how much of the way out there's grass now, none to all
+let turfFeet: THREE.Vector4 | undefined; // your feet in the grass, and how far off there's any (world/meadow.ts)
 const moverBent = new WeakMap<THREE.Mesh, number>(); // how each body's bones stood when they were last sent
 const moverBaked = new Map<number, THREE.Color>(); // each mover's colour when it was first sent
 /**
@@ -1103,8 +1108,9 @@ export function moversFrame(camX = NaN, camZ = NaN) {
           // copies that don't move (the lamps): worked out again only when they're placed again
           const held = inst.userData.held as { version: number; count: number; matrices: Float32Array<ArrayBuffer>; colours: Float32Array<ArrayBuffer> } | undefined;
           if (!held || held.version !== inst.instanceMatrix.version || held.count !== inst.count) {
-            const ms = new Float32Array(inst.count * 16);
-            for (let k = 0; k < inst.count; k++) {
+            // (one that's nowhere but where its copies are, the grass: theirs, all at once)
+            const own = m.matrixWorld.equals(NOWHERE), ms = own ? (inst.instanceMatrix.array.slice(0, inst.count * 16) as Float32Array<ArrayBuffer>) : new Float32Array(inst.count * 16);
+            for (let k = 0; k < inst.count && !own; k++) {
               inst.getMatrixAt(k, one);
               each.multiplyMatrices(m.matrixWorld, one);
               ms.set(each.elements, k * 16);
@@ -1175,7 +1181,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
   }
   const draws = [...by].map(([id, list]) => ({ id, matrices: new Float32Array(list), colours: new Float32Array(tints.get(id) ?? []), ...looks.get(id) }));
   for (const [id, h] of still) draws.push({ id, matrices: h.matrices, colours: h.colours, ...looks.get(id) });
-  return { added, removed, draws, skins };
+  return { added, removed, draws, skins, turf: turfFeet?.toArray() };
 }
 
 let throng: Throng | undefined;
@@ -3897,6 +3903,7 @@ export function createMenu(hostAbout: string, worlds = "gogledd-cymru leicesters
       video = { ...video, clouds };
       keepVideo();
     });
+    ui.cycle<NativeGrass>("Grass (ERYRI)", ["full", "light", "off"], (v) => v, () => video.grass ?? "full", (grass) => ((video = { ...video, grass }), keepVideo()));
     ui.cycle<1 | 2 | 4>("Texture quality (ERYRI)", [1, 2, 4], (v) => ({ 1: "full", 2: "half", 4: "quarter" })[v], () => video.textures, (v) => ((video = { ...video, textures: v }), keepVideo()));
   });
   model.addSection("Debug Options", (ui) =>
@@ -4104,14 +4111,15 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
   const wildlife = wooded && woodlandWildlife(o => movers.add(o), (x,z) => wooded(x,z) && !devastated(x,z)
     && !(town && onRoad(x,z,town.roadIndex)) && !(obstacles && insideAny(x,z,obstacles)), ground);
   birdContact = wildlife?.strike;
-  const meadowEye = new THREE.Vector3();
+  const meadowEye = new THREE.Vector3(), turfFrom = new THREE.Vector3();
   const paved = (x: number, z: number) => !!(decks?.platforms && deckAt(decks.platforms, x, z) !== undefined);
   const groundCover = wooded && meadow(movers, {
     groundHeight: laid,
     coverAt: (x,z) => wooded(x,z,true) ? undefined : "grass",
     layersVersion: () => (upheaval?.version() ?? 0) + 4096 * passes(meadowEye.x, meadowEye.z),
   }, (x,z) => devastated(x,z) || !!upheaval?.split(x,z) || !!(town && onRoad(x,z,town.roadIndex)) || paved(x,z) || !!(obstacles && insideAny(x,z,obstacles)) || wetAt(floorAt,x,z)
-    || underfoot(x,z,ground(x,z)) > 0 || onLid(x,z) || onGrounds(groundsHere,x,z), 0.48, true); // (nor up through a pavement, where a street's ground is green)
+    || underfoot(x,z,ground(x,z)) > 0 || onLid(x,z) || onGrounds(groundsHere,x,z), 1, true);
+  turfFeet = groundCover ? groundCover.feet : undefined; // (nor up through a pavement, where a street's ground is green)
   const roadsideDetail = roadside(o => movers.add(o), laid,
     (x,z) => wetAt(floorAt,x,z) || !!(obstacles && insideAny(x,z,obstacles)) || onLid(x,z), () => video.engine === "eryri");
   const scenery = streetProps = streetDamage(o => movers.add(o), ground, false, at => hearing.play("timber", at));
@@ -4484,8 +4492,15 @@ export function createTown(given: Road[] | null, hostFloor: FloorAt, wooded?: (x
       }
       const t0 = Date.now();
       const walker = you?.controls.player();
-      if (groundCover && walker) groundCover(meadowEye.set(walker.x, walker.y, walker.z),
-        video.engine === "eryri" && you?.controls.mode() === "walk" && !mannequin?.visible, video.distance);
+      if (groundCover && walker) {
+        // (on foot, and at the wheel while it's slow enough to be planted ahead of you: over that it sinks away)
+        const mode = you!.controls.mode(), car = mode === "drive" ? you!.controls.car() : undefined, at = car ?? walker;
+        const there = car || mode === "walk" ? THREE.MathUtils.clamp((TURF_PACE - Math.abs(car?.speed ?? 0)) / 4, 0, 1) : 0;
+        turfReach += THREE.MathUtils.clamp(there - turfReach, -dt, dt * 0.7);
+        const amount = grassAmount(video);
+        groundCover(meadowEye.set(at.x, at.y, at.z), amount > 0 && turfReach > 0.03 && !mannequin?.visible, video.distance,
+          { from: turfFrom.set(camX, 0, camZ), feet: mode === "walk" ? walker : undefined, reach: turfReach, amount });
+      }
       const tGrass = Date.now();
       scenery.update(x,z,dt,obstacles);
       roadsideDetail.update(x,z,video.distance);

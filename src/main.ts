@@ -4213,7 +4213,7 @@ async function start(): Promise<void> {
     for (const near of nearbyTracks) near(camera.position.x,camera.position.z,gfx.distance);
     putAwaited();
     windTime.value += dt * (1 + light.rain); // (the grass and leaves sway, more in the rain)
-    groundCover?.(camera.position, !indoors, gfx.distance);
+    groundCover?.(camera.position, !indoors, gfx.distance, { feet: controls.mode() === "walk" ? controls.player() : undefined });
     // the water's light and time, and the ground under it round the camera (for its depth)
     WATER.uTime.value = now / 1000; // (seconds, as the native clock and the boats)
     WATER.uWaterSun.value.set(SUN_DIR.x, Math.max(SUN_DIR.y, 0.05), SUN_DIR.z).normalize();

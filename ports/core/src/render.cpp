@@ -286,6 +286,7 @@ out vec3 vLeaf;  // a plant (world/foliage.ts): 1 a leafy card (u, v), 2 the lea
 #ifdef INSTANCED
 out vec3 vDetailPosition;
 uniform float uTime;
+uniform vec4 uTurf;
 uniform vec3 uSurface;
 #endif
 out vec3 vColour;
@@ -328,7 +329,14 @@ void main() {
   }
 #endif
 #ifdef INSTANCED
-  mat4 m = uModel * mat4(aM0, aM1, aM2, aM3);
+  mat4 whereat = mat4(aM0, aM1, aM2, aM3);
+  bool turf = uSurface.z > 29.5 && uSurface.z < 30.5;  // (grass, blade by blade: src/world/meadow.ts)
+  if (turf) {
+    vec2 own = vec2(whereat[0].w, whereat[1].w);
+    whereat[0].w = whereat[1].w = 0.0;
+    corner = turfStand(aPos, own, distance(whereat[3].xz, uEye.xz), uTurf.w);
+  }
+  mat4 m = uModel * whereat;
   if (uSurface.z > 11.5 && uSurface.z < 12.5) corner = flameLick(aPos, m[3].xz + uEye.xz, uTime);  // (world/fire.ts)
   for (int i = 0; i < uTreeCount; ++i) {
     vec4 tree = uTreeFalls[i];
@@ -352,6 +360,13 @@ void main() {
   vColour = aColour;
 #endif
   vec4 w = m * vec4(corner, 1.0);  // (relative to the camera: uModel has the camera taken out, Renderer::relative)
+#ifdef INSTANCED
+  if (turf) {
+    vec3 root = m[3].xyz + uEye;
+    w.xyz += turfLean(root.xz, w.xz + uEye.xz, corner.y * length(m[1].xyz), uTurf, root.y, uTime);
+    vColour *= turfShine(root.xz, corner.y, uTime);
+  }
+#endif
 #ifndef INSTANCED
   if (uFallenCount > 0) {
     vec3 stood = w.xyz + uEye;
@@ -471,7 +486,11 @@ void main() {
     if (abs(dot(d, uCutA.zw)) < uCutB.x && abs(dot(d, vec2(-uCutA.w, uCutA.z))) < uCutB.y && vWorld.y > uCutB.z) discard;
   }
   vec3 n = normalize(vNormal);
-  if (!gl_FrontFacing) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it)
+#ifdef INSTANCED
+  if (!gl_FrontFacing && !(uSurface.z > 29.5 && uSurface.z < 30.5)) n = -n;  // (a two-sided surface seen from behind, lit as three.js lights it; grass as the ground it's on)
+#else
+  if (!gl_FrontFacing) n = -n;
+#endif
   vec3 base = vColour;
   bool leafy = vLeaf.z > 0.5 && vLeaf.z < 2.5;
   if (vLeaf.z > 0.5) {
@@ -899,6 +918,7 @@ Renderer::Program Renderer::make(bool instanced, bool eryri, int bent) const {
     p.detailK = glGetUniformLocation(p.id, "uDetailK");
     p.water = glGetUniformLocation(p.id, "uWater");
     p.time = glGetUniformLocation(p.id, "uTime");
+    p.turf = glGetUniformLocation(p.id, "uTurf");
     p.groundK = glGetUniformLocation(p.id, "uGroundK");
     p.cutA = glGetUniformLocation(p.id, "uCutA");
     p.cutB = glGetUniformLocation(p.id, "uCutB");
@@ -1499,6 +1519,7 @@ void Renderer::draw(const Instanced& m, const glm::mat4& model, float alpha, boo
   }
   glBindVertexArray(m.vao);
   if (m.shape.twoSided) glDisable(GL_CULL_FACE);  // (seen from either face, as three.js's DoubleSide)
+  if (m.shape.surface.z == 30.f && p.turf >= 0) glUniform4fv(p.turf, 1, turf_);
   glDrawElementsInstanced(GL_TRIANGLES, m.shape.count, GL_UNSIGNED_INT, nullptr, m.count);
   if (m.shape.twoSided) glEnable(GL_CULL_FACE);
   draws++;

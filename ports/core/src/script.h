@@ -318,7 +318,7 @@ class Script {
   };
   /** The movers seen from the camera at (camX, camZ): those too far off to see are left out. */
   /** `removed`: shapes no longer in the scene, to free. */
-  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX = 0, float camZ = 0, std::vector<int>* removed = nullptr, std::vector<MoverSkin>* skins = nullptr);
+  void moversFrame(std::vector<MoverShape>& added, std::vector<MoverDraw>& draws, float camX = 0, float camZ = 0, std::vector<int>* removed = nullptr, std::vector<MoverSkin>* skins = nullptr, float* turf = nullptr);
 
   /** The crowd (throng.h): new shapes, each with its look (and what each point takes the colour of, as its code); each look's strides
    * as they're made, as rows of a texture; where anybody thrown has their bones, when that's changed; and who's where. */

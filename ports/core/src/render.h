@@ -185,6 +185,8 @@ class Renderer {
   void draw(const Instanced& m, const glm::mat4& model = glm::mat4(1), float alpha = 1, bool unlit = false, int look = -1, bool trees = false);
   /** The world's looks (their photos and details), for draws that name one; none: everything plain. */
   void setLooks(const Looks* looks);
+  /** Your feet in the grass, and how far off there's any (src/world/meadow.ts). */
+  void setTurf(const float feet[4]) { std::copy(feet, feet + 4, turf_); }
   /** What the goods in the shops are printed with (public/goods.jpg): grey, if there's no such picture. */
   void setGoods(const Picture& p);
   /** Where everybody's bones are (Poses::send), for the bodies drawn next. */
@@ -203,7 +205,7 @@ class Renderer {
     int viewProj = -1, model = -1, sun = -1, sky = -1, eye = -1, fog = -1, light = -1, mat = -1;
     int surface = -1;
     int photo = -1, photoTone = -1, photoK = -1, detail = -1, detailK = -1;
-    int water = -1, time = -1, groundK = -1, cutA = -1, cutB = -1, room = -1, flood = -1, lampsK = -1, under = -1, beam = -1, forward = -1, paneHits = -1, trees = -1, treeCount = -1, fallen = -1, fallenCount = -1;
+    int water = -1, time = -1, turf = -1, groundK = -1, cutA = -1, cutB = -1, room = -1, flood = -1, lampsK = -1, under = -1, beam = -1, forward = -1, paneHits = -1, trees = -1, treeCount = -1, fallen = -1, fallenCount = -1;
     int waste = -1, wasteCount = -1, wasteKind = -1, wasteGroundK = -1, farGroundK = -1;
     int from = -1;  // (the crowd's: throng.h)
     int origin = -1, skins = -1, skinMean = -1, skinDepth = -1;  // the buildings' scans (looks.h Skins)
@@ -231,6 +233,7 @@ class Renderer {
   float lampsK_[3] = {0, 0, 1};  // its west and north edges, 1/width
   float groundK_[4] = {0, 0, 1, 1};  // its west and north edges, 1/step, size
   unsigned goods_ = 0;
+  float turf_[4] = {0, -1e4f, 0, 24};
   const Looks* looks_ = nullptr;
   glm::mat4 lastPlainModel_{1};
   bool plainModelSet_ = false;

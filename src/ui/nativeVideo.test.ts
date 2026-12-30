@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_NATIVE_VIDEO, FAR_REACH, hostVideo, nativeVideoFailed, parseNativeVideo, resolutionTarget } from "./nativeVideo";
+import { DEFAULT_NATIVE_VIDEO, FAR_REACH, grassAmount, hostVideo, nativeVideoFailed, parseNativeVideo, resolutionTarget } from "./nativeVideo";
 
 describe("the native ports' renderer settings", () => {
   it("start on ERYRI, the scans at full size", () => {
@@ -83,4 +83,14 @@ it("adaptive resolution aims no higher than ERYRI's limit", () => {
   expect(resolutionTarget(parseNativeVideo('{"target":30,"fps":60}'))).toBe(30);
   expect(resolutionTarget(parseNativeVideo('{"engine":"classic","target":60}'))).toBe(60);
   expect(resolutionTarget(parseNativeVideo('{"fps":60}'))).toBe(0);
+});
+
+it("ERYRI's grass is all there unless it's turned down or off, kept as the rest is, and Classic has none", () => {
+  expect(grassAmount(parseNativeVideo(null))).toBe(1);
+  const light = parseNativeVideo('{"grass":"light"}');
+  expect(grassAmount(light)).toBeGreaterThan(0);
+  expect(grassAmount(light)).toBeLessThan(1);
+  expect(grassAmount(parseNativeVideo('{"grass":"off"}'))).toBe(0);
+  expect(parseNativeVideo('{"grass":7}')).toEqual(DEFAULT_NATIVE_VIDEO);
+  expect(grassAmount({ ...parseNativeVideo(null), engine: "classic" })).toBe(0);
 });
