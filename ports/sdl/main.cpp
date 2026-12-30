@@ -438,11 +438,22 @@ int main(int argc, char** argv) {
 #ifdef __SWITCH__
   romfsInit();
   // everything printed goes to a log on the card (the Switch has no console), so a failure says why
+  // (the one before's kept beside it: how it ended is the last thing in it)
+  constexpr const char* BEFORE = "sdmc:/switch/ardudwy/ardudwy-before.log";
+  std::remove(BEFORE);
+  std::rename("sdmc:/switch/ardudwy/ardudwy.log", BEFORE);
   std::freopen("sdmc:/switch/ardudwy/ardudwy.log", "w", stdout);
   std::freopen("sdmc:/switch/ardudwy/ardudwy.log", "a", stderr);
   setvbuf(stdout, nullptr, _IOLBF, 0);
   setvbuf(stderr, nullptr, _IONBF, 0);
   toCard = stdout->_write, stdout->_write = keepLog;
+  if (std::ifstream was(BEFORE, std::ios::binary | std::ios::ate); was) {
+    const std::streamoff size = was.tellg(), from = std::max<std::streamoff>(0, size - 1500);
+    was.seekg(from);
+    std::string line;
+    if (from) std::getline(was, line);
+    while (std::getline(was, line)) std::printf("before: %s\n", line.c_str());
+  }
   {
     u64 total = 0, used = 0;
     svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
