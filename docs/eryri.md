@@ -45,6 +45,13 @@ The fork changed 71 files (+1396/−225). Only its rendering was ported, and Ard
 - **Platforms, track, walls, fences and hedges** are dressed in both renderers from the baked shapes as they're
   read in (`dress.ts`, natively `dress.cpp`), so no map has to be baked again. Ballast, timber, hedge, rail and rust
   are worked out in the shader (`matter.ts`); stone, concrete and felt are the scans.
+- **Grass** round you is blade by blade (`meadow.ts`), in both games: it moves in the wind, parts round your feet, thins
+  out with distance, keeps off roads and pavements, and sinks away as you drive faster.
+- **Shops** have printed packets and tins on their shelves (`goods.ts`, `goodsPrint.ts`; the pictures are made up, from
+  `scripts/goods.ts`), and their shelves, counters and tills are solid.
+- **Flight instruments** (`ui/flightHud.ts`, drawn by `ui/flightCanvas.ts` and `app.cpp`): a horizon, speed and height
+  scales, the heading with your waypoint on it, throttle, nitrous, climb, wheels, height over the ground and warnings.
+  Classic keeps its own panel (`air/instruments.ts`).
 - **Native ports.** They have their own switch (Video Settings → Rendering Engine, and Texture quality (ERYRI)),
   kept in `ardudwy-native-video` and read by the C++ through `nativeVideo()` in `port.ts`. See "Natively" below.
 
@@ -79,6 +86,7 @@ hedges. Clouds are its own, with depth (`ports/core/src/clouds.h`). Shadow maps 
 | Rendering Engine | Classic (Default), ERYRI (Experimental) | not part of a preset |
 | Texture quality (ERYRI) | full, half, quarter | quarter, quarter, half, full, full |
 | Ground cover (ERYRI) | off, standard, dense | off, off, standard, standard, dense |
+| Grass (ERYRI), desktop games | full, light, off | not part of a preset |
 | Detailed trees (ERYRI) | off, within 310 m, within 500 m | off, off, 310, 310, 500 |
 
 The rest of the Video Settings apply to both renderers: resolution, distance, shadows (size), anti-aliasing,
