@@ -110,6 +110,8 @@ export function createLoose(o: {
   shotTheirs?: (l: Loose, at: V3, dir: V3, harm: number) => void;
   tookTheirs?: (l: Loose) => void;
   rand?: () => number;
+  /** What's done to them is shown bit by bit, as `look.work` is called (battered.ts). */
+  slowly?: boolean;
 }) {
   const rand = o.rand ?? Math.random;
   const all: Loose[] = [], pieces: Piece[] = [];
@@ -205,7 +207,7 @@ export function createLoose(o: {
         o.shards?.(w);
         o.sound?.("smash", w);
       },
-    });
+    }, o.slowly);
     l.look.wheels = () => wheelsOf(l.kind, l.scale);
     settle(l, 1);
     if (!worn) pose(l);
@@ -287,7 +289,7 @@ export function createLoose(o: {
       l.look.hit({ x: x * l.width * 0.45, y: 0.4 + rand() * 0.8, z: z * l.length * 0.45 }, { x: -x, y: 0, z: -z }, 9 + rand() * 8, 0.8);
     }
     l.burnt = true;
-    setWrecked(l.drawn.mesh, true, { seed: Math.round(l.x + l.z), crumple: 0 });
+    l.look.then(() => setWrecked(l.drawn.mesh, true, { seed: Math.round(l.x + l.z), crumple: 0 }));
     l.drawn.flash(undefined);
     if (!fires.has(l)) {
       const f = o.burn?.({ x: l.x, y: l.y, z: l.z }, 30);

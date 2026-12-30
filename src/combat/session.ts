@@ -577,7 +577,9 @@ export function createCombat(opts: {
       const harm = (x: number, y: number, z: number) => amount * (1 - Math.hypot(x - at.x, y - at.y, z - at.z) / radius);
       const here = by ? actors.filter((a) => a.theirs?.by !== by) : actors;
       for (const a of here) {
-        const p = pedestrianPose(a, graph), y = footing(a, p.x, p.z), h = harm(p.x, y, p.z);
+        const p = pedestrianPose(a, graph);
+        if (Math.hypot(p.x - at.x, p.z - at.z) >= radius) continue; // (the ground under everyone in town needn't be found)
+        const y = footing(a, p.x, p.z), h = harm(p.x, y, p.z);
         if (h <= 0) continue;
         if (a.down) {
           opts.wounds?.blown(a, p, at, h); // (dead already, or knocked down: blown up all the same)

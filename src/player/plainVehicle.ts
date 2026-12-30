@@ -51,8 +51,14 @@ function plain(kind: CarKind): Plain {
     (from = to), (first = last);
   });
   const body = mergeGeometries(parts)!;
+  // (how big it is, once for all of them: one in its own paint, or knocked about, has it from this)
+  body.computeBoundingSphere();
+  body.computeBoundingBox();
+  body.setIndex(new THREE.BufferAttribute(new Uint32Array(body.getIndex()!.array), 1)); // (as the native games take it: no changing it over as one's sent)
   body.userData.runs = runs; // (what each bit of it is: battered.ts)
   const glass = panes.length ? mergeGeometries(panes)! : undefined;
+  glass?.computeBoundingSphere();
+  glass?.computeBoundingBox();
   if (glass) glass.userData.runs = [{ name: "glass", from: 0, to: glass.getIndex()!.count, first: 0, last: glass.getAttribute("position").count }] satisfies Run[];
   return { body, glass, blues, painted };
 }

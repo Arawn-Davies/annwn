@@ -80,6 +80,8 @@ export const CAR_KINDS: Record<CarKind, CarSpec> = {
 /** The cars the garage offers. */
 export const ROAD_KINDS: CarKind[] = ["hatchback", "suv", "touring", "gt"];
 
+/** The kinds there are in the traffic. */
+export const TRAFFIC_KINDS: CarKind[] = ["suv", "hatchback"];
 /** A kind for a new car: a little under half are SUVs. */
 export const carKindFor = (r: number): CarKind => (r < 0.45 ? "suv" : "hatchback");
 

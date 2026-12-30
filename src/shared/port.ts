@@ -2141,6 +2141,7 @@ export function createPlayer(x: number, z: number, hostFloor: FloorAt, placesJso
     return clear;
   };
   const whereabouts = createWhereabouts();
+  districtAt(places, 0, 0, 0); // (every place on the map filed as the game loads: it stopped for it the first time you were off a named road)
   const surfaceAt = (px: number, pz: number) => ((town && onRoad(px, pz, town.roadIndex)) || tarmac(px, pz) ? ROAD_SURFACE : GROUND_SURFACE);
   /** Whether a car at (cx, cz) facing `heading` stands on dry ground: its middle, nose, tail and both sides (no
    * car parked half in the reservoir). */

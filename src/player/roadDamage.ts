@@ -7,9 +7,10 @@ import { RAM_FAST, type Vehicle } from "../npc/traffic";
 import type { TrafficPose } from "../npc/trafficSystem";
 import { type Mark, createBattered } from "./battered";
 import { type Car, crashDamage } from "./car";
-import { CAR_KINDS, type CarKind, MASS, sizeOf } from "./carKinds";
+import { CAR_KINDS, type CarKind, MASS, TRAFFIC_KINDS, sizeOf } from "./carKinds";
 import { type Moving, knock, meeting, shareOf } from "./collide";
 import { metAt } from "./crumple";
+import { plainVehicle } from "./plainVehicle";
 import { type Aboard, BULLET, type Loose, type Stood, createLoose, fromSide, into, outOf, wheelsOf } from "./loose";
 
 /**
@@ -23,6 +24,7 @@ const OUT_OF_IT = 4; // m/s (as a wall): one of theirs hit harder than that is o
 const STOPS = 4; // seconds a car in the traffic stands after a touch
 const OVER = 1.35; // metres up
 const IN_REACH = 1.8; // metres from its side to get into it (session.ts)
+const A_FRAME = 4; // milliseconds of a frame for showing what's been done to cars
 const HOW_NEAR = 12; // metres: only those this near are looked at
 
 type V3 = { x: number; y: number; z: number };
@@ -57,7 +59,7 @@ export function createRoadDamage(o: {
   const theirs = new WeakMap<Unit, { look: ReturnType<typeof createBattered>; harm: number }>();
 
   const loose: ReturnType<typeof createLoose> = createLoose({
-    add: o.add, remove: o.remove, ground: o.ground, clear: o.clear, sound: o.sound, shards: o.shards, burn: o.burn, rand: o.rand, shotTheirs: o.shotTheirs, tookTheirs: o.tookTheirs,
+    add: o.add, remove: o.remove, ground: o.ground, clear: o.clear, sound: o.sound, shards: o.shards, burn: o.burn, rand: o.rand, shotTheirs: o.shotTheirs, tookTheirs: o.tookTheirs, slowly: true,
     explode: (at, l) => {
       loose.blast(at, 6, l);
       o.explode(at);
@@ -78,7 +80,7 @@ export function createRoadDamage(o: {
       o.shards(w);
       o.sound("smash", w);
     },
-  });
+  }, true);
   own.wheels = () => (yours ? wheelsOf(yours.kind) : []);
 
   const movingCar = ({ car, kind, unbreakable, bike }: Yours): Moving => ({ x: car.x, z: car.z, heading: car.heading, ...(bike ? { length: 1.8, width: 0.6 } : sizeOf(kind)), ...going(car), spin: car.spin ?? 0, mass: unbreakable ? 4e5 : bike ?? MASS[kind] });
@@ -214,6 +216,7 @@ export function createRoadDamage(o: {
     if (y.bike) return void (car.struck = undefined); // (your car's where you left it, as it was)
     if (yours?.car !== car || yours.kind !== y.kind) {
       own.mend();
+      own.know();
       yours = y;
       if (worn) {
         car.damage = worn.damage;
@@ -242,6 +245,14 @@ export function createRoadDamage(o: {
       own.hit({ ...at.at, y: 0.45 + some(k + 9) * 0.5 }, { x: ix, y: 0, z: iz }, 5 + (some(k + 20) * car.damage) / 9, at.reach);
     }
   };
+
+  /** What's been done to them all, shown a bit at a time: as much as there's room for in a frame, and always some. */
+  const bodywork = () => {
+    const until = Date.now() + A_FRAME;
+    for (const b of [own, ...loose.list().map((l) => l.look)]) while (b.work()) if (Date.now() >= until) return;
+  };
+  // (every kind there is on the road made and gone over as the game loads, not as you hit the first of it)
+  for (const kind of [...TRAFFIC_KINDS, "police"] as CarKind[]) createBattered(plainVehicle(kind).mesh, () => !CAR_KINDS[kind].own).know();
 
   /** A blow to everything of theirs or the traffic's that something loose slides into. */
   const pileUp = () => {
@@ -322,6 +333,7 @@ export function createRoadDamage(o: {
     step(dt: number, me: { x: number; z: number }) {
       pileUp();
       loose.step(dt, me);
+      bodywork();
     },
     /** Whether your car's hit anyone else's since this was last asked. */
     hitSomeone(): boolean {
