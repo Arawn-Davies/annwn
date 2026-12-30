@@ -44,6 +44,8 @@ export type WalkGraph = {
   version?: number;
   /** How far to the right of the line between two neighbouring points people walk, metres. */
   side(a: number, b: number): number;
+  /** The nearest point with a way on under `most` metres from (x, z), if there's one: from the network's own grid, where it has one. */
+  within?(x: number, z: number, most: number): number | undefined;
 };
 
 /** The network of streets and paths, joined wherever two ways share a point. */
@@ -691,6 +693,17 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
     }
     return found.best;
   };
+  const within = (x: number, z: number, most: number): number | undefined => {
+    // (nothing held anywhere round it: a few looks at the coarse cells, for the many places a county or more away)
+    const size = CELL * COARSE;
+    let any = false;
+    for (let i = Math.floor((x - most) / size); i <= Math.floor((x + most) / size) && !any; i++)
+      for (let j = Math.floor((z - most) / size); j <= Math.floor((z + most) / size) && !any; j++) any = live.has(key(i, j));
+    if (!any) return undefined;
+    const found: { best?: number; d: number } = { d: most * most };
+    search(x, z, CELL, cells, Math.ceil(most / CELL), () => false, found);
+    return found.best;
+  };
   const edgeKey = (a: number, b: number) => (a < b ? a * 67108864 + b : b * 67108864 + a); // (2^26 points of each)
   const through = (ax: number, az: number, bx: number, bz: number) => {
     if (!inside) return false;
@@ -780,6 +793,7 @@ export function createWalkNetwork(inside?: (x: number, z: number) => boolean, ca
     neighbours: (n) => adj[n],
     x: (n) => xs[n],
     z: (n) => zs[n],
+    within,
     side: (a, b) => {
       const by = edgeSides.get(edgeKey(a, b));
       return by ? by[by.length - 1].side : 0;

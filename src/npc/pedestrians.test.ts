@@ -382,6 +382,20 @@ test("the network finds its nearest held point itself, kept up to date as roads 
   }
 });
 
+test("the network's nearest point within so many metres, or none", async () => {
+  const { createWalkNetwork, nearestNode } = await import("./pedestrians");
+  const road = (id: string, x: number) => ({ id, kind: "footway", width: 2, points: [x, 0, x, 50, x + 20, 80] });
+  const net = createWalkNetwork();
+  net.setRoads([road("1:0", 0), road("2:0", 1000)]);
+  net.setRoads([road("2:0", 1000)]);
+  const { graph } = net;
+  for (const x of [0, 700, 701, 760, 1000, 1319, 1321, 2024, -5000])
+    for (const most of [40, 300, 400]) {
+      const n = nearestNode(graph, x, 80)!;
+      expect(graph.within!(x, 80, most), `${x} within ${most}`).toBe(Math.hypot(graph.x(n) - x, graph.z(n) - 80) < most ? n : undefined);
+    }
+});
+
 test("the network's nearest point from far off (kilometres from anything held) is still the nearest, found quickly", async () => {
   const { createWalkNetwork, nearestNode } = await import("./pedestrians");
   const road = (id: string, x: number, z: number) => ({ id, kind: "footway", width: 2, points: [x, z, x, z + 50, x + 20, z + 80] });
