@@ -189,11 +189,16 @@ test("the police after one player are seen by the other, and leave them be; shot
 test("the police cars and the helicopter after one player are in the other's game, their lights going; they can take one, and shoot one down", () => {
   const { dai, gwen, run } = two(undefined, true), cars = () => gwen.wrecks.loose.list().filter((l) => l.theirs && l.theirs.id > 1_000_000);
   run(6);
-  run(30, () => dai.combat.setWanted(4));
+  // (what's another's is shown a third of a second late, so it moves smoothly: at 20 m/s, over 6 m behind)
+  let been: { x: number; z: number }[][] = [];
+  run(30, () => {
+    dai.combat.setWanted(4);
+    been = [...been.slice(-15), dai.combat.pursuers.list().map(({ x, z }) => ({ x, z }))];
+  });
   const after = dai.combat.pursuers.list();
   expect(after.length).toBeGreaterThan(0);
   expect(cars().map((l) => l.kind).sort()).toEqual(after.map((u) => u.kind).sort());
-  for (const l of cars()) expect(Math.min(...after.map((u) => apart(u, l)))).toBeLessThan(6);
+  for (const l of cars()) expect(Math.min(...[...been.flat(), ...after].map((u) => apart(u, l)))).toBeLessThan(1);
   // the helicopter, where it is for them
   const up = dai.combat.aircraft(), seen = gwen.online.street.aircraft();
   expect(up.map((a) => a.kind)).toContain("helicopter");
