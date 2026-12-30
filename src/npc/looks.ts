@@ -55,6 +55,8 @@ export const SHAGGY = 200;
  * colours of their own (`coloursOf`); then a man and a woman of each uniform, and two who deal.
  */
 export const CROWD = 300;
+/** And from here on, whoever else is playing (tailor.ts dressPlayer): a number each, for the looks they've chosen. */
+export const PLAYERS = 100000;
 const SERVICES: Service[] = ["police", "swat", "army", "raf"], DEALERS = CROWD + STREET + 2 * SERVICES.length;
 export const streetLook = (seed: number) => CROWD + (Math.abs(seed) % STREET);
 export const serviceLook = (service: Service, seed: number) => CROWD + STREET + 2 * SERVICES.indexOf(service) + (seed & 1);

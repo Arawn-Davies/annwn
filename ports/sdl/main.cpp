@@ -1093,11 +1093,16 @@ int main(int argc, char** argv) {
 
       int w = width, h = height;
       drawableSize(win, &w, &h);
-      if (w <= 0 || h <= 0) {  // minimised: nothing to draw (and no aspect to draw it at) until it's back
+      // minimised: nothing to draw (and no aspect to draw it at) until it's back. But a world with others in it goes on,
+      // and you in it (you fall, burn and are shot at, and they see you): a small picture nobody sees, thirty times a second
+      const bool minimised = w <= 0 || h <= 0 || (SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED);
+      if (minimised && !app.carriesOn()) {
         cfg.playVoices(nullptr, 0);
         SDL_Delay(16);
         continue;
       }
+      if (minimised) w = 160, h = 90;
+      const double began = seconds();
       if (frame % 120 == 0) {  // (the display it's on now: the window can be moved to another)
         SDL_DisplayMode shown;
         if (SDL_GetCurrentDisplayMode(std::max(0, SDL_GetWindowDisplayIndex(win)), &shown) == 0 && shown.refresh_rate > 0) {
@@ -1156,6 +1161,11 @@ int main(int argc, char** argv) {
         savePpm(shot, w, h);
         std::printf("saved %s (%dx%d) at %.0f, %.0f: %s\n", shot.c_str(), w, h, app.view().x, app.view().z, app.view().place.c_str());
         running = false;
+      }
+      if (minimised) {  // (not shown: a window that isn't on the screen can keep whoever draws in it waiting a second)
+        glFlush();
+        if (const double left = 1.0 / 30 - (seconds() - began); left > 0) SDL_Delay(Uint32(left * 1000));
+        continue;
       }
       if (app.fpsLimit() && shot.empty()) {
         glFlush();  // (the graphics card gets on with it meanwhile)

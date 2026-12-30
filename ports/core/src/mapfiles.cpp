@@ -467,6 +467,15 @@ void mapfiles::whileWaiting(std::function<void()> t) {
   tickThread = std::this_thread::get_id();
 }
 
+void mapfiles::stillWaiting() {
+  std::function<void()> t;
+  {
+    std::lock_guard<std::mutex> g(tickLock);
+    if (tickThread == std::this_thread::get_id()) t = tick;
+  }
+  if (t) t();
+}
+
 bool mapfiles::remote(const std::string& path) { return path.rfind("https://", 0) == 0 || path.rfind("http://", 0) == 0; }
 
 /** What's inside the program itself (onefile.h). */
@@ -620,6 +629,7 @@ void mapfiles::letGo() {}
 void mapfiles::leave() {}
 void mapfiles::playing(bool) {}
 void mapfiles::whileWaiting(std::function<void()>) {}
+void mapfiles::stillWaiting() {}
 bool mapfiles::remote(const std::string&) { return false; }
 bool mapfiles::here(const std::vector<std::string>&) { return true; }
 void mapfiles::soon(const std::vector<std::string>&, bool) {}

@@ -4,8 +4,10 @@
 #include "files.h"
 
 #include "json.hpp"
+#include "mapfiles.h"
 
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -223,8 +225,14 @@ JSValue tailoredJs(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   auto* self = static_cast<Script*>(JS_GetContextOpaque(ctx));
   int32_t id = -1;
   if (argc >= 1) JS_ToInt32(ctx, &id, argv[0]);
+  std::string look;
+  if (argc >= 2 && JS_IsString(argv[1])) {
+    const char* s = JS_ToCString(ctx, argv[1]);
+    if (s) look = s;
+    JS_FreeCString(ctx, s);
+  }
   Tailor::Clothes clothes;
-  const auto answer = self->tailor ? self->tailor->take(id, clothes) : Tailor::Answer::Never;
+  const auto answer = self->tailor ? self->tailor->take(id, look, clothes) : Tailor::Answer::Never;
   if (answer != Tailor::Answer::Ready) return answer == Tailor::Answer::NotYet ? JS_NULL : JS_FALSE;
   JSValue sent = JS_NewObject(ctx), arrays = JS_NewArray(ctx);
   for (size_t k = 0; k < clothes.arrays.size(); k++) {
@@ -759,6 +767,18 @@ size_t Script::heapBytes() const {
   JS_ComputeMemoryUsage(impl_->rt, &u);
   return size_t(u.malloc_size);
 }
+
+// (asked by the engine every few thousand steps, wherever it's got to: never told to stop, which isn't safe in the middle
+// of a generator: tailor.cpp)
+static int stillStarting(JSContext*, void*) {
+  static auto last = std::chrono::steady_clock::now();
+  if (const auto now = std::chrono::steady_clock::now(); now - last > std::chrono::milliseconds(200)) {
+    mapfiles::stillWaiting();
+    last = std::chrono::steady_clock::now();
+  }
+  return 0;
+}
+void Script::starting(bool on) { JS_SetInterruptHandler(impl_->rt, on ? stillStarting : nullptr, nullptr); }
 
 void Script::cleanUpAt(size_t bytes) { JS_SetGCThreshold(impl_->rt, bytes); }
 

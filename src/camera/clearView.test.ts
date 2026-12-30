@@ -92,6 +92,14 @@ test("a wall, fence or hedge (no span) is as high as a hedge over its ground: se
   expect(clearView({ x: 0, y: 11, z: 0 }, { x: 0, y: 11.2, z: 8 }, { solids: s, ground })).toBeLessThan(1);
 });
 
+test("the ground's height is only asked for under what's in the line, not every fence round about", () => {
+  const fences = Array.from({ length: 40 }, (_, k) => square(3 + k * 0.4, -10, 3.2 + k * 0.4, 10)); // (all off to one side)
+  let asked = 0;
+  const probe = { solids: solids([square(-5, 4, 5, 4.5), ...fences]), ground: () => (asked++, 0), floor: () => -100 };
+  expect(clearView(pivot, { x: 3.5, y: 1.6, z: 8 }, probe)).toBeLessThan(0.55); // (the wall across it)
+  expect(asked).toBeLessThan(4);
+});
+
 /** How far (x, z) is from the nearest edge of a square wall; 0 inside it. */
 const off = (p: { x: number; z: number }, [x0, z0, x1, , , z1]: number[]) => Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1));
 

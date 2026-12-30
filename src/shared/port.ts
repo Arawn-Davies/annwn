@@ -183,6 +183,7 @@ import { buildWeaponMesh, muzzleOf } from "../combat/weaponMesh";
 import { hasRailway, parseRailway, type Railway } from "../world/railway";
 import { applyKeys, digitChoice, keymapJson } from "../input/keymap";
 import { BUS_FARE, SKIP_FARE, TRAIN_FARE, pay } from "../world/fares";
+import { placeShown } from "../render/placeShown";
 import { type BusStop, COACH_SPEED, boardLines, boardSpots, busesDue, createCoaches, nearestStop, placeBusStops, stopEncounter, stopsInOrder, timetableText } from "../world/busService";
 import { SEATED_DROP, SWIM_LIFT, buildHumanFigure } from "../npc/human";
 import { createRoomPeople } from "../npc/roomPeople";
@@ -1154,7 +1155,7 @@ export function moversFrame(camX = NaN, camZ = NaN) {
       const at = (c.userData.cullAt as { x: number; z: number } | undefined) ?? c.position; // (where it is, if not at its own place)
       if (Math.hypot(at.x - camX, at.z - camZ) > 600 + r * 60) continue;
     }
-    c.updateMatrixWorld(true);
+    placeShown(c);
     walk(c);
   }
   // every few seconds, forget the meshes taken out of the scene for good (explosions, rooms left, aircraft

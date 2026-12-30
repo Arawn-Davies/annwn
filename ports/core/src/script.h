@@ -248,6 +248,9 @@ class Script {
   bool arrive(const std::string& text);
   /** Bytes the script's heap has from malloc just now. */
   size_t heapBytes() const;
+  /** The start is on (seconds at a time in the rules, making the town and the people): the window's kept alive meanwhile
+   * (mapfiles::stillWaiting). Off once playing. */
+  void starting(bool on);
   /** No whole clean-up of the heap until it's this many bytes: one stops the game for a sixth of a second. */
   void cleanUpAt(size_t bytes);
   /** The heap size its next whole clean-up is due at, in bytes: it moves each time one has been done. */

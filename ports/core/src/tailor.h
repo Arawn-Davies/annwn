@@ -25,8 +25,9 @@ class Tailor {
   ~Tailor();
   Tailor(const Tailor&) = delete;
   Tailor& operator=(const Tailor&) = delete;
-  /** Person `id`'s clothes, handed over once. The first asked for is the first made. */
-  Answer take(int id, Clothes& out);
+  /** Person `id`'s clothes, handed over once. The first asked for is the first made, but for another player's (their
+   * `look`, as JSON): next. */
+  Answer take(int id, const std::string& look, Clothes& out);
 
  private:
   void run();
@@ -34,6 +35,7 @@ class Tailor {
   std::mutex lock_;
   std::condition_variable asked_;
   std::vector<int> wanted_;
+  std::map<int, std::string> looks_;
   std::map<int, Clothes> done_;
   std::vector<int> refused_;
   bool failed_ = false;

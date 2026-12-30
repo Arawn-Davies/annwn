@@ -1,9 +1,10 @@
 import * as T from "three";
-import { type Made, makeJob } from "./avatar";
+import { type Made, dressJob, makeJob, putOn } from "./avatar";
+import type { Appearance } from "./appearance";
 import { withApron } from "./apron";
 import { lighterMade } from "./lighter";
 import { type Likeness, likenessJob } from "./likeness";
-import { CROWD, LIGHT, SHAGGY, crowdLook, lookOf } from "./looks";
+import { CROWD, LIGHT, PLAYERS, SHAGGY, crowdLook, lookOf } from "./looks";
 import { type Shaggy, shaggyParts } from "./shaggy";
 import { type Job, finish } from "../shared/slices";
 
@@ -13,8 +14,9 @@ import { type Job, finish } from "../shared/slices";
  * and what comes across is only text and bytes: which shapes they are, and their arrays.
  */
 export type Sent = { plan: string; arrays: ArrayBuffer[] };
-/** Asks for person `id`'s clothes: null while they're still being made, false if nobody's making them. */
-export type Tailored = (id: number) => Sent | null | false;
+/** Asks for person `id`'s clothes: null while they're still being made, false if nobody's making them. `look`: somebody of
+ * their own looks (another player), as JSON, `id` being one nobody else has. */
+export type Tailored = (id: number, look?: string) => Sent | null | false;
 
 const KINDS = { f: Float32Array, u: Uint32Array, b: Uint8Array };
 type Kind = keyof typeof KINDS;
@@ -90,13 +92,15 @@ export function likenessFrom({ plan, arrays }: Sent): Likeness {
 export const tailorFor = (id: number): Sent => finish(tailorJob(id));
 /** The same a piece at a time: the desktop game closing leaves it between two of them (cut off in the middle of one, the
  * script engine fell over). */
-export function* tailorJob(id: number): Job<Sent> {
+export function* tailorJob(id: number, look?: string): Job<Sent> {
+  if (look) return toSend(yield* makeJob(JSON.parse(look) as Appearance, "clear", true, true, true), "another player");
   if (id === SHAGGY) return yield* shaggyJob();
   if (id >= CROWD) return yield* tailorCrowd(id);
-  const whole = yield* clothesJob(id);
-  const { worn, head, lengths, short } = whole;
+  return toSend(yield* clothesJob(id), `person ${id}`);
+}
+function toSend({ worn, head, lengths, short }: Made, who: string): Sent {
   // (a skirt's shape is worked out as it hangs, by functions, and those can't be sent: none of the crowd has one)
-  if (worn!.hanging.length) throw new Error(`person ${id} wears something that hangs`);
+  if (worn!.hanging.length) throw new Error(`${who} wears something that hangs`);
   const arrays: ArrayBuffer[] = [], parts: Plan["parts"] = {};
   const keep = (array: Float32Array | Uint32Array | Uint8Array) => arrays.push(array.slice().buffer as ArrayBuffer) - 1;
   const { leftShoe, rightShoe, sheets } = worn!;
@@ -124,5 +128,24 @@ export function madeFrom({ plan, arrays }: Sent): Made {
   return {
     worn: { form: { at }, hanging: [], sheets: { skin: shape("skin"), cloth: shape("cloth"), woven: shape("woven") }, leftShoe: shape("leftShoe")!, rightShoe: shape("rightShoe")! },
     head: shape("head"), lengths: shape("lengths"), short: shape("short"),
+  };
+}
+
+let players = 0;
+/**
+ * Another player's clothes put on them a little at a time, while the game goes on: `step` till it's true. Made by the
+ * second engine where there is one, else (or for a skirt, which it can't send) here, a piece at a time.
+ */
+export function dressPlayer(a: Appearance, tailored: Tailored | undefined, ...groups: T.Group[]): () => "done" | "more" | "waiting" {
+  const id = PLAYERS + players++, look = JSON.stringify(a);
+  let here: Job | undefined;
+  return () => {
+    if (!here) {
+      const sent = tailored?.(id, look);
+      if (sent === null) return "waiting";
+      if (sent) return putOn(a, "clear", madeFrom(sent), ...groups), "done";
+      here = dressJob(a, "clear", ...groups);
+    }
+    return here.next().done ? "done" : "more";
   };
 }

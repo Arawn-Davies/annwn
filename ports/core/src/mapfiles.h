@@ -32,6 +32,8 @@ void leave();
 void playing(bool now);
 /** Called on this thread, a few times a second, while it waits for something (to keep the window alive). */
 void whileWaiting(std::function<void()> tick);
+/** Something else is taking a while on this thread: the same call. */
+void stillWaiting();
 
 bool remote(const std::string& path);
 bool there(const std::string& path);

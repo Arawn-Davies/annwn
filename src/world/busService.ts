@@ -95,6 +95,40 @@ function stopSign(name: string): THREE.Texture {
   return new THREE.CanvasTexture(c);
 }
 
+/** A stop's put no further than this from the station or the town it's for (metres). */
+const ROAD_REACH = 400;
+
+/**
+ * The nearest point to each of `places` on a plain stretch of road (not a junction, where the kerb runs into the side
+ * road), of those near enough for a stop. The roads are gone through once, each point asked about only by the places
+ * round it: a joined map has 1,467 of them and 37,505 points held, and one by one that was 9 s of the desktop game's start.
+ */
+function plainNear(graph: DriveGraph, places: { x: number; z: number }[]): (number | undefined)[] {
+  const cell = (i: number, j: number) => i * 65536 + j;
+  const round = new Map<number, number[]>(); // (each place in its square and the eight about it)
+  places.forEach((p, k) => {
+    const ci = Math.floor(p.x / ROAD_REACH), cj = Math.floor(p.z / ROAD_REACH);
+    for (let i = ci - 1; i <= ci + 1; i++)
+      for (let j = cj - 1; j <= cj + 1; j++) {
+        const list = round.get(cell(i, j));
+        if (list) list.push(k);
+        else round.set(cell(i, j), [k]);
+      }
+  });
+  const best: (number | undefined)[] = places.map(() => undefined), bestD = places.map(() => Infinity);
+  for (let n = 0; n < graph.count; n++) {
+    const x = graph.x(n), z = graph.z(n), near = round.get(cell(Math.floor(x / ROAD_REACH), Math.floor(z / ROAD_REACH)));
+    if (!near || graph.neighbours(n).length !== 2) continue;
+    for (const k of near) {
+      const d = (places[k].x - x) ** 2 + (places[k].z - z) ** 2;
+      if (d < bestD[k]) (bestD[k] = d), (best[k] = n);
+    }
+  }
+  if (best.some((n) => n !== undefined)) return best;
+  for (let n = 0; n < graph.count; n++) if (graph.neighbours(n).length === 2) return best;
+  return places.map((p) => nearestNode(graph, p.x, p.z)); // (nothing but ends and junctions)
+}
+
 /**
  * Place the stops by the kerb of a plain stretch of road near each station and town, with their poles and
  * flags (merged, one mesh each) and one or two people waiting (each added with `add`).
@@ -111,30 +145,17 @@ export function placeBusStops(
     ...stations.map((st) => ({ x: st.x, z: st.z, name: `${st.name} station`, station: st.name })), // (not two stops called Harlech)
     ...places.places.filter((p) => p.kind === "town" || p.kind === "village").map((p) => ({ x: p.x, z: p.z, name: p.name })),
   ];
-  // the nearest point on a plain stretch of road (not a junction, where the kerb runs into the side road)
-  const plainNear = (x: number, z: number) => {
-    let best: number | undefined;
-    let bestD = Infinity;
-    for (let n = 0; n < graph.count; n++) {
-      if (graph.neighbours(n).length !== 2) continue;
-      const d = (graph.x(n) - x) ** 2 + (graph.z(n) - z) ** 2;
-      if (d < bestD) {
-        bestD = d;
-        best = n;
-      }
-    }
-    return best ?? nearestNode(graph, x, z);
-  };
+  const at = plainNear(graph, wanted);
   const poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.7, 6);
   const markMaterial = typeof document !== "undefined" ? new THREE.MeshBasicMaterial({ map: stopMarking(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }) : undefined;
   const flagGeo = new THREE.BoxGeometry(0.06, 0.45, 0.6);
   const poleList: THREE.BufferGeometry[] = [];
   const flagList: THREE.BufferGeometry[] = [];
-  for (const w of wanted) {
-    const n = plainNear(w.x, w.z);
+  for (const [k, w] of wanted.entries()) {
+    const n = at[k];
     if (n === undefined) continue;
     const rx = graph.x(n), rz = graph.z(n);
-    if (Math.hypot(rx - w.x, rz - w.z) > 400) continue; // no road anywhere near
+    if (Math.hypot(rx - w.x, rz - w.z) > ROAD_REACH) continue; // no road anywhere near
     if (stops.some((b) => Math.hypot(b.x - rx, b.z - rz) < 150)) continue;
     // by the kerb: off the road to one side, however the road runs
     const nb = graph.neighbours(n)[0];

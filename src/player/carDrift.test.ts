@@ -32,3 +32,22 @@ test("a rolling car still stops at walls", () => {
   expect(car.z).toBeGreaterThanOrEqual(-20.91);
   expect(Math.abs(car.speed)).toBeLessThan(1);
 });
+
+test("one standing still is left alone, but goes the moment it's hit, and down with the ground under it", () => {
+  const car = newCar(0, 0, 0);
+  let asked = 0, ground = 5;
+  const floor = () => (asked++, ground);
+  const on = (steps: number) => { asked = 0; for (let k = 0; k < steps; k++) coast(car, 1 / 60, floor, open, 0.9); return asked; };
+  const first = on(1);
+  on(600);
+  expect(on(150)).toBeLessThanOrEqual(first * 10); // (a look about four times a second, not sixty)
+  expect(car.y).toBeCloseTo(5, 3);
+  car.speed = 6; // (another car runs into it)
+  on(1);
+  expect(car.z).toBeLessThan(-0.05);
+  car.speed = 0;
+  on(600);
+  ground = 2; // (an earthquake)
+  on(120);
+  expect(car.y).toBeCloseTo(2, 1);
+});

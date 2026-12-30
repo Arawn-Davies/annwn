@@ -68,6 +68,10 @@ export function driveStep(
 }
 
 const SETTLE = 0.3; // m/s below which an abandoned car is treated as parked
+const LOOK_AGAIN = 15; // steps a car standing still is left between looks at what's under it and round it
+/** Where a car is and how it's moving: any of these changed, and it's no longer at rest. */
+const HOW = ["x", "z", "y", "heading", "speed", "slip", "vy", "pitch", "roll", "lean", "dive", "damage"] as const;
+const resting = new WeakMap<Car, { how: number[]; left: number }>();
 
 /**
  * A car nobody is driving: it rolls on in neutral, slowing gently and still
@@ -81,6 +85,13 @@ export function coast(
   radius: number,
   surfaceAt?: (x: number, z: number) => Surface,
 ): void {
+  // (standing still, it's left alone till something moves it, but for a look now and then at what's under it: it was a
+  // twentieth of the rules' time in play, for a car parked at the kerb)
+  const rest = resting.get(car);
+  if (rest && ++rest.left < LOOK_AGAIN && HOW.every((k, i) => car[k] === rest.how[i])) return;
+  const was = HOW.map((k) => car[k]);
   const parked = Math.abs(car.speed) < SETTLE;
   driveStep(car, { throttle: 0, steer: 0, handbrake: parked }, dt, floorAt, solidAt, radius, surfaceAt);
+  if (parked && !car.bmx && !car.airborne && dt > 0 && HOW.every((k, i) => Math.abs(car[k] - was[i]) < 1e-6)) resting.set(car, { how: HOW.map((k) => car[k]), left: 0 });
+  else resting.delete(car);
 }

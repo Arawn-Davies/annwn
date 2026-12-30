@@ -69,6 +69,8 @@ class App {
   /** The display's refresh rate (Hz): a frame each refresh is on time, however slow the display. */
   /** How many frames a second it's held to (pace.h; the player's setting, and only ERYRI's): nought, no limit. */
   int fpsLimit() const { return eryriOn_ ? fpsLimit_ : 0; }
+  /** Whether you're in a world with others: it goes on, and you in it, whatever you're doing. */
+  bool carriesOn() { return script_->carriesOn(); }
   void setRefresh(int hz) { frameBudget_ = 1.f / float(std::clamp(hz, 30, 60)); }
   /** Whether the pause menu is up (the desktops leave the mouse free while it is). */
   void submitLine(const std::string& line);

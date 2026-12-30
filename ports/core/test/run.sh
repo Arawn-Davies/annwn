@@ -25,3 +25,5 @@ if [ -n "$glm" ]; then
 fi
 c++ -std=c++17 -O1 -Wall -Wextra -isystem ports/core/third_party -o ports/build/tests/mapfiles ports/core/test/mapfiles_test.cpp ports/core/src/mapfiles.cpp ports/core/src/net.cpp ports/core/src/onefile.cpp -lz -lpthread
 ports/build/tests/mapfiles
+c++ -std=c++17 -O1 -Wall -Wextra -isystem ports/core/third_party -o ports/build/tests/pictures ports/core/test/pictures_test.cpp ports/core/src/pictures.cpp ports/core/src/mapfiles.cpp ports/core/src/net.cpp ports/core/src/onefile.cpp -lz -lpthread
+ports/build/tests/pictures

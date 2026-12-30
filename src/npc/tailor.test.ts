@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
 import * as THREE from "three";
-import { makeJob, putOn } from "./avatar";
+import { dressFigures, makeJob, putOn } from "./avatar";
 import { buildHumanFigure, createCrowd, pedestrianLook } from "./human";
 import { likenessJob } from "./likeness";
 import { CROWD, crowdLook } from "./looks";
-import { likenessFrom, madeFrom, tailorFor, tailorJob, type Sent } from "./tailor";
+import { dressPlayer, likenessFrom, madeFrom, tailorFor, tailorJob, type Sent, type Tailored } from "./tailor";
 import { finish } from "../shared/slices";
 import { buildWalkGraph } from "./pedestrians";
 
@@ -94,3 +94,37 @@ test("the clothes are made in pieces, so the game closing can leave them between
     expect(step.value.plan).toBe(tailorFor(id).plan);
   }
 });
+
+test("another player's clothes are made away from the game's own thread, whatever they've chosen, and look the same", () => {
+  const look = { ...pedestrianLook(4), hair: pedestrianLook(1).hair };
+  const here = buildHumanFigure(4242, true, true), there = buildHumanFigure(4242, true, true);
+  dressFigures(look, here.group);
+  let asked = 0;
+  const ids = new Set<number>();
+  const elsewhere: Tailored = (id, given) => (ids.add(id), ++asked < 4 ? null : across(finish(tailorJob(id, given))));
+  const step = dressPlayer(look, elsewhere, there.group);
+  expect([step(), step(), step()]).toEqual(["waiting", "waiting", "waiting"]); // (nothing done here meanwhile)
+  expect(step()).toBe("done");
+  expect(ids.size).toBe(1);
+  const a = shapes(here.group), b = shapes(there.group);
+  expect(b.map((m) => m.name)).toEqual(a.map((m) => m.name));
+  a.forEach((m, i) => {
+    for (const k in m.geometry.attributes) expect(same(m.geometry.attributes[k].array, b[i].geometry.attributes[k].array), `${m.name} ${k}`).toBe(true);
+  });
+  expect(there.group.userData.cullRadius).toBeCloseTo(new THREE.Box3().setFromObject(here.group).getSize(new THREE.Vector3()).length() / 2, 0);
+  // two players are never taken for each other
+  dressPlayer(look, elsewhere, there.group)();
+  expect(ids.size).toBe(2);
+}, 60000);
+
+test("a player in a skirt, or with nobody to make them, is dressed here a piece at a time", () => {
+  const skirt = { ...pedestrianLook(4), sex: "Female" as const, legs: "Circle skirt" as const };
+  for (const [look, tailored] of [[skirt, () => false], [pedestrianLook(2), undefined]] as [typeof skirt, Tailored | undefined][]) {
+    const here = buildHumanFigure(4242, true, true), there = buildHumanFigure(4242, true, true), step = dressPlayer(look, tailored, there.group);
+    dressFigures(look, here.group);
+    let pieces = 1;
+    while (step() === "more") pieces++;
+    expect(pieces).toBeGreaterThan(20);
+    expect(shapes(there.group).map((m) => m.name)).toEqual(shapes(here.group).map((m) => m.name));
+  }
+}, 60000);

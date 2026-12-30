@@ -543,6 +543,8 @@ export function* dressJob(a: Appearance, weather: string, ...groups: T.Group[]):
   if (keepBody && keepHead) return;
   putOn(a,weather,yield* makeJob(a,weather,!keepBody,!keepHead,true),...groups);
 }
+/** How far anyone reaches from their middle, metres: how far off they're drawn from goes by it (port.ts moversFrame). */
+const PERSON = 1.9;
 /** Dress `groups` in what's been made for them (makeJob, or tailor.ts). */
 export function putOn(a: Appearance, weather: string, { worn, head, lengths, short }: Made, ...groups: T.Group[]) {
   const bodyKey = bodyKeyOf(a,weather), headKey = headKeyOf(a,weather), keepHead = !head;
@@ -626,7 +628,7 @@ export function putOn(a: Appearance, weather: string, { worn, head, lengths, sho
       put(group,worn,{skin,cloth,woven},oldGeometry,oldMaterials);
       group.userData.bodyKey = bodyKey;
     }
-    delete group.userData.cullRadius;
+    group.userData.cullRadius = PERSON; // (known: measured, it was every point of them through all their bones, 70 ms)
   }
   oldGeometry.forEach(g => g.dispose());
   oldMaterials.forEach(m => m.dispose());

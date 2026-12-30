@@ -66,6 +66,7 @@ App::App(const AppConfig& cfg) {
     cfg.progress(f, script_->loadingLine(secs, lineStart, cfg.lang));
   };
   script_ = std::make_unique<Script>(cfg.logicSource, [this](float x, float z) { return floorAt(x, z); }, cfg.saveDir, cfg.region);
+  script_->starting(true);
   script_->drawnTop = [this](float x, float z, float low, float high) { return underfoot_.topAt(x, z, low, high); };
   if (cfg.tailor) script_->tailor = std::make_unique<Tailor>(cfg.logicSource);
   // your settings, God Mode and language, as you left them
@@ -330,6 +331,7 @@ App::App(const AppConfig& cfg) {
   playVoices_ = cfg.playVoices;
   pendingCommands_ = cfg.commands;
   if (!cfg.serverUrl.empty() && net::able()) mail_ = std::make_unique<Mail>(cfg.serverUrl, cfg.serverKey);
+  script_->starting(false);
   stage(1.f);
   std::printf("world: read in %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
 }

@@ -25,7 +25,7 @@ import { buildJetpack, showJetpack } from "../items/jetpack";
 import { buildMotorbikeMesh, turnMotorbike } from "../items/motorbikeMesh";
 import { motorbikeTargets } from "../items/motorbikes";
 import { type Appearance, appearanceFrom } from "../npc/appearance";
-import { dressJob } from "../npc/avatar";
+import { type Tailored, dressPlayer } from "../npc/tailor";
 import { buildHumanFigure } from "../npc/human";
 import { createLocomotion } from "../npc/locomotion";
 import { CAR_KINDS, type CarKind } from "../player/carKinds";
@@ -42,7 +42,6 @@ import { type CarSeen, carsFrom, mixCars } from "./sharedCars";
 import type { SharedWorld } from "./sharedWorld";
 import { type StreetHeard, type StreetSeen, streetFrom } from "./sharedStreet";
 import { type Clock, type Weather, type WeatherKind, WEATHERS } from "../world/sky";
-import type { Job } from "./slices";
 
 type Vec = [number, number, number];
 type Turn = [number, number, number, number];
@@ -218,7 +217,7 @@ function embody(add: (o: THREE.Object3D) => void, remove: (o: THREE.Object3D) =>
   const feet = contactShade(shaded, false), wheels = contactShade(shaded, true);
   let ride: { of: Ride; mesh: THREE.Object3D; flash?: (seconds: number | undefined) => void; /** A car's, without whoever's in it. */ body?: THREE.Group } | undefined;
   let top = 0; // how high what they're in is
-  let held = "fists", clock = 0, stroke = 0, crank = 0, wheel = 0, dressing: Job | undefined;
+  let held = "fists", clock = 0, stroke = 0, crank = 0, wheel = 0, dressing: ReturnType<typeof dressPlayer> | undefined;
   const last = new THREE.Vector3(NaN);
   const build = (r: Ride): NonNullable<typeof ride> => {
     // (its turret turns, so it isn't drawn all in one as the others are)
@@ -242,13 +241,13 @@ function embody(add: (o: THREE.Object3D) => void, remove: (o: THREE.Object3D) =>
     ride: () => ride,
     /** What to put on them, a piece at a time. */
     dress(a: Appearance) {
-      dressing = dressJob(a, "clear", g);
+      dressing = dressPlayer(a, (globalThis as { tailored?: Tailored }).tailored, g);
     },
-    /** On with dressing them: false when there's nothing left to do. */
+    /** On with dressing them: false when there's nothing to do (for now). */
     work(): boolean {
-      if (!dressing) return false;
-      if (dressing.next().done) dressing = undefined;
-      return !!dressing;
+      const now = dressing?.();
+      if (now === "done") dressing = undefined;
+      return now === "more";
     },
     pose(s: Seen, shown: boolean, dt: number, floor: World["floor"], lift?: World["lift"]) {
       clock += dt;

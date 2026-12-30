@@ -84,14 +84,20 @@ export function removeFromIndex(index: ObstacleIndex, footprints: number[][]): v
 
 /** Each footprint whose chunk meets the box x0..x1, z0..z1, once (`seen` holds those already given). */
 export function eachNear(index: ObstacleIndex, x0: number, z0: number, x1: number, z1: number, seen: Set<number[]>, each: (f: number[]) => void): void {
-  for (const [map, s] of [[index.chunks, index.size], [index.fine, FINE]] as const)
-    for (let cx = Math.floor(x0 / s); cx <= Math.floor(x1 / s); cx++)
-      for (let cz = Math.floor(z0 / s); cz <= Math.floor(z1 / s); cz++)
-        for (const f of map.get(cellKey(cx, cz)) ?? []) {
+  for (let which = 0; which < 2; which++) {
+    const map = which ? index.fine : index.chunks, s = which ? FINE : index.size;
+    const cx1 = Math.floor(x1 / s), cz0 = Math.floor(z0 / s), cz1 = Math.floor(z1 / s);
+    for (let cx = Math.floor(x0 / s); cx <= cx1; cx++)
+      for (let cz = cz0; cz <= cz1; cz++) {
+        const filed = map.get(cellKey(cx, cz));
+        if (!filed) continue;
+        for (const f of filed) {
           if (seen.has(f) || index.except?.has(f) || index.felled?.has(f) || leftOf(f) === "none") continue;
           seen.add(f);
           each(f);
         }
+      }
+  }
 }
 
 /** Each footprint filed in a square the line from (x0, z0) to (x1, z1) passes through, once; until `each` says stop
