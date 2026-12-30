@@ -16,6 +16,7 @@
 
 #include <glm/glm.hpp>
 
+#include "gputime.h"
 #include "apart.h"
 #include "geometry.h"
 #include "map.h"
@@ -374,6 +375,8 @@ class App {
     int n = 0;
   } perf_;
   std::string perfText_;
+  GpuTime gpu_;
+  glm::ivec2 drawnAt_{0};  // the size the world was drawn at
   int uploads_ = 0;        // units uploaded this frame
   std::chrono::steady_clock::time_point jumped_{};  // when much of the world round you was last found missing (a jump)
   int missing_ = 0;        // units in range not read in yet

@@ -1502,6 +1502,8 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   const bool inClouds = !preview && !inRoom && renderer_->marchClouds(f, rw, rh);
   const bool filtered = !preview && (title || view_.filtered() || scale < 1 || inRoom || inClouds);
   renderer_->setRoom(std::move(room));
+  gpu_.part(0);
+  drawnAt_ = {rw, rh};
   if (filtered) post_.begin(rw, rh);
   renderer_->begin(f, preview ? width : rw, preview ? height : rh);
   {
@@ -1613,6 +1615,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   renderer_->drawSky();
   } else renderer_->cutGround(false);
   const auto f4 = Clock::now();
+  gpu_.part(1);
   // you and your car, as the web game builds them
   {
     renderer_->setPoses(poses_.send());
@@ -1639,6 +1642,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
       }
   }
   const auto f5 = Clock::now();
+  gpu_.part(2);
   perf_.draws += renderer_->draws;
   perf_.triangles += renderer_->triangles;
   if (inClouds) renderer_->cloudsOver(post_.depth());
@@ -1654,6 +1658,7 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
   if (!preview && bigOpen_) drawBigMap(width, height);
   if (title && menu_.logo && !preview) drawTitle(width, height);
   else if (menu_.open) drawMenu(width, height);
+  gpu_.part(GpuTime::PARTS);
   const auto f6 = Clock::now();
   busy_ = float(ms(f0, f6) / 1000);
   perf_.busy += ms(f0, f6);
@@ -1695,6 +1700,10 @@ void App::frame(const PadInput& input, float dt, int width, int height) {
     // (on a core of their own: how long this one waited for them, and how long it took itself but for that)
     if (apart_) {
       std::snprintf(line, sizeof line, "\napart: waited %.1f of %.1f ms", perf_.waited / n, perf_.busy / n);
+      perfText_ += line;
+    }
+    if (double g[GpuTime::PARTS]; gpu_.taken(g)) {
+      std::snprintf(line, sizeof line, "\ngraphics chip: world %.1f  movers %.1f  hud %.1f ms at %dx%d", g[0], g[1], g[2], drawnAt_.x, drawnAt_.y);
       perfText_ += line;
     }
     static int logged = 0;
